@@ -40,6 +40,18 @@ akhir sesi hanya untuk tabel/mesin/katalog (tanpa data, tanpa env).
 - Audiens notifikasi `grok.pertanyaan` / `grok.hasil_siap` / `grok.gagal` =
   pembuat + kolaborator (plan tidak menyebut audiens; Lead divisi tidak
   dinotifikasi karena tidak menulis feedback).
+- **Hitungan tabel:** plan v4 §7 menulis "tabel 188→195 (+7)" tetapi tabelnya
+  mendaftar DELAPAN (`grok_tasks`, `grok_task_links`, `grok_task_members`,
+  `grok_task_drafts`, `grok_runs`, `grok_messages`, `grok_results`,
+  `grok_tool_calls`). Daftar tabel diperlakukan sebagai spesifikasi; gate CI &
+  `db-rebuild.sh` = **196**. Verifikasi live (§E prompt eksekusi) memakai 196.
+- Arm kolaborator RLS memakai helper SECURITY DEFINER `jwt_is_grok_member`
+  (policy anak merujuk balik `grok_tasks` ⇒ sub-query langsung = rekursi policy);
+  terdaftar di `rls_checks.sql` §44. Policy tabel anak masuk ledger O48 — lihat
+  `2026-11-09-grokbot-tabel-anak-rls.md`.
+- Slot in-flight dihitung atas run `dikirim|berjalan` yang lease-nya BELUM lewat:
+  run yang lease-nya habis tetapi belum ditandai sweeper sudah ditolak gerbang
+  tool, jadi tidak lagi memegang slot.
 - Sesi eksekusi memakai satu branch kerja yang ditetapkan harness
   (`claude/gracious-maxwell-qogpyy`), di-reset dari `main` setelah tiap PR merge,
   alih-alih nama `claude/grok-bot-pr<k>-<slug>` — rantai PR-nya sama.

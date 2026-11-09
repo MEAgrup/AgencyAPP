@@ -84,7 +84,11 @@ BEGIN
     -- correction is a NEW revision plus a re-publish (aturan rumah #3).
     FOREACH t IN ARRAY ARRAY['client_health_snapshots', 'performance_snapshots',
                              'prospect_activities', 'ads_weekly_reports',
-                             'client_report_insight'] LOOP
+                             'client_report_insight',
+                             -- M21 Tugas Grok Bot (20261224010000): chat, hasil,
+                             -- link referensi, dan log tool call append-only.
+                             'grok_messages', 'grok_results', 'grok_task_links',
+                             'grok_tool_calls'] LOOP
         ASSERT (
             SELECT count(*) FROM information_schema.triggers
             WHERE event_object_table = t AND action_statement LIKE '%forbid_mutation%'
