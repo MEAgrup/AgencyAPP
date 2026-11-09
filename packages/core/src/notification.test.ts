@@ -34,9 +34,9 @@ describe('frozen catalog', () => {
     }
   });
 
-  it('is at version 23, and the versions are registered in order with no gaps', () => {
-    expect(CATALOG_VERSION).toBe(23);
-    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+  it('is at version 24, and the versions are registered in order with no gaps', () => {
+    expect(CATALOG_VERSION).toBe(24);
+    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
     // A registry row with no decision reference is how an un-signed-off
     // amendment would sneak in looking legitimate.
     for (const v of CATALOG_VERSIONS) {
@@ -84,6 +84,14 @@ describe('frozen catalog', () => {
     expect(eventsOfVersion(23)).toEqual(['m1.lead.website_masuk']);
     // Pemilik attempt (duplikat) comes in as `explicit`, lead Sales from `division`.
     expect(CATALOG['m1.lead.website_masuk'].resolver).toBe('explicitOrLeads');
+  });
+
+  it('registers the three v24 events (M21 Tugas Grok Bot) by name and recipient', () => {
+    expect(eventsOfVersion(24)).toEqual(['grok.pertanyaan', 'grok.hasil_siap', 'grok.gagal']);
+    for (const e of ['grok.pertanyaan', 'grok.hasil_siap', 'grok.gagal'] as const) {
+      // Pembuat + kolaborator dipasok domain grokbot.ts sebagai explicit.
+      expect(CATALOG[e].resolver).toBe('explicit');
+    }
   });
 
   it('registers the one v16 event (Bridge MSDPS→CDPS Fase 1) by name and recipient', () => {

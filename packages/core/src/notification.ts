@@ -248,6 +248,13 @@ export const EVENTS = {
   // packages/domain/src/website-lead.ts intake().
   LeadWebsiteMasuk: 'm1.lead.website_masuk', // -> lead Sales (+ pemilik attempt)
 
+  // ----- catalog v24 (M21 Tugas Grok Bot) — 3 event -----
+  // Emitter: packages/domain/src/grokbot.ts (tool call Bot / sweeper).
+  // Audiens explicit = pembuat + kolaborator tugas.
+  GrokPertanyaan: 'grok.pertanyaan', // -> pembuat + kolaborator
+  GrokHasilSiap: 'grok.hasil_siap', // -> pembuat + kolaborator
+  GrokGagal: 'grok.gagal', // -> pembuat + kolaborator
+
 } as const;
 
 /** A cataloged event type. */
@@ -427,6 +434,13 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
       'WEBSITE-LEAD — 1 event (m1.lead.website_masuk): lead dari form website diterima — ke lead Sales, plus pemilik attempt terbuka bila nomornya sudah diproses.',
     eventCount: 1,
     decisionRef: 'docs/DECISIONS.md 2026-10-27 (WEBSITE-LEAD — lead form website masuk Pool, disetujui Yohan)',
+  },
+  {
+    version: 24,
+    description:
+      'M21 Tugas Grok Bot — 3 event (grok.pertanyaan, grok.hasil_siap, grok.gagal): Bot bertanya/melapor kendala, hasil siap ditinjau, atau tugas gagal — ke pembuat + kolaborator tugas.',
+    eventCount: 3,
+    decisionRef: 'docs/DECISIONS.md 2026-11-09 (M21 Tugas Grok Bot — docs/decisions/2026-11-09-tugas-grok-bot.md, disetujui Yohan)',
   },
 ] as const;
 
@@ -679,6 +693,24 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Lead website baru — ke lead Sales (+ pemilik attempt bila nomor sudah diproses)',
     resolver: 'explicitOrLeads',
     version: 23,
+  },
+
+  // --- v24 (M21 Tugas Grok Bot). Description/resolver WAJIB sama persis dengan
+  // seed migrasi 20261224010000_m21_tugas_grok_bot.sql. ---
+  [EVENTS.GrokPertanyaan]: {
+    description: 'Grok Bot bertanya / melapor kendala pada tugas — ke pembuat + kolaborator',
+    resolver: 'explicit',
+    version: 24,
+  },
+  [EVENTS.GrokHasilSiap]: {
+    description: 'Hasil Grok Bot siap ditinjau — ke pembuat + kolaborator',
+    resolver: 'explicit',
+    version: 24,
+  },
+  [EVENTS.GrokGagal]: {
+    description: 'Tugas Grok Bot gagal — ke pembuat + kolaborator',
+    resolver: 'explicit',
+    version: 24,
   },
 };
 

@@ -566,7 +566,7 @@ Jenis: `Top-up Saldo` (Ads → **Finance**, LT-11), `Contract Creator` (KOL → 
 - Prefix `ORD-YYYYMM-NNNN` (registry baru — `entity_prefix` 43→44). **Satu event katalog baru** (v16, `bridge.order.masuk` → lead Account — `notif_events` 73→74): `[Ditolak]` nol audiens CDPS Fase 1 (nol callback), `[Diterima]` adalah aksi actor sendiri, jadi hanya `[Masuk]` yang butuh pemberitahuan.
 
 ## 26. Tugas Grok Bot `grok_task` (`GBT-`, M21) — mesin #37 (`sm_machines` 36→37)
-`[Antre]` → `[Diproses]` → `[Menunggu User]` | `[Hasil Siap]` | `[Gagal]`; `[Menunggu User]`→`[Antre]`; `[Hasil Siap]`→`[Selesai]` | `[Revisi]`→`[Diproses]`; `[Gagal]`→`[Antre]`; terminal `[Selesai]`, `[Dibatalkan]`. PRD `docs/prd/CDPS_Module21_Tugas_Grok_Bot.md` §5, plan v4 §8. *(Menunggu migrasi PR-2.)*
+`[Antre]` → `[Diproses]` → `[Menunggu User]` | `[Hasil Siap]` | `[Gagal]`; `[Menunggu User]`→`[Antre]`; `[Hasil Siap]`→`[Selesai]` | `[Revisi]`→`[Diproses]`; `[Gagal]`→`[Antre]`; terminal `[Selesai]`, `[Dibatalkan]`. PRD `docs/prd/CDPS_Module21_Tugas_Grok_Bot.md` §5, plan v4 §8. Migrasi `20261224010000_m21_tugas_grok_bot.sql` (17 baris `sm_edges`: edge 8 punya 3 asal, edge 10 punya 6).
 
 | # | From | To | Who | Effect |
 |---|---|---|---|---|

@@ -115,6 +115,8 @@ export * as milestone from './milestone';
 // Penugasan Internal — a SECOND, standalone task entity. Deliberately not part
 // of `task` (M12), whose Task is frozen to Asset | Booking | Brief-as-task.
 export * as internaltask from './internaltask';
+// M21 Tugas Grok Bot — penghubung task + chat ke Grok Bot MEA (GBT-, mesin #37).
+export * as grokbot from './grokbot';
 export * as board from './board';
 export * as livestream from './livestream';
 export * as campaign from './campaign';

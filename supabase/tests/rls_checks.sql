@@ -1306,7 +1306,14 @@ DECLARE
     -- subquery itu dievaluasi di bawah `leads_select` milik pemanggil. Arm
     -- lead/divisi-nya ADA, satu tingkat lebih dalam di `leads_select`; menyalin
     -- arm itu ke sini justru melahirkan aturan kedua yang bisa berselisih.
-    'website_lead_inbox_select'
+    'website_lead_inbox_select',
+    -- M21 Tugas Grok Bot (20261224010000) — enam policy tabel anak, DENGAN
+    -- SENGAJA, dicatat di `docs/decisions/2026-11-09-grokbot-tabel-anak-rls.md`
+    -- (pola sama `website_lead_inbox_select`): `EXISTS` ke `grok_tasks`
+    -- dievaluasi di bawah `grok_tasks_select` pemanggil, yang memegang arm
+    -- lead/divisi beku. Dibuktikan §50 (lead divisi lain membaca nol pesan).
+    'grok_messages_select', 'grok_results_select', 'grok_runs_select',
+    'grok_task_drafts_select', 'grok_task_links_select', 'grok_task_members_select'
   ];
   gained text[];
   lost   text[];
@@ -1408,7 +1415,11 @@ DECLARE
     -- nol policy, nol GRANT). Ia mengembalikan integer, tidak pernah satu baris
     -- pun kalender. Mencabutnya = `GET /briefs/{id}/stage` 500 untuk setiap
     -- pembaca divisi/AM, persis regresi yang migrasi itu perbaiki.
-    'working_days_between'
+    'working_days_between',
+    -- M21 Tugas Grok Bot (20261224010000) — arm kolaborator `grok_tasks_select`.
+    -- SECURITY DEFINER karena `grok_task_members_select` merujuk balik
+    -- `grok_tasks`; sub-query langsung akan membentuk rekursi policy.
+    'jwt_is_grok_member'
   ];
 BEGIN
   SELECT string_agg(p.proname, ', ' ORDER BY p.proname) INTO bocor_anon
@@ -1917,6 +1928,86 @@ DO $$ BEGIN
   THEN RAISE EXCEPTION 'RLS negotiation_proposal_lines: klaim kosong harus melihat nol baris'; END IF;
   IF (SELECT count(*) FROM qualified_forms WHERE attempt_id='PRSP-RLS-NEG1') <> 0
   THEN RAISE EXCEPTION 'RLS qualified_forms: klaim kosong harus melihat nol baris'; END IF;
+END $$;
+
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- 50. M21 Tugas Grok Bot (`grok_tasks` + 7 tabel anak, migrasi 20261224010000).
+--
+--     Policy `grok_tasks_select` punya EMPAT arm (read-all | lead divisi beku |
+--     pembuat | kolaborator via helper `jwt_is_grok_member`). Setiap arm sempit
+--     dibuktikan terpisah, plus KONTROL NEGATIF (staff lain, lead divisi lain,
+--     klaim kosong) — tanpa itu policy `USING (true)` juga lolos. Tabel anak
+--     menumpang lewat EXISTS; satu anak (`grok_messages`) dicek mewakili pola.
+--     `anon` tidak punya hak apa pun; `authenticated` hanya SELECT.
+-- ---------------------------------------------------------------------------
+INSERT INTO grok_tasks (id, judul, instruksi, status, created_by, division)
+VALUES ('GBT-RLS-0001', 'rls grok', 'rls', '[Antre]', 'EMP-RLS-SLS1', 'Sales');
+INSERT INTO grok_task_members (task_id, employee_id, added_by)
+VALUES ('GBT-RLS-0001', 'EMP-RLS-CRE1', 'EMP-RLS-SLS1');
+INSERT INTO grok_messages (task_id, seq, peran, jenis, isi, created_by)
+VALUES ('GBT-RLS-0001', 1, 'sistem', 'sistem', 'rls', 'SISTEM');
+
+DO $$ BEGIN
+  IF has_table_privilege('anon', 'grok_tasks', 'SELECT') OR has_table_privilege('anon', 'grok_messages', 'SELECT')
+  THEN RAISE EXCEPTION 'RLS grok_*: anon must hold NO privilege'; END IF;
+  IF NOT has_table_privilege('authenticated', 'grok_tasks', 'SELECT')
+  THEN RAISE EXCEPTION 'RLS grok_tasks: authenticated needs GRANT SELECT (readAsActor)'; END IF;
+  IF has_table_privilege('authenticated', 'grok_tasks', 'INSERT') OR has_table_privilege('authenticated', 'grok_messages', 'UPDATE')
+  THEN RAISE EXCEPTION 'RLS grok_*: authenticated must not write (service-role only)'; END IF;
+END $$;
+
+SET LOCAL ROLE authenticated;
+
+-- (a) pembuat (staff Sales).
+SELECT set_config('request.jwt.claims',
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLS1","division":"Sales","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM grok_tasks WHERE id='GBT-RLS-0001') <> 1
+  THEN RAISE EXCEPTION 'RLS grok_tasks: creator must read their task'; END IF;
+  IF (SELECT count(*) FROM grok_messages WHERE task_id='GBT-RLS-0001') <> 1
+  THEN RAISE EXCEPTION 'RLS grok_messages: child rows follow the parent'; END IF;
+END $$;
+
+-- (b) kolaborator — staff CREATIVE, bukan pembuat, bukan lead.
+SELECT set_config('request.jwt.claims',
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRE1","division":"Creative","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM grok_tasks WHERE id='GBT-RLS-0001') <> 1
+  THEN RAISE EXCEPTION 'RLS grok_tasks: collaborator must read the task'; END IF;
+END $$;
+
+-- (c) lead divisi beku (Sales).
+SELECT set_config('request.jwt.claims',
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"lead"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM grok_tasks WHERE id='GBT-RLS-0001') <> 1
+  THEN RAISE EXCEPTION 'RLS grok_tasks: division lead must read their division task'; END IF;
+END $$;
+
+-- (d) KONTROL NEGATIF — lead divisi lain, lalu klaim kosong.
+SELECT set_config('request.jwt.claims',
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"lead"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM grok_tasks WHERE id='GBT-RLS-0001') <> 0
+  THEN RAISE EXCEPTION 'RLS grok_tasks: a lead of ANOTHER division must read ZERO'; END IF;
+  IF (SELECT count(*) FROM grok_messages WHERE task_id='GBT-RLS-0001') <> 0
+  THEN RAISE EXCEPTION 'RLS grok_messages: hidden parent ⇒ hidden children'; END IF;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM grok_tasks WHERE id='GBT-RLS-0001') <> 0
+  THEN RAISE EXCEPTION 'RLS grok_tasks: empty claims must read zero'; END IF;
+END $$;
+
+-- (e) Director membaca semua.
+SELECT set_config('request.jwt.claims',
+  '{"app_metadata":{"employee_id":"EMP-RLS-DIR","director":true}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM grok_tasks WHERE id='GBT-RLS-0001') <> 1
+  THEN RAISE EXCEPTION 'RLS grok_tasks: Director must read all'; END IF;
 END $$;
 
 RESET ROLE;

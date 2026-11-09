@@ -177,7 +177,9 @@ otomatis, status user-facing tetap `[Diproses]`); `[Hasil Siap]`→`[Menunggu Us
 ## 6. Model data (plan §7)
 
 Prefix `GBT` (`entity_prefix` 45→46), mesin #37 `grok_task` (36→37), tabel
-188→**195** (+7), event notifikasi 85→**88** (+3, katalog **v24**).
+188→**196** (+8 — plan v4 §7 mendaftar delapan tabel; teks "+7" di plan salah
+hitung, lihat decision file), event notifikasi 85→**88** (+3, katalog **v24**).
+Migrasi `supabase/migrations/20261224010000_m21_tugas_grok_bot.sql`.
 
 | Tabel | Kolom kunci | Mutabilitas |
 |---|---|---|
