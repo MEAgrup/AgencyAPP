@@ -15,6 +15,13 @@ import { WIB_OFFSET_HOURS } from './tz';
 // ---------------------------------------------------------------------------
 export const MSG_RUN_TIDAK_AKTIF = '[run tidak aktif — hentikan pekerjaan]';
 export const MSG_BELUM_DIKONFIGURASI = '[integrasi Grok Bot belum dikonfigurasi]';
+/**
+ * Pesan route USER (`/grok-tasks/**`) saat flag server mati. Menu FE dikunci
+ * flag terpisah (`NEXT_PUBLIC_GROKBOT_ENABLED`); bila menu menyala tapi server
+ * mati, halaman menerima pesan ini (503) — bukan crash, bukan 404 yang
+ * membingungkan. Keputusan pemilik 2026-11-09 (§G jawaban no. 2).
+ */
+export const MSG_FITUR_BELUM_AKTIF = '[Fitur Grok Bot belum aktif]';
 export const MSG_LINK_INVALID = '[link referensi harus URL http(s) yang valid]';
 export const msgPercobaanHabis = (n: number): string => `[Grok Bot tidak merespons setelah ${n} percobaan]`;
 export const msgWebhookDitolak = (code: number): string => `[webhook Grok Bot ditolak HTTP ${code}]`;

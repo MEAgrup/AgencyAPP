@@ -1,5 +1,7 @@
 # grokbot-flag-fe — flag menu FE terpisah dari flag server
 
+> ✅ **RESOLVED 2026-11-09** — dua flag dinyalakan bersamaan; server mati ⇒ route user 503 `[Fitur Grok Bot belum aktif]`. Markdown tetap teks apa adanya. Lihat `docs/decisions/2026-11-09-grokbot-jawaban-pemilik.md` no. 2.
+
 **Status:** asumsi (default plan §16/§F dipakai, dicatat untuk dikonfirmasi pemilik)
 **Tanggal:** 2026-11-09 · **Modul:** M21 Tugas Grok Bot · **PR:** PR-4 (FE)
 

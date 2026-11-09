@@ -48,12 +48,16 @@ function req(path: string, token: string | null, method = 'GET', body?: unknown)
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 describe('grok-tasks — before the DB', () => {
-  it('flag off ⇒ 404 `[integrasi Grok Bot belum dikonfigurasi]`', async () => {
+  it('flag server off (menu FE boleh menyala) ⇒ 503 `[Fitur Grok Bot belum aktif]`, bukan crash', async () => {
     process.env.GROKBOT_ENABLED = '0';
     const res = await LIST(req('', owner));
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ ok: false, error: core.MSG_BELUM_DIKONFIGURASI });
-    expect((await CREATE(req('', owner, 'POST', { judul: 'a', instruksi: 'b' }))).status).toBe(404);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, error: core.MSG_FITUR_BELUM_AKTIF });
+    const cr = await CREATE(req('', owner, 'POST', { judul: 'a', instruksi: 'b' }));
+    expect(cr.status).toBe(503);
+    expect(await cr.json()).toEqual({ ok: false, error: '[Fitur Grok Bot belum aktif]' });
+    delete process.env.GROKBOT_ENABLED; // env hilang = mati juga (fail-closed)
+    expect((await LIST(req('', owner))).status).toBe(503);
   });
 
   it('no token ⇒ 401', async () => {

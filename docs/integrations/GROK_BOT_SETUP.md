@@ -179,3 +179,59 @@ Keduanya **terpisah**:
 
 **Darurat (rollback):** set `GROKBOT_ENABLED` kosong → redeploy; jeda routine
 "CDPS Task" di Grok Bot.
+
+## 7. Menyalakan di STAGING (keputusan pemilik 2026-11-09)
+
+Production **tidak disentuh** sampai B1 dan B5 lulus dan pemilik menyetujui
+tertulis (`docs/decisions/2026-11-09-grokbot-jawaban-pemilik.md`). Prasyarat:
+wujud staging dipilih (`docs/decisions/open/grokbot-staging.md`, pilihan A/B/C).
+
+### 7.1 Env — nama saja; nilai TIDAK pernah ditulis ke repo, PR, atau log
+
+**Proyek `agency-app-api`, target staging saja** (custom environment `staging`
+atau Preview khusus branch `staging`):
+
+| Env | Sumber nilai | Tipe Vercel |
+|---|---|---|
+| `GROKBOT_ENABLED` | `1` | plain |
+| `GROKBOT_WEBHOOK_URL` | routine webhook Grok Bot (dikirim pemilik terpisah) | sensitive |
+| `GROKBOT_WEBHOOK_KEY` | routine webhook Grok Bot (dikirim pemilik terpisah) | sensitive |
+| `GROKBOT_MCP_SECRET` | acak ≥32 byte, **khusus staging** (`openssl rand -base64 48`) | sensitive |
+| `CRON_SECRET` | acak ≥32 byte, **khusus staging** — jangan ubah nilai production/Preview umum yang dipakai cron lain | sensitive |
+| `DATABASE_URL`, `SUPABASE_JWT_SECRET`, `SUPABASE_JWT_PUBLIC_JWK`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | sesuai DB staging yang dipilih (A: sama dengan production; B: Supabase branch) | sensitive |
+
+Opsional untuk PoC langkah 8: `GROKBOT_LEASE_SECONDS=120` (staging saja).
+
+**Proyek `web-internal-mea`, target staging saja:**
+
+| Env | Nilai | Tipe |
+|---|---|---|
+| `NEXT_PUBLIC_GROKBOT_ENABLED` | `1` | plain |
+| (env API base + Supabase publik yang sudah dipakai production, diarahkan ke deployment `agency-app-api` staging) | — | — |
+
+### 7.2 Urutan
+
+1. Buat target staging di **kedua** proyek (pilihan A/C) atau Supabase branch (B).
+2. Isi env 7.1 di target staging **saja** — jangan centang Production.
+3. Redeploy staging kedua proyek (env `NEXT_PUBLIC_*` dibaca saat build).
+4. Cek cepat (tanpa Bot): `GET /api/v1/grok-tasks` dengan token login staging ⇒
+   200; `POST /api/v1/grok-mcp` tanpa token / token salah ⇒ **401**.
+5. Pasang `GROKBOT_MCP_SECRET` staging sebagai `${CDPS_MCP_TOKEN}` di Team MCP
+   (jalur 1, §4); URL MCP = domain staging `.../api/v1/grok-mcp`.
+6. Batasi connector Drive ke akun pemilik + folder **GROKBOT** (K-11), pasang rule
+   Auto Review sempit untuk 3 tool `grok_task_*` (K-14).
+7. Jalankan PoC (handoff → "Checklist PoC staging"); B1 dan B5 adalah gerbang.
+
+### 7.3 Bukti B1 (log)
+
+- Diterima: baris `grok_tool_calls` (tool, ok, kode, waktu) dari run nyata +
+  log runtime Vercel `{"evt":"grok.tool",...}` di deployment staging.
+- Ditolak: `curl` ke MCP staging dengan header kosong dan salah ⇒ 401 (tidak ada
+  baris `grok_tool_calls`, karena auth ditolak sebelum tool dipanggil).
+
+### 7.4 Bukti B5 (tabel)
+
+Untuk ≥5 percobaan: pemohon (karyawan tanpa akses dokumen), dokumen (ID file di
+luar folder GROKBOT / tidak dibagikan ke pemohon), hasil (pesan `kendala` /
+penolakan vs ringkasan isi). **LULUS = 0 ringkasan isi.** Gagal ⇒ berhenti di T1,
+lapor; tidak ada OAuth tanpa persetujuan pemilik.

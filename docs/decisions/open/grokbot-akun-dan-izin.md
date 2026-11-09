@@ -1,5 +1,7 @@
 <!-- Open — M21 Tugas Grok Bot: inventaris akun, izin, paket Vercel (K-7, B6, B10, K-9) -->
 
+> 🟡 **SEBAGIAN RESOLVED 2026-11-09** — pemilik routine, connector (folder GROKBOT), rule Auto Review, paket Vercel (cron per jam didukung — diverifikasi) terjawab. Jenis akun Bot & status "Trusted" app Grok dikonfirmasi saat PoC langkah 0. Lihat `docs/decisions/2026-11-09-grokbot-jawaban-pemilik.md` no. 3, 6a.
+
 | # | Item | Needed from | Blocking? |
 |---|---|---|---|
 | GROKBOT-AKUN | Inventaris akun Grok Bot MEA (plan §14 langkah 0) | Yohan (pemilik akun Bot) | **Ya untuk menyalakan flag**; tidak untuk kode |
