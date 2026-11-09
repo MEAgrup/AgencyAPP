@@ -154,7 +154,8 @@ export default function GrokBotDetailPage() {
 
   const t = detail.task;
   const alasanNonaktif = feedbackDisabledReason(t.status, drafts.length);
-  const terakhir = detail.results.length > 0 ? detail.results[detail.results.length - 1] : null;
+  // API mengurutkan hasil versi terbaru dulu (domain `get`: order by versi desc).
+  const terakhir = detail.results.length > 0 ? detail.results[0] : null;
 
   return (
     <div className="stack">
@@ -283,7 +284,7 @@ export default function GrokBotDetailPage() {
         {detail.results.length === 0 ? (
           <p className="muted">Belum ada hasil.</p>
         ) : (
-          [...detail.results].reverse().map((r) => (
+          detail.results.map((r) => (
             <article key={r.versi} className="card">
               <h3>
                 Versi {r.versi}
