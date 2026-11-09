@@ -221,7 +221,10 @@ Gate domain (cermin 1:1):
   POST webhook (timeout 10 s).
 - Sweeper: (i) tandai `stuck` + run ulang/`[Gagal]`; (ii) dispatch run
   `antre`/`gagal_kirim` yang tertinggal; (iii) retensi bila
-  `GROKBOT_RETENTION_DAYS` diisi.
+  `GROKBOT_RETENTION_DAYS` diisi — **belum dikodekan**: purge bertabrakan dengan
+  trigger `forbid_mutation` (konvensi #3), menunggu keputusan pemilik
+  (`docs/decisions/open/grokbot-retensi.md`, K-4b/K-4c). Mengisi env ini saat ini
+  tidak berpengaruh.
 
 ---
 
@@ -256,7 +259,7 @@ Instruksi, link, dan batch feedback **tidak** di payload.
   `GROKBOT_MCP_SECRET`; nol `NEXT_PUBLIC_*`; `dispatch_error` diredaksi; log tanpa
   body.
 - MCP hanya 3 tool; nol tool baca entitas CDPS lain; nol tool tindakan.
-- Retensi: `GROKBOT_RETENTION_DAYS` kosong = tanpa purge (K-4b terbuka).
+- Retensi: belum ada purge sama sekali (K-4b/K-4c terbuka); `GROKBOT_RETENTION_DAYS` dibaca tapi belum dipakai.
 - `GET /api/v1/internal/grok-bot/status` (Director): antre, in-flight, stuck/gagal
   24 jam, usia run tertua, tick terakhir.
 - Audit: transisi, run event (termasuk `stuck`), dispatch, anggota, batch →

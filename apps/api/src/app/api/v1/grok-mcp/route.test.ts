@@ -117,7 +117,7 @@ describe.skipIf(!URL)('grok-mcp — tools/call against the DB', () => {
     // race other test files sharing the queue.
     const run = (await sql<{ id: string }[]>`
       update grok_runs set status = 'dikirim', dispatched_at = now(), lease_until = now() + interval '1 hour'
-       where task_id = ${t.id} and status = 'antre' returning id`)[0].id;
+       where task_id = ${t.id} and status in ('antre','dikirim') returning id`)[0].id;
     const g = await (await POST(rpc({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'grok_task_get', arguments: { run_id: run } } }))).json();
     expect(g.result.isError).toBe(false);
     expect(g.result.structuredContent).toMatchObject({ task_id: t.id, status: '[Diproses]', hasil_terakhir: null });

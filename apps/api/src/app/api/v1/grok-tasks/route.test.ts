@@ -96,7 +96,13 @@ describe.skipIf(!URL)('grok-tasks — against the DB', () => {
     const det = await (await DETAIL(req(`/${t.id}`, owner), ctx(t.id))).json();
     expect(det.links).toEqual([{ urutan: 1, url: 'https://docs.google.com/d/9', label: '' }]);
     expect(det.izin).toEqual({ tulis_catatan: true, kirim_feedback: false, terima: false, batal: true, kelola_kolaborator: true });
-    expect(det.runs[0]).toMatchObject({ run_no: 1, status: 'antre', lease_until: null });
+    // Antrean bersifat global: e2e M21 (file lain, paralel) boleh sudah men-dispatch
+    // run ini. Yang dikunci di sini bentuk wire-nya — kunci hadir, null eksplisit
+    // selama masih antre.
+    expect(det.runs[0]).toMatchObject({ run_no: 1 });
+    expect(Object.keys(det.runs[0])).toContain('lease_until');
+    if (det.runs[0].status === 'antre') expect(det.runs[0].lease_until).toBeNull();
+    else expect(det.runs[0].status).toBe('dikirim');
 
     // RLS hides the row from an outsider ⇒ not found, never a leak of its existence.
     expect((await DETAIL(req(`/${t.id}`, other), ctx(t.id))).status).toBe(404);
