@@ -18,6 +18,7 @@ Prompt sesi: `docs/plan/PROMPT_EKSEKUSI_TUGAS_GROK_BOT.md` §A. Branch kerja har
 | [#570](https://github.com/MEAgrup/AgencyAPP/pull/570) | PR-2 migrasi `20261224010000`, core `grokbot-tools`, domain `grokbot` + 21 tes, rls §50, gate | `30cb5d0` |
 | [#571](https://github.com/MEAgrup/AgencyAPP/pull/571) | PR-3 route `grok-tasks/**`, `grok-mcp`, `internal/grok-bot/{tick,status}`, lib flag/auth/webhook/dispatch, wire, cron, data layer FE | `3d94b29` |
 | [#572](https://github.com/MEAgrup/AgencyAPP/pull/572) | PR-4 halaman FE `/grok-bot` + detail, nav bergerbang `NEXT_PUBLIC_GROKBOT_ENABLED`, status map | `cf2d49a` |
+| [#573](https://github.com/MEAgrup/AgencyAPP/pull/573) | PR-5 e2e rantai penuh, retensi ditahan (K-4b/K-4c), docs final + checklist PoC | `5ed9331` |
 
 ## PR-4 (merged)
 
@@ -58,7 +59,7 @@ user postgres), port 5432 trust; DB dibangun ulang meniru langkah CI (privileges
 default Supabase + semua migrasi berurut + `seed.sql` 2×). Fixture karyawan tes grok
 memakai jabatan TANPA role mapping supaya tidak menjadi "lead" bagi suite lain.
 
-## PR-5 (hardening/e2e/docs final)
+## PR-5 (merged)
 
 - `apps/api/src/e2e/grok-bot.e2e.test.ts`: rantai penuh lewat rute + Grok Bot palsu
   (fetch di-stub): brief → webhook 1× → pertanyaan → 2 catatan → 1 kirim-feedback
@@ -89,3 +90,22 @@ memakai jabatan TANPA role mapping supaya tidak menjadi "lead" bagi suite lain.
 Env staging yang perlu diisi pemilik: `apps/api` → `GROKBOT_ENABLED=1`,
 `GROKBOT_WEBHOOK_URL`, `GROKBOT_WEBHOOK_KEY`, `GROKBOT_MCP_SECRET`, `CRON_SECRET`;
 `web-internal` → `NEXT_PUBLIC_GROKBOT_ENABLED=1` (redeploy).
+
+## §E Migrasi live — SELESAI 2026-11-09
+
+`apply_migration` ke CDPS SG (`egddxfcnrtecheiykhlf`) dengan isi berkas
+`supabase/migrations/20261224010000_m21_tugas_grok_bot.sql` persis dari `main`
+(`5ed9331`). Versi yang tercatat di live: `20261109072143` (apply_migration memberi
+versi saat penerapan — normal, lihat CLAUDE.md).
+
+| Gate | Sebelum | Sesudah |
+|---|---|---|
+| Tabel public | 188 | **196** |
+| `entity_prefix` | 45 | 46 (GBT) |
+| `sm_machines` | 36 | 37 |
+| `notif_events` | 85 | 88 (katalog v24) |
+| `sm_edges` grok_task | — | 17 |
+| Tabel grok ber-RLS / policy / trigger | — | 8 / 7 / 9 |
+
+Flag `GROKBOT_ENABLED` **tetap mati** — semua route modul menjawab 404 sampai
+pemilik menyalakannya. Tidak ada pekerjaan kode terbuka.
