@@ -22,15 +22,7 @@
  * turn a privileged system hook into an anonymous one.
  */
 
-/** Constant-time-ish equality over two server-held short tokens (length is not secret here). */
-function tokenEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
-}
+import { tokenEqual } from './token-equal';
 
 /** The shared secret(s) the tick endpoints will accept, from the environment. */
 function expectedSecrets(): string[] {

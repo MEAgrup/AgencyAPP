@@ -961,7 +961,12 @@ async function retryOrFail(tx: TransactionSql, cfg: GrokConfig, task: GrokTask, 
   return 'diulang';
 }
 
-export async function sweep(sql: Sql, cfg: GrokConfig, send: WebhookSender, now = new Date()): Promise<SweepResult> {
+/**
+ * sweep: `send = null` (webhook belum dikonfigurasi) tetap menandai stuck /
+ * mengulang / menggagalkan, tetapi TIDAK mendispatch — run tetap `antre` dan
+ * tidak membakar percobaan.
+ */
+export async function sweep(sql: Sql, cfg: GrokConfig, send: WebhookSender | null, now = new Date()): Promise<SweepResult> {
   if (!core.inSweepWindow(now, cfg)) {
     return { idle: true, alasan: 'di_luar_jendela', stuck: 0, diulang: 0, gagal: 0, dispatch: null };
   }
@@ -1003,7 +1008,7 @@ export async function sweep(sql: Sql, cfg: GrokConfig, send: WebhookSender, now 
     }
   }
 
-  out.dispatch = await claimAndDispatch(sql, cfg, send, now);
+  out.dispatch = send ? await claimAndDispatch(sql, cfg, send, now) : null;
   await withTransaction(sql, async (tx) => {
     await executors(tx).audit.insertAudit({
       entityType: 'grok_sweeper', entityId: 'tick', actorEmployeeId: SISTEM, action: 'grok_sweep',
