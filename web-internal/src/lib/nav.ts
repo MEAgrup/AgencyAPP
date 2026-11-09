@@ -24,6 +24,7 @@
  */
 import { canUseSkuScreener } from './skuscreener';
 import { canUseAdsScanner } from './adsscanner';
+import { canUseGrokBot } from './grokbot';
 import type { Role } from './types';
 
 export interface NavItem {
@@ -363,6 +364,10 @@ const MEA_AI_TOOLS: NavNode[] = [
   // export yang berbeda, dan menyimpan ke tabel yang berbeda.
   { href: '/ads/screening', label: 'Shopee Screening SKU', access: canUseSkuScreener },
   { href: '/ads/scanner', label: 'TikTok Ads Scanner', access: canUseAdsScanner },
+  // M21 Tugas Grok Bot (docs/decisions/2026-11-09-tugas-grok-bot.md). Bergerbang
+  // `canUseGrokBot` — mati selama NEXT_PUBLIC_GROKBOT_ENABLED != '1', jadi judul
+  // grup tidak bocor sebelum pemilik menyalakan modulnya.
+  { href: '/grok-bot', label: 'Tugas Grok Bot', access: canUseGrokBot },
   // ANCHOR-NAV-DELIVERY (F-1/F-7) — titik sisip entri nav Jalur B (Delivery:
   // Creative/Ads/KOL/tasks). Tambahkan DI SINI; anchor Jalur A ada di ujung
   // `KEUANGAN` di bawah, hunk terpisah, supaya dua jalur paralel tidak pernah

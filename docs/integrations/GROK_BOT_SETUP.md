@@ -31,6 +31,7 @@ Grok Bot ──MCP Streamable HTTP (Bearer CDPS_MCP_TOKEN)──▶ POST https:/
 | Env | Isi | Catatan |
 |---|---|---|
 | `GROKBOT_ENABLED` | `1` | Staging dulu. Kosong/lainnya = semua route modul 404. |
+| `NEXT_PUBLIC_GROKBOT_ENABLED` (**project Vercel `web-internal`**, bukan `apps/api`) | `1` | Menampilkan menu "Tugas Grok Bot" di grup MEA AI Tools. Kosong ⇒ menu tersembunyi untuk semua. Nyalakan **bersamaan** dengan `GROKBOT_ENABLED`; butuh redeploy karena dibaca saat build. |
 | `GROKBOT_WEBHOOK_URL` | "POST to" dari routine "CDPS Task" | |
 | `GROKBOT_WEBHOOK_KEY` | "key" dari routine | Dikirim sebagai `Authorization: Bearer <key>` |
 | `GROKBOT_MCP_SECRET` | secret acak ≥32 byte buatan pemilik | Nilai SAMA dipasang sebagai `CDPS_MCP_TOKEN` di sisi Grok Bot |

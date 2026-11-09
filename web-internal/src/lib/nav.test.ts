@@ -18,6 +18,7 @@ import {
 // supaya pencocokannya BY REFERENCE, bukan salinan (lihat blok grup di bawah).
 import { canUseSkuScreener } from './skuscreener';
 import { canUseAdsScanner } from './adsscanner';
+import { canUseGrokBot } from './grokbot';
 
 function role(division: string, level: string, extra: Partial<Role> = {}): Role {
   return { division, level, od: false, director: false, ...extra };
@@ -55,6 +56,21 @@ const UNIVERSAL = [
   '/performance',
   '/portal',
 ];
+
+
+// M21: baris "Tugas Grok Bot" bergerbang flag FE NEXT_PUBLIC_GROKBOT_ENABLED
+// (default mati). Tes yang mengklaim "Director melihat SEMUA href" menyalakannya
+// sementara; tes lain berjalan dengan flag mati = keadaan produksi hari ini.
+function withGrokFlag<T>(fn: () => T): T {
+  const prev = process.env.NEXT_PUBLIC_GROKBOT_ENABLED;
+  process.env.NEXT_PUBLIC_GROKBOT_ENABLED = '1';
+  try {
+    return fn();
+  } finally {
+    if (prev === undefined) delete process.env.NEXT_PUBLIC_GROKBOT_ENABLED;
+    else process.env.NEXT_PUBLIC_GROKBOT_ENABLED = prev;
+  }
+}
 
 describe('visibleNav — universal items', () => {
   it('shows the ungated items to every division at staff level', () => {
@@ -334,6 +350,8 @@ describe('visibleNav — grup "MEA AI Tools" (daftar alat bantu HTML)', () => {
   const ADS_PAGES_IN_GROUP: Record<string, (r: Role) => boolean> = {
     '/ads/screening': canUseSkuScreener,
     '/ads/scanner': canUseAdsScanner,
+    // M21 (2026-11-09): satu-satunya baris non-Ads; predikatnya juga by-reference.
+    '/grok-bot': canUseGrokBot,
   };
 
   it('isinya HANYA halaman Ads terdaftar — predikat by-reference', () => {
@@ -364,12 +382,13 @@ describe('visibleNav — grup "MEA AI Tools" (daftar alat bantu HTML)', () => {
     expect(semuaHref.filter((h) => h.startsWith('/tools/'))).toEqual([]);
   });
 
-  it('dua baris hadir: dua halaman Ads (pindah, bukan disalin)', () => {
+  it('tiga baris hadir: dua halaman Ads (pindah, bukan disalin) + Tugas Grok Bot (M21)', () => {
     const section = NAV_SECTIONS.find((s) => s.title === TITLE)!;
     const inGroup = (section.items as NavItem[]).map((i) => i.href);
     expect(inGroup).toEqual([
       '/ads/screening',
       '/ads/scanner',
+      '/grok-bot',
     ]);
     // "Pindah, bukan disalin": grup Delivery tidak boleh lagi memuat keduanya.
     // `:574` (tanpa href ganda) menegakkan ini secara global; ini menyebutnya
@@ -382,6 +401,18 @@ describe('visibleNav — grup "MEA AI Tools" (daftar alat bantu HTML)', () => {
       : [];
     expect(deliveryHrefs).not.toContain('/ads/screening');
     expect(deliveryHrefs).not.toContain('/ads/scanner');
+  });
+
+  it('Tugas Grok Bot: flag FE mati ⇒ tersembunyi; nyala ⇒ terlihat juga oleh divisi non-Ads', () => {
+    const grok = (r: Role) =>
+      ((toolsSection(r)?.items ?? []) as NavItem[]).map((i) => i.href).includes('/grok-bot');
+    expect(grok(role('Creative', 'staff'))).toBe(false);
+    expect(toolsSection(role('Creative', 'staff'))).toBeUndefined();
+    withGrokFlag(() => {
+      expect(grok(role('Creative', 'staff'))).toBe(true);
+      expect(grok(role('Sales', 'staff', { od: true }))).toBe(true);
+      expect(grok(role('Ads', 'lead'))).toBe(true);
+    });
   });
 
   it('setiap baris di grup ini bergerbang — tak satu pun boleh universal', () => {
@@ -591,7 +622,7 @@ describe('visibleNav — Marketing & Finance', () => {
 
 describe('visibleNav — layered OD / Director', () => {
   it('Director sees every item', () => {
-    const seen = hrefs(role('Sales', 'staff', { director: true }));
+    const seen = withGrokFlag(() => hrefs(role('Sales', 'staff', { director: true })));
     // Director is full-access (Role Matrix §4): every page of every division,
     // the embedded tool included (owner decision 2026-08-21).
     expect(seen.sort()).toEqual([...ALL_HREFS].sort());
@@ -737,7 +768,7 @@ describe('Sidebar IA v3 — struktur 9 grup', () => {
       '/clients', '/portal/management', '/health', '/account/pdt/laporan', '/account/pdt/upload', '/showcase',
       '/tasks', '/account/rekap', '/account', '/ads', '/creative', '/kol', '/livestream',
       '/tasks?division=AI+Optimizer', '/store-ops',
-      '/ads/screening', '/ads/scanner',
+      '/ads/screening', '/ads/scanner', '/grok-bot',
       // '/tools/video-factory' + '/tools/am-copilot' SENGAJA tidak di sini:
       // keduanya pensiun 2026-09-21 ("PENSIUN-AMTOOLS") berikut rutenya, jadi
       // "masih terjangkau" tidak lagi berlaku untuk mereka.
@@ -999,7 +1030,7 @@ describe('navFeatureOf / navTotalFor — penyedia angka cakupan fitur', () => {
   });
 
   it('penyebutnya = jumlah tautan yang terlihat, dan berbeda per peran', () => {
-    const dir = navTotalFor(role('Sales', 'staff', { director: true }));
+    const dir = withGrokFlag(() => navTotalFor(role('Sales', 'staff', { director: true })));
     const staf = navTotalFor(role('Creative', 'staff'));
     expect(dir).toBe(ALL_HREFS.length);
     expect(staf).toBeGreaterThan(0);

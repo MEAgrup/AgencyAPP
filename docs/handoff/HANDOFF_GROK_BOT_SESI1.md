@@ -16,14 +16,14 @@ Prompt sesi: `docs/plan/PROMPT_EKSEKUSI_TUGAS_GROK_BOT.md` §A. Branch kerja har
 |---|---|---|
 | [#569](https://github.com/MEAgrup/AgencyAPP/pull/569) | PR-1 dokumen (PRD M21, decision, 4 open, setup guide, `.env.example`) | `c047a65` |
 | [#570](https://github.com/MEAgrup/AgencyAPP/pull/570) | PR-2 migrasi `20261224010000`, core `grokbot-tools`, domain `grokbot` + 21 tes, rls §50, gate | `30cb5d0` |
+| [#571](https://github.com/MEAgrup/AgencyAPP/pull/571) | PR-3 route `grok-tasks/**`, `grok-mcp`, `internal/grok-bot/{tick,status}`, lib flag/auth/webhook/dispatch, wire, cron, data layer FE | `3d94b29` |
 
-## PR-3 (sedang berjalan saat handoff ini ditulis)
+## PR-4 (sedang berjalan saat handoff ini ditulis)
 
-Route `grok-tasks/**`, `grok-mcp`, `internal/grok-bot/{tick,status}`, lib flag/auth/
-webhook/dispatch, wire, cron `0 1-11 * * 1-5`. **Deviasi kecil:** data layer FE
-`web-internal/src/lib/grokbot.ts` (tipe + pemanggil) ikut PR-3 karena gerbang
-`shape-parity.test.ts` menuntut setiap `*Wire` punya tipe FE; PR-4 tinggal halaman,
-nav, status map.
+Halaman `web-internal/src/app/(shell)/grok-bot/{page,[id]/page}.tsx`, baris nav
+`/grok-bot` di grup MEA AI Tools (gerbang `canUseGrokBot` = flag FE
+`NEXT_PUBLIC_GROKBOT_ENABLED` + ber-divisi/OD/Director), status map 6 label, tes
+`grokbot.test.ts`/`nav.test.ts`/`status.test.ts`. Asumsi: `docs/decisions/open/grokbot-flag-fe.md`.
 
 ## Angka gate (main setelah PR-2)
 
@@ -47,7 +47,7 @@ nav, status map.
 
 ## Belum
 
-PR-4 (FE halaman + nav + status map), PR-5 (e2e, docs final), §E migrasi live,
+PR-5 (e2e, docs final), §E migrasi live,
 §G pertanyaan, §H laporan.
 
 ## Lingkungan lokal (catatan untuk sesi berikut)

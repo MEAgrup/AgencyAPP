@@ -6,6 +6,7 @@
 // server dan dirender apa adanya; FE tidak menghitung ulang gerbang.
 
 import { api } from '@/lib/api';
+import type { Role } from './types';
 
 /** Status mesin `grok_task` (#37), urut siklus hidup. */
 export const GROK_STATUSES = [
@@ -200,4 +201,78 @@ export function setGrokMembers(id: string, employeeIds: string[]): Promise<{ dat
 
 export function isGrokTerminal(status: string): boolean {
   return status === '[Selesai]' || status === '[Dibatalkan]';
+}
+
+// ---------------------------------------------------------------------------
+// Logika tampilan murni (diuji di grokbot.test.ts).
+// ---------------------------------------------------------------------------
+
+/** Flag modul di sisi FE (non-rahasia). Kosong/lainnya ⇒ menu disembunyikan. */
+export function grokBotFlagOn(): boolean {
+  return process.env.NEXT_PUBLIC_GROKBOT_ENABLED === '1';
+}
+
+/**
+ * canUseGrokBot — gerbang menu "Tugas Grok Bot" (grup MEA AI Tools). Setiap
+ * karyawan ber-divisi boleh membuat tugas; OD/Director membaca semua. Flag mati
+ * ⇒ false untuk semua, jadi judul grup tidak bocor. Server tetap memegang
+ * gerbang sebenarnya (RLS 4-arm + domain).
+ */
+export function canUseGrokBot(role: Role | null): boolean {
+  if (!role || !grokBotFlagOn()) return false;
+  return Boolean(role.director || role.od || role.division);
+}
+
+/** Keterangan saat tombol "Kirim feedback" nonaktif (PRD Rule 3), atau null bila aktif. */
+export function feedbackDisabledReason(status: string, draftCount: number): string | null {
+  if (isGrokTerminal(status)) return 'Tugas sudah selesai atau dibatalkan.';
+  if (!(GROK_FEEDBACK_STATUSES as readonly string[]).includes(status)) {
+    return 'Bot sedang bekerja; catatan tersimpan sebagai draft.';
+  }
+  if (draftCount === 0 && status !== '[Gagal]') return 'Tulis minimal satu catatan untuk dikirim.';
+  return null;
+}
+
+/** Status non-terminal yang perlu dipantau (polling 5 s saat tab aktif). */
+export function shouldPoll(status: string): boolean {
+  return !isGrokTerminal(status);
+}
+
+/** Satu baris per link: "URL" atau "URL label". Baris kosong diabaikan. */
+export function parseLinkLines(text: string): { url: string; label: string }[] {
+  return text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l !== '')
+    .map((l) => {
+      const [url, ...rest] = l.split(/\s+/);
+      return { url, label: rest.join(' ') };
+    });
+}
+
+/** Peringatan ringan (bukan penolakan) untuk link non-Google. */
+export function isNonGoogleLink(url: string): boolean {
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    return !(h === 'google.com' || h.endsWith('.google.com'));
+  } catch {
+    return false;
+  }
+}
+
+/** Hanya http(s) yang boleh dibuka; selebihnya ditampilkan sebagai teks saja. */
+export function isOpenableUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/** Label peran pesan di chat. */
+export function peranLabel(peran: string): string {
+  if (peran === 'bot') return 'Grok Bot';
+  if (peran === 'sistem') return 'Sistem';
+  return 'Pengguna';
 }
