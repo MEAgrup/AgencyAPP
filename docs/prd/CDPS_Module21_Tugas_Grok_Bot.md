@@ -88,9 +88,10 @@ API chat/run (F5). Konteks task hidup di CDPS; Bot memuat ulang lewat
     melarang tindakan eksternal yang tidak diminta eksplisit di brief.
 16. **`link_artefak` (K-13)** hanya bila user memintanya di brief; CDPS menyimpan
     link saja, nol berkas biner.
-17. **Fail-closed.** `GROKBOT_ENABLED !== '1'` ⇒ semua route modul 404
-    `[integrasi Grok Bot belum dikonfigurasi]`; env secret kosong ⇒ webhook tidak
-    dikirim / MCP 401.
+17. **Fail-closed.** `GROKBOT_ENABLED !== '1'` ⇒ route user (`/grok-tasks/**`)
+    503 `[Fitur Grok Bot belum aktif]` (menu FE bisa menyala lebih dulu — keputusan
+    2026-11-09 no. 2), route mesin (MCP) 404 `[integrasi Grok Bot belum
+    dikonfigurasi]`; env secret kosong ⇒ webhook tidak dikirim / MCP 401.
 
 ---
 
@@ -170,7 +171,8 @@ otomatis, status user-facing tetap `[Diproses]`); `[Hasil Siap]`→`[Menunggu Us
 | ke Bot | `[run tidak aktif — hentikan pekerjaan]` |
 | percobaan habis | `[Grok Bot tidak merespons setelah N percobaan]` |
 | webhook ditolak | `[webhook Grok Bot ditolak HTTP <kode>]` |
-| flag/env | `[integrasi Grok Bot belum dikonfigurasi]` |
+| flag server mati (route user, 503) | `[Fitur Grok Bot belum aktif]` |
+| flag/env (route mesin) | `[integrasi Grok Bot belum dikonfigurasi]` |
 
 ---
 
@@ -222,8 +224,9 @@ Gate domain (cermin 1:1):
 - Sweeper: (i) tandai `stuck` + run ulang/`[Gagal]`; (ii) dispatch run
   `antre`/`gagal_kirim` yang tertinggal; (iii) retensi bila
   `GROKBOT_RETENTION_DAYS` diisi — **belum dikodekan**: purge bertabrakan dengan
-  trigger `forbid_mutation` (konvensi #3), menunggu keputusan pemilik
-  (`docs/decisions/open/grokbot-retensi.md`, K-4b/K-4c). Mengisi env ini saat ini
+  trigger `forbid_mutation` (konvensi #3). Keputusan pemilik 2026-11-09: tidak ada
+  penghapusan otomatis; jalur admin `grok_kosongkan_isi` disiapkan MATI (migrasi
+  `20261225010000`, tanpa cron/endpoint, tercatat di audit_log). Mengisi env ini
   tidak berpengaruh.
 
 ---

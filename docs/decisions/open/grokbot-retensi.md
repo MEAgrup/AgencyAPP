@@ -1,5 +1,7 @@
 <!-- Open — M21 Tugas Grok Bot: durasi DAN mekanisme retensi isi chat/hasil (K-4b) -->
 
+> ✅ **RESOLVED 2026-11-09** — tidak ada penghapusan otomatis; jalur `grok_kosongkan_isi` disiapkan MATI (migrasi `20261225010000`). Jumlah hari tetap menunggu pemilik. Lihat `docs/decisions/2026-11-09-grokbot-jawaban-pemilik.md` no. 5.
+
 | # | Item | Needed from | Blocking? |
 |---|---|---|---|
 | K-4b | Durasi retensi isi `grok_messages.isi` / `grok_results.markdown` untuk tugas terminal | Yohan (Director) | Tidak |

@@ -482,3 +482,79 @@ describeDb('grokbot — collaborators', () => {
     expect(ConflictError).toBeTruthy();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Retensi — jalur pengosongan isi MATI BAWAAN (migrasi 20261225010000,
+// keputusan pemilik 2026-11-09 §G no. 5). Tidak ada pemanggil di kode aplikasi;
+// tes ini memanggil fungsinya langsung sebagai admin DB.
+// ---------------------------------------------------------------------------
+describeDb('grokbot — retensi: grok_kosongkan_isi (mati bawaan, admin-only, ter-audit)', () => {
+  const KONF = 'KOSONGKAN ISI GROK';
+  const KOSONG = '[dihapus — retensi]';
+
+  it('menolak tanpa GUC / frasa salah; mengosongkan hanya tugas terminal; audit; trigger kembali menyala', async () => {
+    const a = await newDispatched();
+    await toolGet(sql, CFG, { runId: a.runId, sinceSeq: 0 }, later(1));
+    await toolPostMessage(sql, CFG, { runId: a.runId, jenis: 'progres', isi: 'rahasia A', clientMessageId: nextCmid() }, later(2));
+    await batalkan(sql, cre(), a.task.id, 'uji retensi', later(3));
+
+    const b = await newDispatched();
+    await toolGet(sql, CFG, { runId: b.runId, sinceSeq: 0 }, later(4));
+    await toolPostMessage(sql, CFG, { runId: b.runId, jenis: 'progres', isi: 'rahasia B', clientMessageId: nextCmid() }, later(5));
+
+    // Kunci 1: tanpa GUC sesi ⇒ MATI.
+    await expect(sql`select grok_kosongkan_isi(now(), ${DIR}, ${KONF}, ${a.task.id})`).rejects.toThrow(/MATI/);
+    // Kunci 2: frasa konfirmasi salah.
+    await expect(sql.begin(async (tx) => {
+      await tx`select set_config('cdps.grok_retensi_aktif', 'on', true)`;
+      await tx`select grok_kosongkan_isi(now(), ${DIR}, 'ya', ${a.task.id})`;
+    })).rejects.toThrow(/konfirmasi/);
+
+    // Tugas non-terminal tidak pernah tersentuh.
+    const nB = await sql.begin(async (tx) => {
+      await tx`select set_config('cdps.grok_retensi_aktif', 'on', true)`;
+      return (await tx<{ n: number }[]>`select grok_kosongkan_isi(now(), ${DIR}, ${KONF}, ${b.task.id}) as n`)[0].n;
+    });
+    expect(nB).toBe(0);
+
+    const nA = await sql.begin(async (tx) => {
+      await tx`select set_config('cdps.grok_retensi_aktif', 'on', true)`;
+      return (await tx<{ n: number }[]>`select grok_kosongkan_isi(now(), ${DIR}, ${KONF}, ${a.task.id}) as n`)[0].n;
+    });
+    expect(nA).toBe(1);
+
+    const isiA = await sql<{ isi: string }[]>`select isi from grok_messages where task_id = ${a.task.id}`;
+    expect(isiA.length).toBeGreaterThan(0);
+    expect(isiA.every((m) => m.isi === KOSONG)).toBe(true);
+    const isiB = await sql<{ isi: string }[]>`select isi from grok_messages where task_id = ${b.task.id} and peran = 'bot'`;
+    expect(isiB.map((m) => m.isi)).toContain('rahasia B');
+
+    const audit = await sql<{ actor_employee_id: string; after_json: { pesan_dikosongkan: number } }[]>`
+      select actor_employee_id, after_json from audit_log
+       where entity_type = 'grok_task' and entity_id = ${a.task.id} and action = 'grok.retensi_kosongkan'`;
+    expect(audit).toHaveLength(1);
+    expect(audit[0].actor_employee_id).toBe(DIR);
+    expect(audit[0].after_json.pesan_dikosongkan).toBe(isiA.length);
+
+    // Trigger immutability kembali menyala: UPDATE langsung tetap ditolak.
+    const trg = await sql<{ tgenabled: string }[]>`
+      select tgenabled from pg_trigger
+       where tgname in ('trg_grok_messages_no_update', 'trg_grok_results_no_update')`;
+    expect(trg.map((t) => t.tgenabled)).toEqual(['O', 'O']);
+    await expect(sql`update grok_messages set isi = 'x' where task_id = ${a.task.id}`).rejects.toThrow(/append-only/);
+
+    // Idempoten: jalan ulang tidak menulis audit baru.
+    const lagi = await sql.begin(async (tx) => {
+      await tx`select set_config('cdps.grok_retensi_aktif', 'on', true)`;
+      return (await tx<{ n: number }[]>`select grok_kosongkan_isi(now(), ${DIR}, ${KONF}, ${a.task.id}) as n`)[0].n;
+    });
+    expect(lagi).toBe(0);
+  });
+
+  it('hanya admin DB: EXECUTE tertutup untuk anon, authenticated, service_role', async () => {
+    const r = await sql<{ r: string; ok: boolean }[]>`
+      select r, has_function_privilege(r, 'grok_kosongkan_isi(timestamptz,varchar,text,varchar)', 'EXECUTE') as ok
+        from unnest(array['anon','authenticated','service_role']) as r`;
+    expect(r.every((x) => x.ok === false)).toBe(true);
+  });
+});

@@ -6,7 +6,7 @@
  * POST: brief baru ⇒ `[Antre]` + run `brief` ⇒ dispatch SETELAH commit (pemicu a).
  *       Body: { judul, instruksi, links?: [{url, label?}], kolaborator?: [employee_id] }.
  *
- * Flag `GROKBOT_ENABLED` mati ⇒ 404 `[integrasi Grok Bot belum dikonfigurasi]`.
+ * Flag `GROKBOT_ENABLED` mati ⇒ 503 `[Fitur Grok Bot belum aktif]`.
  */
 import { page } from '@cdps/core';
 import { grokbot } from '@cdps/domain';
