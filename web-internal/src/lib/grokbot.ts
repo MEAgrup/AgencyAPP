@@ -1,0 +1,203 @@
+'use client';
+
+// Data layer M21 Tugas Grok Bot (docs/prd/CDPS_Module21_Tugas_Grok_Bot.md).
+// Setiap interface mencerminkan `Grok*Wire` di apps/api/src/lib/wire.ts —
+// shape-parity.test.ts memeriksanya. Status, izin, dan hitungan datang dari
+// server dan dirender apa adanya; FE tidak menghitung ulang gerbang.
+
+import { api } from '@/lib/api';
+
+/** Status mesin `grok_task` (#37), urut siklus hidup. */
+export const GROK_STATUSES = [
+  '[Antre]',
+  '[Diproses]',
+  '[Menunggu User]',
+  '[Hasil Siap]',
+  '[Revisi]',
+  '[Gagal]',
+  '[Selesai]',
+  '[Dibatalkan]',
+] as const;
+
+/** Status tempat "Kirim feedback" aktif (PRD Rule 3). */
+export const GROK_FEEDBACK_STATUSES = ['[Menunggu User]', '[Hasil Siap]', '[Gagal]'] as const;
+
+/** Satu tugas GBT-. Mirrors `GrokTaskWire`. */
+export interface GrokTask {
+  id: string;
+  judul: string;
+  instruksi: string;
+  status: string;
+  created_by: string;
+  pembuat_nama: string | null;
+  division: string;
+  run_seq: number;
+  pesan_seq: number;
+  batch_seq: number;
+  revisi_ke: number;
+  hasil_versi: number;
+  hasil_diterima_versi: number | null;
+  dimulai_pada: string | null;
+  hasil_siap_pada: string | null;
+  selesai_pada: string | null;
+  dibatalkan_pada: string | null;
+  gagal_pada: string | null;
+  alasan_pembatalan: string;
+  alasan_gagal: string;
+  jumlah_draft: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Mirrors `GrokMessageWire`. */
+export interface GrokMessage {
+  seq: number;
+  run_id: string | null;
+  batch_no: number | null;
+  peran: string;
+  jenis: string;
+  isi: string;
+  created_by: string;
+  created_at: string;
+}
+
+/** Mirrors `GrokResultWire`. */
+export interface GrokResult {
+  versi: number;
+  run_id: string;
+  ringkasan: string;
+  markdown: string;
+  link_artefak: string | null;
+  created_at: string;
+}
+
+/** Mirrors `GrokRunWire`. */
+export interface GrokRun {
+  id: string;
+  run_no: number;
+  event: string;
+  batch_no: number | null;
+  attempt: number;
+  status: string;
+  lease_until: string | null;
+  dispatched_at: string | null;
+  dispatch_http_status: number | null;
+  dispatch_error: string | null;
+  started_at: string | null;
+  last_heartbeat_at: string | null;
+  tool_calls: number;
+  finished_at: string | null;
+  finish_reason: string | null;
+  created_at: string;
+}
+
+/** Mirrors `GrokDraftWire`. */
+export interface GrokDraft {
+  id: number;
+  isi: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Mirrors `GrokMemberWire`. */
+export interface GrokMember {
+  employee_id: string;
+  nama: string | null;
+  added_by: string;
+  created_at: string;
+}
+
+/** Mirrors `GrokTaskDetailWire`. */
+export interface GrokTaskDetail {
+  task: GrokTask;
+  links: { urutan: number; url: string; label: string }[];
+  members: GrokMember[];
+  results: GrokResult[];
+  runs: GrokRun[];
+  izin: { tulis_catatan: boolean; kirim_feedback: boolean; terima: boolean; batal: boolean; kelola_kolaborator: boolean };
+}
+
+/** Mirrors `GrokQueueStatusWire` (GET /internal/grok-bot/status, Director/Admin). */
+export interface GrokQueueStatus {
+  aktif: boolean;
+  webhook_dikonfigurasi: boolean;
+  mcp_dikonfigurasi: boolean;
+  antre: number;
+  inflight: number;
+  gagal_kirim: number;
+  stuck_24j: number;
+  gagal_24j: number;
+  usia_run_tertua_detik: number | null;
+  tick_terakhir: string | null;
+}
+
+export interface GrokListFilter {
+  status?: string;
+  mine?: boolean;
+  cursor?: string;
+}
+
+export function listGrokTasks(f: GrokListFilter = {}): Promise<{ data: GrokTask[]; next_cursor: string | null }> {
+  const p = new URLSearchParams();
+  if (f.status) p.set('status', f.status);
+  if (f.mine) p.set('mine', '1');
+  if (f.cursor) p.set('cursor', f.cursor);
+  const s = p.toString();
+  return api.get(`/grok-tasks${s === '' ? '' : `?${s}`}`);
+}
+
+export interface GrokTaskInput {
+  judul: string;
+  instruksi: string;
+  links: { url: string; label?: string }[];
+  kolaborator: string[];
+}
+
+export function createGrokTask(input: GrokTaskInput): Promise<GrokTask> {
+  return api.post<GrokTask>('/grok-tasks', input);
+}
+
+export function getGrokTask(id: string): Promise<GrokTaskDetail> {
+  return api.get<GrokTaskDetail>(`/grok-tasks/${id}`);
+}
+
+export function listGrokMessages(id: string, afterSeq = 0): Promise<{ data: GrokMessage[] }> {
+  return api.get(`/grok-tasks/${id}/messages?after_seq=${afterSeq}`);
+}
+
+export function listGrokDrafts(id: string): Promise<{ data: GrokDraft[] }> {
+  return api.get(`/grok-tasks/${id}/drafts`);
+}
+
+export function addGrokDraft(id: string, isi: string): Promise<GrokDraft> {
+  return api.post<GrokDraft>(`/grok-tasks/${id}/drafts`, { isi });
+}
+
+export function updateGrokDraft(id: string, draftId: number, isi: string): Promise<GrokDraft> {
+  return api.put<GrokDraft>(`/grok-tasks/${id}/drafts/${draftId}`, { isi });
+}
+
+export function deleteGrokDraft(id: string, draftId: number): Promise<{ ok: boolean }> {
+  return api.delete<{ ok: boolean }>(`/grok-tasks/${id}/drafts/${draftId}`);
+}
+
+export function kirimGrokFeedback(id: string): Promise<{ task: GrokTask; batch_no: number; run_id: string; jumlah_catatan: number }> {
+  return api.post(`/grok-tasks/${id}/kirim-feedback`);
+}
+
+export function terimaGrokHasil(id: string): Promise<GrokTask> {
+  return api.post<GrokTask>(`/grok-tasks/${id}/terima`);
+}
+
+export function batalGrokTask(id: string, alasan: string): Promise<GrokTask> {
+  return api.post<GrokTask>(`/grok-tasks/${id}/batal`, { alasan });
+}
+
+export function setGrokMembers(id: string, employeeIds: string[]): Promise<{ data: GrokMember[] }> {
+  return api.put(`/grok-tasks/${id}/members`, { employee_ids: employeeIds });
+}
+
+export function isGrokTerminal(status: string): boolean {
+  return status === '[Selesai]' || status === '[Dibatalkan]';
+}

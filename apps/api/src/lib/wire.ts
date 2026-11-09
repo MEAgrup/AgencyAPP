@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, dailyactivity, dailyops, demo, directory, finance, health, internaltask, interview, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -10298,5 +10298,205 @@ export function katalogPilarAksiToWire(a: strategi.KatalogPilarAksi): KatalogPil
     quick_win: a.quickWin,
     platform: [...a.platform],
     relevan_saat: [...a.relevanSaat],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// M21 Tugas Grok Bot (docs/prd/CDPS_Module21_Tugas_Grok_Bot.md §6, §8.2).
+// snake_case, `null` eksplisit — kunci yang hilang lebih berbahaya daripada null.
+// ---------------------------------------------------------------------------
+const isoOrNull = (d: Date | null): string | null => (d ? d.toISOString() : null);
+
+export interface GrokTaskWire {
+  id: string;
+  judul: string;
+  instruksi: string;
+  status: string;
+  created_by: string;
+  pembuat_nama: string | null;
+  division: string;
+  run_seq: number;
+  pesan_seq: number;
+  batch_seq: number;
+  revisi_ke: number;
+  hasil_versi: number;
+  hasil_diterima_versi: number | null;
+  dimulai_pada: string | null;
+  hasil_siap_pada: string | null;
+  selesai_pada: string | null;
+  dibatalkan_pada: string | null;
+  gagal_pada: string | null;
+  alasan_pembatalan: string;
+  alasan_gagal: string;
+  jumlah_draft: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export function grokTaskToWire(t: grokbot.GrokTask): GrokTaskWire {
+  return {
+    id: t.id, judul: t.judul, instruksi: t.instruksi, status: t.status,
+    created_by: t.createdBy, pembuat_nama: t.pembuatNama, division: t.division,
+    run_seq: t.runSeq, pesan_seq: t.pesanSeq, batch_seq: t.batchSeq, revisi_ke: t.revisiKe,
+    hasil_versi: t.hasilVersi, hasil_diterima_versi: t.hasilDiterimaVersi,
+    dimulai_pada: isoOrNull(t.dimulaiPada), hasil_siap_pada: isoOrNull(t.hasilSiapPada),
+    selesai_pada: isoOrNull(t.selesaiPada), dibatalkan_pada: isoOrNull(t.dibatalkanPada),
+    gagal_pada: isoOrNull(t.gagalPada), alasan_pembatalan: t.alasanPembatalan, alasan_gagal: t.alasanGagal,
+    jumlah_draft: t.jumlahDraft, created_at: t.createdAt.toISOString(), updated_at: t.updatedAt.toISOString(),
+  };
+}
+
+export interface GrokMessageWire {
+  seq: number;
+  run_id: string | null;
+  batch_no: number | null;
+  peran: string;
+  jenis: string;
+  isi: string;
+  created_by: string;
+  created_at: string;
+}
+
+export function grokMessageToWire(m: grokbot.GrokMessage): GrokMessageWire {
+  return {
+    seq: m.seq, run_id: m.runId, batch_no: m.batchNo, peran: m.peran, jenis: m.jenis,
+    isi: m.isi, created_by: m.createdBy, created_at: m.createdAt.toISOString(),
+  };
+}
+
+export interface GrokResultWire {
+  versi: number;
+  run_id: string;
+  ringkasan: string;
+  markdown: string;
+  link_artefak: string | null;
+  created_at: string;
+}
+
+export function grokResultToWire(r: grokbot.GrokResult): GrokResultWire {
+  return {
+    versi: r.versi, run_id: r.runId, ringkasan: r.ringkasan, markdown: r.markdown,
+    link_artefak: r.linkArtefak, created_at: r.createdAt.toISOString(),
+  };
+}
+
+export interface GrokRunWire {
+  id: string;
+  run_no: number;
+  event: string;
+  batch_no: number | null;
+  attempt: number;
+  status: string;
+  lease_until: string | null;
+  dispatched_at: string | null;
+  dispatch_http_status: number | null;
+  dispatch_error: string | null;
+  started_at: string | null;
+  last_heartbeat_at: string | null;
+  tool_calls: number;
+  finished_at: string | null;
+  finish_reason: string | null;
+  created_at: string;
+}
+
+export function grokRunToWire(r: grokbot.GrokRun): GrokRunWire {
+  return {
+    id: r.id, run_no: r.runNo, event: r.event, batch_no: r.batchNo, attempt: r.attempt, status: r.status,
+    lease_until: isoOrNull(r.leaseUntil), dispatched_at: isoOrNull(r.dispatchedAt),
+    dispatch_http_status: r.dispatchHttpStatus, dispatch_error: r.dispatchError,
+    started_at: isoOrNull(r.startedAt), last_heartbeat_at: isoOrNull(r.lastHeartbeatAt),
+    tool_calls: r.toolCalls, finished_at: isoOrNull(r.finishedAt), finish_reason: r.finishReason,
+    created_at: r.createdAt.toISOString(),
+  };
+}
+
+export interface GrokDraftWire {
+  id: number;
+  isi: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function grokDraftToWire(d: grokbot.GrokDraft): GrokDraftWire {
+  return { id: d.id, isi: d.isi, created_by: d.createdBy, created_at: d.createdAt.toISOString(), updated_at: d.updatedAt.toISOString() };
+}
+
+export interface GrokMemberWire {
+  employee_id: string;
+  nama: string | null;
+  added_by: string;
+  created_at: string;
+}
+
+export function grokMemberToWire(m: grokbot.GrokMember): GrokMemberWire {
+  return { employee_id: m.employeeId, nama: m.nama, added_by: m.addedBy, created_at: m.createdAt.toISOString() };
+}
+
+export interface GrokTaskDetailWire {
+  task: GrokTaskWire;
+  links: { urutan: number; url: string; label: string }[];
+  members: GrokMemberWire[];
+  results: GrokResultWire[];
+  runs: GrokRunWire[];
+  izin: { tulis_catatan: boolean; kirim_feedback: boolean; terima: boolean; batal: boolean; kelola_kolaborator: boolean };
+}
+
+export function grokTaskDetailToWire(d: grokbot.GrokTaskDetail): GrokTaskDetailWire {
+  return {
+    task: grokTaskToWire(d.task),
+    links: d.links.map((l) => ({ urutan: l.urutan, url: l.url, label: l.label })),
+    members: d.members.map(grokMemberToWire),
+    results: d.results.map(grokResultToWire),
+    runs: d.runs.map(grokRunToWire),
+    izin: {
+      tulis_catatan: d.izin.tulisCatatan, kirim_feedback: d.izin.kirimFeedback, terima: d.izin.terima,
+      batal: d.izin.batal, kelola_kolaborator: d.izin.kelolaKolaborator,
+    },
+  };
+}
+
+/** Hasil tool `grok_task_get` (plan §10b) — bentuk wire untuk Bot. */
+export function grokToolGetToWire(g: grokbot.ToolGetResult): Record<string, unknown> {
+  return {
+    task_id: g.taskId, status: g.status, judul: g.judul, instruksi: g.instruksi, revisi_ke: g.revisiKe,
+    batch_terakhir: g.batchTerakhir,
+    link_referensi: g.linkReferensi.map((l) => ({ urutan: l.urutan, url: l.url, label: l.label })),
+    pesan: g.pesan.map((m) => ({
+      seq: m.seq, peran: m.peran, jenis: m.jenis, batch_no: m.batchNo, isi: m.isi, dibuat_pada: m.createdAt.toISOString(),
+    })),
+    hasil_terakhir: g.hasilTerakhir ? grokResultToWire(g.hasilTerakhir) : null,
+    pesan_seq_terakhir: g.pesanSeqTerakhir,
+  };
+}
+
+export function grokToolPostToWire(r: grokbot.ToolPostResult): Record<string, unknown> {
+  return { seq: r.seq, duplikat: r.duplikat, status_tugas: r.statusTugas, run_selesai: r.runSelesai };
+}
+
+export function grokToolSubmitToWire(r: grokbot.ToolSubmitResult): Record<string, unknown> {
+  return { versi: r.versi, duplikat: r.duplikat, status_tugas: r.statusTugas, run_selesai: r.runSelesai };
+}
+
+export interface GrokQueueStatusWire {
+  aktif: boolean;
+  webhook_dikonfigurasi: boolean;
+  mcp_dikonfigurasi: boolean;
+  antre: number;
+  inflight: number;
+  gagal_kirim: number;
+  stuck_24j: number;
+  gagal_24j: number;
+  usia_run_tertua_detik: number | null;
+  tick_terakhir: string | null;
+}
+
+export function grokQueueStatusToWire(
+  s: grokbot.QueueStatus, flags: { aktif: boolean; webhook: boolean; mcp: boolean },
+): GrokQueueStatusWire {
+  return {
+    aktif: flags.aktif, webhook_dikonfigurasi: flags.webhook, mcp_dikonfigurasi: flags.mcp,
+    antre: s.antre, inflight: s.inflight, gagal_kirim: s.gagalKirim, stuck_24j: s.stuck24j, gagal_24j: s.gagal24j,
+    usia_run_tertua_detik: s.usiaRunTertuaDetik, tick_terakhir: isoOrNull(s.tickTerakhir),
   };
 }

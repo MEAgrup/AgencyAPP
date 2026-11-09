@@ -194,7 +194,7 @@ const FE_FILES = [
   // lahir yang kelima.
   'account.ts', 'adopsi.ts', 'ads.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
   'finance.ts', 'health.ts', 'interview.ts', 'kol.ts', 'leads.ts', 'marketing.ts', 'milestone.ts',
-  'livestream.ts', 'penugasan.ts', 'permintaan.ts', 'plan.ts',
+  'livestream.ts', 'penugasan.ts', 'grokbot.ts', 'permintaan.ts', 'plan.ts',
   'pdt.ts', 'performance.ts', 'portal.ts', 'px.ts', 'recap.ts', 'renewal.ts', 'riset-awal.ts', 'sales.ts', 'salesperf.ts', 'showcase.ts', 'skuscreener.ts', 'adsscanner.ts', 'stage.ts', 'storeops.ts', 'strategi.ts', 'tasks.ts', 'tutupbuku.ts', 'types.ts',
   // web-client-portal (M15-C2) — the external realm's own app, see FE_LIB_PORTAL.
   'klien/types.ts',
@@ -357,6 +357,15 @@ function walkPairs(): { pairs: Pair[]; unfollowed: Unfollowed[] } {
  * next endpoint cannot quietly ship an unchecked shape.
  */
 const WIRE_TO_FE: Record<string, string> = {
+  // M21 Tugas Grok Bot — grokbot.ts
+  GrokTaskWire: 'grokbot.ts::GrokTask',
+  GrokMessageWire: 'grokbot.ts::GrokMessage',
+  GrokResultWire: 'grokbot.ts::GrokResult',
+  GrokRunWire: 'grokbot.ts::GrokRun',
+  GrokDraftWire: 'grokbot.ts::GrokDraft',
+  GrokMemberWire: 'grokbot.ts::GrokMember',
+  GrokTaskDetailWire: 'grokbot.ts::GrokTaskDetail',
+  GrokQueueStatusWire: 'grokbot.ts::GrokQueueStatus',
   // D-3 tutup buku (Gelombang D) — tutupbuku.ts
   PeriodeWire: 'tutupbuku.ts::Periode',
   BarisAngkaWire: 'tutupbuku.ts::BarisAngka',
