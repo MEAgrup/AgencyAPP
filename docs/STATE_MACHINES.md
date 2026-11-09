@@ -564,3 +564,23 @@ Jenis: `Top-up Saldo` (Ads → **Finance**, LT-11), `Contract Creator` (KOL → 
 - **D5 (opsi b, amandemen)**: `sales_pic_id`/`commission_payment_pic_id` klien baru = employee layanan tunggal "MEAGO Bridge" (prasyarat non-kode, nol baris `role_mappings`). Identitas BD MEAGO tetap terekam di `payload` (imutabel) + `client_external_billing.diverifikasi_oleh_external`.
 - **D10 (dibaca ulang)**: gerbang tulis = `permission.isLead(actor, 'Account')`, sama persis `sm_edges.require_lead + require_division='Account'` — BUKAN "Head Account saja" (tier itu belum ada di model peran, wave K-1 sengaja ditunda).
 - Prefix `ORD-YYYYMM-NNNN` (registry baru — `entity_prefix` 43→44). **Satu event katalog baru** (v16, `bridge.order.masuk` → lead Account — `notif_events` 73→74): `[Ditolak]` nol audiens CDPS Fase 1 (nol callback), `[Diterima]` adalah aksi actor sendiri, jadi hanya `[Masuk]` yang butuh pemberitahuan.
+
+## 26. Tugas Grok Bot `grok_task` (`GBT-`, M21) — mesin #37 (`sm_machines` 36→37)
+`[Antre]` → `[Diproses]` → `[Menunggu User]` | `[Hasil Siap]` | `[Gagal]`; `[Menunggu User]`→`[Antre]`; `[Hasil Siap]`→`[Selesai]` | `[Revisi]`→`[Diproses]`; `[Gagal]`→`[Antre]`; terminal `[Selesai]`, `[Dibatalkan]`. PRD `docs/prd/CDPS_Module21_Tugas_Grok_Bot.md` §5, plan v4 §8. *(Menunggu migrasi PR-2.)*
+
+| # | From | To | Who | Effect |
+|---|---|---|---|---|
+| 1 | `[Antre]` | `[Diproses]` | SISTEM — tool call pertama yang lolos gerbang run | `dimulai_pada` (sekali); run `dikirim`→`berjalan` |
+| 2 | `[Revisi]` | `[Diproses]` | SISTEM — idem | — |
+| 3 | `[Diproses]` | `[Menunggu User]` | SISTEM — `post_message` `pertanyaan`/`kendala` | run `selesai`, slot dilepas; notif `grok.pertanyaan` |
+| 4 | `[Menunggu User]` | `[Antre]` | pembuat/kolaborator "Kirim feedback" (≥1 catatan) | draft → pesan `jawaban` (1 batch); run baru `feedback` |
+| 5 | `[Diproses]` | `[Hasil Siap]` | SISTEM — `submit_result` | `grok_results` versi baru; run `selesai`; notif `grok.hasil_siap` |
+| 6 | `[Hasil Siap]` | `[Selesai]` | pembuat "Terima hasil" | `selesai_pada`, `hasil_diterima_versi` |
+| 7 | `[Hasil Siap]` | `[Revisi]` | pembuat/kolaborator "Kirim feedback" (≥1 catatan) | `revisi_ke+1`; pesan `revisi` (1 batch); run baru |
+| 8 | `[Antre]`/`[Revisi]`/`[Diproses]` | `[Gagal]` | SISTEM — percobaan habis / webhook 401-403 | `gagal_pada`, `alasan_gagal`; notif `grok.gagal` |
+| 9 | `[Gagal]` | `[Antre]` | pembuat/kolaborator "Kirim feedback" (catatan opsional) | pesan `sistem` "dicoba ulang"; `attempt` reset; run baru |
+| 10 | semua non-terminal | `[Dibatalkan]` | pembuat / Lead divisi / Director | `dibatalkan_pada`, `alasan_pembatalan`; run aktif `dibatalkan` |
+
+- Edge SISTEM (1, 2, 3, 5, 8) digerbang di domain (aktor `SISTEM` via service-role), **bukan** `require_lead`. Edge user (4, 6, 7, 9, 10) digerbang domain per PRD §6.1; nol `require_lead` pada mesin ini karena "pembuat" bukan role.
+- Stuck **bukan** status tugas: run `stuck` dicoba ulang (run baru) sementara tugas tetap `[Diproses]`; riwayat run menampilkannya.
+- Prefix `GBT-YYYYMM-NNNN` (`entity_prefix` 45→46). Notifikasi katalog **v24** (+3, `notif_events` 85→88).

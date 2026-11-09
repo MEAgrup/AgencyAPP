@@ -1,0 +1,27 @@
+<!-- Open — M21 Tugas Grok Bot: autentikasi MCP server CDPS dari Grok Bot (B1, K-12, K-14, B9) -->
+
+| # | Item | Needed from | Blocking? |
+|---|---|---|---|
+| B1/K-12 | Jalur autentikasi Grok Bot → MCP CDPS | Yohan + hasil PoC langkah 2 | **Ya untuk menyalakan flag** |
+| K-14 | Rule Auto Review "Allow automatically" | Yohan | Hanya bila kartu approval muncul (B9) |
+
+## Pertanyaan
+
+1. Apakah Grok Bot mengirim header statis dari Team MCP / plugin variable
+   (`Authorization: Bearer ${CDPS_MCP_TOKEN}`) ke server MCP kustom? Belum ada
+   kalimat vendor yang eksplisit — wajib dibuktikan PoC langkah 2.
+2. Bila jalur 1 (Team MCP/plugin) dan 2 ("Add this MCP server" + secure secret
+   card) gagal: bangun OAuth 2.1 (+3–5 hari) atau berhenti? (K-12)
+3. Bila run routine memunculkan kartu approval untuk tool `grok_task_*` (B9),
+   setujui rule "Allow automatically" **sempit** hanya untuk `grok_task_*`? (K-14)
+
+## Default yang dipakai sementara
+
+- Jalur 1 didokumentasikan lengkap (`plugin.json` + `mcp.json`); jalur 2/3 hanya
+  dokumen. Server: bearer `GROKBOT_MCP_SECRET` constant-time, env kosong ⇒ 401.
+- Tidak ada kode OAuth 2.1.
+- Rule Auto Review: tidak dipasang oleh sesi kode (tindakan pemilik).
+
+## Siapa yang memutuskan
+
+Yohan Agustian.
