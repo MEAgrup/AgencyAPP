@@ -223,6 +223,17 @@ export function canUseGrokBot(role: Role | null): boolean {
   return Boolean(role.director || role.od || role.division);
 }
 
+/**
+ * canCreateGrokTask — kartu "Buat Tugas". Cermin `grokbot.canCreate` di domain
+ * (= `permission.canWrite`): Director selalu boleh, karyawan ber-divisi boleh,
+ * OD murni (tanpa divisi) hanya membaca. Sebelumnya FE hanya mengecek divisi,
+ * sehingga Director tanpa divisi tidak melihat form walau API menerimanya.
+ */
+export function canCreateGrokTask(role: Role | null): boolean {
+  if (!canUseGrokBot(role) || !role) return false;
+  return Boolean(role.director || role.division);
+}
+
 /** Keterangan saat tombol "Kirim feedback" nonaktif (PRD Rule 3), atau null bila aktif. */
 export function feedbackDisabledReason(status: string, draftCount: number): string | null {
   if (isGrokTerminal(status)) return 'Tugas sudah selesai atau dibatalkan.';

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Role } from './types';
 import {
+  canCreateGrokTask,
   canUseGrokBot,
   feedbackDisabledReason,
   isNonGoogleLink,
@@ -30,6 +31,22 @@ describe('Tugas Grok Bot — gerbang menu', () => {
     expect(canUseGrokBot(role('', { od: true }))).toBe(true);
     expect(canUseGrokBot(role(''))).toBe(false);
     expect(canUseGrokBot(null)).toBe(false);
+  });
+});
+
+describe('Tugas Grok Bot — kartu Buat Tugas (cermin domain canCreate)', () => {
+  it('Director tanpa divisi BOLEH membuat; ber-divisi boleh; OD murni hanya baca', () => {
+    process.env.NEXT_PUBLIC_GROKBOT_ENABLED = '1';
+    expect(canCreateGrokTask(role('', { director: true }))).toBe(true);
+    expect(canCreateGrokTask(role('Creative'))).toBe(true);
+    expect(canCreateGrokTask(role('', { od: true }))).toBe(false);
+    expect(canCreateGrokTask(role(''))).toBe(false);
+    expect(canCreateGrokTask(null)).toBe(false);
+  });
+  it('flag FE mati ⇒ tidak ada yang melihat form', () => {
+    delete process.env.NEXT_PUBLIC_GROKBOT_ENABLED;
+    expect(canCreateGrokTask(role('', { director: true }))).toBe(false);
+    expect(canCreateGrokTask(role('Creative'))).toBe(false);
   });
 });
 
