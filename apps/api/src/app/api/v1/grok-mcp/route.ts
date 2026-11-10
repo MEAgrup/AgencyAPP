@@ -4,7 +4,8 @@
  * Streamable HTTP STATELESS, JSON-RPC 2.0, protokol 2025-06-18:
  *   POST  initialize · notifications/* (202) · ping · tools/list · tools/call
  *   GET   405 (tanpa stream SSE) · DELETE 204 (tanpa sesi)
- * Auth: flag `GROKBOT_ENABLED` (mati ⇒ 404) → bearer `GROKBOT_MCP_SECRET`
+ * Auth: flag `GROKBOT_ENABLED` (mati ⇒ 404) → bearer `GROKBOT_MCP_SECRET` ATAU
+ * access token OAuth (`GROKBOT_OAUTH_ENABLED=1`, lihat lib/grok-oauth.ts)
  * constant-time (kosong ⇒ 401 semua) → rate limit per IP → gerbang kedua
  * `run_id` hidup di domain. Tiga tool saja; nol tool baca entitas CDPS lain,
  * nol tool tindakan. Log `grok_tool_calls` tanpa body.
@@ -13,7 +14,7 @@ import { grokbot as core } from '@cdps/core';
 import { grokbot } from '@cdps/domain';
 import { db } from '@/lib/db';
 import { dispatchGrokQueue } from '@/lib/grok-dispatch';
-import { grokMcpAuthOk, grokMcpRateOk } from '@/lib/grok-mcp-auth';
+import { grokMcpAuthOk, grokMcpRateOk, grokMcpUnauthorized } from '@/lib/grok-mcp-auth';
 import { grokConfig, grokEnabled, grokDisabledResponse } from '@/lib/grokbot-flag';
 import { clientIp, json } from '@/lib/http';
 import { grokToolGetToWire, grokToolPostToWire, grokToolSubmitToWire } from '@/lib/wire';
@@ -66,7 +67,7 @@ async function callTool(name: string, args: unknown): Promise<{ out: Record<stri
 
 export async function POST(request: Request): Promise<Response> {
   if (!grokEnabled()) return grokDisabledResponse();
-  if (!grokMcpAuthOk(request)) return json({ error: 'unauthorized' }, 401);
+  if (!grokMcpAuthOk(request)) return grokMcpUnauthorized(request);
   if (!grokMcpRateOk(clientIp(request))) return json({ error: 'rate limit' }, 429);
 
   const raw = await request.text();

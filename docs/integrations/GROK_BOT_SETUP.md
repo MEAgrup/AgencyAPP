@@ -121,10 +121,83 @@ tidak pernah lewat chat. Izinkan server ini di connector policy tim.
 Minta Bot menambah MCP server dengan URL di atas; saat Bot meminta token, isi lewat
 **secure secret card** (field tersamar, nilai tidak tampil di chat).
 
-### Jalur 3 — OAuth 2.1
+### Jalur 2b — konektor kustom dengan header statis diketik saat pemasangan
 
-Hanya bila jalur 1 & 2 gagal dan pemilik menyetujui (K-12, +3–5 hari kerja).
-Belum dibangun.
+Temuan PoC 2026-11-10 (Engineer Bot): konektor yang dipasang **hanya dengan URL**
+tidak mengirim `Authorization`, server menjawab 401, lalu aplikasi Grok Bot
+mengira butuh OAuth ("perlu login"). Secret di komputer bot hanya tersedia
+sebagai env shell dan tidak bisa disisipkan ke header konektor; jembatan stdio
+juga gagal membacanya.
+
+Jalur header statis yang tersisa — **tanpa perubahan kode CDPS**:
+
+1. Hapus konektor `cdps-grok-tasks` yang sekarang (status "perlu login").
+2. Pasang ulang sebagai **konektor kustom**: URL
+   `https://agency-app-api.vercel.app/api/v1/grok-mcp`, header
+   `Authorization` bernilai `Bearer <nilai GROKBOT_MCP_SECRET>` diketik langsung
+   oleh **admin/pemilik** di form pemasangan (jangan lewat chat, jangan screenshot).
+3. Karena env Vercel bertipe *sensitive* tidak bisa dibaca ulang: bila nilainya
+   tidak tersimpan di password manager, buat nilai acak baru (≥32 byte), simpan
+   ke `GROKBOT_MCP_SECRET` di Vercel (Production), redeploy, lalu ketik nilai
+   yang sama di konektor (§6 runbook rotasi).
+4. Uji `tools/list` dari Bot ⇒ 3 tool.
+
+Risiko: secret statis tidak kedaluwarsa dan tersimpan di konfigurasi konektor;
+siapa pun yang bisa melihat konfigurasi konektor bisa memakainya. Mitigasi:
+rotasi berkala (§6) + gerbang kedua `run_id` hidup di domain tetap berlaku.
+
+### Jalur 3 — OAuth 2.1 minimal (MATI bawaan, butuh persetujuan pemilik)
+
+Dibangun di PR `claude/grokbot-oauth` sebagai cadangan bila jalur 2b tidak bisa
+dipakai. Keputusan: `docs/decisions/open/grokbot-oauth-konektor.md`.
+
+**Bentuk:** metadata RFC 9728 + RFC 8414, authorization code + PKCE S256,
+**client pre-registered** (tanpa dynamic client registration), redirect_uri
+allow-list persis, login dengan akun CDPS — **hanya Director** (opsional
+dipersempit allow-list email). Access token 1 jam, refresh 30 hari, keduanya
+HS256 dengan kunci sendiri; tanpa tabel/migrasi. Bearer statis jalur 1/2b tetap
+diterima.
+
+| Endpoint | Fungsi |
+|---|---|
+| `GET /.well-known/oauth-protected-resource` (+ `/api/v1/grok-mcp`) | RFC 9728 |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414 |
+| `GET/POST /api/v1/grok-oauth/authorize` | form login CDPS → `code` |
+| `POST /api/v1/grok-oauth/token` | `authorization_code` / `refresh_token` |
+
+Semua endpoint di atas 404 dan MCP tidak menerima token OAuth selama
+`GROKBOT_OAUTH_ENABLED` ≠ `1` atau konfigurasinya tidak lengkap. Saat menyala,
+401 MCP membawa `WWW-Authenticate: Bearer resource_metadata="…"`.
+
+**Env tambahan (`agency-app-api`, Production) — nama saja:**
+
+| Env | Wajib | Isi |
+|---|---|---|
+| `GROKBOT_OAUTH_ENABLED` | ya | `1` untuk menyalakan |
+| `GROKBOT_OAUTH_CLIENT_ID` | ya | string bebas, mis. `grok-bot-mea` — diketik juga di Grok Bot |
+| `GROKBOT_OAUTH_CLIENT_SECRET` | tidak | acak ≥32 byte; bila diisi, token endpoint mewajibkannya |
+| `GROKBOT_OAUTH_REDIRECT_URIS` | ya | redirect/callback URL yang ditampilkan Grok Bot saat memasang konektor OAuth (pisah koma, persis) |
+| `GROKBOT_OAUTH_SIGNING_KEY` | ya | acak ≥32 byte, **beda** dari secret lain; ganti = cabut semua token |
+| `GROKBOT_OAUTH_ALLOWED_EMAILS` | tidak | email Director yang boleh menyetujui (pisah koma) |
+| `GROKBOT_OAUTH_ISSUER` | tidak | paksa origin, mis. `https://agency-app-api.vercel.app` |
+
+**Langkah pasang di Grok Bot (setelah env di atas + redeploy):**
+
+1. Di Grok Bot pilih tambah konektor kustom → OAuth dengan **client ID
+   pre-registered**. URL: `https://agency-app-api.vercel.app/api/v1/grok-mcp`.
+   CLIENT_ID = nilai `GROKBOT_OAUTH_CLIENT_ID`; CLIENT_SECRET = nilai
+   `GROKBOT_OAUTH_CLIENT_SECRET` (kosongkan bila tidak dipakai); scope `grok.mcp`.
+2. Catat **redirect/callback URL** yang ditampilkan Grok Bot → isi ke
+   `GROKBOT_OAUTH_REDIRECT_URIS` → redeploy. (Bila Grok baru menampilkannya
+   setelah langkah 1, ulangi langkah 3.)
+3. Klik connect → halaman "Sambungkan Grok Bot ke CDPS" → login dengan akun
+   **Director** CDPS → kembali ke Grok Bot dengan status tersambung.
+4. Uji `tools/list` dari Bot ⇒ 3 tool.
+
+**Mematikan / mencabut:** `GROKBOT_OAUTH_ENABLED` dihapus + redeploy (semua
+token OAuth langsung ditolak), atau ganti `GROKBOT_OAUTH_SIGNING_KEY` (semua
+token lama mati, bot harus connect ulang). Director yang dinonaktifkan ⇒ refresh
+ditolak, akses berhenti ≤1 jam.
 
 ### Uji cepat
 
