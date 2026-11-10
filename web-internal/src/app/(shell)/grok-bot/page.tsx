@@ -18,6 +18,7 @@ import StatusBadge from '@/components/StatusBadge';
 import { useAssignableEmployees } from '@/lib/directory';
 import {
   GROK_STATUSES,
+  canCreateGrokTask,
   canUseGrokBot,
   createGrokTask,
   isNonGoogleLink,
@@ -33,7 +34,7 @@ function waktu(iso: string | null): string {
 export default function GrokBotListPage() {
   const { role, employee } = useAuth();
   const allowed = canUseGrokBot(role);
-  const canCreate = allowed && Boolean(role?.division);
+  const canCreate = canCreateGrokTask(role);
 
   // --- Form buat tugas -------------------------------------------------------
   const [judul, setJudul] = useState('');
