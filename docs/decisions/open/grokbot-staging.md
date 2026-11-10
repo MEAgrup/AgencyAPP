@@ -1,5 +1,7 @@
 <!-- Open — M21 Tugas Grok Bot: lingkungan STAGING belum ada -->
 
+> **SUPERSEDED 2026-11-09:** pemilik memilih langsung production — lihat `docs/decisions/2026-11-09-grokbot-langsung-production.md`. Opsi A staging tidak dijalankan.
+
 | # | Item | Needed from | Blocking? |
 |---|---|---|---|
 | GROKBOT-STAGING | Wujud "staging" untuk menyalakan M21 + PoC B1/B5 | Yohan | **Ya** — keputusan 2026-11-09 no. 1 (staging saja) tidak bisa dijalankan tanpanya |
