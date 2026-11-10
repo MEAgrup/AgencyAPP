@@ -262,6 +262,13 @@ const MODUL_TT_ADS_LIVE: ReadonlySet<string> = new Set(['tt_ads_live', 'tt_ads_l
  * berkas yang sama terunggah dua kali (mis. ZIP berisi berkas asli "Product
  * campaign data …" DAN salinan yang sudah diganti nama tim), bukan dua
  * kampanye. Baris kedua dilewati supaya belanja/GMV tidak terhitung ganda.
+ * Dedup ini bekerja ANTAR-BERKAS, bukan antar-baris: berkas ringkasan yang
+ * diunduh dengan rincian "Per Hari" membawa satu baris per kampanye PER
+ * TANGGAL, jadi baris-baris itu lebih dulu DIJUMLAH jadi satu baris per
+ * kampanye per berkas (`pdt.gabungBarisAdsPerKampanye`, lihat
+ * `barisTtAdsUntukDitulis`) sebelum fungsi ini dipanggil. Sebelum
+ * TT-ADS-KAMPANYE-PER-HARI (2026-11-10) dedup dijalankan per baris, sehingga
+ * hanya hari PERTAMA tiap kampanye yang tersimpan.
  * Format lama per materi/per sesi TIDAK pernah dilewati (di sana satu kampanye
  * memang banyak baris dan dijumlahkan di hilir) tapi ID-nya ikut dicatat:
  * kampanye yang sudah masuk lewat format lama tidak ditulis ULANG oleh
@@ -274,6 +281,22 @@ function lewatiKampanyeGanda(modulKode: string, kampanyeId: string, tertulis: Se
   if (ringkasan && tertulis.has(kampanyeId)) return true;
   tertulis.add(kampanyeId);
   return false;
+}
+
+/**
+ * Baris satu berkas iklan GMV Max yang siap ditulis: berkas ringkasan
+ * (`*_kampanye`) digabung dulu jadi satu baris per kampanye (rincian "Per
+ * Hari" dijumlah), lalu kampanye yang sudah ditulis berkas sebelumnya dalam
+ * batch yang sama dilewati (`lewatiKampanyeGanda`). Berkas format lama keluar
+ * per baris apa adanya (ID-nya tetap dicatat).
+ */
+function barisTtAdsUntukDitulis<T extends pdt.PdtBarisAdsPerKampanye>(
+  modulKode: string,
+  baris: readonly T[],
+  tertulis: Set<string>,
+): T[] {
+  const sumber = modulKode.endsWith('_kampanye') ? pdt.gabungBarisAdsPerKampanye(baris) : baris;
+  return sumber.filter((b) => !lewatiKampanyeGanda(modulKode, b.kampanyeId, tertulis));
 }
 
 const formatLamaDulu = (berkas: readonly BerkasTerparse[]): BerkasTerparse[] =>
@@ -2064,8 +2087,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
        where client_platform_id = ${clientPlatformId} and sumber = 'tt_ads_product' and periode = ${periodeAwalBulan}::date`;
     const kampanyeTertulis = new Set<string>();
     for (const b of formatLamaDulu(berkasTtAdsProduct)) {
-      for (const baris of pdt.ekstrakBarisTtAdsProduct(b.aoa, b.barisHeader)) {
-        if (lewatiKampanyeGanda(b.modul.kode, baris.kampanyeId, kampanyeTertulis)) continue;
+      for (const baris of barisTtAdsUntukDitulis(b.modul.kode, pdt.ekstrakBarisTtAdsProduct(b.aoa, b.barisHeader), kampanyeTertulis)) {
         barisTtAdsProduct.push({
           client_platform_id: clientPlatformId, sumber: 'tt_ads_product', kampanye_id: baris.kampanyeId, sku_id: null,
           content_id: null, periode: periodeAwalBulan, batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI,
@@ -2094,8 +2116,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
        where client_platform_id = ${clientPlatformId} and sumber = 'tt_ads_live' and periode = ${periodeAwalBulan}::date`;
     const kampanyeTertulis = new Set<string>();
     for (const b of formatLamaDulu(berkasTtAdsLive)) {
-      for (const baris of pdt.ekstrakBarisTtAdsLive(b.aoa, b.barisHeader)) {
-        if (lewatiKampanyeGanda(b.modul.kode, baris.kampanyeId, kampanyeTertulis)) continue;
+      for (const baris of barisTtAdsUntukDitulis(b.modul.kode, pdt.ekstrakBarisTtAdsLive(b.aoa, b.barisHeader), kampanyeTertulis)) {
         barisTtAdsLive.push({
           client_platform_id: clientPlatformId, sumber: 'tt_ads_live', kampanye_id: baris.kampanyeId, sku_id: null,
           content_id: null, periode: periodeAwalBulan, batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI,
