@@ -5744,14 +5744,15 @@ describeDb('hitungSkorShopee (sesi 34 lanjutan) — jalur lengkap fakta→skor, 
 
 // ---------------------------------------------------------------------------
 // rakitLaporanTiktok + rakitLaporanShopee (sesi 34 lanjutan, payload laporan
-// v1) — basis KPI ringkas per platform DIVERIFIKASI dari PRD: TikTok = basis
-// `'net'` GMV−refund (Rule 15), Shopee = basis `'siap_dikirim'` (Rule 16,
+// v1) — basis KPI ringkas per platform: TikTok = basis `'net'` GMV KOTOR +
+// CVR pembeli (keputusan pemilik 2026-11-11, ikut dasbor TikTok — menggantikan
+// PRD Rule 15 "GMV−refund"), Shopee = basis `'siap_dikirim'` (Rule 16,
 // "Basis default untuk laporan klien Shopee"). Lihat docblock
 // `packages/core/src/pdt/laporan.ts` untuk cakupan v1 (KPI ringkas + skor
 // SAJA — sebelas bagian mesin lama lainnya di luar cakupan, keputusan
 // pemilik).
 // ---------------------------------------------------------------------------
-describeDb('rakitLaporanTiktok (sesi 34 lanjutan) — KPI basis net (Rule 15, GMV−refund) + hitungSkorTiktok', () => {
+describeDb('rakitLaporanTiktok (sesi 34 lanjutan) — KPI basis net, GMV kotor + CVR pembeli (keputusan pemilik 2026-11-11) + hitungSkorTiktok', () => {
   async function fixture(): Promise<{ cpId: number; batchId: number }> {
     const clientId = nextClientId();
     await insertClient(clientId, OWNER_AM);
@@ -5765,11 +5766,11 @@ describeDb('rakitLaporanTiktok (sesi 34 lanjutan) — KPI basis net (Rule 15, GM
     return { cpId, batchId: rows[0].id };
   }
 
-  it('KPI net = Σgmv − Σrefund basis net, cvr = Σpesanan/Σpengunjung; skor+benchmarkVersi dari hitungSkorTiktok', async () => {
+  it('KPI = Σgmv KOTOR (refund TIDAK dikurangi), cvr = Σpembeli/Σpengunjung — sama dengan dasbor TikTok; skor+benchmarkVersi dari hitungSkorTiktok', async () => {
     const { cpId, batchId } = await fixture();
     await sql`
-      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pengunjung)
-      values (${cpId}, '2026-07-05'::date, 'net', 'tiktok', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 1_000_000, 50_000, 40, 2_000)`;
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pembeli, pengunjung)
+      values (${cpId}, '2026-07-05'::date, 'net', 'tiktok', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 1_000_000, 50_000, 40, 30, 2_000)`;
     // basis lain (SIAP DIKIRIM tidak relevan TikTok) sengaja TIDAK disisipkan — hanya 'net' yang dibaca.
 
     const hasil = await rakitLaporanTiktok(sql, cpId, '2026-07-01');
@@ -5780,10 +5781,10 @@ describeDb('rakitLaporanTiktok (sesi 34 lanjutan) — KPI basis net (Rule 15, GM
     // barangPerPengunjung/kedalaman null: fixture tidak mengisi produk_diklik, dan
     // kolom yang absen TIDAK boleh dibaca sebagai 0 (Rule 12).
     expect(hasil.kpi).toEqual({
-      gmv: 950_000,
+      gmv: 1_000_000,
       pesanan: 40,
       pengunjung: 2_000,
-      cvr: 0.02,
+      cvr: 0.015,
       barangPerPengunjung: null,
       kedalaman: null,
     });
@@ -5792,7 +5793,9 @@ describeDb('rakitLaporanTiktok (sesi 34 lanjutan) — KPI basis net (Rule 15, GM
     const skorLangsung = await hitungSkorTiktok(sql, cpId, '2026-07-01');
     expect(hasil.skor).toEqual(skorLangsung.hasil);
     // "insight" (nol query baru — dirangkai dari bagian yang sudah dibangun di atas + benchTiktok yang SAMA dipakai hitungSkorTiktok).
-    expect(hasil.insight.ringkasan).toContain('GMV Rp. 950.000,00 dari 40 pesanan');
+    expect(hasil.insight.ringkasan).toContain('GMV Rp. 1.000.000,00 dari 40 pesanan');
+    // Σ titik harian === kpi.gmv — tren harian ikut GMV kotor, dan CVR hariannya ikut pembeli.
+    expect(hasil.harian?.titik).toEqual([{ tanggal: '2026-07-05', gmv: 1_000_000, pesanan: 40, pengunjung: 2_000, cvr: 0.015 }]);
     expect(hasil.insight.indikator.some((i) => i.nama === 'Target ROAS Iklan (GMV Max)')).toBe(true);
   });
 
@@ -5831,7 +5834,7 @@ describeDb('rakitLaporanShopee (sesi 34 lanjutan) — KPI basis siap_dikirim (Ru
     return { cpId, batchId: rows[0].id };
   }
 
-  it('KPI = Σgmv basis siap_dikirim TANPA net-refund (beda TikTok), cvr = Σpesanan/Σpengunjung; skor dari hitungSkorShopee, nol benchmarkVersi', async () => {
+  it('KPI = Σgmv basis siap_dikirim TANPA net-refund, cvr = Σpesanan/Σpengunjung (beda TikTok yang memakai pembeli); skor dari hitungSkorShopee, nol benchmarkVersi', async () => {
     const { cpId, batchId } = await fixture();
     await sql`
       insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pengunjung)

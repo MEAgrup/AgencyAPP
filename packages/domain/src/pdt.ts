@@ -3875,10 +3875,12 @@ export async function hitungSkorShopee(
 // (`@cdps/core`, keputusan scope v1 lewat `AskUserQuestion` — lihat docblock
 // `laporan.ts` untuk sebelas bagian mesin lama yang SENGAJA belum dikerjakan).
 //
-// Basis KPI ringkas per platform DIVERIFIKASI dari PRD, bukan ditebak:
-// TikTok = GMV−refund (Rule 15) dibaca dari `pdt_fact_shop_daily` basis
-// `'net'` (gmv/refund disimpan MENTAH, "GMV−refund" adalah kontrak
-// KONSUMEN — sama seperti dokblock TikTok G2-01 di atas); Shopee = basis
+// Basis KPI ringkas per platform: TikTok = GMV KOTOR baris basis `'net'`
+// `pdt_fact_shop_daily` (gmv/refund disimpan MENTAH) — TIDAK dikurangi
+// refund, dan CVR = pembeli ÷ pengunjung, keputusan pemilik 2026-11-11
+// (`docs/decisions/2026-11-11-pdt-gmv-cvr-ikut-dasbor-tiktok.md`, menyimpang
+// dari PRD Rule 15 "TikTok = GMV−refund") supaya laporan sama dengan dasbor
+// TikTok; Shopee = basis
 // `'siap_dikirim'` ("Basis default untuk laporan klien Shopee = Pesanan
 // Siap Dikirim", Rule 16) — BEDA dari basis `'dibuat'` yang dipakai
 // `rakitInputSkorShopee` untuk dimensi Conversion & Retention (dua tujuan
@@ -3926,13 +3928,19 @@ async function bacaKpiShopDaily(sql: Queryable, clientPlatformId: number, rentan
   };
 }
 
-async function bacaKpiTiktokNet(sql: Queryable, clientPlatformId: number, rentang: PdtRentangTanggal): Promise<pdt.PdtLaporanKpiInput | null> {
-  const [row] = await sql<{ n: number; gmv: string; refund: string; pesanan: string; pengunjung: string; diklik_n: number; diklik: string }[]>`
+/**
+ * KPI ringkas TikTok — GMV KOTOR (tanpa dikurangi refund) + Σ `pembeli`
+ * sebagai pembilang CVR, keduanya mengikuti dasbor TikTok (keputusan pemilik
+ * 2026-11-11). `pembeli` dihitung TERPISAH (`count()`) dari `sum()`-nya:
+ * nol baris terisi = "tidak diketahui" (CVR `null`), bukan 0 (Rule 12).
+ */
+async function bacaKpiTiktok(sql: Queryable, clientPlatformId: number, rentang: PdtRentangTanggal): Promise<pdt.PdtLaporanKpiInput | null> {
+  const [row] = await sql<{ n: number; gmv: string; pesanan: string; pengunjung: string; pembeli_n: number; pembeli: string; diklik_n: number; diklik: string }[]>`
     select count(*)::int as n,
            coalesce(sum(gmv), 0) as gmv,
-           coalesce(sum(refund), 0) as refund,
            coalesce(sum(pesanan), 0) as pesanan,
            coalesce(sum(pengunjung), 0) as pengunjung,
+           count(pembeli)::int as pembeli_n, coalesce(sum(pembeli), 0) as pembeli,
            count(produk_diklik)::int as diklik_n, coalesce(sum(produk_diklik), 0) as diklik
       from pdt_fact_shop_daily
      where client_platform_id = ${clientPlatformId}
@@ -3946,19 +3954,21 @@ async function bacaKpiTiktokNet(sql: Queryable, clientPlatformId: number, rentan
   // jelajah muncul untuk dua-duanya. `count()` terpisah dari `sum()` supaya
   // nol baris terisi terbaca 'tidak diketahui', bukan 0 palsu (Rule 12).
   return {
-    gmv: Number(row.gmv) - Number(row.refund), pesanan: Number(row.pesanan), pengunjung: Number(row.pengunjung),
+    gmv: Number(row.gmv), pesanan: Number(row.pesanan), pengunjung: Number(row.pengunjung),
+    pembeli: row.pembeli_n === 0 ? null : Number(row.pembeli),
     produkDiklik: row.diklik_n === 0 ? null : Number(row.diklik),
   };
 }
 
 /**
  * Bagian "harian" (tren GMV per hari) — baris `pdt_fact_shop_daily` APA
- * ADANYA, tabel yang sama yang `bacaKpiShopDaily`/`bacaKpiTiktokNet` di atas
+ * ADANYA, tabel yang sama yang `bacaKpiShopDaily`/`bacaKpiTiktok` di atas
  * langsung `sum()` jadi satu angka bulanan. Nol query ke tabel baru.
  *
- * `basis` DAN netting refund mengikuti bagian "kpi" platform yang sama
- * (Shopee `'siap_dikirim'` Rule 16 tanpa netting; TikTok `'net'` Rule 15
- * dengan `gmv − refund`), supaya Σ titik harian SELALU sama dengan
+ * `basis` mengikuti bagian "kpi" platform yang sama (Shopee `'siap_dikirim'`
+ * Rule 16; TikTok `'net'`), dan GMV-nya KOTOR untuk keduanya (TikTok tidak
+ * lagi dikurangi refund sejak keputusan pemilik 2026-11-11), supaya Σ titik
+ * harian SELALU sama dengan
  * `kpi.gmv` — kalau keduanya berbeda basis, laporan memuat dua angka GMV
  * yang sama-sama benar tapi tidak cocok, dan pembacanya tidak punya cara
  * tahu yang mana yang dimaksud.
@@ -3971,11 +3981,10 @@ async function bacaHarian(
   clientPlatformId: number,
   rentang: PdtRentangTanggal,
   basis: string,
-  netkanRefund: boolean,
   kanal: 'tiktok' | 'shopee',
 ): Promise<pdt.PdtLaporanHarianInput> {
-  const rows = await sql<{ tanggal: string; gmv: string | null; refund: string | null; pesanan: number | null; pengunjung: number | null }[]>`
-    select to_char(tanggal, 'YYYY-MM-DD') as tanggal, gmv, refund, pesanan, pengunjung
+  const rows = await sql<{ tanggal: string; gmv: string | null; pesanan: number | null; pengunjung: number | null; pembeli: number | null }[]>`
+    select to_char(tanggal, 'YYYY-MM-DD') as tanggal, gmv, pesanan, pengunjung, pembeli
       from pdt_fact_shop_daily
      where client_platform_id = ${clientPlatformId}
        and basis = ${basis}
@@ -3989,11 +3998,12 @@ async function bacaHarian(
   if (rows.length === 0) return null;
   return rows.map((r) => ({
     tanggal: r.tanggal,
-    // `gmv` null = kolomnya memang tidak diketahui hari itu; netting hanya berlaku
-    // bila gmv-nya ADA (null − refund tetap "tidak diketahui", bukan minus refund).
-    gmv: r.gmv == null ? null : Number(r.gmv) - (netkanRefund ? Number(r.refund ?? 0) : 0),
+    // `gmv` null = kolomnya memang tidak diketahui hari itu.
+    gmv: r.gmv == null ? null : Number(r.gmv),
     pesanan: r.pesanan == null ? null : Number(r.pesanan),
     pengunjung: r.pengunjung == null ? null : Number(r.pengunjung),
+    // Pembilang CVR harian TikTok; Shopee tidak memakainya (`bangunLaporanHarian` default 'pesanan').
+    pembeli: r.pembeli == null ? null : Number(r.pembeli),
   }));
 }
 
@@ -4001,8 +4011,7 @@ async function bacaHarian(
  * Bagian "kanal" TikTok (keputusan pemilik via `AskUserQuestion`, 2026-09-16
  * — lihat docblock `pdt.PdtLaporanKanal`, `@cdps/core`, untuk penjelasan
  * lengkap). GMV total dari `pdt_fact_shop_daily` basis `'net'` (SAMA query
- * `bacaKpiTiktokNet`, tapi GROSS — penyebut persen "kanal" adalah GMV kotor,
- * bukan net-refund). `live`/`video` dari `pdt_fact_content` — `live` TANPA
+ * `bacaKpiTiktok` — GMV kotor, penyebut persen "kanal"). `live`/`video` dari `pdt_fact_content` — `live` TANPA
  * filter `is_akun_toko` (beda dimensi skor LIVE yang sengaja memisah toko
  * vs afiliasi, "kanal" menjumlah keduanya jadi satu bucket, cermin
  * `T.liveToko + T.liveAff` mesin lama). `null` = nol baris jenis terkait
@@ -4266,7 +4275,7 @@ async function bacaAfiliasi(sql: Queryable, clientPlatformId: number, periodeAwa
  *  - `tahap_fokus` dari `client_platforms` — kolom SAMA yang sudah dipakai
  *    mesin lama (`report.ts`), nol migrasi baru.
  *  - `klik` — `pdt_fact_shop_daily.produk_diklik` basis `'net'` (SAMA basis
- *    KPI TikTok, Rule 15) — sudah ditulis writer sejak G1-09, belum pernah
+ *    KPI TikTok) — sudah ditulis writer sejak G1-09, belum pernah
  *    dibaca laporan manapun.
  *  - `cpaInput` — `pdt_fact_ads.pesanan_sku` sumber `tt_ads_product`/
  *    `tt_ads_live`, TERPISAH dari `bacaIklanTiktok` (kolom itu tidak
@@ -4696,7 +4705,7 @@ async function bacaProdukShopee(sql: Queryable, clientPlatformId: number, period
   }));
 }
 
-/** Rakit payload laporan TikTok v1: KPI ringkas basis `'net'` (Rule 15) + harian + kanal + iklan + live + video + produk + afiliasi + tahap + `hitungSkorTiktok`. */
+/** Rakit payload laporan TikTok v1: KPI ringkas basis `'net'` (GMV kotor + CVR pembeli, keputusan pemilik 2026-11-11) + harian + kanal + iklan + live + video + produk + afiliasi + tahap + `hitungSkorTiktok`. */
 export async function rakitLaporanTiktok(
   sql: Queryable,
   clientPlatformId: number,
@@ -4705,8 +4714,8 @@ export async function rakitLaporanTiktok(
 ): Promise<pdt.PdtLaporanTiktok> {
   validasiPeriodeAwalBulan(periodeAwalBulan);
   const [kpi, harian, kanal, iklan, live, video, afiliasi, kreator, sesiLive, kampanye, tahap, tokopedia, { hasil: skor, benchmarkVersi, bench }] = await Promise.all([
-    bacaKpiTiktokNet(sql, clientPlatformId, rentangBulan(periodeAwalBulan)),
-    bacaHarian(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'net', true, 'tiktok'),
+    bacaKpiTiktok(sql, clientPlatformId, rentangBulan(periodeAwalBulan)),
+    bacaHarian(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'net', 'tiktok'),
     bacaKanalTiktok(sql, clientPlatformId, periodeAwalBulan),
     bacaIklanTiktok(sql, clientPlatformId, periodeAwalBulan),
     bacaLive(sql, clientPlatformId, periodeAwalBulan),
@@ -4740,7 +4749,7 @@ export async function rakitLaporanShopee(
   validasiPeriodeAwalBulan(periodeAwalBulan);
   const [kpi, harian, kanal, iklan, live, video, produk, afiliasi, kreator, sesiLive, kampanye, promo, layananBaca, kpiDibayar, { hasil: skor, input: skorInput }] = await Promise.all([
     bacaKpiShopDaily(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'siap_dikirim'),
-    bacaHarian(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'siap_dikirim', false, 'shopee'),
+    bacaHarian(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'siap_dikirim', 'shopee'),
     bacaKanalShopee(sql, clientPlatformId, periodeAwalBulan),
     bacaIklanShopee(sql, clientPlatformId, periodeAwalBulan),
     bacaLive(sql, clientPlatformId, periodeAwalBulan),
@@ -4827,8 +4836,8 @@ export async function rakitLaporanTiktokMingguan(
   validasiPeriodeMingguan(periodeMulai);
   const r = rentangMinggu(periodeMulai);
   const [kpi, harian, tokopedia, { versi, bench }] = await Promise.all([
-    bacaKpiTiktokNet(sql, clientPlatformId, r),
-    bacaHarian(sql, clientPlatformId, r, 'net', true, 'tiktok'),
+    bacaKpiTiktok(sql, clientPlatformId, r),
+    bacaHarian(sql, clientPlatformId, r, 'net', 'tiktok'),
     bacaTokopedia(sql, clientPlatformId, r, rentangMinggu(tz.addDaysToDate(periodeMulai, -7))),
     bacaBenchmarkAktifTiktok(sql),
   ]);
@@ -4850,7 +4859,7 @@ export async function rakitLaporanShopeeMingguan(
   const r = rentangMinggu(periodeMulai);
   const [kpi, harian, kpiDibayar, dibuat] = await Promise.all([
     bacaKpiShopDaily(sql, clientPlatformId, r, 'siap_dikirim'),
-    bacaHarian(sql, clientPlatformId, r, 'siap_dikirim', false, 'shopee'),
+    bacaHarian(sql, clientPlatformId, r, 'siap_dikirim', 'shopee'),
     bacaKpiShopDaily(sql, clientPlatformId, r, 'dibayar'),
     bacaPesananDibuatShopee(sql, clientPlatformId, r),
   ]);

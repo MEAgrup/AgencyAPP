@@ -53,16 +53,16 @@
  * ditambahkan satu-per-satu sesi berikutnya seperti pola G1-09 fact-writer,
  * TIDAK ditebak/dibangun sekaligus di sini.
  *
- * **Basis KPI ringkas per platform diverifikasi dari PRD (bukan ditebak)**:
- * TikTok = GMV−refund, basis `'net'` (Rule 15); Shopee = basis
+ * **Basis KPI ringkas per platform**: TikTok = GMV KOTOR baris basis
+ * `'net'`, TANPA dikurangi refund, dan CVR = pembeli ÷ pengunjung — keputusan
+ * pemilik 2026-11-11 (`docs/decisions/2026-11-11-pdt-gmv-cvr-ikut-dasbor-tiktok.md`,
+ * menyimpang dari PRD Rule 15 "TikTok = GMV−refund") supaya angka laporan
+ * sama dengan dasbor TikTok yang dipakai klien membandingkan; Shopee = basis
  * `'siap_dikirim'` ("Basis default untuk laporan klien Shopee = Pesanan
  * Siap Dikirim", Rule 16) — BEDA dari basis `'dibuat'` yang dipakai dimensi
  * Conversion & Retention `computeSkorShopee` (tujuan berbeda: KPI headline
  * laporan vs sub-formula skor, PRD memisahkan keduanya secara eksplisit).
- * GMV Shopee TIDAK di-net-kan dengan `refund` — Rule 15 hanya menyebut
- * "TikTok = GMV−refund" secara eksplisit, kontras dengan pendekatan
- * tiga-basis Shopee; menyamakan Shopee ke rumus netting TikTok tanpa
- * verifikasi sample nyata adalah menebak, bukan porting.
+ * GMV kedua platform kini KOTOR (tidak di-net-kan dengan `refund`).
  */
 
 import { dec, num, pct, rp } from '../baseline/angka';
@@ -89,6 +89,12 @@ export interface PdtLaporanKpiInput {
   gmv: number;
   pesanan: number;
   pengunjung: number;
+  /**
+   * Σ `pembeli` — pembilang CVR bila `bangunKpiRingkas` dipanggil dengan
+   * `pembilangCvr = 'pembeli'` (TikTok). `null` = kolomnya nol baris terisi
+   * (CVR jadi `null`, bukan dihitung ulang dari pesanan). Tidak diisi Shopee.
+   */
+  pembeli?: number | null;
   /** Σ `produk_diklik` — `null` bila kolomnya tidak terpanen periode ini (Shopee `shopee_shop_stats` membawanya; TikTok tidak). */
   produkDiklik: number | null;
 }
@@ -157,7 +163,12 @@ export interface PdtLaporanKpiRingkas {
   gmv: number | null;
   pesanan: number | null;
   pengunjung: number | null;
-  /** Σ pesanan / Σ pengunjung periode ini — `null` bila pengunjung tidak diketahui (BUKAN 0 sungguhan, dibedakan pemanggil). */
+  /**
+   * Σ pembilang ÷ Σ pengunjung periode ini — pembilangnya `pembeli` untuk
+   * TikTok (sama dengan "Persentase konversi" dasbor TikTok, keputusan
+   * pemilik 2026-11-11) dan `pesanan` untuk Shopee. `null` bila pengunjung
+   * atau pembilangnya tidak diketahui (BUKAN 0 sungguhan, dibedakan pemanggil).
+   */
   cvr: number | null;
   /** Σ produk_diklik / Σ pengunjung (basis KUNJUNGAN harian — lihat docblock `KEDALAMAN_DALAM_MIN`). `null` = kolom sumbernya nol baris terisi, bukan 0. */
   barangPerPengunjung: number | null;
@@ -165,8 +176,20 @@ export interface PdtLaporanKpiRingkas {
   kedalaman: PdtKedalamanJelajah | null;
 }
 
+/**
+ * Pembilang CVR per platform: `'pembeli'` (TikTok — pembeli unik ÷
+ * pengunjung, definisi dasbor TikTok, keputusan pemilik 2026-11-11) atau
+ * `'pesanan'` (Shopee, perilaku asli).
+ */
+export type PdtPembilangCvr = 'pesanan' | 'pembeli';
+
+/** CVR null-aware: `null` bila pembilang tidak diketahui atau pengunjung tidak diketahui/0 (aturan rumah #7). */
+function hitungCvr(pembilang: number | null | undefined, pengunjung: number | null): number | null {
+  return pembilang == null || pengunjung == null || pengunjung === 0 ? null : persen5(pembilang / pengunjung);
+}
+
 /** Rakit `PdtLaporanKpiRingkas` dari agregat mentah. `null` input ⇒ seluruh field `null` (nol baris basis terkait — Rule 12/aturan rumah #7, bukan 0 yang mengarang). */
-export function bangunKpiRingkas(input: PdtLaporanKpiInput | null): PdtLaporanKpiRingkas {
+export function bangunKpiRingkas(input: PdtLaporanKpiInput | null, pembilangCvr: PdtPembilangCvr = 'pesanan'): PdtLaporanKpiRingkas {
   if (input == null) {
     return { gmv: null, pesanan: null, pengunjung: null, cvr: null, barangPerPengunjung: null, kedalaman: null };
   }
@@ -176,7 +199,7 @@ export function bangunKpiRingkas(input: PdtLaporanKpiInput | null): PdtLaporanKp
     gmv: bulat(input.gmv),
     pesanan: bulat(input.pesanan),
     pengunjung: bulat(input.pengunjung),
-    cvr: input.pengunjung === 0 ? null : persen5(input.pesanan / input.pengunjung),
+    cvr: hitungCvr(pembilangCvr === 'pembeli' ? input.pembeli : input.pesanan, input.pengunjung),
     barangPerPengunjung,
     kedalaman: barangPerPengunjung == null ? null
       : barangPerPengunjung >= KEDALAMAN_DALAM_MIN ? 'dalam'
@@ -206,18 +229,22 @@ export function bangunKpiRingkas(input: PdtLaporanKpiInput | null): PdtLaporanKp
  * jeda — itu INFORMASI, bukan cacat render.
  *
  * Basis per platform mengikuti bagian "kpi" (pemanggil yang memilih, sama
- * seperti `bacaKpiShopDaily`/`bacaKpiTiktokNet`): TikTok `'net'` dengan GMV
- * yang SUDAH dikurangi refund (Rule 15), Shopee `'siap_dikirim'` (Rule 16).
+ * seperti `bacaKpiShopDaily`/`bacaKpiTiktok`): TikTok `'net'` dengan GMV
+ * KOTOR (tanpa dikurangi refund, keputusan pemilik 2026-11-11), Shopee
+ * `'siap_dikirim'` (Rule 16). Pembilang CVR harian ikut bagian "kpi"
+ * (`PdtPembilangCvr`).
  * Menjumlahkan `titik[].gmv` HARUS menghasilkan `kpi.gmv` — keduanya membaca
  * baris yang sama dengan basis yang sama.
  */
 export interface PdtLaporanHarianInputBaris {
   /** `YYYY-MM-DD`. */
   tanggal: string;
-  /** TikTok: sudah GMV−refund (Rule 15) — pemanggil yang menetralkan, sama seperti `bacaKpiTiktokNet`. */
+  /** TikTok: GMV kotor, TIDAK dikurangi refund (keputusan pemilik 2026-11-11) — sama seperti `bacaKpiTiktok`. */
   gmv: number | null;
   pesanan: number | null;
   pengunjung: number | null;
+  /** Pembilang CVR harian bila `pembilangCvr = 'pembeli'` (TikTok). `null` = tidak diketahui hari itu. Tidak diisi Shopee. */
+  pembeli?: number | null;
 }
 
 /** `null` = nol baris `pdt_fact_shop_daily` di periode ini (bukan array kosong) — bagian "harian" seluruhnya `null`. */
@@ -228,7 +255,7 @@ export interface PdtLaporanHarianTitik {
   gmv: number | null;
   pesanan: number | null;
   pengunjung: number | null;
-  /** pesanan ÷ pengunjung HARI ITU — `null` bila pengunjung tidak diketahui atau 0 (aturan rumah #7: bagi-nol jadi `—`, bukan galat). */
+  /** pembilang (TikTok: pembeli, Shopee: pesanan) ÷ pengunjung HARI ITU — `null` bila salah satunya tidak diketahui atau pengunjung 0 (aturan rumah #7: bagi-nol jadi `—`, bukan galat). */
   cvr: number | null;
 }
 
@@ -249,7 +276,7 @@ export interface PdtLaporanHarian {
  * `null` (nol dasar untuk digambar sama sekali), konsisten dengan
  * `bangunLaporanLive`/`bangunLaporanVideo`.
  */
-export function bangunLaporanHarian(input: PdtLaporanHarianInput): PdtLaporanHarian | null {
+export function bangunLaporanHarian(input: PdtLaporanHarianInput, pembilangCvr: PdtPembilangCvr = 'pesanan'): PdtLaporanHarian | null {
   if (input == null || input.length === 0) return null;
 
   const titik: PdtLaporanHarianTitik[] = [...input]
@@ -259,7 +286,7 @@ export function bangunLaporanHarian(input: PdtLaporanHarianInput): PdtLaporanHar
       gmv: bulat(b.gmv),
       pesanan: bulat(b.pesanan),
       pengunjung: bulat(b.pengunjung),
-      cvr: b.pesanan == null || b.pengunjung == null || b.pengunjung === 0 ? null : persen5(b.pesanan / b.pengunjung),
+      cvr: hitungCvr(pembilangCvr === 'pembeli' ? b.pembeli : b.pesanan, b.pengunjung),
     }));
 
   const berGmv = titik.filter((t) => t.gmv != null);
@@ -2050,7 +2077,9 @@ export function bangunLaporanTokopedia(input: PdtLaporanTokopediaInput | null): 
     gmv: kini.gmv,
     pesanan: kini.pesanan,
     pengunjung: kini.pengunjung,
-    cvr: kini.pengunjung === 0 ? null : persen5(kini.pesanan / kini.pengunjung),
+    // Pembeli ÷ pengunjung — definisi CVR yang sama dengan bagian "kpi" TikTok
+    // (keputusan pemilik 2026-11-11); `pembeli` null ⇒ CVR null, bukan ditebak.
+    cvr: hitungCvr(kini.pembeli, kini.pengunjung),
     produkTerjual: kini.produkTerjual,
     pembeli: kini.pembeli,
     perubahan: {
@@ -2345,9 +2374,9 @@ export interface PdtLaporanShopeeOptions {
   skor: PdtSkorHasilShopee;
 }
 
-/** Rakit payload laporan TikTok v1 — KPI basis `'net'` (Rule 15, GMV−refund; pemanggil sudah menyerahkan gmv yang SUDAH di-net-kan). */
+/** Rakit payload laporan TikTok v1 — KPI basis `'net'` dengan GMV KOTOR (tanpa dikurangi refund) dan CVR = pembeli ÷ pengunjung, sama dengan dasbor TikTok (keputusan pemilik 2026-11-11). */
 export function bangunLaporanTiktok(opts: PdtLaporanTiktokOptions): PdtLaporanTiktok {
-  const kpi = bangunKpiRingkas(opts.kpi);
+  const kpi = bangunKpiRingkas(opts.kpi, 'pembeli');
   const iklan = bangunIklanTiktok(opts.iklan);
   const afiliasi = bangunLaporanAfiliasi(opts.afiliasi);
   const video = bangunLaporanVideo(opts.video);
@@ -2364,7 +2393,7 @@ export function bangunLaporanTiktok(opts: PdtLaporanTiktokOptions): PdtLaporanTi
     ...(opts.periodeSelesai ? { periodeSelesai: opts.periodeSelesai } : {}),
     generatedAt: opts.generatedAt,
     kpi,
-    harian: bangunLaporanHarian(opts.harian),
+    harian: bangunLaporanHarian(opts.harian, 'pembeli'),
     kanal,
     iklan,
     live,
