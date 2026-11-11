@@ -275,7 +275,7 @@ describeDb('GET /pdt/laporan — real DB', () => {
     expect(roasIndikator?.target).toContain('kini 4,00x');
   });
 
-  it('200 Shopee: KPI basis siap_dikirim TANPA net-refund, benchmark_versi null (kunci TETAP ada)', async () => {
+  it('200 Shopee: KPI basis siap_dikirim TANPA net-refund, CVR pembeli, benchmark_versi null (kunci TETAP ada)', async () => {
     const clientId = nextClientId();
     await insertClient(clientId, 'ZZ-PDTLAP-AM');
     const cpId = await insertClientPlatform(clientId, 'Shopee');
@@ -285,8 +285,8 @@ describeDb('GET /pdt/laporan — real DB', () => {
       values (${clientId}, ${cpId}, 'shopee', '2026-07-01'::date, '2026-07-31'::date, 'verified', ${pdtCore.PDT_PARSER_VERSI}, '2027-07-31'::date, 'ZZ-PDTLAP-AM')
       returning id`;
     await sql`
-      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pengunjung)
-      values (${cpId}, '2026-07-05'::date, 'siap_dikirim', 'shopee', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 800_000, 50_000, 20, 1_000)`;
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pembeli, pengunjung)
+      values (${cpId}, '2026-07-05'::date, 'siap_dikirim', 'shopee', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 800_000, 50_000, 20, 16, 1_000)`;
     await sql`
       insert into pdt_fact_content (client_platform_id, platform_content_id, periode, batch_id, parser_versi, jenis, is_akun_toko, gmv, vv)
       values (${cpId}, 'live-1', '2026-07-01'::date, ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 'live', true, 400_000, 1_000)`;
@@ -302,11 +302,12 @@ describeDb('GET /pdt/laporan — real DB', () => {
     const body = await res.json();
     expect(body.schema).toBe('cdps.pdt.laporan.shopee.v1');
     expect(body.platform).toBe('shopee');
+    // CVR = pembeli (16) ÷ pengunjung (1.000) — sama TikTok, keputusan pemilik 2026-11-11.
     expect(body.kpi).toEqual({
       gmv: 800_000,
       pesanan: 20,
       pengunjung: 1_000,
-      cvr: 0.02,
+      cvr: 0.016,
       barang_per_pengunjung: null,
       kedalaman: null,
     });

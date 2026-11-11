@@ -55,10 +55,10 @@ const TIKTOK_FULL_BASE: PdtLaporanTiktokOptions = {
   // `produkDiklik: null` deliberately — `barangPerPengunjung`/`kedalaman` stay
   // null while `gmv`/`pesanan`/`pengunjung`/`cvr` are known: exactly the
   // "one null metric inside an otherwise-populated section" case R2.3 covers.
-  kpi: { gmv: 20_000_000, pesanan: 400, pengunjung: 20_000, produkDiklik: null },
+  kpi: { gmv: 20_000_000, pesanan: 400, pengunjung: 20_000, pembeli: 400, produkDiklik: null },
   harian: [
-    { tanggal: '2026-08-01', gmv: 1_000_000, pesanan: 20, pengunjung: 1_000 },
-    { tanggal: '2026-08-02', gmv: 800_000, pesanan: 15, pengunjung: 900 },
+    { tanggal: '2026-08-01', gmv: 1_000_000, pesanan: 20, pengunjung: 1_000, pembeli: 20 },
+    { tanggal: '2026-08-02', gmv: 800_000, pesanan: 15, pengunjung: 900, pembeli: 15 },
   ],
   kanal: { gmvTotal: 20_000_000, live: 8_000_000, video: 5_000_000 },
   iklan: { product: { biaya: 1_000_000, gmv: 4_000_000 }, live: { biaya: 1_000_000, gmv: 6_000_000 } },
@@ -119,10 +119,10 @@ const SHOPEE_FULL_BASE: PdtLaporanShopeeOptions = {
   clientPlatformId: 202,
   periodeAwalBulan: '2026-08-01',
   generatedAt: '2026-09-01T00:00:00.000Z',
-  kpi: { gmv: 15_000_000, pesanan: 300, pengunjung: 15_000, produkDiklik: 18_000 },
+  kpi: { gmv: 15_000_000, pesanan: 300, pengunjung: 15_000, pembeli: 300, produkDiklik: 18_000 },
   harian: [
-    { tanggal: '2026-08-01', gmv: 500_000, pesanan: 10, pengunjung: 600 },
-    { tanggal: '2026-08-02', gmv: null, pesanan: null, pengunjung: 400 },
+    { tanggal: '2026-08-01', gmv: 500_000, pesanan: 10, pengunjung: 600, pembeli: 10 },
+    { tanggal: '2026-08-02', gmv: null, pesanan: null, pengunjung: 400, pembeli: null },
   ],
   kanal: { gmvTotal: 15_000_000, shopeeAds: 3_000_000, affiliate: 1_500_000 },
   iklan: { cpc: { biaya: 800_000, gmv: 3_200_000 }, search: { biaya: 200_000, gmv: null }, live: null },
@@ -332,6 +332,36 @@ describe('structural parity — tiktok and shopee both render through the SAME r
     const laporan = buildTiktokSebagian();
     expect(() => renderLaporanHtml(laporan, 'klien')).not.toThrow();
     expect(() => renderLaporanHtml(laporan, 'internal')).not.toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CVR toko = pembeli ÷ pengunjung di KEDUA platform (keputusan pemilik 2026-11-11)
+// ---------------------------------------------------------------------------
+
+describe('CVR toko — label "pembeli / pengunjung" untuk TikTok DAN Shopee', () => {
+  it.each([
+    ['tiktok', () => buildTiktokFull()],
+    ['shopee', () => buildShopeeFull()],
+  ] as const)('%s: kartu CVR Toko menyebut pembeli, tidak pernah pesanan', (_label, build) => {
+    for (const html of Object.values(renderBoth(build()))) {
+      expect(html).toContain('pembeli / pengunjung');
+      expect(html).not.toContain('pesanan / pengunjung');
+    }
+  });
+
+  it('shopee: angka kartu CVR = Σpembeli ÷ Σpengunjung, bukan pesanan', () => {
+    // 240 pembeli dari 15.000 pengunjung = 1,60%; pesanan 300 akan menghasilkan 2,00%.
+    const laporan = bangunLaporanShopee({ ...SHOPEE_FULL_BASE, kpi: { ...SHOPEE_FULL_BASE.kpi!, pembeli: 240 } });
+    expect(laporan.kpi.cvr).toBe(0.016);
+  });
+
+  it('tiktok: label funnel "Konversi ujung ke ujung" menyebut pembeli (nilainya kpi.cvr)', () => {
+    // Fixture TikTok penuh membawa `tahap`, jadi funnel PASTI dirender.
+    for (const html of Object.values(renderBoth(buildTiktokFull()))) {
+      expect(html).toContain('Konversi ujung ke ujung (pembeli dari pengunjung)');
+      expect(html).not.toContain('pesanan dari pengunjung');
+    }
   });
 });
 

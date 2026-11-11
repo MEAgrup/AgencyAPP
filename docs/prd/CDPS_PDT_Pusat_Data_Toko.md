@@ -256,6 +256,8 @@ Kesepuluhnya wajib masuk entri `AgencyAPP/docs/DECISIONS.md` sebelum migrasi per
 16. Basis default untuk laporan klien Shopee = **Pesanan Siap Dikirim** (konsisten dengan ketokan
     Bedah Toko). Basis untuk gerbang Product Exchange = **Pesanan Dibayar** (PDT-19). Keduanya hidup
     berdampingan karena keduanya tersimpan.
+    > **Diubah 2026-11-11** (`docs/decisions/2026-11-11-pdt-cvr-shopee-pembeli.md`): CVR toko di
+    > laporan klien Shopee = pembeli ÷ pengunjung (basis tetap Pesanan Siap Dikirim), sama dengan TikTok.
 
 ### 3.4 Export tersaring & kelengkapan master SKU
 

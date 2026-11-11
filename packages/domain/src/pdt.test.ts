@@ -5834,11 +5834,11 @@ describeDb('rakitLaporanShopee (sesi 34 lanjutan) — KPI basis siap_dikirim (Ru
     return { cpId, batchId: rows[0].id };
   }
 
-  it('KPI = Σgmv basis siap_dikirim TANPA net-refund, cvr = Σpesanan/Σpengunjung (beda TikTok yang memakai pembeli); skor dari hitungSkorShopee, nol benchmarkVersi', async () => {
+  it('KPI = Σgmv basis siap_dikirim TANPA net-refund, cvr = Σpembeli/Σpengunjung (sama TikTok, keputusan pemilik 2026-11-11); skor dari hitungSkorShopee, nol benchmarkVersi', async () => {
     const { cpId, batchId } = await fixture();
     await sql`
-      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pengunjung)
-      values (${cpId}, '2026-07-05'::date, 'siap_dikirim', 'shopee', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 800_000, 50_000, 20, 1_000)`;
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pembeli, pengunjung)
+      values (${cpId}, '2026-07-05'::date, 'siap_dikirim', 'shopee', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 800_000, 50_000, 20, 16, 1_000)`;
     // basis 'dibuat' (dipakai rakitInputSkorShopee, BUKAN KPI laporan) disisipkan angka BEDA
     // untuk membuktikan KPI laporan tidak ikut membaca basis ini.
     await sql`
@@ -5848,12 +5848,13 @@ describeDb('rakitLaporanShopee (sesi 34 lanjutan) — KPI basis siap_dikirim (Ru
     const hasil = await rakitLaporanShopee(sql, cpId, '2026-07-01');
     expect(hasil.schema).toBe('cdps.pdt.laporan.shopee.v1');
     expect(hasil.platform).toBe('shopee');
-    // GMV TIDAK dikurangi refund (beda TikTok) — 800_000 apa adanya.
+    // GMV TIDAK dikurangi refund — 800_000 apa adanya. CVR = pembeli (16) ÷ pengunjung (1.000),
+    // BUKAN pesanan (20 ⇒ 2,00%).
     expect(hasil.kpi).toEqual({
       gmv: 800_000,
       pesanan: 20,
       pengunjung: 1_000,
-      cvr: 0.02,
+      cvr: 0.016,
       barangPerPengunjung: null,
       kedalaman: null,
     });
@@ -5864,6 +5865,8 @@ describeDb('rakitLaporanShopee (sesi 34 lanjutan) — KPI basis siap_dikirim (Ru
     // "insight" Shopee: nol benchTiktok (asimetri asli) ⇒ nol indikator ber-bench, ringkasan tetap terisi.
     expect(hasil.insight.ringkasan).toContain('GMV Rp. 800.000,00 dari 20 pesanan');
     expect(hasil.insight.indikator.some((i) => i.nama === 'Target ROAS Iklan (GMV Max)')).toBe(false);
+    // Tren harian Shopee ikut definisi yang sama.
+    expect(hasil.harian?.titik).toEqual([{ tanggal: '2026-07-05', gmv: 800_000, pesanan: 20, pengunjung: 1_000, cvr: 0.016 }]);
   });
 
   it('nol baris basis siap_dikirim ⇒ kpi seluruhnya null (BUKAN 0), insight tetap terisi', async () => {

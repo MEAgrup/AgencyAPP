@@ -68,33 +68,32 @@ describe('bangunKpiRingkas (sesi 34 lanjutan — G2-01 lanjutan, payload laporan
     expect(bangunKpiRingkas(null)).toEqual({ gmv: null, pesanan: null, pengunjung: null, cvr: null, barangPerPengunjung: null, kedalaman: null });
   });
 
-  it('membulatkan gmv/pesanan/pengunjung, cvr = pesanan/pengunjung dibulatkan 5 desimal', () => {
-    const input: PdtLaporanKpiInput = { gmv: 1_234_567.8, pesanan: 40, pengunjung: 2_000, produkDiklik: null };
-    expect(bangunKpiRingkas(input)).toEqual({ gmv: 1_234_568, pesanan: 40, pengunjung: 2_000, cvr: 0.02, barangPerPengunjung: null, kedalaman: null });
+  it('membulatkan gmv/pesanan/pengunjung, cvr = pembeli/pengunjung dibulatkan 5 desimal', () => {
+    const input: PdtLaporanKpiInput = { gmv: 1_234_567.8, pesanan: 40, pengunjung: 2_000, pembeli: 30, produkDiklik: null };
+    expect(bangunKpiRingkas(input)).toEqual({ gmv: 1_234_568, pesanan: 40, pengunjung: 2_000, cvr: 0.015, barangPerPengunjung: null, kedalaman: null });
   });
 
-  it("pembilang 'pembeli' (TikTok, keputusan pemilik 2026-11-11) ⇒ cvr = pembeli ÷ pengunjung, sama dengan dasbor TikTok", () => {
-    // Angka nyata Linda Hijab Okt 2026: 18.243 pembeli / 499.066 pengunjung = 3,655% (dasbor 3,66%).
+  it('cvr = pembeli ÷ pengunjung (bukan pesanan) — satu definisi TikTok & Shopee, sama dengan dasbor TikTok', () => {
+    // Angka nyata Linda Hijab Okt 2026: 18.243 pembeli / 499.066 pengunjung = 3,655% (dasbor 3,66%);
+    // memakai pesanan (19.940) akan menghasilkan 3,995% — angka yang dulu dikeluhkan tim.
     const input: PdtLaporanKpiInput = { gmv: 2_464_009_945, pesanan: 19_940, pengunjung: 499_066, pembeli: 18_243, produkDiklik: null };
-    expect(bangunKpiRingkas(input, 'pembeli').cvr).toBe(0.03655);
-    // Default (Shopee) tetap pesanan ÷ pengunjung.
-    expect(bangunKpiRingkas(input).cvr).toBe(0.03995);
+    expect(bangunKpiRingkas(input).cvr).toBe(0.03655);
   });
 
-  it("pembilang 'pembeli' tapi pembeli tidak diketahui ⇒ cvr null, TIDAK jatuh balik ke pesanan", () => {
+  it('pembeli tidak diketahui ⇒ cvr null, TIDAK jatuh balik ke pesanan', () => {
     const input: PdtLaporanKpiInput = { gmv: 100, pesanan: 10, pengunjung: 500, pembeli: null, produkDiklik: null };
-    expect(bangunKpiRingkas(input, 'pembeli').cvr).toBeNull();
+    expect(bangunKpiRingkas(input).cvr).toBeNull();
   });
 
   it('pengunjung 0 ⇒ cvr null (BUKAN pembagian oleh nol yang mengarang 0/Infinity)', () => {
-    const input: PdtLaporanKpiInput = { gmv: 0, pesanan: 0, pengunjung: 0, produkDiklik: null };
+    const input: PdtLaporanKpiInput = { gmv: 0, pesanan: 0, pengunjung: 0, pembeli: 0, produkDiklik: null };
     expect(bangunKpiRingkas(input).cvr).toBeNull();
   });
 });
 
 describe('kedalaman jelajah (barangPerPengunjung) — metrik NIAT, keputusan pemilik 2026-09-22', () => {
   const kpi = (pengunjung: number, produkDiklik: number | null, pesanan = 0) =>
-    bangunKpiRingkas({ gmv: 1_000, pesanan, pengunjung, produkDiklik });
+    bangunKpiRingkas({ gmv: 1_000, pesanan, pengunjung, pembeli: pesanan, produkDiklik });
 
   it('barangPerPengunjung = produk_diklik / pengunjung, dibulatkan 2 desimal', () => {
     // Angka NYATA Fim Motor Juli 2026 pada penyebut yang laporan SUNGGUH pakai:
@@ -308,7 +307,8 @@ describe('bangunLaporanShopee (sesi 34 lanjutan)', () => {
       clientPlatformId: 7,
       periodeAwalBulan: '2026-07-01',
       generatedAt: '2026-08-01T00:00:00.000Z',
-      kpi: { gmv: 5_000_000, pesanan: 50, pengunjung: 2_500, produkDiklik: null },
+      // pembeli = pesanan supaya teks insight turunan tetap; CVR-pembeli dikunci tes `bangunKpiRingkas`.
+      kpi: { gmv: 5_000_000, pesanan: 50, pengunjung: 2_500, pembeli: 50, produkDiklik: null },
       harian: null,
       kanal: null,
       iklan: null,
@@ -967,8 +967,8 @@ describe('bangunLaporanInsight (G2-01 lanjutan — bagian "insight", 2026-09-16,
   // Kedalaman jelajah dibaca BERSAMA CVR — empat kombinasi menunjuk empat
   // tindakan yang berbeda. Inti keputusan pemilik 2026-09-22.
   const kpiDepth = (barang: number | null, cvr: number | null): PdtLaporanKpiRingkas =>
-    bangunKpiRingkas(barang == null ? { gmv: 1_000, pesanan: 0, pengunjung: 1_000, produkDiklik: null }
-      : { gmv: 1_000, pesanan: Math.round((cvr ?? 0) * 1_000), pengunjung: 1_000, produkDiklik: Math.round(barang * 1_000) });
+    bangunKpiRingkas(barang == null ? { gmv: 1_000, pesanan: 0, pengunjung: 1_000, pembeli: 0, produkDiklik: null }
+      : { gmv: 1_000, pesanan: Math.round((cvr ?? 0) * 1_000), pengunjung: 1_000, pembeli: Math.round((cvr ?? 0) * 1_000), produkDiklik: Math.round(barang * 1_000) });
 
   it('jelajah DALAM + CVR rendah ⇒ menunjuk PRODUK/HARGA, dan melarang menambah budget iklan', () => {
     const poin = bangunLaporanInsight(dasar({ kpi: kpiDepth(1.8, 0.005) })).poin;
@@ -1122,7 +1122,7 @@ describe('bangunLaporanInsight (G2-01 lanjutan — bagian "insight", 2026-09-16,
 // ---------------------------------------------------------------------------
 describe('bangunLaporanHarian', () => {
   const hari = (tanggal: string, gmv: number | null, pesanan: number | null = null, pengunjung: number | null = null) =>
-    ({ tanggal, gmv, pesanan, pengunjung });
+    ({ tanggal, gmv, pesanan, pengunjung, pembeli: pesanan });
 
   it('nol baris ⇒ null (bukan objek kosong yang menggambar grafik hampa)', () => {
     expect(bangunLaporanHarian(null)).toBeNull();
@@ -1142,7 +1142,7 @@ describe('bangunLaporanHarian', () => {
     expect(h?.titik.map((t) => t.tanggal)).not.toContain('2026-07-02');
   });
 
-  it('cvr per hari = pesanan ÷ pengunjung hari itu; pengunjung 0/tidak diketahui ⇒ null, bukan galat', () => {
+  it('pengunjung 0/tidak diketahui ⇒ cvr harian null, bukan galat', () => {
     const h = bangunLaporanHarian([
       hari('2026-07-01', 100, 10, 500),
       hari('2026-07-02', 100, 10, 0),
@@ -1153,11 +1153,11 @@ describe('bangunLaporanHarian', () => {
     expect(h?.titik[2].cvr).toBeNull();
   });
 
-  it("pembilang 'pembeli' (TikTok) ⇒ cvr harian = pembeli ÷ pengunjung; pembeli null ⇒ null", () => {
+  it('cvr harian = pembeli ÷ pengunjung hari itu (bukan pesanan); pembeli null ⇒ null', () => {
     const h = bangunLaporanHarian([
       { tanggal: '2026-07-01', gmv: 100, pesanan: 10, pengunjung: 500, pembeli: 8 },
       { tanggal: '2026-07-02', gmv: 100, pesanan: 10, pengunjung: 500, pembeli: null },
-    ], 'pembeli');
+    ]);
     expect(h?.titik[0].cvr).toBe(0.016);
     expect(h?.titik[1].cvr).toBeNull();
   });
@@ -1185,7 +1185,7 @@ describe('bangunLaporanHarian', () => {
   it('Σ titik[].gmv === kpi.gmv — keduanya membaca baris yang sama dengan basis yang sama', () => {
     const baris = [hari('2026-07-01', 1_000_000, 10, 100), hari('2026-07-02', 2_500_000, 20, 200)];
     const h = bangunLaporanHarian(baris);
-    const kpi = bangunKpiRingkas({ gmv: 3_500_000, pesanan: 30, pengunjung: 300, produkDiklik: null });
+    const kpi = bangunKpiRingkas({ gmv: 3_500_000, pesanan: 30, pengunjung: 300, pembeli: 30, produkDiklik: null });
     expect(h?.titik.reduce((a, t) => a + (t.gmv ?? 0), 0)).toBe(kpi.gmv);
   });
 });
