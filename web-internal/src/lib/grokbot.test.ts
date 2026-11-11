@@ -43,6 +43,10 @@ describe('Tugas Grok Bot — kartu Buat Tugas (cermin domain canCreate)', () => 
     process.env.NEXT_PUBLIC_GROKBOT_ENABLED = '1';
     expect(canCreateGrokTask(role('', { director: true }))).toBe(true);
     expect(canCreateGrokTask(role('Creative'))).toBe(true);
+    // Tim AI Optimizer (keputusan 2026-11-11): staf & lead boleh menu + membuat tugas.
+    expect(canUseGrokBot(role('AI Optimizer'))).toBe(true);
+    expect(canCreateGrokTask(role('AI Optimizer'))).toBe(true);
+    expect(canCreateGrokTask(role('AI Optimizer', { level: 'lead' } as Partial<Role>))).toBe(true);
     expect(canCreateGrokTask(role('', { od: true }))).toBe(false);
     expect(canCreateGrokTask(role(''))).toBe(false);
     expect(canCreateGrokTask(null)).toBe(false);
