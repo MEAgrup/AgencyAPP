@@ -3907,15 +3907,17 @@ function rentangBulan(periodeAwalBulan: string): PdtRentangTanggal {
 }
 
 async function bacaKpiShopDaily(sql: Queryable, clientPlatformId: number, rentang: PdtRentangTanggal, basis: string): Promise<pdt.PdtLaporanKpiInput | null> {
-  // `produk_diklik` dihitung TERPISAH (`count(...)`) dari `sum(...)`-nya: kolom
-  // ini opsional di sumbernya, dan `sum()` atas nol baris non-null tetap 0 —
-  // 0 berarti "nol barang dibuka" sementara yang benar "tidak diketahui"
-  // (Rule 12). Konsumennya `kpi.barangPerPengunjung` (kedalaman jelajah).
-  const [row] = await sql<{ n: number; gmv: string; pesanan: string; pengunjung: string; diklik_n: number; diklik: string }[]>`
+  // `produk_diklik` dan `pembeli` dihitung TERPISAH (`count(...)`) dari
+  // `sum(...)`-nya: keduanya opsional di sumbernya, dan `sum()` atas nol baris
+  // non-null tetap 0 — 0 berarti "nol" sementara yang benar "tidak diketahui"
+  // (Rule 12). Konsumennya `kpi.barangPerPengunjung` (kedalaman jelajah) dan
+  // `kpi.cvr` (pembeli ÷ pengunjung, keputusan pemilik 2026-11-11 — sama TikTok).
+  const [row] = await sql<{ n: number; gmv: string; pesanan: string; pengunjung: string; pembeli_n: number; pembeli: string; diklik_n: number; diklik: string }[]>`
     select count(*)::int as n,
            coalesce(sum(gmv), 0) as gmv,
            coalesce(sum(pesanan), 0) as pesanan,
            coalesce(sum(pengunjung), 0) as pengunjung,
+           count(pembeli)::int as pembeli_n, coalesce(sum(pembeli), 0) as pembeli,
            count(produk_diklik)::int as diklik_n, coalesce(sum(produk_diklik), 0) as diklik
       from pdt_fact_shop_daily
      where client_platform_id = ${clientPlatformId}
@@ -3924,6 +3926,7 @@ async function bacaKpiShopDaily(sql: Queryable, clientPlatformId: number, rentan
        and tanggal <= ${rentang.selesai}::date`;
   return row.n === 0 ? null : {
     gmv: Number(row.gmv), pesanan: Number(row.pesanan), pengunjung: Number(row.pengunjung),
+    pembeli: row.pembeli_n === 0 ? null : Number(row.pembeli),
     produkDiklik: row.diklik_n === 0 ? null : Number(row.diklik),
   };
 }
@@ -4002,7 +4005,7 @@ async function bacaHarian(
     gmv: r.gmv == null ? null : Number(r.gmv),
     pesanan: r.pesanan == null ? null : Number(r.pesanan),
     pengunjung: r.pengunjung == null ? null : Number(r.pengunjung),
-    // Pembilang CVR harian TikTok; Shopee tidak memakainya (`bangunLaporanHarian` default 'pesanan').
+    // Pembilang CVR harian, kedua platform (pembeli ÷ pengunjung).
     pembeli: r.pembeli == null ? null : Number(r.pembeli),
   }));
 }
@@ -4739,7 +4742,7 @@ export async function rakitLaporanTiktok(
   });
 }
 
-/** Rakit payload laporan Shopee v1: KPI ringkas basis `'siap_dikirim'` (Rule 16) + harian + kanal + iklan + live + video + afiliasi + `hitungSkorShopee`. */
+/** Rakit payload laporan Shopee v1: KPI ringkas basis `'siap_dikirim'` (Rule 16, CVR = pembeli ÷ pengunjung) + harian + kanal + iklan + live + video + afiliasi + `hitungSkorShopee`. */
 export async function rakitLaporanShopee(
   sql: Queryable,
   clientPlatformId: number,

@@ -89,7 +89,7 @@ function seksiRingkasan(p: Laporan, mode: RenderMode): string {
   const cards = [
     kartuOpsional(mode, k.gmv, 'GMV', rpPendek(k.gmv), k.pesanan != null ? `${num(k.pesanan)} pesanan` : ''),
     kartuOpsional(mode, k.pengunjung, 'Pengunjung', num(k.pengunjung), 'ke toko'),
-    kartuOpsional(mode, k.cvr, 'CVR Toko', pct(k.cvr, 2), p.platform === 'tiktok' ? 'pembeli / pengunjung' : 'pesanan / pengunjung'),
+    kartuOpsional(mode, k.cvr, 'CVR Toko', pct(k.cvr, 2), 'pembeli / pengunjung'),
     kartuOpsional(
       mode, k.barangPerPengunjung, 'Kedalaman Jelajah',
       k.barangPerPengunjung == null ? DASH : dec(k.barangPerPengunjung, 2),
@@ -142,7 +142,7 @@ function seksiFunnel(t: PdtLaporanTahap, mode: RenderMode): string {
       return `<tr class="border-b last:border-0">${td(esc(f.label))}${td(nilai, true)}${td(lolos, true)}</tr>`;
     });
   return `<div class="bg-white rounded-xl border border-slate-100 p-5">${tabel(['Tahap', 'Jumlah', 'Lolos ke tahap ini'], rows, ['l', 'r', 'r'])}
-  <p class="text-sm text-slate-600 mt-3">Konversi ujung ke ujung (pesanan dari pengunjung): <b>${pct(t.konversiTotal.nilai, 2)}</b></p></div>`;
+  <p class="text-sm text-slate-600 mt-3">Konversi ujung ke ujung (pembeli dari pengunjung): <b>${pct(t.konversiTotal.nilai, 2)}</b></p></div>`;
 }
 
 function seksiTahapBlok(b: PdtLaporanTahapBlok, mode: RenderMode): string {
