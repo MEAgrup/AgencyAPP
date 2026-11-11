@@ -187,6 +187,22 @@ export function kirimGrokFeedback(id: string): Promise<{ task: GrokTask; batch_n
   return api.post(`/grok-tasks/${id}/kirim-feedback`);
 }
 
+/** Jawaban `POST /grok-tasks/{id}/balas`. `catatan` = disimpan untuk batch berikutnya. */
+export interface GrokBalasResponse {
+  mode: 'terkirim' | 'catatan';
+  duplikat: boolean;
+  task: GrokTask;
+  draft: GrokDraft | null;
+  batch_no: number | null;
+  run_id: string | null;
+  jumlah_catatan: number | null;
+}
+
+/** Balas dalam satu langkah. `clientKey` sama ⇒ server tidak membuat batch/run kedua. */
+export function balasGrok(id: string, isi: string, clientKey: string): Promise<GrokBalasResponse> {
+  return api.post<GrokBalasResponse>(`/grok-tasks/${id}/balas`, { isi, client_key: clientKey });
+}
+
 export function terimaGrokHasil(id: string): Promise<GrokTask> {
   return api.post<GrokTask>(`/grok-tasks/${id}/terima`);
 }
@@ -242,6 +258,49 @@ export function feedbackDisabledReason(status: string, draftCount: number): stri
   }
   if (draftCount === 0 && status !== '[Gagal]') return 'Tulis minimal satu catatan untuk dikirim.';
   return null;
+}
+
+/** Apa yang terjadi bila pengguna menekan tombol balas pada status ini. */
+export type GrokReplyMode = 'kirim' | 'catatan' | 'tutup';
+
+export function replyMode(status: string): GrokReplyMode {
+  if (isGrokTerminal(status)) return 'tutup';
+  if ((GROK_FEEDBACK_STATUSES as readonly string[]).includes(status)) return 'kirim';
+  return 'catatan';
+}
+
+export function replyButtonLabel(status: string): string {
+  if (status === '[Hasil Siap]') return 'Kirim revisi';
+  if (status === '[Gagal]') return 'Kirim & coba ulang';
+  if (replyMode(status) === 'catatan') return 'Simpan sebagai catatan';
+  return 'Kirim balasan';
+}
+
+/** Penjelasan yang selalu tampil di atas kotak balasan. */
+export function replyHint(status: string, draftCount: number): string {
+  const ikut = draftCount > 0 ? ` ${draftCount} catatan tertunda ikut terkirim dalam batch yang sama.` : '';
+  switch (status) {
+    case '[Menunggu User]':
+      return `Bot menunggu jawaban Anda. Balasan langsung dikirim ke Grok Bot.${ikut}`;
+    case '[Hasil Siap]':
+      return `Balasan langsung dikirim sebagai permintaan revisi (hasil saat ini belum diterima).${ikut}`;
+    case '[Gagal]':
+      return `Balasan langsung dikirim dan tugas dicoba ulang.${ikut}`;
+    case '[Antre]':
+    case '[Diproses]':
+    case '[Revisi]':
+      return 'Bot sedang bekerja — balasan disimpan sebagai catatan dan dikirim otomatis begitu Bot bertanya. '
+        + 'Bila Bot langsung menyerahkan hasil, catatan menunggu Anda: kirim sebagai revisi atau terima hasilnya.';
+    default:
+      return 'Tugas sudah selesai atau dibatalkan.';
+  }
+}
+
+/** Kunci idempoten per balasan (dibuat ulang hanya setelah balasan berhasil). */
+export function newClientKey(): string {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  return `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 }
 
 /** Status non-terminal yang perlu dipantau (polling 5 s saat tab aktif). */

@@ -18,6 +18,7 @@ import {
   MSG_BATCH_KOSONG,
   MSG_BUKAN_PEMBUAT_TERIMA,
   MSG_BUKAN_PENULIS,
+  MSG_CLIENT_KEY,
   MSG_LINK_INVALID,
   MSG_STATUS_KIRIM,
   MSG_TERIMA_STATUS,
@@ -32,6 +33,7 @@ import {
   STATUS_REVISI,
   STATUS_SELESAI,
   ValidationError,
+  balas,
   batalkan,
   claimAndDispatch,
   create,
@@ -288,12 +290,93 @@ describeDb('grokbot — full event-driven lifecycle (10 edges)', () => {
     expect(transitions.length).toBeGreaterThanOrEqual(7);
   });
 
+  it('balas: Menunggu User ⇒ langsung 1 batch + 1 run (draft tertunda ikut); kunci sama ⇒ tanpa batch/run kedua', async () => {
+    const { task, runId } = await newDispatched(cre(), { kolaborator: [CRE2] });
+    await toolPostMessage(sql, CFG, { runId, jenis: 'pertanyaan', isi: 'Folder mana?', clientMessageId: nextCmid() }, later(1));
+    await createDraft(sql, cre2(), task.id, 'catatan lama kolaborator', later(2)); // draft lama tetap ikut
+    const key = `zzg-balas-${Date.now()}`;
+    const r = await balas(sql, cre(), task.id, '  Folder A  ', key, later(3));
+    expect(r).toMatchObject({ mode: 'terkirim', duplikat: false, batchNo: 1, jumlahCatatan: 2 });
+    expect(r.task.status).toBe(STATUS_ANTRE);
+    expect(await listDrafts(sql, cre(), task.id)).toEqual([]);
+    const msgs = (await listMessages(sql, cre(), task.id)).filter((m) => m.batchNo === 1);
+    expect(msgs.map((m) => [m.isi, m.createdBy, m.jenis])).toEqual([
+      ['catatan lama kolaborator', CRE2, 'jawaban'],
+      ['Folder A', CRE, 'jawaban'],
+    ]);
+    // Klik ganda / retry ⇒ jawaban sama, tidak ada batch atau run baru.
+    const again = await balas(sql, cre(), task.id, 'Folder A', key, later(4));
+    expect(again).toMatchObject({ mode: 'terkirim', duplikat: true, batchNo: 1, runId: r.mode === 'terkirim' ? r.runId : 'x', jumlahCatatan: 2 });
+    expect((await runsOf(task.id)).map((x) => x.event)).toEqual(['brief', 'feedback']);
+    // Kunci yang sama dari orang lain ⇒ ditolak, bukan dianggap ulangan.
+    await expect(balas(sql, cre2(), task.id, 'Folder A', key, later(5))).rejects.toThrow(MSG_CLIENT_KEY);
+    // Batas run aktif tetap: 1 run aktif ⇒ tugas [Antre] ⇒ balasan berikutnya jadi catatan.
+    const c = await balas(sql, cre(), task.id, 'tambahan', `${key}-2`, later(6));
+    expect(c).toMatchObject({ mode: 'catatan', duplikat: false });
+    expect((await runsOf(task.id))).toHaveLength(2);
+  });
+
+  it('balas: Hasil Siap ⇒ revisi; Gagal ⇒ coba ulang + balasan; kunci tidak valid / bukan penulis ditolak', async () => {
+    const { task, runId } = await newDispatched();
+    await toolSubmitResult(sql, CFG, { runId, markdown: '# v1', ringkasan: '', linkArtefak: null, clientMessageId: nextCmid() }, later(1));
+    const rv = await balas(sql, cre(), task.id, 'Perpendek', `zzg-rev-${Date.now()}`, later(2));
+    expect(rv).toMatchObject({ mode: 'terkirim', batchNo: 1 });
+    expect(rv.task).toMatchObject({ status: STATUS_REVISI, revisiKe: 1 });
+    const revMsg = (await listMessages(sql, cre(), task.id)).filter((m) => m.batchNo === 1);
+    expect(revMsg.map((m) => m.jenis)).toEqual(['revisi']);
+
+    const t = await create(sql, cre(), { judul: 'gagal', instruksi: 'x' }, NOW);
+    await claimAndDispatch(sql, CFG, fakeSender([401]).send, NOW);
+    const g = await balas(sql, cre(), t.id, 'coba lagi dengan akses baru', `zzg-gagal-${Date.now()}`, later(1));
+    expect(g).toMatchObject({ mode: 'terkirim', batchNo: 1, jumlahCatatan: 1 });
+    expect(g.task.status).toBe(STATUS_ANTRE);
+    expect((await listMessages(sql, cre(), t.id)).some((m) => m.isi === 'Dicoba ulang oleh pengguna.')).toBe(true);
+
+    await expect(balas(sql, cre(), t.id, 'x', 'pendek', later(2))).rejects.toThrow(MSG_CLIENT_KEY);
+    await expect(balas(sql, cre(), t.id, '   ', `zzg-kosong-${Date.now()}`, later(2))).rejects.toBeInstanceOf(ValidationError);
+    await expect(balas(sql, creLead(), t.id, 'x', `zzg-lead-${Date.now()}`, later(2))).rejects.toThrow(MSG_BUKAN_PENULIS);
+    await expect(balas(sql, od(), t.id, 'x', `zzg-od-${Date.now()}`, later(2))).rejects.toThrow(MSG_BUKAN_PENULIS);
+  });
+
+  it('catatan saat Bot bekerja ⇒ dikirim OTOMATIS saat Bot bertanya (aktor SISTEM, 1 run); bukan saat Hasil Siap', async () => {
+    const { task, runId } = await newDispatched();
+    const c1 = await balas(sql, cre(), task.id, 'Fokus fashion', `zzg-auto-${Date.now()}`, NOW);
+    expect(c1).toMatchObject({ mode: 'catatan', duplikat: false });
+    // Ulangan isi identik dari penulis yang sama tidak menggandakan catatan.
+    const c1b = await balas(sql, cre(), task.id, 'Fokus fashion', `zzg-auto2-${Date.now()}`, later(1));
+    expect(c1b).toMatchObject({ mode: 'catatan', duplikat: true });
+    expect(await listDrafts(sql, cre(), task.id)).toHaveLength(1);
+
+    const q = await toolPostMessage(sql, CFG, { runId, jenis: 'pertanyaan', isi: 'Periode?', clientMessageId: nextCmid() }, later(2));
+    expect(q).toMatchObject({ statusTugas: STATUS_ANTRE, runSelesai: true, slotDilepas: true });
+    expect(await listDrafts(sql, cre(), task.id)).toEqual([]);
+    const rr = await runsOf(task.id);
+    expect(rr.map((x) => [x.event, x.status, x.batch_no])).toEqual([['brief', 'selesai', null], ['feedback', 'antre', 1]]);
+    const msgs = await listMessages(sql, cre(), task.id);
+    expect(msgs.find((m) => m.batchNo === 1)).toMatchObject({ isi: 'Fokus fashion', createdBy: CRE });
+    expect(msgs.some((m) => m.peran === 'sistem' && m.isi.includes('dikirim otomatis'))).toBe(true);
+    const aud = await sql`select actor_employee_id, after_json->>'otomatis' as oto from audit_log
+       where entity_type = 'grok_task' and entity_id = ${task.id} and action = 'grok_feedback_dikirim'`;
+    expect(aud.map((a) => [a.actor_employee_id, a.oto])).toEqual([['SISTEM', 'true']]);
+    // Notifikasi pertanyaan tetap terkirim (pengguna tahu Bot sempat bertanya).
+    const n = await sql`select 1 from notifications where entity_id = ${task.id} and event_type = 'grok.pertanyaan'`;
+    expect(n.length).toBeGreaterThan(0);
+
+    // Hasil Siap TIDAK mengirim otomatis: catatan menunggu klik pengguna.
+    await claimAndDispatch(sql, CFG, fakeSender().send, later(3));
+    const run2 = await activeRun(task.id);
+    await toolGet(sql, CFG, { runId: run2, sinceSeq: 0 }, later(4));
+    await balas(sql, cre(), task.id, 'catatan saat diproses', `zzg-auto3-${Date.now()}`, later(5));
+    const res = await toolSubmitResult(sql, CFG, { runId: run2, markdown: '# v1', ringkasan: '', linkArtefak: null, clientMessageId: nextCmid() }, later(6));
+    expect(res.statusTugas).toBe(STATUS_HASIL_SIAP);
+    expect(await listDrafts(sql, cre(), task.id)).toHaveLength(1);
+    expect((await runsOf(task.id))).toHaveLength(2);
+  });
+
   it('kirim feedback is refused while the Bot works, and needs ≥1 note outside [Gagal]', async () => {
     const { task, runId } = await newDispatched();
-    await createDraft(sql, cre(), task.id, 'catatan saat antre', NOW); // draft allowed while working
     await expect(kirimFeedback(sql, cre(), task.id, NOW)).rejects.toThrow(MSG_STATUS_KIRIM);
     await toolPostMessage(sql, CFG, { runId, jenis: 'kendala', isi: 'Tidak bisa akses', clientMessageId: nextCmid() }, later(5));
-    await deleteDraft(sql, cre(), task.id, (await listDrafts(sql, cre(), task.id))[0].id);
     await expect(kirimFeedback(sql, cre(), task.id, later(6))).rejects.toThrow(MSG_BATCH_KOSONG);
     await expect(terimaHasil(sql, cre(), task.id, later(7))).rejects.toThrow(MSG_TERIMA_STATUS);
   });

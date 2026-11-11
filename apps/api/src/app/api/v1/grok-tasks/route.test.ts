@@ -12,6 +12,7 @@ import { GET as LIST, POST as CREATE } from './route';
 import { GET as DETAIL } from './[id]/route';
 import { POST as ADD_DRAFT } from './[id]/drafts/route';
 import { POST as KIRIM } from './[id]/kirim-feedback/route';
+import { POST as BALAS } from './[id]/balas/route';
 import { POST as BATAL } from './[id]/batal/route';
 
 const SECRET = 'test-jwt-secret-grok-tasks';
@@ -111,6 +112,17 @@ describe.skipIf(!URL)('grok-tasks — against the DB', () => {
     // RLS hides the row from an outsider ⇒ not found, never a leak of its existence.
     expect((await DETAIL(req(`/${t.id}`, other), ctx(t.id))).status).toBe(404);
     expect((await ADD_DRAFT(req(`/${t.id}/drafts`, owner, 'POST', { isi: 'catatan' }), ctx(t.id))).status).toBe(201);
+
+    // Balas saat tugas masih antre ⇒ catatan (null eksplisit untuk kunci batch).
+    const bc = await BALAS(req(`/${t.id}/balas`, owner, 'POST', { isi: 'balasan saat antre', client_key: 'route-key-0001' }), ctx(t.id));
+    expect(bc.status).toBe(200);
+    const bcj = await bc.json();
+    expect(bcj).toMatchObject({ mode: 'catatan', duplikat: false, batch_no: null, run_id: null, jumlah_catatan: null });
+    expect(bcj.draft).toMatchObject({ isi: 'balasan saat antre', created_by: OWNER });
+    const badKey = await BALAS(req(`/${t.id}/balas`, owner, 'POST', { isi: 'x', client_key: 'pendek' }), ctx(t.id));
+    expect(badKey.status).toBe(400);
+    expect((await badKey.json()).error).toBe('[kunci balasan tidak valid, muat ulang halaman lalu coba lagi]');
+    expect((await BALAS(req(`/${t.id}/balas`, other, 'POST', { isi: 'x', client_key: 'route-key-0002' }), ctx(t.id))).status).toBe(403);
 
     const k = await KIRIM(req(`/${t.id}/kirim-feedback`, owner, 'POST'), ctx(t.id));
     expect(k.status).toBe(409);

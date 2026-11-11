@@ -2,7 +2,9 @@
 
 /**
  * Detail Tugas Grok Bot (M21 PRD §6): header + aksi, referensi, percakapan per
- * `seq`, panel catatan (draft), kartu hasil per versi, riwayat run.
+ * `seq`, kotak balasan satu langkah (keputusan 2026-11-11: balasan langsung
+ * terkirim saat Bot menunggu; saat Bot bekerja disimpan sebagai catatan dan
+ * dikirim otomatis begitu Bot bertanya), kartu hasil per versi, riwayat run.
  *
  * Keamanan tampilan: teks dari bot (pesan & markdown hasil) TIDAK pernah
  * dirender sebagai HTML — React meng-escape semuanya, dan markdown ditampilkan
@@ -12,7 +14,7 @@
  * Polling 5 detik hanya saat tab terlihat dan tugas belum terminal.
  */
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { errorMessage } from '@/lib/api';
@@ -21,7 +23,7 @@ import EmployeePicker from '@/components/EmployeePicker';
 import StatusBadge from '@/components/StatusBadge';
 import { useAssignableEmployees } from '@/lib/directory';
 import {
-  addGrokDraft,
+  balasGrok,
   batalGrokTask,
   canUseGrokBot,
   deleteGrokDraft,
@@ -31,7 +33,11 @@ import {
   kirimGrokFeedback,
   listGrokDrafts,
   listGrokMessages,
+  newClientKey,
   peranLabel,
+  replyButtonLabel,
+  replyHint,
+  replyMode,
   setGrokMembers,
   shouldPoll,
   terimaGrokHasil,
@@ -77,7 +83,12 @@ export default function GrokBotDetailPage() {
   const [actionOk, setActionOk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const [draftText, setDraftText] = useState('');
+  const [replyText, setReplyText] = useState('');
+  // Satu kunci per balasan; diganti HANYA setelah server menerima balasan,
+  // jadi klik ulang / retry jaringan memakai kunci yang sama (idempoten).
+  const [replyKey, setReplyKey] = useState(() => newClientKey());
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
   const [editing, setEditing] = useState<{ id: number; isi: string } | null>(null);
   const [alasanBatal, setAlasanBatal] = useState('');
   const [pick, setPick] = useState('');
@@ -128,10 +139,29 @@ export default function GrokBotDetailPage() {
     }
   }
 
-  function handleAddDraft(e: FormEvent) {
+  async function handleReply(e: FormEvent) {
     e.preventDefault();
-    const isi = draftText;
-    run(async () => { await addGrokDraft(id, isi); setDraftText(''); }, 'Catatan tersimpan sebagai draft.');
+    if (sendingRef.current) return; // cegah double-submit sebelum render berikutnya
+    const isi = replyText.trim();
+    if (isi === '') return;
+    sendingRef.current = true;
+    setSending(true);
+    setActionError(null);
+    setActionOk(null);
+    try {
+      const r = await balasGrok(id, isi, replyKey);
+      setReplyText('');
+      setReplyKey(newClientKey());
+      setActionOk(r.mode === 'terkirim'
+        ? `Balasan terkirim ke Grok Bot (batch #${r.batch_no}, ${r.jumlah_catatan} catatan).`
+        : 'Bot sedang bekerja — balasan disimpan sebagai catatan dan akan dikirim otomatis saat Bot bertanya.');
+      await load();
+    } catch (err) {
+      setActionError(errorMessage(err)); // kunci dipertahankan: kirim ulang tetap idempoten
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
   }
 
   if (!allowed) {
@@ -154,6 +184,10 @@ export default function GrokBotDetailPage() {
 
   const t = detail.task;
   const alasanNonaktif = feedbackDisabledReason(t.status, drafts.length);
+  const mode = replyMode(t.status);
+  // Tombol "kirim catatan tertunda" hanya relevan saat Bot TIDAK bekerja dan ada
+  // yang bisa dikirim (atau [Gagal]: coba ulang tanpa catatan).
+  const tampilKirimTertunda = mode === 'kirim' && (drafts.length > 0 || t.status === '[Gagal]');
   // API mengurutkan hasil versi terbaru dulu (domain `get`: order by versi desc).
   const terakhir = detail.results.length > 0 ? detail.results[0] : null;
 
@@ -231,51 +265,75 @@ export default function GrokBotDetailPage() {
         )}
       </section>
 
-      {izin?.tulis_catatan && (
+      {izin?.tulis_catatan && mode !== 'tutup' && (
         <section className="card">
-          <div className="cardHeader"><h2>Catatan untuk Bot ({drafts.length})</h2></div>
-          <ul>
-            {drafts.map((d) => (
-              <li key={d.id}>
-                {editing?.id === d.id ? (
-                  <>
-                    <textarea rows={3} maxLength={8000} value={editing.isi}
-                      onChange={(e) => setEditing({ id: d.id, isi: e.target.value })} />
-                    <button type="button" disabled={busy}
-                      onClick={() => run(async () => { await updateGrokDraft(id, d.id, editing.isi); setEditing(null); }, 'Catatan diperbarui.')}>
-                      Simpan
-                    </button>
-                    <button type="button" onClick={() => setEditing(null)}>Batal</button>
-                  </>
-                ) : (
-                  <>
-                    <span style={{ whiteSpace: 'pre-wrap' }}>{d.isi}</span>{' '}
-                    <button type="button" onClick={() => setEditing({ id: d.id, isi: d.isi })}>Ubah</button>
-                    <button type="button" disabled={busy}
-                      onClick={() => run(() => deleteGrokDraft(id, d.id), 'Catatan dihapus.')}>Hapus</button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-          <form className="form" onSubmit={handleAddDraft}>
-            <div className="field">
-              <label htmlFor="g-draft">Tambah catatan</label>
-              <textarea id="g-draft" rows={3} maxLength={8000} required value={draftText}
-                onChange={(e) => setDraftText(e.target.value)} />
-            </div>
-            <div><button type="submit" disabled={busy}>Simpan Catatan</button></div>
-          </form>
-          <div>
-            <button
-              type="button"
-              disabled={busy || !izin.kirim_feedback || alasanNonaktif !== null}
-              onClick={() => run(() => kirimGrokFeedback(id), 'Feedback terkirim ke Grok Bot.')}
-            >
-              Kirim feedback
-            </button>
-            {alasanNonaktif && <p className="muted">{alasanNonaktif}</p>}
+          <div className="cardHeader"><h2>Balas ke Grok Bot</h2></div>
+          <div className={mode === 'catatan' ? 'alert alertWarning' : 'alert alertInfo'} role="status">
+            {replyHint(t.status, drafts.length)}
           </div>
+          <form className="form" onSubmit={handleReply}>
+            <div className="field">
+              <label htmlFor="g-balas">Balasan</label>
+              <textarea id="g-balas" rows={4} maxLength={8000} required value={replyText}
+                disabled={sending}
+                onChange={(e) => setReplyText(e.target.value)} />
+            </div>
+            <div>
+              <button type="submit" disabled={sending || busy || replyText.trim() === '' || (mode === 'kirim' && !izin.kirim_feedback)}>
+                {sending ? 'Mengirim…' : replyButtonLabel(t.status)}
+              </button>
+            </div>
+          </form>
+
+          {drafts.length > 0 && (
+            <>
+              <h3>Catatan menunggu dikirim ({drafts.length})</h3>
+              <p className="muted">
+                {mode === 'catatan'
+                  ? 'Dikirim otomatis begitu Bot bertanya.'
+                  : 'Ikut terkirim bersama balasan Anda berikutnya, atau kirim sekarang.'}
+              </p>
+              <ul>
+                {drafts.map((d) => (
+                  <li key={d.id}>
+                    {editing?.id === d.id ? (
+                      <>
+                        <textarea rows={3} maxLength={8000} value={editing.isi}
+                          onChange={(e) => setEditing({ id: d.id, isi: e.target.value })} />
+                        <button type="button" disabled={busy}
+                          onClick={() => run(async () => { await updateGrokDraft(id, d.id, editing.isi); setEditing(null); }, 'Catatan diperbarui.')}>
+                          Simpan
+                        </button>
+                        <button type="button" onClick={() => setEditing(null)}>Batal</button>
+                      </>
+                    ) : (
+                      <>
+                        <span style={{ whiteSpace: 'pre-wrap' }}>{d.isi}</span>{' '}
+                        <button type="button" onClick={() => setEditing({ id: d.id, isi: d.isi })}>Ubah</button>
+                        <button type="button" disabled={busy}
+                          onClick={() => run(() => deleteGrokDraft(id, d.id), 'Catatan dihapus.')}>Hapus</button>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          {tampilKirimTertunda && (
+            <div>
+              <button
+                type="button"
+                disabled={busy || sending || !izin.kirim_feedback || alasanNonaktif !== null}
+                onClick={() => run(() => kirimGrokFeedback(id), 'Feedback terkirim ke Grok Bot.')}
+              >
+                {drafts.length === 0
+                  ? 'Coba ulang tanpa catatan'
+                  : `${t.status === '[Gagal]' ? 'Coba ulang + kirim' : 'Kirim'} ${drafts.length} catatan tertunda sekarang`}
+              </button>
+              {alasanNonaktif && <p className="muted">{alasanNonaktif}</p>}
+            </div>
+          )}
         </section>
       )}
 

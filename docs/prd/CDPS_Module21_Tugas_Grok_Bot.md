@@ -39,16 +39,24 @@ API chat/run (F5). Konteks task hidup di CDPS; Bot memuat ulang lewat
 ## 2. Rules
 
 1. **Pemicu = kejadian, bukan polling (R-1).** CDPS memanggil webhook Grok Bot
-   hanya pada tiga pemicu: (a) brief disubmit, (b) "Kirim feedback", (c) slot
+   hanya pada tiga pemicu: (a) brief disubmit, (b) batch feedback dikirim —
+   balasan pengguna, "Kirim feedback", atau kirim otomatis catatan tertunda saat
+   Bot bertanya (keputusan 2026-11-11), (c) slot
    global dilepas (run selesai/dibatalkan) dan ada run `antre`. Tidak ada
    pemanggilan per pesan, tidak ada polling per menit.
 2. **Feedback = batch (R-2).** Catatan user disimpan sebagai **draft mutable**
    (`grok_task_drafts`) tanpa webhook. "Kirim feedback" memindahkan seluruh draft
    ke `grok_messages` (immutable) sebagai **satu batch** = **satu run** = **satu
-   webhook**, dalam satu transaksi.
+   webhook**, dalam satu transaksi. *(2026-11-11, `docs/decisions/2026-11-11-
+   grokbot-balas-langsung.md`)* Balasan di kotak "Balas ke Grok Bot" pada status
+   Rule 3 **langsung** menjadi batch tersebut (draft tertunda ikut); idempoten per
+   `client_key`.
 3. **Tombol "Kirim feedback" hanya aktif di `[Menunggu User]`, `[Hasil Siap]`,
    `[Gagal]`.** Di `[Antre]`/`[Diproses]`/`[Revisi]` catatan tetap tersimpan
    sebagai draft ("Bot sedang bekerja; catatan tersimpan sebagai draft").
+   *(2026-11-11)* Catatan itu dikirim **otomatis** sebagai batch berikutnya saat
+   Bot mengakhiri run dengan pertanyaan/kendala (edge 3 → 4, aktor SISTEM); saat
+   `[Hasil Siap]`/`[Gagal]` catatan menunggu klik pengguna (tidak otomatis).
 4. **Status hanya lewat `sm_transition`** (mesin #37 `grok_task`, §5). Edge
    SISTEM (1, 2, 3, 5, 8) digerbang di domain (aktor `SISTEM` lewat
    service-role), bukan `require_lead`.
@@ -124,8 +132,10 @@ Route FE `/grok-bot` dan `/grok-bot/[id]`; data layer `src/lib/grokbot.ts`.
 - **Detail:** header (judul, badge, pembuat, run ke-N, Batalkan); kartu
   Referensi; **Chat** urut `seq` (user/bot/sistem; jenis progres, pertanyaan,
   kendala, jawaban, revisi, hasil, sistem; pesan user menampilkan "batch #n");
-  **panel Catatan feedback** (tambah/ubah/hapus draft — pembuat/kolaborator) +
-  tombol **"Kirim feedback"** (Rule 3); polling 5 s saat tab aktif & status
+  kotak **"Balas ke Grok Bot"** (2026-11-11: satu langkah — langsung terkirim di
+  status Rule 3, jadi catatan saat Bot bekerja, keterangan selalu tampil) +
+  daftar **catatan menunggu dikirim** (ubah/hapus — pembuat/kolaborator) +
+  tombol kirim catatan tertunda (Rule 3); polling 5 s saat tab aktif & status
   non-terminal; kartu **Hasil** per versi (Markdown tersanitasi; link = teks +
   konfirmasi klik), "Terima hasil ini" (pembuat, `[Hasil Siap]`); Riwayat run
   (termasuk `stuck`).
@@ -143,12 +153,12 @@ Route FE `/grok-bot` dan `/grok-bot/[id]`; data layer `src/lib/grokbot.ts`.
 | 1 | `[Antre]` | `[Diproses]` | SISTEM — tool call pertama yang lolos gerbang run | `dimulai_pada` (sekali); run `dikirim`→`berjalan` |
 | 2 | `[Revisi]` | `[Diproses]` | SISTEM — idem | — |
 | 3 | `[Diproses]` | `[Menunggu User]` | SISTEM — `post_message` jenis `pertanyaan`/`kendala` | pesan; run `selesai` (slot dilepas → dispatch); notif `grok.pertanyaan` |
-| 4 | `[Menunggu User]` | `[Antre]` | **"Kirim feedback"** (pembuat/kolaborator), ≥1 catatan | draft → pesan `jawaban` (1 batch); run baru `event='feedback'`; dispatch |
+| 4 | `[Menunggu User]` | `[Antre]` | **Balasan / "Kirim feedback"** (pembuat/kolaborator), ≥1 catatan; atau SISTEM: kirim otomatis catatan tertunda sesudah edge 3 (2026-11-11) | draft → pesan `jawaban` (1 batch); run baru `event='feedback'`; dispatch |
 | 5 | `[Diproses]` | `[Hasil Siap]` | SISTEM — `submit_result` | `grok_results` versi baru; run `selesai`; notif `grok.hasil_siap` |
 | 6 | `[Hasil Siap]` | `[Selesai]` | **pembuat** "Terima hasil" | `selesai_pada`, `hasil_diterima_versi` |
-| 7 | `[Hasil Siap]` | `[Revisi]` | **"Kirim feedback"** (pembuat/kolaborator), ≥1 catatan | `revisi_ke+1`; draft → pesan `revisi` (1 batch); run baru; dispatch |
+| 7 | `[Hasil Siap]` | `[Revisi]` | **Balasan / "Kirim feedback"** (pembuat/kolaborator), ≥1 catatan | `revisi_ke+1`; draft → pesan `revisi` (1 batch); run baru; dispatch |
 | 8 | `[Antre]`/`[Revisi]`/`[Diproses]` | `[Gagal]` | SISTEM — percobaan habis atau webhook ditolak 401/403 | `gagal_pada`, `alasan_gagal`; notif `grok.gagal` |
-| 9 | `[Gagal]` | `[Antre]` | **"Kirim feedback"** (pembuat/kolaborator), catatan **opsional** | pesan `sistem` "dicoba ulang" (+ catatan bila ada); `attempt` reset; run baru; dispatch |
+| 9 | `[Gagal]` | `[Antre]` | **Balasan / "Kirim feedback"** (pembuat/kolaborator), catatan **opsional** | pesan `sistem` "dicoba ulang" (+ catatan bila ada); `attempt` reset; run baru; dispatch |
 | 10 | semua non-terminal | `[Dibatalkan]` | pembuat / Lead divisi / Director | `dibatalkan_pada`, `alasan_pembatalan`; run aktif → `dibatalkan` |
 
 Sengaja tidak ada: `[Selesai]`→*; `[Diproses]`→`[Antre]` saat stuck (retry
@@ -300,6 +310,7 @@ Instruksi, link, dan batch feedback **tidak** di payload.
 | `GET /api/v1/grok-tasks/{id}` · `/messages?after_seq=` · `/drafts` | JWT | `get` · `listMessages` · `listDrafts` |
 | `POST/PUT/DELETE /api/v1/grok-tasks/{id}/drafts[/{draftId}]` | JWT pembuat/kolaborator | `draft*` |
 | `POST /api/v1/grok-tasks/{id}/kirim-feedback` | JWT pembuat/kolaborator | `kirimFeedback` |
+| `POST /api/v1/grok-tasks/{id}/balas` `{isi, client_key}` (2026-11-11) | JWT pembuat/kolaborator | `balas` (+ dispatch bila terkirim) |
 | `POST …/{id}/terima` · `/batal` | JWT | `terimaHasil` · `batalkan` |
 | `PUT …/{id}/members` | JWT pembuat | `setMembers` |
 | `GET /api/v1/internal/grok-bot/tick` | `tickSecretOk` | `sweep` |

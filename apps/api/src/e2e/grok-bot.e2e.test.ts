@@ -29,6 +29,7 @@ import { GET as DETAIL } from '../app/api/v1/grok-tasks/[id]/route';
 import { GET as MESSAGES } from '../app/api/v1/grok-tasks/[id]/messages/route';
 import { GET as DRAFTS, POST as ADD_DRAFT } from '../app/api/v1/grok-tasks/[id]/drafts/route';
 import { POST as KIRIM } from '../app/api/v1/grok-tasks/[id]/kirim-feedback/route';
+import { POST as BALAS } from '../app/api/v1/grok-tasks/[id]/balas/route';
 import { POST as TERIMA } from '../app/api/v1/grok-tasks/[id]/terima/route';
 import { POST as BATAL } from '../app/api/v1/grok-tasks/[id]/batal/route';
 import { POST as MCP } from '../app/api/v1/grok-mcp/route';
@@ -199,6 +200,55 @@ describe.skipIf(!URL_DB)('M21 e2e — rantai penuh lewat rute + Grok Bot palsu',
     const msgs = (await (await MESSAGES(req(`/${task.id}/messages`, owner), ctx(task.id))).json()) as { data: { seq: number }[] };
     const seqs = msgs.data.map((m) => m.seq);
     expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+  });
+
+  it('balas langsung: catatan saat Bot bekerja → terkirim otomatis saat Bot bertanya; balasan → 1 run; ulangan kunci → tanpa run kedua', async () => {
+    const cr = await CREATE(req('', owner, 'POST', { judul: 'E2E balas langsung', instruksi: 'Ringkas tren minggu ini.', kolaborator: [KOL] }));
+    const task = (await cr.json()) as { id: string };
+    const brief = hooksFor(task.id)[0];
+    await tool(core.TOOL_GET, { run_id: brief.run_id, since_seq: 0 }); // [Diproses]
+
+    // Bot sedang bekerja ⇒ balasan jadi CATATAN, tanpa webhook baru.
+    const c1 = await (await BALAS(req(`/${task.id}/balas`, owner, 'POST', { isi: 'Fokus kategori fashion.', client_key: 'e2e-busy-0001' }), ctx(task.id))).json();
+    expect(c1).toMatchObject({ mode: 'catatan', duplikat: false, batch_no: null, run_id: null, task: { status: '[Diproses]' } });
+    expect(c1.draft.isi).toBe('Fokus kategori fashion.');
+    const c1b = await (await BALAS(req(`/${task.id}/balas`, owner, 'POST', { isi: 'Fokus kategori fashion.', client_key: 'e2e-busy-0001' }), ctx(task.id))).json();
+    expect(c1b).toMatchObject({ mode: 'catatan', duplikat: true });
+    expect(hooksFor(task.id)).toHaveLength(1);
+
+    // Bot bertanya ⇒ catatan tertunda TERKIRIM OTOMATIS (batch 1, run 2) dan route MCP men-dispatch.
+    const q = await tool(core.TOOL_POST_MESSAGE, { run_id: brief.run_id, jenis: 'pertanyaan', isi: 'Periode berapa?', client_message_id: clientMsgId() });
+    expect(q.structuredContent).toMatchObject({ status_tugas: '[Antre]', run_selesai: true });
+    expect(hooksFor(task.id)).toHaveLength(2);
+    const fb1 = hooksFor(task.id)[1];
+    expect(fb1).toMatchObject({ event: 'feedback', batch_no: 1, run_no: 2 });
+    expect((await (await DRAFTS(req(`/${task.id}/drafts`, owner), ctx(task.id))).json()).data).toEqual([]);
+
+    // Bot bertanya lagi ⇒ [Menunggu User]; balasan pengguna LANGSUNG jadi batch 2 + run 3 + webhook.
+    await tool(core.TOOL_GET, { run_id: fb1.run_id, since_seq: 0 });
+    await tool(core.TOOL_POST_MESSAGE, { run_id: fb1.run_id, jenis: 'pertanyaan', isi: 'Pasar mana?', client_message_id: clientMsgId() });
+    const body = { isi: 'Indonesia, 7 hari terakhir.', client_key: 'e2e-reply-0002' };
+    const r1 = await BALAS(req(`/${task.id}/balas`, kol, 'POST', body), ctx(task.id));
+    expect(r1.status).toBe(200);
+    const j1 = await r1.json();
+    expect(j1).toMatchObject({ mode: 'terkirim', duplikat: false, batch_no: 2, jumlah_catatan: 1, draft: null, task: { status: '[Antre]' } });
+    expect(hooksFor(task.id)).toHaveLength(3);
+    expect(hooksFor(task.id)[2]).toMatchObject({ event: 'feedback', batch_no: 2, run_no: 3, run_id: j1.run_id });
+
+    // Klik ganda / retry jaringan dengan kunci yang sama ⇒ jawaban sama, TANPA batch/run/webhook baru.
+    const j2 = await (await BALAS(req(`/${task.id}/balas`, kol, 'POST', body), ctx(task.id))).json();
+    expect(j2).toMatchObject({ mode: 'terkirim', duplikat: true, batch_no: 2, run_id: j1.run_id });
+    expect(hooksFor(task.id)).toHaveLength(3);
+    const runs = await sql`select count(*)::int n from grok_runs where task_id = ${task.id}`;
+    expect(runs[0].n).toBe(3);
+
+    // Hasil Siap ⇒ balasan langsung jadi revisi.
+    const fb2 = hooksFor(task.id)[2];
+    await tool(core.TOOL_GET, { run_id: fb2.run_id, since_seq: 0 });
+    await tool(core.TOOL_SUBMIT_RESULT, { run_id: fb2.run_id, ringkasan: 'v1', markdown: '# v1', client_message_id: clientMsgId() });
+    const rv = await (await BALAS(req(`/${task.id}/balas`, owner, 'POST', { isi: 'Tambah grafik.', client_key: 'e2e-revisi-0003' }), ctx(task.id))).json();
+    expect(rv).toMatchObject({ mode: 'terkirim', batch_no: 3, task: { status: '[Revisi]', revisi_ke: 1 } });
+    expect(hooksFor(task.id)).toHaveLength(4);
   });
 
   it('tugas dibatalkan ⇒ tool call dengan run_id-nya ditolak run_tidak_aktif', async () => {
