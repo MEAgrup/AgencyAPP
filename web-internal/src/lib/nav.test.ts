@@ -412,6 +412,9 @@ describe('visibleNav — grup "MEA AI Tools" (daftar alat bantu HTML)', () => {
       expect(grok(role('Creative', 'staff'))).toBe(true);
       expect(grok(role('Sales', 'staff', { od: true }))).toBe(true);
       expect(grok(role('Ads', 'lead'))).toBe(true);
+      // Tim AI Optimizer (M17; divisi CDPS persis `AI Optimizer`) — keputusan 2026-11-11.
+      expect(grok(role('AI Optimizer', 'staff'))).toBe(true);
+      expect(grok(role('AI Optimizer', 'lead'))).toBe(true);
     });
   });
 

@@ -533,10 +533,7 @@ export async function listMessages(sql: Queryable, actor: Actor, id: string, aft
 export async function listDrafts(sql: Queryable, actor: Actor, id: string): Promise<GrokDraft[]> {
   await loadScoped(sql, actor, id);
   const rows = await sql<Row[]>`select id, isi, created_by, created_at, updated_at from grok_task_drafts where task_id = ${id} order by id`;
-  return rows.map((r) => ({
-    id: Number(r.id), isi: r.isi as string, createdBy: r.created_by as string,
-    createdAt: new Date(r.created_at as string), updatedAt: new Date(r.updated_at as string),
-  }));
+  return rows.map(toDraft);
 }
 
 // ---------------------------------------------------------------------------
@@ -589,37 +586,145 @@ export async function deleteDraft(sql: Sql, actor: Actor, id: string, draftId: n
 // ---------------------------------------------------------------------------
 export interface KirimFeedbackResult { task: GrokTask; batchNo: number; runId: string; jumlahCatatan: number }
 
+/** Status saat Bot sedang bekerja: balasan disimpan sebagai catatan (draft) untuk batch berikutnya. */
+export const BUSY_STATUSES = new Set<string>([STATUS_ANTRE, STATUS_DIPROSES, STATUS_REVISI]);
+
+/** Kunci idempoten balasan disimpan di `grok_messages.client_message_id` dengan awalan ini
+ *  supaya tidak pernah bertabrakan dengan `client_message_id` milik Bot. */
+const USER_KEY_PREFIX = 'u:';
+const CLIENT_KEY_RE = /^[A-Za-z0-9_-]{8,62}$/;
+export const MSG_CLIENT_KEY = '[kunci balasan tidak valid, muat ulang halaman lalu coba lagi]';
+
+/**
+ * sendBatchTx — inti "Kirim feedback": seluruh draft (+ balasan baru bila ada) ⇒
+ * SATU batch ⇒ SATU run (edge 4 / 7 / 9). Pemanggil sudah memegang lock tugas
+ * dan sudah memastikan status ∈ FEEDBACK_STATUSES. Dispatch dilakukan pemanggil
+ * SETELAH commit (route user / route MCP), jadi batas run aktif (partial UNIQUE)
+ * dan batas dispatch per jam (`claimAndDispatch`) tetap berlaku.
+ */
+async function sendBatchTx(
+  tx: TransactionSql,
+  task: GrokTask,
+  actor: Actor,
+  opts: { balasan?: { isi: string; clientMessageId: string }; otomatis?: boolean },
+  now: Date,
+): Promise<KirimFeedbackResult> {
+  const id = task.id;
+  const drafts = await tx<{ id: number; isi: string; created_by: string }[]>`
+    select id, isi, created_by from grok_task_drafts where task_id = ${id} order by id for update`;
+  const jumlahCatatan = drafts.length + (opts.balasan ? 1 : 0);
+  if (jumlahCatatan === 0 && task.status !== STATUS_GAGAL) throw new ValidationError(MSG_BATCH_KOSONG);
+
+  const b = await tx<{ batch_seq: number }[]>`update grok_tasks set batch_seq = batch_seq + 1 where id = ${id} returning batch_seq`;
+  const batchNo = Number(b[0].batch_seq);
+  const jenis = task.status === STATUS_HASIL_SIAP ? 'revisi' : 'jawaban';
+  if (task.status === STATUS_GAGAL) {
+    await insertMessage(tx, { taskId: id, runId: null, batchNo: null, peran: 'sistem', jenis: 'sistem', isi: 'Dicoba ulang oleh pengguna.', createdBy: actor.employeeId }, now);
+  }
+  if (opts.otomatis) {
+    await insertMessage(tx, {
+      taskId: id, runId: null, batchNo: null, peran: 'sistem', jenis: 'sistem',
+      isi: `${drafts.length} catatan tertunda dikirim otomatis ke Grok Bot.`, createdBy: SISTEM,
+    }, now);
+  }
+  for (const dr of drafts) {
+    await insertMessage(tx, { taskId: id, runId: null, batchNo, peran: 'user', jenis, isi: dr.isi, createdBy: dr.created_by }, now);
+  }
+  if (opts.balasan) {
+    await insertMessage(tx, {
+      taskId: id, runId: null, batchNo, peran: 'user', jenis, isi: opts.balasan.isi,
+      clientMessageId: opts.balasan.clientMessageId, createdBy: actor.employeeId,
+    }, now);
+  }
+  await tx`delete from grok_task_drafts where task_id = ${id}`;
+
+  let to = STATUS_ANTRE;
+  if (task.status === STATUS_HASIL_SIAP) {
+    to = STATUS_REVISI;
+    await tx`update grok_tasks set revisi_ke = revisi_ke + 1 where id = ${id}`;
+  }
+  const runId = await newRun(tx, id, 'feedback', batchNo, 1, now);
+  await transition(tx, id, to, actor);
+  await audit(tx, id, actor.employeeId, 'grok_feedback_dikirim', { status: task.status }, {
+    status: to, batch_no: batchNo, jumlah_catatan: jumlahCatatan, run_id: runId,
+    ...(opts.balasan ? { balasan_langsung: true } : {}),
+    ...(opts.otomatis ? { otomatis: true } : {}),
+  });
+  return { task: (await selectTask(tx, id))!, batchNo, runId, jumlahCatatan };
+}
+
 export async function kirimFeedback(sql: Sql, actor: Actor, id: string, now = new Date()): Promise<KirimFeedbackResult> {
   return withTransaction(sql, async (tx) => {
     const task = await writerGate(tx, actor, id);
     if (!FEEDBACK_STATUSES.has(task.status)) throw new ConflictError(MSG_STATUS_KIRIM);
-    const drafts = await tx<{ id: number; isi: string; created_by: string }[]>`
-      select id, isi, created_by from grok_task_drafts where task_id = ${id} order by id for update`;
-    if (drafts.length === 0 && task.status !== STATUS_GAGAL) throw new ValidationError(MSG_BATCH_KOSONG);
-
-    const b = await tx<{ batch_seq: number }[]>`update grok_tasks set batch_seq = batch_seq + 1 where id = ${id} returning batch_seq`;
-    const batchNo = Number(b[0].batch_seq);
-    const jenis = task.status === STATUS_HASIL_SIAP ? 'revisi' : 'jawaban';
-    if (task.status === STATUS_GAGAL) {
-      await insertMessage(tx, { taskId: id, runId: null, batchNo: null, peran: 'sistem', jenis: 'sistem', isi: 'Dicoba ulang oleh pengguna.', createdBy: actor.employeeId }, now);
-    }
-    for (const dr of drafts) {
-      await insertMessage(tx, { taskId: id, runId: null, batchNo, peran: 'user', jenis, isi: dr.isi, createdBy: dr.created_by }, now);
-    }
-    await tx`delete from grok_task_drafts where task_id = ${id}`;
-
-    let to = STATUS_ANTRE;
-    if (task.status === STATUS_HASIL_SIAP) {
-      to = STATUS_REVISI;
-      await tx`update grok_tasks set revisi_ke = revisi_ke + 1 where id = ${id}`;
-    }
-    const runId = await newRun(tx, id, 'feedback', batchNo, 1, now);
-    await transition(tx, id, to, actor);
-    await audit(tx, id, actor.employeeId, 'grok_feedback_dikirim', { status: task.status }, {
-      status: to, batch_no: batchNo, jumlah_catatan: drafts.length, run_id: runId,
-    });
-    return { task: (await selectTask(tx, id))!, batchNo, runId, jumlahCatatan: drafts.length };
+    return sendBatchTx(tx, task, actor, {}, now);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Balas — satu langkah (keputusan pemilik 2026-11-11, "balas langsung")
+// ---------------------------------------------------------------------------
+export type BalasResult =
+  | { mode: 'terkirim'; duplikat: boolean; task: GrokTask; batchNo: number; runId: string | null; jumlahCatatan: number }
+  | { mode: 'catatan'; duplikat: boolean; task: GrokTask; draft: GrokDraft };
+
+/**
+ * balas — balasan pengguna di halaman tugas.
+ *  - Status Menunggu User / Hasil Siap / Gagal ⇒ LANGSUNG jadi batch feedback
+ *    (draft tertunda ikut di batch yang sama) + run baru, satu transaksi.
+ *  - Status Antre / Diproses / Revisi (Bot sedang bekerja) ⇒ disimpan sebagai
+ *    catatan; dikirim otomatis saat Bot bertanya (lihat `toolPostMessage`) atau
+ *    ikut terkirim pada balasan berikutnya.
+ * Idempoten per `clientKey`: kunci yang sama tidak pernah membuat batch/run kedua.
+ */
+export async function balas(sql: Sql, actor: Actor, id: string, isi: string, clientKey: string, now = new Date()): Promise<BalasResult> {
+  const s = cleanIsi(isi);
+  const key = (clientKey ?? '').trim();
+  if (!CLIENT_KEY_RE.test(key)) throw new ValidationError(MSG_CLIENT_KEY);
+  const cmid = USER_KEY_PREFIX + key;
+  return withTransaction(sql, async (tx) => {
+    const task = await writerGate(tx, actor, id);
+
+    // Ulangan kunci yang sudah terkirim ⇒ jawab dengan batch yang sama, tanpa run baru.
+    const prior = await tx<{ batch_no: number | null; peran: string; created_by: string }[]>`
+      select batch_no, peran, created_by from grok_messages where task_id = ${id} and client_message_id = ${cmid}`;
+    if (prior.length > 0) {
+      if (prior[0].peran !== 'user' || prior[0].created_by !== actor.employeeId || prior[0].batch_no == null) {
+        throw new ConflictError(MSG_CLIENT_KEY);
+      }
+      const batchNo = Number(prior[0].batch_no);
+      const run = await tx<{ id: string }[]>`
+        select id from grok_runs where task_id = ${id} and batch_no = ${batchNo} order by run_no limit 1`;
+      const n = await tx<{ n: number }[]>`
+        select count(*)::int as n from grok_messages where task_id = ${id} and batch_no = ${batchNo}`;
+      return { mode: 'terkirim', duplikat: true, task, batchNo, runId: run[0]?.id ?? null, jumlahCatatan: Number(n[0].n) };
+    }
+
+    if (FEEDBACK_STATUSES.has(task.status)) {
+      const r = await sendBatchTx(tx, task, actor, { balasan: { isi: s, clientMessageId: cmid } }, now);
+      return { mode: 'terkirim', duplikat: false, task: r.task, batchNo: r.batchNo, runId: r.runId, jumlahCatatan: r.jumlahCatatan };
+    }
+    if (!BUSY_STATUSES.has(task.status)) throw new ConflictError(MSG_STATUS_KIRIM);
+
+    // Bot sedang bekerja ⇒ catatan. Ulangan (isi identik dari penulis yang sama
+    // yang masih tertunda) tidak menggandakan catatan.
+    const same = await tx<Row[]>`
+      select id, isi, created_by, created_at, updated_at from grok_task_drafts
+       where task_id = ${id} and created_by = ${actor.employeeId} and isi = ${s} order by id limit 1`;
+    if (same.length > 0) {
+      return { mode: 'catatan', duplikat: true, task, draft: toDraft(same[0]) };
+    }
+    const r = await tx<Row[]>`insert into grok_task_drafts (task_id, isi, created_by, created_at, updated_at)
+        values (${id}, ${s}, ${actor.employeeId}, ${now}, ${now}) returning id, isi, created_by, created_at, updated_at`;
+    return { mode: 'catatan', duplikat: false, task, draft: toDraft(r[0]) };
+  });
+}
+
+function toDraft(r: Row): GrokDraft {
+  return {
+    id: Number(r.id), isi: r.isi as string, createdBy: r.created_by as string,
+    createdAt: new Date(r.created_at as string), updatedAt: new Date(r.updated_at as string),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -796,6 +901,16 @@ export async function toolPostMessage(sql: Sql, cfg: GrokConfig, args: core.Post
     await tx`update grok_runs set status = 'selesai', finished_at = ${now}, finish_reason = ${args.jenis} where id = ${run.id}`;
     await transition(tx, task.id, STATUS_MENUNGGU_USER, SYSTEM_ACTOR); // edge 3
     await emit(tx, notification.EVENTS.GrokPertanyaan, task);
+    // Catatan yang ditulis selama Bot bekerja dikirim OTOMATIS sebagai batch
+    // berikutnya (edge 4, aktor SISTEM). Run baru berstatus `antre`; route MCP
+    // men-dispatch-nya setelah commit karena slotDilepas = true. Hanya di sini
+    // (pertanyaan/kendala) — bukan di Hasil Siap / Gagal, lihat
+    // docs/decisions/2026-11-11-grokbot-balas-langsung.md.
+    const ada = await tx<{ n: number }[]>`select count(*)::int as n from grok_task_drafts where task_id = ${task.id}`;
+    if (Number(ada[0].n) > 0) {
+      const fb = await sendBatchTx(tx, { ...task, status: STATUS_MENUNGGU_USER }, SYSTEM_ACTOR, { otomatis: true }, now);
+      return { seq, duplikat: false, statusTugas: fb.task.status, runSelesai: true, slotDilepas: true };
+    }
     return { seq, duplikat: false, statusTugas: STATUS_MENUNGGU_USER, runSelesai: true, slotDilepas: true };
   });
 }

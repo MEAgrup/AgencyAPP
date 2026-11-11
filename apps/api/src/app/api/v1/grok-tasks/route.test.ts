@@ -12,6 +12,7 @@ import { GET as LIST, POST as CREATE } from './route';
 import { GET as DETAIL } from './[id]/route';
 import { POST as ADD_DRAFT } from './[id]/drafts/route';
 import { POST as KIRIM } from './[id]/kirim-feedback/route';
+import { POST as BALAS } from './[id]/balas/route';
 import { POST as BATAL } from './[id]/batal/route';
 
 const SECRET = 'test-jwt-secret-grok-tasks';
@@ -38,6 +39,12 @@ function sign(employeeId: string, division: string, level = 'staff'): string {
 const OWNER = 'ZZGR-CRE-STAFF';
 const OTHER = 'ZZGR-ADS-STAFF';
 const owner = sign(OWNER, 'Creative');
+// Tim AI Optimizer — divisi CDPS persis `AI Optimizer` (M17, keputusan 2026-11-11).
+const AIO = 'ZZGR-AIO-STAFF';
+const AIO2 = 'ZZGR-AIO-STAFF2';
+const aio = sign(AIO, 'AI Optimizer');
+const aio2 = sign(AIO2, 'AI Optimizer');
+const aioLead = sign('ZZGR-AIO-LEAD', 'AI Optimizer', 'lead');
 const other = sign(OTHER, 'Ads');
 
 function req(path: string, token: string | null, method = 'GET', body?: unknown): Request {
@@ -70,7 +77,7 @@ describe.skipIf(!URL)('grok-tasks — against the DB', () => {
   let sql: Sql;
   beforeAll(async () => {
     sql = createClient(URL!);
-    for (const [id, div] of [[OWNER, 'Creative'], [OTHER, 'Ads']]) {
+    for (const [id, div] of [[OWNER, 'Creative'], [OTHER, 'Ads'], [AIO, 'ACCOUNT'], [AIO2, 'ACCOUNT'], ['ZZGR-AIO-LEAD', 'ACCOUNT']]) {
       await sql`insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
         values (${id}, ${id}, ${`${id}@zzg.test`}, ${div}, 'ZZG TANPA ROLE MAPPING', true, 'ZZG-TEST')
         on conflict (employee_id) do nothing`;
@@ -78,8 +85,26 @@ describe.skipIf(!URL)('grok-tasks — against the DB', () => {
   });
   afterAll(async () => {
     await sql`update grok_runs r set status = 'dibatalkan' from grok_tasks t
-               where t.id = r.task_id and t.created_by = ${OWNER} and r.status in ('antre','dikirim','berjalan','gagal_kirim')`;
+               where t.id = r.task_id and t.created_by in (${OWNER}, ${AIO}) and r.status in ('antre','dikirim','berjalan','gagal_kirim')`;
     await sql.end();
+  });
+
+  it('tim AI Optimizer: buat tugas, lihat di daftar & detail, balas; rekan non-kolaborator tidak melihat', async () => {
+    const res = await CREATE(req('', aio, 'POST', { judul: 'AIO route', instruksi: 'Optimasi judul SKU' }));
+    expect(res.status).toBe(201);
+    const t = await res.json();
+    expect(t).toMatchObject({ division: 'AI Optimizer', created_by: AIO, status: '[Antre]' });
+    const list = await (await LIST(req('?mine=1', aio))).json();
+    expect(list.data.some((r: { id: string }) => r.id === t.id)).toBe(true);
+    const det = await DETAIL(req(`/${t.id}`, aio), ctx(t.id));
+    expect(det.status).toBe(200);
+    expect((await det.json()).izin).toMatchObject({ tulis_catatan: true, terima: false, batal: true, kelola_kolaborator: true }); // terima baru aktif di [Hasil Siap]
+    const b = await BALAS(req(`/${t.id}/balas`, aio, 'POST', { isi: 'catatan AIO', client_key: 'route-aio-0001' }), ctx(t.id));
+    expect(b.status).toBe(200);
+    // Lead AI Optimizer membaca tugas divisinya (RLS), rekan staf non-kolaborator tidak.
+    expect((await DETAIL(req(`/${t.id}`, aioLead), ctx(t.id))).status).toBe(200);
+    expect((await DETAIL(req(`/${t.id}`, aio2), ctx(t.id))).status).toBe(404);
+    expect((await DETAIL(req(`/${t.id}`, other), ctx(t.id))).status).toBe(404);
   });
 
   it('create ⇒ 201 snake_case wire with explicit nulls; list/detail; gates', async () => {
@@ -111,6 +136,17 @@ describe.skipIf(!URL)('grok-tasks — against the DB', () => {
     // RLS hides the row from an outsider ⇒ not found, never a leak of its existence.
     expect((await DETAIL(req(`/${t.id}`, other), ctx(t.id))).status).toBe(404);
     expect((await ADD_DRAFT(req(`/${t.id}/drafts`, owner, 'POST', { isi: 'catatan' }), ctx(t.id))).status).toBe(201);
+
+    // Balas saat tugas masih antre ⇒ catatan (null eksplisit untuk kunci batch).
+    const bc = await BALAS(req(`/${t.id}/balas`, owner, 'POST', { isi: 'balasan saat antre', client_key: 'route-key-0001' }), ctx(t.id));
+    expect(bc.status).toBe(200);
+    const bcj = await bc.json();
+    expect(bcj).toMatchObject({ mode: 'catatan', duplikat: false, batch_no: null, run_id: null, jumlah_catatan: null });
+    expect(bcj.draft).toMatchObject({ isi: 'balasan saat antre', created_by: OWNER });
+    const badKey = await BALAS(req(`/${t.id}/balas`, owner, 'POST', { isi: 'x', client_key: 'pendek' }), ctx(t.id));
+    expect(badKey.status).toBe(400);
+    expect((await badKey.json()).error).toBe('[kunci balasan tidak valid, muat ulang halaman lalu coba lagi]');
+    expect((await BALAS(req(`/${t.id}/balas`, other, 'POST', { isi: 'x', client_key: 'route-key-0002' }), ctx(t.id))).status).toBe(403);
 
     const k = await KIRIM(req(`/${t.id}/kirim-feedback`, owner, 'POST'), ctx(t.id));
     expect(k.status).toBe(409);

@@ -6,7 +6,11 @@ import {
   feedbackDisabledReason,
   isNonGoogleLink,
   isOpenableUrl,
+  newClientKey,
   parseLinkLines,
+  replyButtonLabel,
+  replyHint,
+  replyMode,
   shouldPoll,
 } from './grokbot';
 
@@ -39,6 +43,10 @@ describe('Tugas Grok Bot — kartu Buat Tugas (cermin domain canCreate)', () => 
     process.env.NEXT_PUBLIC_GROKBOT_ENABLED = '1';
     expect(canCreateGrokTask(role('', { director: true }))).toBe(true);
     expect(canCreateGrokTask(role('Creative'))).toBe(true);
+    // Tim AI Optimizer (keputusan 2026-11-11): staf & lead boleh menu + membuat tugas.
+    expect(canUseGrokBot(role('AI Optimizer'))).toBe(true);
+    expect(canCreateGrokTask(role('AI Optimizer'))).toBe(true);
+    expect(canCreateGrokTask(role('AI Optimizer', { level: 'lead' } as Partial<Role>))).toBe(true);
     expect(canCreateGrokTask(role('', { od: true }))).toBe(false);
     expect(canCreateGrokTask(role(''))).toBe(false);
     expect(canCreateGrokTask(null)).toBe(false);
@@ -80,5 +88,28 @@ describe('Tugas Grok Bot — link', () => {
     expect(isNonGoogleLink('https://dropbox.com/x')).toBe(true);
     expect(isOpenableUrl('javascript:alert(1)')).toBe(false);
     expect(isOpenableUrl('https://docs.google.com/d/1')).toBe(true);
+  });
+});
+
+describe('Tugas Grok Bot — balas langsung (keputusan 2026-11-11)', () => {
+  it('Menunggu User / Hasil Siap / Gagal ⇒ langsung kirim; Antre / Diproses / Revisi ⇒ catatan; terminal ⇒ tutup', () => {
+    expect(['[Menunggu User]', '[Hasil Siap]', '[Gagal]'].map(replyMode)).toEqual(['kirim', 'kirim', 'kirim']);
+    expect(['[Antre]', '[Diproses]', '[Revisi]'].map(replyMode)).toEqual(['catatan', 'catatan', 'catatan']);
+    expect(['[Selesai]', '[Dibatalkan]'].map(replyMode)).toEqual(['tutup', 'tutup']);
+  });
+  it('label tombol dan keterangan menjelaskan apa yang akan terjadi', () => {
+    expect(replyButtonLabel('[Menunggu User]')).toBe('Kirim balasan');
+    expect(replyButtonLabel('[Hasil Siap]')).toBe('Kirim revisi');
+    expect(replyButtonLabel('[Gagal]')).toBe('Kirim & coba ulang');
+    expect(replyButtonLabel('[Diproses]')).toBe('Simpan sebagai catatan');
+    expect(replyHint('[Menunggu User]', 2)).toMatch(/langsung dikirim.*2 catatan tertunda ikut/);
+    expect(replyHint('[Menunggu User]', 0)).not.toMatch(/tertunda/);
+    expect(replyHint('[Diproses]', 0)).toMatch(/disimpan sebagai catatan dan dikirim otomatis/);
+  });
+  it('kunci idempoten unik dan lolos validasi server ([A-Za-z0-9_-]{8,62})', () => {
+    const a = newClientKey();
+    const b = newClientKey();
+    expect(a).not.toBe(b);
+    for (const k of [a, b]) expect(k).toMatch(/^[A-Za-z0-9_-]{8,62}$/);
   });
 });
