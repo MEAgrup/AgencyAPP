@@ -502,6 +502,66 @@ export function ekstrakBarisTtAdsLive(
   return hasil;
 }
 
+/** Jumlah null-aware: `null` hanya bila KEDUA sisi tidak diketahui (Rule 12 — "tidak diketahui" bukan 0). */
+const jumlahNullable = (a: number | null, b: number | null): number | null =>
+  a == null ? b : b == null ? a : a + b;
+
+/** Bentuk minimum baris iklan GMV Max yang bisa digabung per kampanye — dipenuhi `PdtBarisAdsTtProduct` DAN `PdtBarisAdsTtLive`. */
+export interface PdtBarisAdsPerKampanye {
+  kampanyeId: string;
+  biaya: number;
+  pesananSku: number | null;
+  gmv: number | null;
+  roas: number | null;
+  tayangan: number | null;
+  klik?: number | null;
+  tipeKampanyeSumber?: string | null;
+}
+
+/**
+ * TT-ADS-KAMPANYE-PER-HARI (2026-11-10, `docs/decisions/2026-11-10-tt-ads-kampanye-per-hari.md`)
+ * — gabungkan baris SATU berkas ringkasan GMV Max (`tt_ads_product_kampanye`/
+ * `tt_ads_live_kampanye`) jadi tepat satu baris per `ID Campaign`.
+ *
+ * Ekspor GMV Max bisa diunduh dengan rincian **"Per Hari"** — satu baris per
+ * kampanye PER TANGGAL. Penulis lama menganggap format ringkasan selalu satu
+ * baris per kampanye, sehingga baris kedua dst. untuk kampanye yang sama
+ * dibuang sebagai "berkas ganda" dan hanya SATU hari yang tersimpan (Linda
+ * Hijab Okt 2026: biaya tersimpan Rp 11,79 jt dari ±Rp 96,38 jt di dasbor).
+ *
+ * Metrik aditif (`biaya`/`gmv`/`pesananSku`/`tayangan`/`klik`) DIJUMLAH,
+ * null-aware; `roas` DITURUNKAN ULANG dari total (Σgmv ÷ Σbiaya — bukan
+ * rata-rata ROAS harian, konvensi `roas` yang sama dipakai seluruh laporan).
+ * Berkas tanpa rincian harian (satu baris per kampanye) keluar APA ADANYA.
+ * Urutan kemunculan pertama tiap kampanye dipertahankan.
+ */
+export function gabungBarisAdsPerKampanye<T extends PdtBarisAdsPerKampanye>(baris: readonly T[]): T[] {
+  const perKampanye = new Map<string, T>();
+  for (const b of baris) {
+    const lama = perKampanye.get(b.kampanyeId);
+    if (!lama) {
+      perKampanye.set(b.kampanyeId, { ...b });
+      continue;
+    }
+    const biaya = lama.biaya + b.biaya;
+    const gmv = jumlahNullable(lama.gmv, b.gmv);
+    const gabung: T = {
+      ...lama,
+      biaya,
+      gmv,
+      pesananSku: jumlahNullable(lama.pesananSku, b.pesananSku),
+      tayangan: jumlahNullable(lama.tayangan, b.tayangan),
+      roas: roasTersimpan(roasTurunan(gmv, biaya)),
+    };
+    if ('klik' in lama || 'klik' in b) gabung.klik = jumlahNullable(lama.klik ?? null, b.klik ?? null);
+    if ('tipeKampanyeSumber' in lama || 'tipeKampanyeSumber' in b) {
+      gabung.tipeKampanyeSumber = lama.tipeKampanyeSumber ?? b.tipeKampanyeSumber ?? null;
+    }
+    perKampanye.set(b.kampanyeId, gabung);
+  }
+  return [...perKampanye.values()];
+}
+
 /**
  * Empat modul TikTok Ads Manager (TTAM) — `tt_ads_manager_videoviews`
  * (F-03, 2026-09-23) + `tt_ads_manager_consideration`/`_follows`/`_showcase`

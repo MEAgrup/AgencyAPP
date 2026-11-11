@@ -80,6 +80,15 @@ export type PdtPlatform = 'tiktok' | 'shopee' | 'meta';
  *       `tt_ads_live_kampanye` kini menulis `pdt_fact_ads` dari berkas itu.
  *       Batch yang sudah terunggah dengan berkas format baru butuh angka ini
  *       naik supaya `planPdtReparseTick` memanennya — sama pola versi 5/6.
+ *  10 — TT-ADS-KAMPANYE-PER-HARI (`docs/decisions/2026-11-10-tt-ads-kampanye-per-hari.md`):
+ *       ekspor GMV Max yang diunduh dengan rincian "Per Hari" membawa satu
+ *       baris per kampanye PER TANGGAL; dedup "berkas ganda" versi 9 berjalan
+ *       per baris sehingga hanya hari pertama tiap kampanye yang tersimpan
+ *       (biaya/GMV iklan laporan jauh di bawah dasbor). Baris per hari kini
+ *       dijumlah per kampanye per berkas (`gabungBarisAdsPerKampanye`)
+ *       sebelum dedup antar-berkas. Batch versi 9 dengan berkas per hari
+ *       butuh angka ini naik supaya `planPdtReparseTick` menulis ulang
+ *       `pdt_fact_ads`-nya.
  *
  * Kenaikan ini BUKAN kosmetik: `planPdtReparseTick` memilih batch lewat
  * `parser_versi < PDT_PARSER_VERSI`, jadi selama angkanya tetap 1 predikat
@@ -88,7 +97,7 @@ export type PdtPlatform = 'tiktok' | 'shopee' | 'meta';
  * backlog begitu ia naik"). Menambah writer tanpa menaikkan angka ini =
  * fitur yang hanya berlaku untuk batch yang diunggah sesudahnya.
  */
-export const PDT_PARSER_VERSI = 9;
+export const PDT_PARSER_VERSI = 10;
 
 /**
  * Satu grup AND/NOT: seluruh `must` harus muncul (cocok substring, tanpa

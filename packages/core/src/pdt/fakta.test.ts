@@ -29,6 +29,7 @@ import {
   ekstrakBarisTtLive,
   ekstrakBarisTtProductAnalytics,
   ekstrakBarisTtVideo,
+  gabungBarisAdsPerKampanye,
 } from './fakta';
 import { PDT_KOLOM_ALIAS, PDT_MODULES } from './modules';
 
@@ -289,6 +290,58 @@ describe('format ringkasan per kampanye GMV Max (tt_ads_*_kampanye)', () => {
     expect(ekstrakBarisTtAdsLive(aoa, 1)).toEqual([
       { kampanyeId: '1872486598855729', biaya: 1893821, pesananSku: 91, gmv: 15743867, roas: 15743867 / 1893821, tayangan: 7249 },
     ]);
+  });
+});
+
+// TT-ADS-KAMPANYE-PER-HARI (2026-11-10) — ekspor GMV Max dengan rincian
+// "Per Hari": satu baris per kampanye PER TANGGAL (Linda Hijab Okt 2026).
+describe('gabungBarisAdsPerKampanye (rincian "Per Hari")', () => {
+  const HEADER_PRODUCT_PER_HARI = [
+    'Per Hari', 'ID Campaign', 'Nama kampanye', 'Biaya', 'Biaya Bersih', 'Anggaran harian', 'Pesanan SKU', 'Pendapatan kotor', 'ROI', 'Mata uang',
+  ];
+  const HEADER_LIVE_PER_HARI = [
+    'Per Hari', 'ID Campaign', 'Nama kampanye', 'Biaya', 'Pendapatan kotor', 'Pesanan SKU', 'Tayangan LIVE', 'Mata uang',
+  ];
+
+  it('product: baris per tanggal dijumlah jadi satu baris per kampanye, ROAS diturunkan dari total', () => {
+    const aoa = [
+      HEADER_PRODUCT_PER_HARI,
+      ['2026-10-01', 'K-A', 'Kampanye A', '1000000', '1000000', '1000000', '10', '20000000', '20', 'IDR'],
+      ['2026-10-01', 'K-B', 'Kampanye B', '50000', '50000', '100000', '0', '0', '0', 'IDR'],
+      ['2026-10-02', 'K-A', 'Kampanye A', '3000000', '3000000', '1000000', '30', '40000000', '13.33', 'IDR'],
+      ['2026-10-03', 'K-A', 'Kampanye A', '0', '0', '1000000', '0', '0', '0', 'IDR'],
+    ];
+    const hasil = gabungBarisAdsPerKampanye(ekstrakBarisTtAdsProduct(aoa, 1));
+    expect(hasil).toEqual([
+      { kampanyeId: 'K-A', biaya: 4000000, pesananSku: 40, gmv: 60000000, roas: 15, tayangan: null, klik: null, tipeKampanyeSumber: null },
+      { kampanyeId: 'K-B', biaya: 50000, pesananSku: 0, gmv: 0, roas: 0, tayangan: null, klik: null, tipeKampanyeSumber: null },
+    ]);
+  });
+
+  it('live: tayangan ikut dijumlah; bentuk baris live (tanpa klik/tipe) dipertahankan', () => {
+    const aoa = [
+      HEADER_LIVE_PER_HARI,
+      ['2026-10-01', 'L-1', 'GMAX LIVE', '2000000', '40000000', '50', '1000', 'IDR'],
+      ['2026-10-02', 'L-1', 'GMAX LIVE', '2000000', '52000000', '70', '1500', 'IDR'],
+    ];
+    const hasil = gabungBarisAdsPerKampanye(ekstrakBarisTtAdsLive(aoa, 1));
+    expect(hasil).toEqual([{ kampanyeId: 'L-1', biaya: 4000000, pesananSku: 120, gmv: 92000000, roas: 23, tayangan: 2500 }]);
+  });
+
+  it('null-aware: null hanya bila semua hari tidak diketahui; satu sisi diketahui ⇒ nilainya dipakai', () => {
+    const baris = [
+      { kampanyeId: 'X', biaya: 100, pesananSku: null, gmv: null, roas: null, tayangan: null },
+      { kampanyeId: 'X', biaya: 100, pesananSku: 2, gmv: null, roas: null, tayangan: null },
+    ];
+    expect(gabungBarisAdsPerKampanye(baris)).toEqual([{ kampanyeId: 'X', biaya: 200, pesananSku: 2, gmv: null, roas: null, tayangan: null }]);
+  });
+
+  it('berkas satu baris per kampanye (tanpa rincian harian) keluar apa adanya', () => {
+    const baris = [
+      { kampanyeId: 'A', biaya: 10, pesananSku: 1, gmv: 50, roas: 5, tayangan: null },
+      { kampanyeId: 'B', biaya: 20, pesananSku: 2, gmv: 60, roas: 3, tayangan: null },
+    ];
+    expect(gabungBarisAdsPerKampanye(baris)).toEqual(baris);
   });
 });
 

@@ -160,7 +160,7 @@ describeDb('GET /pdt/laporan — real DB', () => {
     expect(((await bulanan.json()) as { jenis_periode: string }).jenis_periode).toBe('bulanan');
   });
 
-  it('200 TikTok: KPI basis net (GMV−refund) + skor + benchmark_versi, wire snake_case', async () => {
+  it('200 TikTok: KPI basis net (GMV kotor, CVR pembeli) + skor + benchmark_versi, wire snake_case', async () => {
     const clientId = nextClientId();
     await insertClient(clientId, 'ZZ-PDTLAP-AM');
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop');
@@ -170,8 +170,8 @@ describeDb('GET /pdt/laporan — real DB', () => {
       values (${clientId}, ${cpId}, 'tiktok', '2026-07-01'::date, '2026-07-31'::date, 'verified', ${pdtCore.PDT_PARSER_VERSI}, '2027-07-31'::date, 'ZZ-PDTLAP-AM')
       returning id`;
     await sql`
-      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pengunjung)
-      values (${cpId}, '2026-07-05'::date, 'net', 'tiktok', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 1_000_000, 50_000, 40, 2_000)`;
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pembeli, pengunjung)
+      values (${cpId}, '2026-07-05'::date, 'net', 'tiktok', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 1_000_000, 50_000, 40, 30, 2_000)`;
     await sql`
       insert into pdt_fact_content (client_platform_id, platform_content_id, periode, batch_id, parser_versi, jenis, is_akun_toko, gmv, vv, durasi_detik)
       values (${cpId}, 'live-1', '2026-07-01'::date, ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 'live', true, 400_000, 1_000, 7_200)`;
@@ -202,10 +202,11 @@ describeDb('GET /pdt/laporan — real DB', () => {
     // yang HILANG lebih berbahaya daripada null (kelas O43): FE membacanya, dan
     // fixture ini memang tidak mengisi `produk_diklik` (Rule 12, bukan 0).
     expect(body.kpi).toEqual({
-      gmv: 950_000,
+      // GMV kotor (refund tidak dikurangi) + CVR pembeli ÷ pengunjung — keputusan pemilik 2026-11-11.
+      gmv: 1_000_000,
       pesanan: 40,
       pengunjung: 2_000,
-      cvr: 0.02,
+      cvr: 0.015,
       barang_per_pengunjung: null,
       kedalaman: null,
     });
@@ -252,7 +253,7 @@ describeDb('GET /pdt/laporan — real DB', () => {
     const blokByKode = Object.fromEntries(body.tahap.blok.map((b: { kode: string }) => [b.kode, b]));
     const metrikByKode = (blok: string): Record<string, unknown> =>
       Object.fromEntries(blokByKode[blok].metrik.map((m: { kode: string; nilai: unknown }) => [m.kode, m.nilai]));
-    expect(metrikByKode('conversion').gmv).toBe(950_000);
+    expect(metrikByKode('conversion').gmv).toBe(1_000_000);
     expect(metrikByKode('conversion').roi).toBe(4);
     expect(metrikByKode('conversion').cpa).toBeNull();
     expect(metrikByKode('conversion').aff_produktif).toBe(1);
@@ -262,8 +263,8 @@ describeDb('GET /pdt/laporan — real DB', () => {
     expect(metrikByKode('awareness').konten_vv).toBe(5_000);
     expect(blokByKode.conversion.belanja).toBe(100_000);
     // "insight" — nol query baru, dirangkai dari kpi/iklan/live/video/afiliasi di atas + skor.dimensi.
-    expect(body.insight.ringkasan).toContain('GMV Rp. 950.000,00 dari 40 pesanan');
-    expect(body.insight.poin).toContain('GMV Rp. 950.000,00 dari 40 pesanan (CVR 2,00%).');
+    expect(body.insight.ringkasan).toContain('GMV Rp. 1.000.000,00 dari 40 pesanan');
+    expect(body.insight.poin).toContain('GMV Rp. 1.000.000,00 dari 40 pesanan (CVR 1,50%).');
     expect(body.insight.poin).toContain('Iklan: belanja Rp. 100.000,00 → GMV Rp. 400.000,00 (ROAS 4,00x).');
     expect(body.insight.poin).toContain('LIVE: 1 sesi/2,0 jam → Rp. 400.000,00 (Rp. 200.000,00/jam).');
     expect(body.insight.poin).toContain('Video: 1 video → Rp. 300.000,00 dari 5.000 views (Rp. 300.000,00/video).');

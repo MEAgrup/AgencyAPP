@@ -19,6 +19,7 @@ import {
   bangunLaporanShopee,
   bangunLaporanTahap,
   bangunLaporanTiktok,
+  bangunLaporanTokopedia,
   bangunLaporanVideo,
   type PdtLaporanAfiliasi,
   type PdtLaporanAfiliasiInput,
@@ -70,6 +71,19 @@ describe('bangunKpiRingkas (sesi 34 lanjutan — G2-01 lanjutan, payload laporan
   it('membulatkan gmv/pesanan/pengunjung, cvr = pesanan/pengunjung dibulatkan 5 desimal', () => {
     const input: PdtLaporanKpiInput = { gmv: 1_234_567.8, pesanan: 40, pengunjung: 2_000, produkDiklik: null };
     expect(bangunKpiRingkas(input)).toEqual({ gmv: 1_234_568, pesanan: 40, pengunjung: 2_000, cvr: 0.02, barangPerPengunjung: null, kedalaman: null });
+  });
+
+  it("pembilang 'pembeli' (TikTok, keputusan pemilik 2026-11-11) ⇒ cvr = pembeli ÷ pengunjung, sama dengan dasbor TikTok", () => {
+    // Angka nyata Linda Hijab Okt 2026: 18.243 pembeli / 499.066 pengunjung = 3,655% (dasbor 3,66%).
+    const input: PdtLaporanKpiInput = { gmv: 2_464_009_945, pesanan: 19_940, pengunjung: 499_066, pembeli: 18_243, produkDiklik: null };
+    expect(bangunKpiRingkas(input, 'pembeli').cvr).toBe(0.03655);
+    // Default (Shopee) tetap pesanan ÷ pengunjung.
+    expect(bangunKpiRingkas(input).cvr).toBe(0.03995);
+  });
+
+  it("pembilang 'pembeli' tapi pembeli tidak diketahui ⇒ cvr null, TIDAK jatuh balik ke pesanan", () => {
+    const input: PdtLaporanKpiInput = { gmv: 100, pesanan: 10, pengunjung: 500, pembeli: null, produkDiklik: null };
+    expect(bangunKpiRingkas(input, 'pembeli').cvr).toBeNull();
   });
 
   it('pengunjung 0 ⇒ cvr null (BUKAN pembagian oleh nol yang mengarang 0/Infinity)', () => {
@@ -137,7 +151,9 @@ describe('bangunLaporanTiktok (sesi 34 lanjutan)', () => {
       clientPlatformId: 42,
       periodeAwalBulan: '2026-07-01',
       generatedAt: '2026-08-01T00:00:00.000Z',
-      kpi: { gmv: 10_000_000, pesanan: 100, pengunjung: 5_000, produkDiklik: null },
+      // CVR-pembeli vs CVR-pesanan dikunci tes `bangunKpiRingkas`/`bangunLaporanHarian`; di sini pembeli = pesanan
+      // supaya teks insight turunan tidak ikut berubah.
+      kpi: { gmv: 10_000_000, pesanan: 100, pengunjung: 5_000, pembeli: 100, produkDiklik: null },
       harian: null,
       kanal: null,
       iklan: null,
@@ -161,6 +177,7 @@ describe('bangunLaporanTiktok (sesi 34 lanjutan)', () => {
       periodeAwalBulan: '2026-07-01',
       jenisPeriode: 'bulanan',
       generatedAt: '2026-08-01T00:00:00.000Z',
+      // TikTok: CVR = pembeli ÷ pengunjung (100 / 5.000), bukan pesanan (keputusan pemilik 2026-11-11).
       kpi: { gmv: 10_000_000, pesanan: 100, pengunjung: 5_000, cvr: 0.02, barangPerPengunjung: null, kedalaman: null },
       harian: null,
       kanal: { gmvTotal: null, items: [], lengkap: true },
@@ -1136,6 +1153,15 @@ describe('bangunLaporanHarian', () => {
     expect(h?.titik[2].cvr).toBeNull();
   });
 
+  it("pembilang 'pembeli' (TikTok) ⇒ cvr harian = pembeli ÷ pengunjung; pembeli null ⇒ null", () => {
+    const h = bangunLaporanHarian([
+      { tanggal: '2026-07-01', gmv: 100, pesanan: 10, pengunjung: 500, pembeli: 8 },
+      { tanggal: '2026-07-02', gmv: 100, pesanan: 10, pengunjung: 500, pembeli: null },
+    ], 'pembeli');
+    expect(h?.titik[0].cvr).toBe(0.016);
+    expect(h?.titik[1].cvr).toBeNull();
+  });
+
   it('tertinggi/terendah/rata-rata dihitung HANYA atas hari yang GMV-nya diketahui', () => {
     const h = bangunLaporanHarian([
       hari('2026-07-01', 100), hari('2026-07-02', null), hari('2026-07-03', 500), hari('2026-07-04', 300),
@@ -1585,5 +1611,17 @@ describe('bangunLaporanKelengkapan (M20 R2 — caveat sebagai DATA, bukan prosa)
       .baris.find((b) => b.bagian === 'tahap');
     expect(baris?.lengkap).toBe(false);
     expect(baris?.modulHilang).toEqual([]);
+  });
+});
+
+describe('bangunLaporanTokopedia — CVR (keputusan pemilik 2026-11-11)', () => {
+  const agregat = { gmv: 1_000_000, pesanan: 50, pengunjung: 2_000, produkTerjual: null };
+
+  it('cvr = pembeli ÷ pengunjung', () => {
+    expect(bangunLaporanTokopedia({ kini: { ...agregat, pembeli: 40 }, sebelumnya: null })?.cvr).toBe(0.02);
+  });
+
+  it('pembeli tidak diketahui ⇒ cvr null, bukan dihitung dari pesanan', () => {
+    expect(bangunLaporanTokopedia({ kini: { ...agregat, pembeli: null }, sebelumnya: null })?.cvr).toBeNull();
   });
 });

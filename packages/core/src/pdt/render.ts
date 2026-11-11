@@ -89,7 +89,7 @@ function seksiRingkasan(p: Laporan, mode: RenderMode): string {
   const cards = [
     kartuOpsional(mode, k.gmv, 'GMV', rpPendek(k.gmv), k.pesanan != null ? `${num(k.pesanan)} pesanan` : ''),
     kartuOpsional(mode, k.pengunjung, 'Pengunjung', num(k.pengunjung), 'ke toko'),
-    kartuOpsional(mode, k.cvr, 'CVR Toko', pct(k.cvr, 2), 'pesanan / pengunjung'),
+    kartuOpsional(mode, k.cvr, 'CVR Toko', pct(k.cvr, 2), p.platform === 'tiktok' ? 'pembeli / pengunjung' : 'pesanan / pengunjung'),
     kartuOpsional(
       mode, k.barangPerPengunjung, 'Kedalaman Jelajah',
       k.barangPerPengunjung == null ? DASH : dec(k.barangPerPengunjung, 2),
@@ -189,7 +189,7 @@ function seksiTokopedia(p: Laporan, mode: RenderMode): string {
   const cards = [
     kpi('GMV', rpPendek(t.gmv), `${num(t.pesanan)} pesanan`),
     kpi('Pengunjung', num(t.pengunjung)),
-    kartuOpsional(mode, t.cvr, 'CVR', t.cvr == null ? DASH : pct(t.cvr, 2)),
+    kartuOpsional(mode, t.cvr, 'CVR', t.cvr == null ? DASH : pct(t.cvr, 2), 'pembeli / pengunjung'),
     kartuOpsional(mode, t.produkTerjual, 'Produk Terjual', t.produkTerjual == null ? DASH : num(t.produkTerjual)),
     kartuOpsional(mode, t.pembeli, 'Pembeli', t.pembeli == null ? DASH : num(t.pembeli)),
   ].filter(Boolean);

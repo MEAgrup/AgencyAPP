@@ -2526,6 +2526,85 @@ describeDb('commitUploadBatch (TT-ADS-GMVMAX-KAMPANYE) — ekspor GMV Max per ka
   });
 });
 
+// TT-ADS-KAMPANYE-PER-HARI (2026-11-10) — ekspor GMV Max yang diunduh dengan
+// rincian "Per Hari" (satu baris per kampanye PER TANGGAL; Linda Hijab Okt 2026).
+// Versi 9 men-dedup per BARIS ⇒ hanya hari pertama tiap kampanye tersimpan.
+const HEADER_TT_ADS_PRODUCT_KAMPANYE_PER_HARI = ['Per Hari', ...HEADER_TT_ADS_PRODUCT_KAMPANYE];
+const HEADER_TT_ADS_LIVE_KAMPANYE_PER_HARI = ['Per Hari', ...HEADER_TT_ADS_LIVE_KAMPANYE];
+
+function ttAdsProductKampanyePerHariBerkas(nama: string, sha256: string): PdtPreviewBerkasInput {
+  const baris = (tgl: string, id: string, biaya: string, pesanan: string, gmv: string): unknown[] =>
+    [tgl, id, 'Kampanye', 'Memenuhi syarat untuk perlindungan ROI', '0', '1000000',
+      biaya, biaya, '-', '-', 'Penghasilan bruto', '1000000', pesanan, '0', gmv, '0', '', 'IDR'];
+  const aoa: unknown[][] = [
+    HEADER_TT_ADS_PRODUCT_KAMPANYE_PER_HARI,
+    baris('2026-07-01', 'K-PH-1', '1000000', '10', '20000000'),
+    baris('2026-07-01', 'K-PH-2', '50000', '0', '0'),
+    baris('2026-07-02', 'K-PH-1', '3000000', '30', '40000000'),
+    baris('2026-07-03', 'K-PH-1', '0', '0', '0'),
+  ];
+  return { nama, sha256, bytes: 100, ditolakPagar: null, decodeGagal: null, aoa, sheets: null, modulTerdeteksi: 'tt_ads_product_kampanye', ambiguous: false, matches: ['tt_ads_product_kampanye'] };
+}
+
+function ttAdsLiveKampanyePerHariBerkas(nama: string, sha256: string): PdtPreviewBerkasInput {
+  const baris = (tgl: string, biaya: string, gmv: string, pesanan: string, tayangan: string): unknown[] =>
+    [tgl, 'L-PH-1', 'GMAX LIVE', '600000', biaya, '0', 'Memenuhi syarat untuk perlindungan ROI',
+      'Penghasilan bruto', biaya, gmv, '0', pesanan, '-', '-', '0', tayangan, '0', '0', '0', '0', '0', '', 'IDR'];
+  const aoa: unknown[][] = [
+    HEADER_TT_ADS_LIVE_KAMPANYE_PER_HARI,
+    baris('2026-07-01', '2000000', '40000000', '50', '1000'),
+    baris('2026-07-02', '2000000', '52000000', '70', '1500'),
+  ];
+  return { nama, sha256, bytes: 100, ditolakPagar: null, decodeGagal: null, aoa, sheets: null, modulTerdeteksi: 'tt_ads_live_kampanye', ambiguous: false, matches: ['tt_ads_live_kampanye'] };
+}
+
+describeDb('commitUploadBatch (TT-ADS-KAMPANYE-PER-HARI) — rincian "Per Hari" dijumlah per kampanye', () => {
+  it('baris per tanggal ⇒ satu baris per kampanye berisi TOTAL seluruh hari (bukan hari pertama saja)', async () => {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, null);
+    const berkas = [
+      ttVideoBerkasDenganPeriode('video.xlsx', 'KR-1', '01/07/2026 - 31/07/2026'),
+      ttAdsProductKampanyePerHariBerkas('[ads]-Product && Klien.xlsx', 'sha-per-hari-product'),
+      ttAdsLiveKampanyePerHariBerkas('[ads]-Live && Klien.xlsx', 'sha-per-hari-live'),
+    ];
+    const preview = await previewUploadBatch(sql, ownerActor(), cpId, berkas);
+    const statusPerModul = Object.fromEntries(preview.berkas.map((b) => [b.modulKode, b.status]));
+    expect(statusPerModul).toMatchObject({ tt_ads_product_kampanye: 'ok', tt_ads_live_kampanye: 'ok' });
+
+    await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
+    const rows = await loadFactAds(cpId);
+    const product = rows.filter((r) => r.sumber === 'tt_ads_product');
+    expect(product.map((r) => r.kampanye_id).sort()).toEqual(['K-PH-1', 'K-PH-2']);
+    const k1 = product.find((r) => r.kampanye_id === 'K-PH-1')!;
+    expect(Number(k1.biaya)).toBe(4000000);
+    expect(Number(k1.gmv)).toBe(60000000);
+    expect(k1.pesanan_sku).toBe(40);
+    expect(Number(k1.roas)).toBe(15);
+
+    const live = rows.filter((r) => r.sumber === 'tt_ads_live');
+    expect(live).toHaveLength(1);
+    expect(Number(live[0].biaya)).toBe(4000000);
+    expect(Number(live[0].gmv)).toBe(92000000);
+    expect(live[0]).toMatchObject({ kampanye_id: 'L-PH-1', pesanan_sku: 120, tayangan: 2500 });
+  });
+
+  it('berkas per hari yang sama terunggah dua kali ⇒ total tetap dihitung SEKALI', async () => {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, null);
+    const berkas = [
+      ttVideoBerkasDenganPeriode('video.xlsx', 'KR-1', '01/07/2026 - 31/07/2026'),
+      ttAdsProductKampanyePerHariBerkas('Product campaign data.xlsx', 'sha-per-hari-product-a'),
+      ttAdsProductKampanyePerHariBerkas('[ads]-Product && Klien.xlsx', 'sha-per-hari-product-b'),
+    ];
+    await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
+    const product = (await loadFactAds(cpId)).filter((r) => r.sumber === 'tt_ads_product');
+    expect(product).toHaveLength(2);
+    expect(product.reduce((n, r) => n + Number(r.biaya), 0)).toBe(4050000);
+  });
+});
+
 // F-03 (M20 R9, videoviews-only, 2026-09-23) — `tt_ads_manager_videoviews` →
 // `pdt_fact_ads`, `tujuan = 'upper'` LITERAL. Header PERSIS sample asli
 // pemilik (Ultrasleep, `Ultrasleep_Video_views_TTAM.xlsx`) — lihat docblock
@@ -5665,14 +5744,15 @@ describeDb('hitungSkorShopee (sesi 34 lanjutan) — jalur lengkap fakta→skor, 
 
 // ---------------------------------------------------------------------------
 // rakitLaporanTiktok + rakitLaporanShopee (sesi 34 lanjutan, payload laporan
-// v1) — basis KPI ringkas per platform DIVERIFIKASI dari PRD: TikTok = basis
-// `'net'` GMV−refund (Rule 15), Shopee = basis `'siap_dikirim'` (Rule 16,
+// v1) — basis KPI ringkas per platform: TikTok = basis `'net'` GMV KOTOR +
+// CVR pembeli (keputusan pemilik 2026-11-11, ikut dasbor TikTok — menggantikan
+// PRD Rule 15 "GMV−refund"), Shopee = basis `'siap_dikirim'` (Rule 16,
 // "Basis default untuk laporan klien Shopee"). Lihat docblock
 // `packages/core/src/pdt/laporan.ts` untuk cakupan v1 (KPI ringkas + skor
 // SAJA — sebelas bagian mesin lama lainnya di luar cakupan, keputusan
 // pemilik).
 // ---------------------------------------------------------------------------
-describeDb('rakitLaporanTiktok (sesi 34 lanjutan) — KPI basis net (Rule 15, GMV−refund) + hitungSkorTiktok', () => {
+describeDb('rakitLaporanTiktok (sesi 34 lanjutan) — KPI basis net, GMV kotor + CVR pembeli (keputusan pemilik 2026-11-11) + hitungSkorTiktok', () => {
   async function fixture(): Promise<{ cpId: number; batchId: number }> {
     const clientId = nextClientId();
     await insertClient(clientId, OWNER_AM);
@@ -5686,11 +5766,11 @@ describeDb('rakitLaporanTiktok (sesi 34 lanjutan) — KPI basis net (Rule 15, GM
     return { cpId, batchId: rows[0].id };
   }
 
-  it('KPI net = Σgmv − Σrefund basis net, cvr = Σpesanan/Σpengunjung; skor+benchmarkVersi dari hitungSkorTiktok', async () => {
+  it('KPI = Σgmv KOTOR (refund TIDAK dikurangi), cvr = Σpembeli/Σpengunjung — sama dengan dasbor TikTok; skor+benchmarkVersi dari hitungSkorTiktok', async () => {
     const { cpId, batchId } = await fixture();
     await sql`
-      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pengunjung)
-      values (${cpId}, '2026-07-05'::date, 'net', 'tiktok', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 1_000_000, 50_000, 40, 2_000)`;
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pembeli, pengunjung)
+      values (${cpId}, '2026-07-05'::date, 'net', 'tiktok', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 1_000_000, 50_000, 40, 30, 2_000)`;
     // basis lain (SIAP DIKIRIM tidak relevan TikTok) sengaja TIDAK disisipkan — hanya 'net' yang dibaca.
 
     const hasil = await rakitLaporanTiktok(sql, cpId, '2026-07-01');
@@ -5701,10 +5781,10 @@ describeDb('rakitLaporanTiktok (sesi 34 lanjutan) — KPI basis net (Rule 15, GM
     // barangPerPengunjung/kedalaman null: fixture tidak mengisi produk_diklik, dan
     // kolom yang absen TIDAK boleh dibaca sebagai 0 (Rule 12).
     expect(hasil.kpi).toEqual({
-      gmv: 950_000,
+      gmv: 1_000_000,
       pesanan: 40,
       pengunjung: 2_000,
-      cvr: 0.02,
+      cvr: 0.015,
       barangPerPengunjung: null,
       kedalaman: null,
     });
@@ -5713,7 +5793,9 @@ describeDb('rakitLaporanTiktok (sesi 34 lanjutan) — KPI basis net (Rule 15, GM
     const skorLangsung = await hitungSkorTiktok(sql, cpId, '2026-07-01');
     expect(hasil.skor).toEqual(skorLangsung.hasil);
     // "insight" (nol query baru — dirangkai dari bagian yang sudah dibangun di atas + benchTiktok yang SAMA dipakai hitungSkorTiktok).
-    expect(hasil.insight.ringkasan).toContain('GMV Rp. 950.000,00 dari 40 pesanan');
+    expect(hasil.insight.ringkasan).toContain('GMV Rp. 1.000.000,00 dari 40 pesanan');
+    // Σ titik harian === kpi.gmv — tren harian ikut GMV kotor, dan CVR hariannya ikut pembeli.
+    expect(hasil.harian?.titik).toEqual([{ tanggal: '2026-07-05', gmv: 1_000_000, pesanan: 40, pengunjung: 2_000, cvr: 0.015 }]);
     expect(hasil.insight.indikator.some((i) => i.nama === 'Target ROAS Iklan (GMV Max)')).toBe(true);
   });
 
@@ -5752,7 +5834,7 @@ describeDb('rakitLaporanShopee (sesi 34 lanjutan) — KPI basis siap_dikirim (Ru
     return { cpId, batchId: rows[0].id };
   }
 
-  it('KPI = Σgmv basis siap_dikirim TANPA net-refund (beda TikTok), cvr = Σpesanan/Σpengunjung; skor dari hitungSkorShopee, nol benchmarkVersi', async () => {
+  it('KPI = Σgmv basis siap_dikirim TANPA net-refund, cvr = Σpesanan/Σpengunjung (beda TikTok yang memakai pembeli); skor dari hitungSkorShopee, nol benchmarkVersi', async () => {
     const { cpId, batchId } = await fixture();
     await sql`
       insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pengunjung)

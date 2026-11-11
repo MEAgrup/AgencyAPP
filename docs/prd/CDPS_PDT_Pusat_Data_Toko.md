@@ -250,6 +250,9 @@ Kesepuluhnya wajib masuk entri `AgencyAPP/docs/DECISIONS.md` sebelum migrasi per
     basis terpisah (`Pesanan Dibuat`, `Pesanan Siap Dikirim`, `Pesanan Dibayar`) dan ketiganya
     disimpan sebagai baris berbeda di `pdt_fact_shop_daily`, bukan dijumlah. Kasus Fim Motor
     (selisih Rp 295.710.122 = 18,2%) adalah akibat pencampuran ini.
+    > **Diubah 2026-11-11** (`docs/decisions/2026-11-11-pdt-gmv-cvr-ikut-dasbor-tiktok.md`): untuk
+    > **laporan klien** TikTok, GMV headline = GMV KOTOR (ikut dasbor TikTok, refund tidak dikurangi)
+    > dan CVR = pembeli ÷ pengunjung. `refund` tetap disimpan terpisah; larangan mencampur basis tetap berlaku.
 16. Basis default untuk laporan klien Shopee = **Pesanan Siap Dikirim** (konsisten dengan ketokan
     Bedah Toko). Basis untuk gerbang Product Exchange = **Pesanan Dibayar** (PDT-19). Keduanya hidup
     berdampingan karena keduanya tersimpan.
