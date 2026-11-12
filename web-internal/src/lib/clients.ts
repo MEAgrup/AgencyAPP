@@ -5,6 +5,7 @@
 // backend (money.Money.Format()) and are rendered as-is.
 
 import { api, ApiError } from '@/lib/api';
+import type { Role } from './types';
 
 export interface Platform {
   client_platform_id: number;
@@ -53,6 +54,11 @@ export interface Client {
    *  uses this to lock the Payment Intent editor once verification has
    *  started, mirroring `client.setPaymentIntent`'s IntentLockedError. */
   payment_status: string;
+  /** Link Kontrak SPK/MoU transaksi terkait (input Sales, 2026-11-12). Hanya
+   *  `GET /clients/{id}`; null = belum ada / tidak ada transaksi. */
+  contract_attachment: string | null;
+  /** DERIVED — transaksi ada tetapi link kontrak masih kosong ("Belum SPK"). */
+  belum_spk: boolean;
   released_to_account_at: string | null;
   platforms: Platform[];
   sales_allocation: Allocation[];
@@ -170,6 +176,22 @@ export function listClients(params?: ListClientsParams): Promise<{ data: Client[
 
 export function getClient(id: string): Promise<{ client: Client }> {
   return api.get<{ client: Client }>(`/clients/${id}`);
+}
+
+/**
+ * Siapa yang boleh mengisi/mengganti Link Kontrak SPK/MoU (keputusan pemilik
+ * 2026-11-12) — cermin `finance.canAttachContract` di server: Director; Sales
+ * Lead; Sales staff yang Sales PIC klien ini atau anggota alokasinya. Finance
+ * TIDAK — Finance hanya membaca. Server tetap yang berwenang menolak.
+ */
+export function canAttachContract(role: Role | null | undefined, employeeId: string | null | undefined, client: Client): boolean {
+  if (!role) return false;
+  if (role.director) return true;
+  if (role.division !== 'Sales') return false;
+  if (role.level === 'lead') return true;
+  if (role.level !== 'staff' || !employeeId) return false;
+  return client.sales_pic_id === employeeId ||
+    client.sales_allocation.some((a) => a.salesperson_id === employeeId);
 }
 
 export function voidService(serviceId: string, reason: string): Promise<VoidResult> {

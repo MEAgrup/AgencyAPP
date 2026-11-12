@@ -15,6 +15,7 @@ import { leads, sales } from './index';
 import {
   approveSchemeChange,
   attachContract,
+  canAttachContract,
   cancelSchemeChange,
   canApproveSchemeChange,
   canManageScheme,
@@ -70,6 +71,14 @@ const budi = (): Actor => ({
   employeeId: 'ZZ-BUDI', divisi: 'Sales',
   role: permission.makeRole({ division: 'Sales', level: 'staff' }),
 });
+const otherSales = (): Actor => ({
+  employeeId: 'ZZ-SITI', divisi: 'Sales',
+  role: permission.makeRole({ division: 'Sales', level: 'staff' }),
+});
+const salesLead = (): Actor => ({
+  employeeId: 'ZZ-SALESLEAD', divisi: 'Sales',
+  role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+});
 
 // ---------------------------------------------------------------------------
 // Unit: write-permission matrix (M5 §8.1).
@@ -111,6 +120,19 @@ describe('canManageScheme / canApproveSchemeChange / canVoteBermasalah', () => {
     expect(canVoteBermasalah(director())).toBe(true);
     expect(canVoteBermasalah(financeStaff())).toBe(false); // staff, not SPV
     expect(canVoteBermasalah(budi())).toBe(false);
+  });
+});
+
+describe('canAttachContract (Sales input since 2026-11-12)', () => {
+  it('Sales PIC / allocation member / Sales Lead / Director may; Finance and others may not', () => {
+    expect(canAttachContract(budi(), 'ZZ-BUDI', false)).toBe(true); // Sales PIC
+    expect(canAttachContract(otherSales(), 'ZZ-BUDI', true)).toBe(true); // allocation member
+    expect(canAttachContract(otherSales(), 'ZZ-BUDI', false)).toBe(false);
+    expect(canAttachContract(salesLead(), 'ZZ-BUDI', false)).toBe(true);
+    expect(canAttachContract(director(), 'ZZ-BUDI', false)).toBe(true);
+    expect(canAttachContract(financeStaff(), 'ZZ-BUDI', false)).toBe(false);
+    expect(canAttachContract(financeLead(), 'ZZ-BUDI', false)).toBe(false);
+    expect(canAttachContract(accountLead(), 'ZZ-BUDI', true)).toBe(false);
   });
 });
 
@@ -184,6 +206,7 @@ async function closedDeal(
   });
   await sales.submitNegotiation(sql, budi(), attempt.id, [], true);
   const res = await sales.close(sql, budi(), attempt.id, {
+    contractAttachment: 'https://drive/spk-test.pdf',
     parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
     paymentScheme: scheme,
     installments,
@@ -191,6 +214,14 @@ async function closedDeal(
   const insts = await sql<{ id: string }[]>`
     select id from installments where transaction_id = ${res.transactionId} order by installment_no`;
   return { transactionId: res.transactionId, clientId: res.clientId, installmentIds: insts.map((i) => i.id) };
+}
+
+/**
+ * Simulate a Transaction born BEFORE the 2026-11-12 rule (or via renewal):
+ * no contract link. `sales.close` now refuses to birth one like that.
+ */
+async function asLegacyBelumSpk(transactionId: string): Promise<void> {
+  await sql`update transactions set contract_attachment = null where id = ${transactionId}`;
 }
 
 afterAll(async () => {
@@ -222,7 +253,7 @@ afterEach(async () => {
 describeDb('verifyPayment — Lunas', () => {
   it('full verification (with contract) reaches [Lunas] and releases to Account', async () => {
     const { transactionId, clientId } = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
-    await attachContract(sql, financeStaff(), transactionId, 'https://drive/contract.pdf');
+    await attachContract(sql, budi(), transactionId, 'https://drive/contract.pdf');
 
     const res = await verifyPayment(sql, financeStaff(), {
       transactionId, amount: '9000000', receivedDate: '2026-06-03', proofOfPayment: 'https://drive/proof1.pdf',
@@ -245,6 +276,7 @@ describeDb('verifyPayment — Lunas', () => {
    */
   it('verifies to [Lunas] WITHOUT a contract — flagged "Belum SPK", not blocked', async () => {
     const { transactionId, clientId } = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
+    await asLegacyBelumSpk(transactionId);
     const res = await verifyPayment(sql, financeStaff(), { transactionId, amount: '9000000', receivedDate: '2026-06-03' });
     expect(res.paymentStatus).toBe('[Lunas]');
     expect(res.releasedToAccount).toBe(true);
@@ -255,8 +287,8 @@ describeDb('verifyPayment — Lunas', () => {
     const before = await loadTransactionAggregate(sql, financeStaff(), transactionId);
     expect(before.belumSpk).toBe(true);
 
-    // Link menyusul — tanpa mengulang verifikasi; jejaknya di audit.
-    await attachContract(sql, financeStaff(), transactionId, 'https://drive/spk-menyusul.pdf');
+    // Link menyusul — oleh SALES (2026-11-12), tanpa mengulang verifikasi; jejaknya di audit.
+    await attachContract(sql, budi(), transactionId, 'https://drive/spk-menyusul.pdf');
     const after = await loadTransactionAggregate(sql, financeStaff(), transactionId);
     expect(after.belumSpk).toBe(false);
     expect(after.paymentStatus).toBe('[Lunas]');
@@ -266,38 +298,40 @@ describeDb('verifyPayment — Lunas', () => {
     expect(audits[0].n).toBe(1);
   });
 
-  it('accepts the contract link IN the verification, satisfying the [Lunas] gate', async () => {
-    // The finance page now carries the contract field inside the verification
-    // form, so the submit that trips the §7 Rule 2 gate is the one that can
-    // satisfy it — no separate action, one DB transaction.
+  /**
+   * Keputusan pemilik 2026-11-12: link kontrak adalah input SALES di Closing
+   * Form (wajib) — transaksi tiba di Finance sudah membawanya, dan Finance hanya
+   * membacanya.
+   */
+  it('a closed deal reaches Finance already carrying the Sales-entered contract link', async () => {
     const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
-    const res = await verifyPayment(sql, financeStaff(), {
-      transactionId, amount: '9000000', receivedDate: '2026-06-03',
-      contractAttachment: 'https://drive/contract-inline.pdf',
-    });
-    expect(res.paymentStatus).toBe('[Lunas]');
-
-    const row = await sql<{ contract_attachment: string | null }[]>`
-      select contract_attachment from transactions where id = ${transactionId}`;
-    expect(row[0].contract_attachment).toBe('https://drive/contract-inline.pdf');
-    const audits = (await sql<{ action: string }[]>`
-      select action from audit_log where entity_type = 'transaction' and entity_id = ${transactionId}`)
-      .map((r) => r.action);
-    expect(audits).toContain('contract_attached'); // §7 Rule 4: every attach is logged
+    const trx = await loadTransactionAggregate(sql, financeStaff(), transactionId);
+    expect(trx.contractAttachment).toBe('https://drive/spk-test.pdf');
+    expect(trx.belumSpk).toBe(false);
   });
 
-  it('rolls the contract link back with the verification it came with', async () => {
-    // Atomicity is the reason this lives in the domain instead of two FE calls: an
-    // over-verification must not leave the paperwork behind as a side effect.
+  it('Finance can no longer write the contract link — only Sales / Director', async () => {
     const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
-    await expect(verifyPayment(sql, financeStaff(), {
-      transactionId, amount: '9000001', receivedDate: '2026-06-03',
-      contractAttachment: 'https://drive/should-not-persist.pdf',
-    })).rejects.toBeInstanceOf(OverVerificationError);
+    await asLegacyBelumSpk(transactionId);
+    await expect(attachContract(sql, financeStaff(), transactionId, 'https://drive/x.pdf'))
+      .rejects.toBeInstanceOf(ForbiddenError);
+    await expect(attachContract(sql, financeLead(), transactionId, 'https://drive/x.pdf'))
+      .rejects.toBeInstanceOf(ForbiddenError);
+    await expect(attachContract(sql, accountLead(), transactionId, 'https://drive/x.pdf'))
+      .rejects.toBeInstanceOf(ForbiddenError);
+    // Another Sales staff — neither the client's Sales PIC nor in its allocation.
+    await expect(attachContract(sql, otherSales(), transactionId, 'https://drive/x.pdf'))
+      .rejects.toBeInstanceOf(ForbiddenError);
+    const still = await sql<{ contract_attachment: string | null }[]>`
+      select contract_attachment from transactions where id = ${transactionId}`;
+    expect(still[0].contract_attachment).toBeNull();
 
+    // The Sales side may: Sales Lead (division-wide) and the Director.
+    await attachContract(sql, salesLead(), transactionId, 'https://drive/spk-lead.pdf');
+    await attachContract(sql, director(), transactionId, 'https://drive/spk-dir.pdf');
     const row = await sql<{ contract_attachment: string | null }[]>`
       select contract_attachment from transactions where id = ${transactionId}`;
-    expect(row[0].contract_attachment).toBeNull();
+    expect(row[0].contract_attachment).toBe('https://drive/spk-dir.pdf');
   });
 
   it('a partial payment leaves the transaction open with the shortfall derived', async () => {
@@ -312,7 +346,7 @@ describeDb('verifyPayment — Lunas', () => {
 
   it('blocks a verification exceeding the agreed total (§3 Rule 4)', async () => {
     const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
-    await attachContract(sql, financeStaff(), transactionId, 'https://drive/c.pdf');
+    await attachContract(sql, budi(), transactionId, 'https://drive/c.pdf');
     await expect(verifyPayment(sql, financeStaff(), { transactionId, amount: '9000001', receivedDate: '2026-06-03' }))
       .rejects.toBeInstanceOf(OverVerificationError);
   });
@@ -348,7 +382,7 @@ describeDb('verifyPayment — Termin', () => {
 
   it('reaches [Lunas] only when every installment is verified (with contract)', async () => {
     const { transactionId, installmentIds } = await closedDeal(sales.PAYMENT_SCHEME_TERMIN, schedule);
-    await attachContract(sql, financeLead(), transactionId, 'https://drive/c.pdf');
+    await attachContract(sql, budi(), transactionId, 'https://drive/c.pdf');
     const r1 = await verifyPayment(sql, financeStaff(), { transactionId, installmentId: installmentIds[0], amount: '3000000', receivedDate: '2026-06-15' });
     const r2 = await verifyPayment(sql, financeStaff(), { transactionId, installmentId: installmentIds[1], amount: '3000000', receivedDate: '2026-07-15' });
     expect(r1.releasedToAccount).toBe(true);
@@ -412,7 +446,7 @@ describeDb('verifyPayment — Termin', () => {
 
   it('a short payment does NOT let the transaction reach [Lunas]', async () => {
     const { transactionId, installmentIds } = await closedDeal(sales.PAYMENT_SCHEME_TERMIN, schedule);
-    await attachContract(sql, financeLead(), transactionId, 'https://drive/c.pdf');
+    await attachContract(sql, budi(), transactionId, 'https://drive/c.pdf');
     await verifyPayment(sql, financeStaff(), { transactionId, installmentId: installmentIds[0], amount: '3000000', receivedDate: '2026-06-15' });
     await verifyPayment(sql, financeStaff(), { transactionId, installmentId: installmentIds[1], amount: '3000000', receivedDate: '2026-07-15' });
     // Last installment short by Rp 1jt → still [Terverifikasi - Sebagian] (§4 Rule 3).
@@ -580,11 +614,12 @@ describeDb('scanReminders + reminderDashboard (M5 §6 / §7)', () => {
     expect(inst[0].status).toBe('[Belum Jatuh Tempo]'); // upcoming, not overdue
   });
 
-  it('raises the soft 7-day contract flag once and notifies Finance', async () => {
+  it('raises the soft 7-day contract flag once and notifies the Sales PIC', async () => {
     const { transactionId, installmentIds } = await closedDeal(sales.PAYMENT_SCHEME_TERMIN, [
       { amount: '3000000', dueDate: '2026-09-01' },
       { amount: '6000000', dueDate: '2026-10-01' },
     ]);
+    await asLegacyBelumSpk(transactionId);
     // First verification routes to Account; back-date the release so it is > 7 days old.
     await verifyPayment(sql, financeStaff(), { transactionId, installmentId: installmentIds[0], amount: '3000000', receivedDate: '2026-06-15' });
     await sql`update transactions set released_to_account_at = '2026-06-01' where id = ${transactionId}`;
@@ -594,6 +629,9 @@ describeDb('scanReminders + reminderDashboard (M5 §6 / §7)', () => {
     const trx = await sql<{ contract_overdue_flagged_at: Date | null }[]>`
       select contract_overdue_flagged_at from transactions where id = ${transactionId}`;
     expect(trx[0].contract_overdue_flagged_at).not.toBeNull();
+
+    // 2026-11-12: the link is Sales' input, so the nudge goes to the Sales PIC.
+    expect(await notifCount('ZZ-BUDI', 'm5.contract.not_received', [transactionId])).toBe(1);
 
     const again = await scanReminders(sql, new Date('2026-06-16T03:00:00Z'));
     expect(again.contractFlagged).toBe(0); // fire-once
@@ -624,7 +662,7 @@ describeDb('scanReminders + reminderDashboard (M5 §6 / §7)', () => {
 describeDb('[Bermasalah] flag + joint resolution (M5-OA-5)', () => {
   async function flaggedLunas(): Promise<string> {
     const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
-    await attachContract(sql, financeStaff(), transactionId, 'https://drive/c.pdf');
+    await attachContract(sql, budi(), transactionId, 'https://drive/c.pdf');
     await verifyPayment(sql, financeStaff(), { transactionId, amount: '9000000', receivedDate: '2026-06-03' });
     await flagBermasalah(sql, financeStaff(), transactionId, 'pembayaran di-reverse bank');
     return transactionId;
@@ -795,7 +833,7 @@ describeDb('scheme change: file → Director ACC (M5-OA-7)', () => {
 
   it('refuses a settled transaction — there is nothing left to reschedule', async () => {
     const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
-    await attachContract(sql, financeStaff(), transactionId, 'https://drive/contract.pdf');
+    await attachContract(sql, budi(), transactionId, 'https://drive/contract.pdf');
     await verifyPayment(sql, financeStaff(), { transactionId, amount: '9000000', receivedDate: '2026-08-01' });
     await expect(requestSchemeChange(sql, financeLead(), transactionId, {
       newScheme: sales.PAYMENT_SCHEME_TERMIN, reason: 'x',

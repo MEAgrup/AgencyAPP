@@ -2859,6 +2859,10 @@ export interface ClientDetailWire {
    *  page (owner request, Nerissa, 2026-09-02): FE hides the editable form
    *  once verification has moved this past PAYMENT_MENUNGGU. */
   payment_status: string;
+  /** Linked transaction's SPK/MoU link — Sales' input since 2026-11-12. null = none / no transaction. */
+  contract_attachment: string | null;
+  /** DERIVED — true only when a transaction exists and has no contract link. */
+  belum_spk: boolean;
   released_to_account_at: string | null;
   platforms: PlatformWire[];
   sales_allocation: AllocationWire[];
@@ -2917,6 +2921,8 @@ export function clientDetailToWire(c: sales.ClientDetail): ClientDetailWire {
     transaction_id: c.transactionId ?? '',
     payment_intent: c.paymentIntent ?? '',
     payment_status: c.transaction?.paymentStatus ?? '',
+    contract_attachment: c.transaction?.contractAttachment ?? null,
+    belum_spk: c.transaction?.belumSpk ?? false,
     released_to_account_at: c.releasedToAccountAt ? c.releasedToAccountAt.toISOString() : null,
     platforms: c.platforms.map((p) => ({
       client_platform_id: p.clientPlatformId,

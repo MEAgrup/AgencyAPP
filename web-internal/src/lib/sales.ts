@@ -297,6 +297,11 @@ export interface ClosingInput {
    * invoice. Kalau menyala, cicilan harus berjumlah dasar + PPN.
    */
   include_ppn?: boolean;
+  /**
+   * Link Kontrak SPK/MoU — WAJIB (keputusan pemilik 2026-11-12). Sales adalah
+   * tangan terakhir sebelum Finance; Finance hanya membaca link ini.
+   */
+  contract_attachment: string;
 }
 
 // module0_sales.ClosingResult.
