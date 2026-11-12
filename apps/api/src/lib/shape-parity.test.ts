@@ -824,6 +824,11 @@ const WIRE_TO_FE: Record<string, string> = {
   PdtLaporanKampanyeWire: 'pdt.ts::PdtLaporanKampanye',
   PdtLaporanKampanyeItemWire: 'pdt.ts::PdtLaporanKampanyeItem',
   PdtLaporanPromoWire: 'pdt.ts::PdtLaporanPromo',
+  // 2026-11-12 — Video Shopee + Meta CPAS (docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md).
+  PdtLaporanVideoShopeeWire: 'pdt.ts::PdtLaporanVideoShopee',
+  PdtLaporanVideoShopeeSumberWire: 'pdt.ts::PdtLaporanVideoShopeeSumber',
+  PdtLaporanMetaCpasWire: 'pdt.ts::PdtLaporanMetaCpas',
+  PdtLaporanMetaCpasKampanyeWire: 'pdt.ts::PdtLaporanMetaCpasKampanye',
   PdtLaporanPromoAngkaWire: 'pdt.ts::PdtLaporanPromoAngka',
   PdtLaporanPromoTipeWire: 'pdt.ts::PdtLaporanPromoTipe',
   PdtLaporanPromoFlashSaleWire: 'pdt.ts::PdtLaporanPromoFlashSale',

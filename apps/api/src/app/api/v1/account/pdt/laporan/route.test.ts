@@ -238,7 +238,12 @@ describeDb('GET /pdt/laporan — real DB', () => {
     // TikTok afiliasi — satu kreator, jumlah_live/jumlah_video terisi (tt_transaction_creator menulisnya).
     expect(body.afiliasi).toEqual({
       total_kreator: 1, produktif: 1, gmv: 200_000, pesanan: 5, aov: 40_000, jumlah_live: 2, jumlah_video: 3,
+      // 2026-11-12 Affiliate Performance — TikTok tidak menulis komisi (null); kontribusi = GMV afiliasi ÷ GMV toko kanal.
+      komisi: null, roi_komisi: null, kontribusi: 0.2,
     });
+    // Bagian khusus Shopee SELALU null untuk TikTok — kuncinya tetap ada (bukan hilang).
+    expect(body.video_shopee).toBeNull();
+    expect(body.meta_cpas).toBeNull();
     // TikTok tahap — tahap_fokus belum diset ⇒ fokus null. Impresi PERMANEN null dengan catatan
     // (gap skema toko, F-04 tidak menutupnya); atc null (nol baris tt_ads_manager_showcase periode
     // ini di fixture); klik funnel null (produk_diklik tidak diisi fixture); reuse langsung
@@ -335,7 +340,12 @@ describeDb('GET /pdt/laporan — real DB', () => {
     // Shopee afiliasi — jumlah_live/jumlah_video SELALU null (shopee_ams_afiliasi tidak pernah menulisnya).
     expect(body.afiliasi).toEqual({
       total_kreator: 1, produktif: 1, gmv: 150_000, pesanan: 3, aov: 50_000, jumlah_live: null, jumlah_video: null,
+      komisi: null, roi_komisi: null, kontribusi: null,
     });
+    // 2026-11-12 — nol berkas Video/Meta di fixture ⇒ null, kunci TETAP ada.
+    expect('video_shopee' in body).toBe(true);
+    expect(body.video_shopee).toBeNull();
+    expect(body.meta_cpas).toBeNull();
     // Shopee tahap SELALU null — mesin lama Shopee tidak punya konsep buyer-journey sama sekali.
     expect(body.tahap).toBeNull();
     // "insight" Shopee — narasi performa SAJA; nol indikator ber-benchTiktok (asimetri asli).
@@ -358,7 +368,7 @@ describeDb('GET /pdt/laporan — real DB', () => {
       body.kelengkapan.baris.map((b: { bagian: string }) => [b.bagian, b]),
     );
     expect(kelengkapan.kanal.lengkap).toBe(false);
-    expect(kelengkapan.kanal.modul_hilang).toEqual(['shopee_voucher', 'shopee_chat', 'meta_ads', 'shopee_video']);
+    expect(kelengkapan.kanal.modul_hilang).toEqual(['shopee_voucher', 'shopee_chat'] /* 2026-11-12: meta_ads + Video Shopee sudah tercakup */);
     expect(kelengkapan.kanal.alasan).toContain('TIDAK berarti nol');
     expect(kelengkapan.iklan.lengkap).toBe(false);
     expect(kelengkapan.iklan.modul_hilang).toEqual(['ads_banner']);

@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { pdt as pdtCore, permission, tz } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import { createCampaign, type CampaignInput } from './ads';
+import * as pdtPrefill from './pdt-prefill';
 
 /** `date` datang dari driver sebagai string ATAU Date tergantung konfigurasi — pola sama `dailyops.ts` `ymd()`. */
 function ymd(v: string | Date): string {
@@ -291,6 +292,9 @@ afterEach(async () => {
   // pdt_fact_promo (G4-03 aksi 4) — sama alasan (FK ke client_platforms/pdt_upload_batch
   // TANPA ON DELETE CASCADE).
   await sql`delete from pdt_fact_promo where client_platform_id in (select id from client_platforms where created_by like 'ZZ-%')`;
+  // pdt_fact_video_periode (2026-11-12) — sama alasan (FK ke client_platforms/pdt_upload_batch
+  // TANPA ON DELETE CASCADE).
+  await sql`delete from pdt_fact_video_periode where client_platform_id in (select id from client_platforms where created_by like 'ZZ-%')`;
   // pdt_usulan (G4-03, mesin verdict) — FK ke pdt_upload_batch TANPA ON DELETE CASCADE, jadi
   // harus dibersihkan SEBELUM pdt_upload_batch. Sebelum aksi 6 (SHP-KREATOR-AKTIF, yang menyala
   // tanpa syarat saat nol kreator aktif) baris ini tidak pernah lahir dari batch Shopee fixture
@@ -5988,6 +5992,9 @@ describeDb('rakitLaporanTiktok/Shopee — bagian "kanal" (2026-09-16)', () => {
       items: [
         { kode: 'shopee_ads', label: 'Shopee Ads', gmv: 1_600_000, persen: 0.2 },
         { kode: 'affiliate', label: 'Affiliate', gmv: 800_000, persen: 0.1 },
+        // 2026-11-12 — nol baris meta_ads / pdt_fact_video_periode ⇒ tidak diketahui, bukan 0.
+        { kode: 'meta_cpas', label: 'Meta CPAS', gmv: null, persen: null },
+        { kode: 'shopee_video', label: 'Shopee Video', gmv: null, persen: null },
       ],
       lengkap: false,
     });
@@ -6303,6 +6310,7 @@ describeDb('rakitLaporanTiktok/Shopee — bagian "afiliasi" (2026-09-16)', () =>
     const hasil = await rakitLaporanTiktok(sql, cpId, '2026-07-01');
     expect(hasil.afiliasi).toEqual({
       totalKreator: 2, produktif: 1, gmv: 1_000_000, pesanan: 25, aov: 40_000, jumlahLive: 6, jumlahVideo: 10,
+      komisi: null, roiKomisi: null, kontribusi: null, // 2026-11-12: TikTok tidak menulis komisi; nol baris toko ⇒ kontribusi null
     });
   });
 
@@ -6322,6 +6330,7 @@ describeDb('rakitLaporanTiktok/Shopee — bagian "afiliasi" (2026-09-16)', () =>
     const hasil = await rakitLaporanShopee(sql, cpId, '2026-07-01');
     expect(hasil.afiliasi).toEqual({
       totalKreator: 1, produktif: 1, gmv: 150_000, pesanan: 3, aov: 50_000, jumlahLive: null, jumlahVideo: null,
+      komisi: null, roiKomisi: null, kontribusi: null, // 2026-11-12: baris tanpa komisi ⇒ null (tidak diketahui)
     });
   });
 
@@ -8577,5 +8586,151 @@ describeDb('PDT-MINGGUAN — laporan mingguan ringkas, kiriman, portal & batch',
     ])], []);
     const rows = await sql<{ biaya: string }[]>`select biaya from pdt_fact_ads where client_platform_id = ${cpId}`;
     expect(rows.map((r) => Number(r.biaya))).toEqual([150000]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-11-12 — Video Shopee + Meta CPAS + Affiliate Performance
+// (docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md)
+// ---------------------------------------------------------------------------
+// Header ASLI Meta Ads Manager (Fim Motor, `header-nyata.fixture.ts`).
+const HEADER_META_ASLI = [
+  'Minggu', 'Nama kampanye', 'Nama iklan', 'Jumlah yang dibelanjakan (IDR)',
+  'Nilai Konversi Pembelian Khusus untuk Item Bersama', 'ROAS pembelian khusus untuk item bersama',
+  'Pembelian dengan item bersama', 'Frekuensi', 'Impresi', 'Klik tautan',
+  'CTR Unik (rasio klik tayang tautan)', 'Tampilan konten dengan item bersama',
+  'CPM (Biaya Per 1.000 Tayangan)', 'CPC (biaya per klik tautan)',
+  'Penambahan ke Keranjang Belanja dengan Item Bersama',
+  'Nilai Konversi Penambahan ke Keranjang Belanja Khusus untuk Item Bersama', 'Awal pelaporan', 'Akhir pelaporan',
+];
+
+function metaAdsBerkas(nama: string, baris: readonly [string, string, number, number, number, number][]): PdtPreviewBerkasInput {
+  const aoa: unknown[][] = [
+    HEADER_META_ASLI,
+    ...baris.map(([minggu, kampanye, biaya, gmv, impresi, klik]) =>
+      [minggu, kampanye, 'Iklan', biaya, gmv, 0, 0, 1, impresi, klik, 0, 0, 0, 0, 0, 0, '2026-07-01', '2026-07-31']),
+  ];
+  return {
+    nama, sha256: 'sha-meta', bytes: 100, ditolakPagar: null, decodeGagal: null,
+    aoa, sheets: null, modulTerdeteksi: 'meta_ads', ambiguous: false, matches: ['meta_ads'],
+  };
+}
+
+function videoShopeeBerkas(nama: string): PdtPreviewBerkasInput {
+  const aoa: unknown[][] = [
+    ['Periode Data', 'Penjualan(Pesanan Dibuat)', 'Penjualan(Pesanan Siap Dikirim)', 'Pesanan(Pesanan Dibuat)',
+      'Pesanan(Pesanan Siap Dikirim)', 'Produk Terjual(Pesanan Dibuat)', 'Penonton', 'Ditonton', 'Penonton Efektif',
+      'Persentase Klik', 'Pembeli(Pesanan Dibuat)', 'Tambah ke Keranjang', 'Klik Produk', 'Suka', 'Share',
+      'Komentar', 'Pengikut Baru dari Video', 'Tingkat Video Selesai Ditonton'],
+    ['01-31 Jul 2026', 'Rp2.000.000', 'Rp1.900.000', '20', '19', '22', '4000', '9000', '3000', '2,50%', '18', '80', '225', '300', '40', '20', '15', '35,00%'],
+    [],
+    ['Kunjungan - Sumber Penonton - Rekomendasi'],
+    ['Ditonton', 'Penonton', 'Penonton Efektif'],
+    ['6000', '2500', '2000'],
+  ];
+  return {
+    nama, sha256: 'sha-video', bytes: 100, ditolakPagar: null, decodeGagal: null,
+    aoa, sheets: null, modulTerdeteksi: 'shopee_video_ringkasan', ambiguous: false, matches: ['shopee_video_ringkasan'],
+  };
+}
+
+describeDb('commitUploadBatch + rakitLaporanShopee (2026-11-12) — Meta CPAS, Video Shopee, komisi afiliasi', () => {
+  async function fixture(): Promise<number> {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    return insertClientPlatform(clientId, 'Shopee', '938284780');
+  }
+
+  it('meta_ads → pdt_fact_ads sumber meta_ads, satu baris per kampanye (mingguan digabung, ringkasan dibuang)', async () => {
+    const cpId = await fixture();
+    await commitUploadBatch(sql, ownerActor(), cpId, [
+      shopeeAdsCpcBerkas('ads.xlsx', '938284780', '01/07/2026 - 31/07/2026'),
+      metaAdsBerkas('meta.xlsx', [
+        ['', '', 999_999, 999_999, 1, 1], // baris ringkasan akun
+        ['2026-07-01 - 2026-07-07', 'CPAS A', 100_000, 400_000, 10_000, 100],
+        ['2026-07-08 - 2026-07-14', 'CPAS A', 150_000, 350_000, 15_000, 150],
+        ['2026-07-01 - 2026-07-07', 'CPAS B', 50_000, 50_000, 5_000, 50],
+      ]),
+    ], []);
+    const rows = await sql<{ kampanye_id: string; biaya: string; gmv: string; tayangan: number; klik: number; tujuan: string; roas: string }[]>`
+      select kampanye_id, biaya, gmv, tayangan, klik, tujuan, roas from pdt_fact_ads
+       where client_platform_id = ${cpId} and sumber = 'meta_ads' order by kampanye_id`;
+    expect(rows.map((r) => [r.kampanye_id, Number(r.biaya), Number(r.gmv), r.tayangan, r.klik])).toEqual([
+      ['CPAS A', 250_000, 750_000, 25_000, 250],
+      ['CPAS B', 50_000, 50_000, 5_000, 50],
+    ]);
+    expect(Number(rows[0].roas)).toBe(3);
+    expect(rows.every((r) => r.tujuan === 'lower')).toBe(true);
+  });
+
+  it('Meta TIDAK mengubah angka iklan Shopee yang sudah ada: kampanye/bacaFaktaAds mengecualikannya, bagian metaCpas & kanal memuatnya', async () => {
+    const cpId = await fixture();
+    await commitUploadBatch(sql, ownerActor(), cpId, [
+      shopeeAdsCpcBerkas('ads.xlsx', '938284780', '01/07/2026 - 31/07/2026'),
+      metaAdsBerkas('meta.xlsx', [['2026-07-01 - 2026-07-07', 'CPAS A', 200_000, 800_000, 20_000, 200]]),
+    ], []);
+    const laporan = await rakitLaporanShopee(sql, cpId, '2026-07-01');
+    expect(laporan.kampanye?.top.some((k) => k.sumber === 'meta_ads') ?? false).toBe(false);
+    expect(laporan.iklan?.items.some((i) => i.kode === 'meta_ads') ?? false).toBe(false);
+    expect(laporan.metaCpas).toMatchObject({ biaya: 200_000, gmv: 800_000, roas: 4, ctr: 0.01, totalKampanye: 1 });
+    const prefill = await pdtPrefill.bacaFaktaAds(sql, cpId, '2026-07-01');
+    expect(prefill.some((r) => r.sumber === 'meta_ads')).toBe(false);
+    const eksplisit = await pdtPrefill.bacaFaktaAds(sql, cpId, '2026-07-01', ['meta_ads']);
+    expect(eksplisit).toHaveLength(1);
+  });
+
+  it('shopee_video_ringkasan → pdt_fact_video_periode (SATU baris) + bagian videoShopee + kanal Shopee Video', async () => {
+    const cpId = await fixture();
+    await commitUploadBatch(sql, ownerActor(), cpId, [
+      shopeeAdsCpcBerkas('ads.xlsx', '938284780', '01/07/2026 - 31/07/2026'),
+      videoShopeeBerkas('video-overview-v3.csv'),
+    ], []);
+    const rows = await sql<{ gmv_dibuat: string; ditonton: string; ctr: string; sumber_penonton: unknown[] }[]>`
+      select gmv_dibuat, ditonton, ctr, sumber_penonton from pdt_fact_video_periode where client_platform_id = ${cpId}`;
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].gmv_dibuat)).toBe(2_000_000);
+    expect(Number(rows[0].ditonton)).toBe(9_000);
+    expect(Number(rows[0].ctr)).toBeCloseTo(0.025, 6);
+    expect(rows[0].sumber_penonton).toEqual([{ label: 'Rekomendasi', ditonton: 6000, penonton: 2500, penonton_efektif: 2000 }]);
+
+    const laporan = await rakitLaporanShopee(sql, cpId, '2026-07-01');
+    expect(laporan.videoShopee).toMatchObject({ aktif: true, gmvDibuat: 2_000_000, pesananDibuat: 20, crPenonton: 0.005 });
+    expect(laporan.videoShopee?.sumberPenonton).toEqual([{ label: 'Rekomendasi', ditonton: 6000, penonton: 2500, penontonEfektif: 2000 }]);
+    expect(laporan.video).toBeNull(); // bagian per-video TikTok tetap kosong untuk Shopee
+  });
+
+  it('commit ULANG periode yang sama mengganti (bukan menumpuk) baris Video & Meta', async () => {
+    const cpId = await fixture();
+    const paket = [
+      shopeeAdsCpcBerkas('ads.xlsx', '938284780', '01/07/2026 - 31/07/2026'),
+      videoShopeeBerkas('video.csv'),
+      metaAdsBerkas('meta.xlsx', [['2026-07-01 - 2026-07-07', 'CPAS A', 100_000, 100_000, 1_000, 10]]),
+    ];
+    await commitUploadBatch(sql, ownerActor(), cpId, paket, []);
+    await commitUploadBatch(sql, ownerActor(), cpId, paket, []);
+    const [{ n: nVideo }] = await sql<{ n: number }[]>`select count(*)::int as n from pdt_fact_video_periode where client_platform_id = ${cpId}`;
+    const [{ n: nMeta }] = await sql<{ n: number }[]>`select count(*)::int as n from pdt_fact_ads where client_platform_id = ${cpId} and sumber = 'meta_ads'`;
+    expect(nVideo).toBe(1);
+    expect(nMeta).toBe(1);
+  });
+
+  it('shopee_ams_afiliasi menyimpan Estimasi Komisi; laporan menurunkan Total Komisi + ROI komisi + kontribusi', async () => {
+    const cpId = await fixture();
+    const ams: PdtPreviewBerkasInput = {
+      ...shopeeAmsAfiliasiBerkas('ams.xlsx', []),
+      aoa: [
+        HEADER_SHOPEE_AMS_AFILIASI,
+        ['AFF-1', 'kreator_a', '2000000', '0', '10', '200000', '10'],
+        ['AFF-2', 'kreator_b', '1000000', '0', '5', '50000', '20'],
+      ],
+    };
+    await commitUploadBatch(sql, ownerActor(), cpId, [shopeeAdsCpcBerkas('ads.xlsx', '938284780', '01/07/2026 - 31/07/2026'), ams], []);
+    const rows = await sql<{ creator_handle: string; komisi: string }[]>`
+      select creator_handle, komisi from pdt_fact_creator_period where client_platform_id = ${cpId} order by creator_handle`;
+    expect(rows.map((r) => [r.creator_handle, Number(r.komisi)])).toEqual([['kreator_a', 200_000], ['kreator_b', 50_000]]);
+
+    const laporan = await rakitLaporanShopee(sql, cpId, '2026-07-01');
+    expect(laporan.afiliasi).toMatchObject({ gmv: 3_000_000, komisi: 250_000, roiKomisi: 12 });
+    expect(laporan.kreator?.top[0]).toMatchObject({ handle: 'kreator_a', komisi: 200_000, roiKomisi: 10 });
   });
 });

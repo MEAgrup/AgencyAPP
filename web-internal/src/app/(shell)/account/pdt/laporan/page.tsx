@@ -1326,14 +1326,154 @@ export default function LaporanPdtPage() {
                 </div>
               </div>
             </section>
+          ) : laporan.platform !== 'tiktok' && laporan.video_shopee ? (
+            /* 2026-11-12 — ringkasan Video Shopee (berkas "Video Overview" = agregat akun per
+               periode, BUKAN per video; cermin "Shopee Video Performance" laporan HTML lama). */
+            <section className="card">
+              <h2>Video / Konten (Shopee Video)</h2>
+              {!laporan.video_shopee.aktif ? (
+                <p className="muted" style={{ fontSize: 12 }}>
+                  Tidak ada aktivitas Shopee Video di periode ini — kanal traffic gratis yang belum dimanfaatkan.
+                </p>
+              ) : (
+                <>
+                  <p className="muted" style={{ fontSize: 12 }}>
+                    Ringkasan akun periode ini
+                    {laporan.video_shopee.kontribusi !== null ? ` · ${formatPercent(laporan.video_shopee.kontribusi)} dari GMV toko (pesanan dibuat)` : ''}
+                  </p>
+                  <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginTop: 8 }}>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatIDR(laporan.video_shopee.gmv_dibuat)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>GMV Video (Pesanan Dibuat)</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatCount(laporan.video_shopee.pesanan_dibuat)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>Pesanan</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatCount(laporan.video_shopee.ditonton)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>Ditonton</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatCount(laporan.video_shopee.penonton)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>Penonton</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatPercent(laporan.video_shopee.ctr)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>CTR Video</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatPercent(laporan.video_shopee.cr_penonton)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>CR Penonton</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatCount(laporan.video_shopee.atc)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>Tambah ke Keranjang</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatPercent(laporan.video_shopee.tingkat_selesai)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>Selesai Ditonton</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatCount(laporan.video_shopee.pengikut_baru)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>Pengikut Baru</p>
+                </div>
+                  </div>
+                  {laporan.video_shopee.sumber_penonton.length > 0 && (
+                    <table style={{ marginTop: 12, width: '100%', fontSize: 13 }}>
+                      <thead>
+                        <tr>
+                          <th style={{ textAlign: 'left' }}>Sumber Penonton</th>
+                          <th style={{ textAlign: 'right' }}>Ditonton</th>
+                          <th style={{ textAlign: 'right' }}>Penonton</th>
+                          <th style={{ textAlign: 'right' }}>Penonton Efektif</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {laporan.video_shopee.sumber_penonton.map((x) => (
+                          <tr key={x.label}>
+                            <td>{x.label}</td>
+                            <td style={{ textAlign: 'right' }}>{formatCount(x.ditonton)}</td>
+                            <td style={{ textAlign: 'right' }}>{formatCount(x.penonton)}</td>
+                            <td style={{ textAlign: 'right' }}>{formatCount(x.penonton_efektif)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </>
+              )}
+            </section>
           ) : laporan.platform !== 'tiktok' ? (
             <section className="card">
-              <h2>Video / Konten</h2>
+              <h2>Video / Konten (Shopee Video)</h2>
               <p className="muted" style={{ fontSize: 12 }}>
-                Belum didukung untuk Shopee — modul parser Video Shopee belum punya penulis data ke PDT.
+                Belum ada data Video Shopee periode ini — unggah berkas &quot;Video Overview&quot; (video-overview-v3) di paket PDT bulan ini.
               </p>
             </section>
           ) : null}
+
+          {/* 2026-11-12 — Meta CPAS, terpisah dari Iklan Shopee: biaya dibayar di Meta Ads
+              Manager dan atribusi pembeliannya milik Meta, jadi TIDAK dijumlah ke ROAS Shopee Ads. */}
+          {laporan.meta_cpas && (
+            <section className="card">
+              <h2>Meta CPAS</h2>
+              <p className="muted" style={{ fontSize: 12 }}>{laporan.meta_cpas.total_kampanye} kampanye Meta periode ini</p>
+              <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginTop: 8 }}>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatIDR(laporan.meta_cpas.biaya)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>Biaya Meta</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatIDR(laporan.meta_cpas.gmv)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>Nilai Pembelian</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatRoas(laporan.meta_cpas.roas)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>ROAS</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatPercent(laporan.meta_cpas.ctr)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>CTR</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatIDR(laporan.meta_cpas.cpc)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>CPC</p>
+                </div>
+                <div>
+                  <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatIDR(laporan.meta_cpas.cpm)}</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>CPM</p>
+                </div>
+              </div>
+              <table style={{ marginTop: 12, width: '100%', fontSize: 13 }}>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: 'left' }}>Kampanye</th>
+                    <th style={{ textAlign: 'right' }}>Biaya</th>
+                    <th style={{ textAlign: 'right' }}>Nilai Pembelian</th>
+                    <th style={{ textAlign: 'right' }}>ROAS</th>
+                    <th style={{ textAlign: 'right' }}>CTR</th>
+                    <th style={{ textAlign: 'right' }}>CPC</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {laporan.meta_cpas.kampanye.map((k) => (
+                    <tr key={k.kampanye}>
+                      <td>{k.kampanye}</td>
+                      <td style={{ textAlign: 'right' }}>{formatIDR(k.biaya)}</td>
+                      <td style={{ textAlign: 'right' }}>{formatIDR(k.gmv)}</td>
+                      <td style={{ textAlign: 'right' }}>{formatRoas(k.roas)}</td>
+                      <td style={{ textAlign: 'right' }}>{formatPercent(k.ctr)}</td>
+                      <td style={{ textAlign: 'right' }}>{formatIDR(k.cpc)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="muted" style={{ fontSize: 11, marginTop: 8 }}>
+                Atribusi pembelian milik Meta — tidak dijumlah ke ROAS Iklan Shopee di atas.
+              </p>
+            </section>
+          )}
 
           {laporan.produk && (
             <section className="card">
@@ -1515,6 +1655,20 @@ export default function LaporanPdtPage() {
                   <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatIDR(laporan.afiliasi.aov)}</div>
                   <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>AOV</p>
                 </div>
+                {laporan.afiliasi.komisi !== null && (
+                  <div>
+                    <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatIDR(laporan.afiliasi.komisi)}</div>
+                    <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                      Total Komisi{laporan.afiliasi.roi_komisi !== null ? ` · ROI ${formatRoas(laporan.afiliasi.roi_komisi)}` : ''}
+                    </p>
+                  </div>
+                )}
+                {laporan.afiliasi.kontribusi !== null && (
+                  <div>
+                    <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatPercent(laporan.afiliasi.kontribusi)}</div>
+                    <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>Kontribusi Affiliate (dari GMV toko)</p>
+                  </div>
+                )}
                 {laporan.afiliasi.jumlah_live !== null && (
                   <div>
                     <div style={{ fontSize: 20, fontWeight: 'bold' }}>{formatCount(laporan.afiliasi.jumlah_live)}</div>
@@ -1566,6 +1720,8 @@ export default function LaporanPdtPage() {
                     <th style={{ textAlign: 'right' }}>AOV</th>
                     {laporan.platform === 'tiktok' && <th style={{ textAlign: 'right' }}>Live</th>}
                     {laporan.platform === 'tiktok' && <th style={{ textAlign: 'right' }}>Video</th>}
+                    {laporan.kreator.top.some((x) => x.komisi !== null) && <th style={{ textAlign: 'right' }}>Komisi</th>}
+                    {laporan.kreator.top.some((x) => x.komisi !== null) && <th style={{ textAlign: 'right' }}>ROI</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -1577,13 +1733,17 @@ export default function LaporanPdtPage() {
                       <td style={{ textAlign: 'right' }}>{formatIDR(k.aov)}</td>
                       {laporan.platform === 'tiktok' && <td style={{ textAlign: 'right' }}>{formatCount(k.jumlah_live)}</td>}
                       {laporan.platform === 'tiktok' && <td style={{ textAlign: 'right' }}>{formatCount(k.jumlah_video)}</td>}
+                      {laporan.kreator!.top.some((x) => x.komisi !== null) && <td style={{ textAlign: 'right' }}>{formatIDR(k.komisi)}</td>}
+                      {laporan.kreator!.top.some((x) => x.komisi !== null) && <td style={{ textAlign: 'right' }}>{formatRoas(k.roi_komisi)}</td>}
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <p className="muted" style={{ fontSize: 11, marginTop: 8 }}>
-                Komisi dan ROI komisi per kreator tidak tersedia — kolomnya tidak pernah ada di data kreator PDT.
-              </p>
+              {!laporan.kreator.top.some((x) => x.komisi !== null) && (
+                <p className="muted" style={{ fontSize: 11, marginTop: 8 }}>
+                  Komisi dan ROI komisi per kreator belum tersedia untuk periode ini — unggah ulang/proses ulang berkas AMS Affiliate Shopee (kolom Estimasi Komisi).
+                </p>
+              )}
             </section>
           )}
 

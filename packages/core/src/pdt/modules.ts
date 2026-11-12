@@ -801,6 +801,42 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
     // Shopee Seller Center TIDAK punya laporan lain yang satu baris per video ("D. Tidak ada").
     // Dimensi Video HANYA terisi dari TikTok (`tt_video`, sudah jalan) sampai Shopee mengekspos
     // laporan begitu di masa depan.
+    //
+    // 2026-11-12 — baris ini SENGAJA TIDAK diubah (migrasi wajib aditif, keputusan pemilik):
+    // berkas yang SAMA kini dibaca modul `shopee_video_ringkasan` di bawah sebagai RINGKASAN
+    // per periode (`pdt_fact_video_periode`), bukan per video. Modul ini tetap sentinel.
+    wajib: false,
+  },
+  {
+    kode: 'shopee_video_ringkasan',
+    platform: 'shopee',
+    namaTampilan: 'Shopee — Video (Ringkasan Akun)',
+    // 2026-11-12 (`docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`, ACC Yohan):
+    // berkas "Video Overview" (`video-overview-v3*.csv`) dibaca sebagai SATU baris agregat per
+    // periode — grain yang memang dimilikinya — ke `pdt_fact_video_periode`, lewat parser mesin
+    // laporan HTML lama (`report/shopee/metrik.ts` `parseVideo`) supaya angkanya setara.
+    //
+    // ⚠️ ASUMSI belum terverifikasi ke berkas asli (sample tidak tersimpan di repo):
+    //  - deteksi: sel `Periode Data` (sinyal yang SAMA dipakai `report/shopee/detect.ts`
+    //    `bisnis_video`) + `Penonton Efektif` (pembeda dari modul lain ber-`Periode Data`);
+    //  - ejaan `kolomDipanen` = fixture `bisnisVideo` (`docassets/parity-fixtures.ts`), model
+    //    mesin lama. SELURUHNYA opsional kecuali `Periode Data` — ejaan yang meleset hanya
+    //    menurunkan status ke 'sebagian' + kolom itu `null`, tidak pernah menggagalkan batch.
+    //    Ekstraktornya sendiri toleran (persis lalu substring, huruf kecil).
+    tandaTanganKolom: { must: ['Periode Data', 'Penonton Efektif'] },
+    barisHeaderHint: 1, // header 2 lapis (Rule 7: dicari lewat `temukanBarisHeader`, bukan diasumsikan)
+    kolomDipanen: [
+      'Periode Data', 'Penjualan(Pesanan Dibuat)', 'Penjualan(Pesanan Siap Dikirim)', 'Pesanan(Pesanan Dibuat)',
+      'Pesanan(Pesanan Siap Dikirim)', 'Produk Terjual(Pesanan Dibuat)', 'Penonton', 'Ditonton', 'Penonton Efektif',
+      'Persentase Klik', 'Pembeli(Pesanan Dibuat)', 'Tambah ke Keranjang', 'Klik Produk', 'Suka', 'Share',
+      'Komentar', 'Pengikut Baru dari Video', 'Tingkat Video Selesai Ditonton',
+    ],
+    kolomOpsional: [
+      'Penjualan(Pesanan Dibuat)', 'Penjualan(Pesanan Siap Dikirim)', 'Pesanan(Pesanan Dibuat)',
+      'Pesanan(Pesanan Siap Dikirim)', 'Produk Terjual(Pesanan Dibuat)', 'Penonton', 'Ditonton', 'Penonton Efektif',
+      'Persentase Klik', 'Pembeli(Pesanan Dibuat)', 'Tambah ke Keranjang', 'Klik Produk', 'Suka', 'Share',
+      'Komentar', 'Pengikut Baru dari Video', 'Tingkat Video Selesai Ditonton',
+    ],
     wajib: false,
   },
   {

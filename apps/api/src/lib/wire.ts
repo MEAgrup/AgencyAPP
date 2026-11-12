@@ -9415,6 +9415,12 @@ export interface PdtLaporanAfiliasiWire {
   aov: number | null;
   jumlah_live: number | null;
   jumlah_video: number | null;
+  /** 2026-11-12 Affiliate Performance — Σ Estimasi Komisi (Shopee AMS). `null` = tidak diketahui (TikTok / payload beku lama). */
+  komisi: number | null;
+  /** GMV afiliasi ÷ komisi (diturunkan). */
+  roi_komisi: number | null;
+  /** GMV afiliasi ÷ GMV toko di "kanal". */
+  kontribusi: number | null;
 }
 
 export interface PdtLaporanFunnelLangkahWire {
@@ -9558,6 +9564,9 @@ export interface PdtLaporanKreatorItemWire {
   aov: number | null;
   jumlah_live: number | null;
   jumlah_video: number | null;
+  /** 2026-11-12 — `null` bila tidak diketahui. */
+  komisi: number | null;
+  roi_komisi: number | null;
 }
 
 /** Daftar per-kreator di balik ringkasan `afiliasi` — "Top 10 Creator" mesin lama. `null` = nol baris kreator periode ini. */
@@ -9721,6 +9730,10 @@ export interface PdtLaporanWire {
   promo: PdtLaporanPromoWire | null;
   /** `null` untuk TikTok SELALU. */
   layanan: PdtLaporanLayananWire | null;
+  /** 2026-11-12 — `null` untuk TikTok SELALU; `null` juga untuk payload beku lama. */
+  video_shopee: PdtLaporanVideoShopeeWire | null;
+  /** 2026-11-12 — `null` untuk TikTok SELALU; `null` juga untuk payload beku lama. */
+  meta_cpas: PdtLaporanMetaCpasWire | null;
   tahap: PdtLaporanTahapWire | null;
   /** F-01 (M20 R8) — `null` untuk Shopee SELALU (berkas Tokopedia menumpang batch TikTok Shop). */
   tokopedia: PdtLaporanTokopediaWire | null;
@@ -9848,6 +9861,7 @@ function pdtLaporanKreatorToWire(k: pdtCore.PdtLaporanKreator | null): PdtLapora
     top: k.top.map((x) => ({
       handle: x.handle, gmv: x.gmv, gmv_live: x.gmvLive, gmv_video: x.gmvVideo,
       pesanan: x.pesanan, aov: x.aov, jumlah_live: x.jumlahLive, jumlah_video: x.jumlahVideo,
+      komisi: x.komisi ?? null, roi_komisi: x.roiKomisi ?? null,
     })),
     total_kreator: k.totalKreator,
     kontribusi_top: k.kontribusiTop,
@@ -9931,6 +9945,86 @@ function pdtLaporanAfiliasiToWire(a: pdtCore.PdtLaporanAfiliasi | null): PdtLapo
   return {
     total_kreator: a.totalKreator, produktif: a.produktif, gmv: a.gmv, pesanan: a.pesanan, aov: a.aov,
     jumlah_live: a.jumlahLive, jumlah_video: a.jumlahVideo,
+    komisi: a.komisi ?? null, roi_komisi: a.roiKomisi ?? null, kontribusi: a.kontribusi ?? null,
+  };
+}
+
+/** 2026-11-12 — ringkasan Video Shopee (agregat akun per periode, BUKAN per video). `null` = berkas tidak diunggah / TikTok / payload beku lama. */
+export interface PdtLaporanVideoShopeeSumberWire {
+  label: string;
+  ditonton: number | null;
+  penonton: number | null;
+  penonton_efektif: number | null;
+}
+
+export interface PdtLaporanVideoShopeeWire {
+  aktif: boolean;
+  gmv_dibuat: number | null;
+  gmv_siap_dikirim: number | null;
+  pesanan_dibuat: number | null;
+  pesanan_siap_dikirim: number | null;
+  produk_terjual: number | null;
+  pembeli: number | null;
+  penonton: number | null;
+  ditonton: number | null;
+  penonton_efektif: number | null;
+  ctr: number | null;
+  atc: number | null;
+  klik_produk: number | null;
+  suka: number | null;
+  dibagikan: number | null;
+  komentar: number | null;
+  pengikut_baru: number | null;
+  tingkat_selesai: number | null;
+  cr_penonton: number | null;
+  kontribusi: number | null;
+  sumber_penonton: PdtLaporanVideoShopeeSumberWire[];
+}
+
+function pdtLaporanVideoShopeeToWire(v: pdtCore.PdtLaporanVideoShopee | null | undefined): PdtLaporanVideoShopeeWire | null {
+  if (v == null) return null;
+  return {
+    aktif: v.aktif, gmv_dibuat: v.gmvDibuat, gmv_siap_dikirim: v.gmvSiapDikirim, pesanan_dibuat: v.pesananDibuat,
+    pesanan_siap_dikirim: v.pesananSiapDikirim, produk_terjual: v.produkTerjual, pembeli: v.pembeli,
+    penonton: v.penonton, ditonton: v.ditonton, penonton_efektif: v.penontonEfektif, ctr: v.ctr, atc: v.atc,
+    klik_produk: v.klikProduk, suka: v.suka, dibagikan: v.dibagikan, komentar: v.komentar,
+    pengikut_baru: v.pengikutBaru, tingkat_selesai: v.tingkatSelesai, cr_penonton: v.crPenonton,
+    kontribusi: v.kontribusi,
+    sumber_penonton: v.sumberPenonton.map((x) => ({ label: x.label, ditonton: x.ditonton, penonton: x.penonton, penonton_efektif: x.penontonEfektif })),
+  };
+}
+
+/** 2026-11-12 — Meta CPAS (`pdt_fact_ads` sumber `meta_ads`), terpisah dari Iklan Shopee. `null` = berkas tidak diunggah / TikTok / payload beku lama. */
+export interface PdtLaporanMetaCpasKampanyeWire {
+  kampanye: string;
+  biaya: number | null;
+  gmv: number | null;
+  roas: number | null;
+  tayangan: number | null;
+  klik: number | null;
+  ctr: number | null;
+  cpc: number | null;
+}
+
+export interface PdtLaporanMetaCpasWire {
+  biaya: number | null;
+  gmv: number | null;
+  roas: number | null;
+  tayangan: number | null;
+  klik: number | null;
+  ctr: number | null;
+  cpc: number | null;
+  cpm: number | null;
+  total_kampanye: number;
+  kampanye: PdtLaporanMetaCpasKampanyeWire[];
+}
+
+function pdtLaporanMetaCpasToWire(m: pdtCore.PdtLaporanMetaCpas | null | undefined): PdtLaporanMetaCpasWire | null {
+  if (m == null) return null;
+  return {
+    biaya: m.biaya, gmv: m.gmv, roas: m.roas, tayangan: m.tayangan, klik: m.klik, ctr: m.ctr, cpc: m.cpc, cpm: m.cpm,
+    total_kampanye: m.totalKampanye,
+    kampanye: m.kampanye.map((k) => ({ kampanye: k.kampanye, biaya: k.biaya, gmv: k.gmv, roas: k.roas, tayangan: k.tayangan, klik: k.klik, ctr: k.ctr, cpc: k.cpc })),
   };
 }
 
@@ -10033,6 +10127,8 @@ export function pdtLaporanTiktokToWire(l: pdtCore.PdtLaporanTiktok): PdtLaporanW
     kampanye: pdtLaporanKampanyeToWire(l.kampanye),
     promo: null,
     layanan: null,
+    video_shopee: null,
+    meta_cpas: null,
     tahap: pdtLaporanTahapToWire(l.tahap),
     tokopedia: pdtLaporanTokopediaToWire(l.tokopedia),
     skor: pdtLaporanSkorToWire(l.skor),
@@ -10064,6 +10160,8 @@ export function pdtLaporanShopeeToWire(l: pdtCore.PdtLaporanShopee): PdtLaporanW
     kampanye: pdtLaporanKampanyeToWire(l.kampanye),
     promo: pdtLaporanPromoToWire(l.promo),
     layanan: pdtLaporanLayananToWire(l.layanan),
+    video_shopee: pdtLaporanVideoShopeeToWire(l.videoShopee),
+    meta_cpas: pdtLaporanMetaCpasToWire(l.metaCpas),
     tahap: null,
     tokopedia: null,
     skor: pdtLaporanSkorToWire(l.skor),

@@ -389,3 +389,51 @@ describe('namaBerkasLaporan', () => {
     expect(s).toContain('Shopee');
   });
 });
+
+// ---------------------------------------------------------------------------
+// 2026-11-12 — Video Shopee, Meta CPAS, Affiliate Performance (komisi)
+// ---------------------------------------------------------------------------
+describe('Shopee — Video / Meta CPAS / komisi afiliasi ikut dirender (laporan HTML PDT)', () => {
+  const lengkap = (): PdtLaporanShopee => bangunLaporanShopee({
+    ...SHOPEE_FULL_BASE,
+    kanal: { gmvTotal: 15_000_000, shopeeAds: 3_000_000, affiliate: 1_500_000, metaCpas: 900_000, video: 1_200_000 },
+    afiliasi: { totalKreator: 6, produktif: 3, gmv: 1_500_000, pesanan: 30, jumlahLive: null, jumlahVideo: null, komisi: 150_000 },
+    kreator: [
+      { handle: '@shopkreator1', gmv: 900_000, gmvLive: null, gmvVideo: null, pesanan: 18, jumlahLive: null, jumlahVideo: null, komisi: 90_000 },
+    ],
+    videoShopee: {
+      gmvDibuat: 1_200_000, gmvSiapDikirim: 1_100_000, pesananDibuat: 12, pesananSiapDikirim: 11, produkTerjual: 13,
+      pembeli: 11, penonton: 4_000, ditonton: 9_000, penontonEfektif: 3_000, ctr: 0.025, atc: 80, klikProduk: 225,
+      suka: 300, dibagikan: 40, komentar: 20, pengikutBaru: 15, tingkatSelesai: 0.35,
+      sumberPenonton: [{ label: 'Rekomendasi', ditonton: 6_000, penonton: 2_500, penontonEfektif: 2_000 }],
+    },
+    metaCpas: [{ kampanye: 'CPAS Agustus', biaya: 300_000, gmv: 900_000, tayangan: 50_000, klik: 500 }],
+  });
+
+  it('klien & internal memuat Shopee Video Performance, Meta CPAS, dan kartu komisi', () => {
+    for (const html of Object.values(renderBoth(lengkap()))) {
+      expect(html).toContain('Shopee Video Performance');
+      expect(html).toContain('Sumber Penonton');
+      expect(html).toContain('Meta CPAS');
+      expect(html).toContain('CPAS Agustus');
+      expect(html).toContain('Total Komisi');
+      expect(html).toContain('Kontribusi Affiliate');
+      expect(html).toContain('ROI');
+    }
+  });
+
+  it('tanpa berkas Video/Meta: internal memberi catatan, klien tidak menampilkan bagian kosong', () => {
+    const { klien, internal } = renderBoth(buildShopeeFull());
+    expect(internal).toContain('Berkas Video Shopee (Video Overview) tidak diunggah');
+    expect(internal).toContain('Berkas Meta Ads (CPAS) tidak diunggah');
+    expect(klien).not.toContain('tidak diunggah periode ini');
+    expect(klien).not.toContain('Meta CPAS</h2>');
+  });
+
+  it('penomoran bagian tetap berurutan setelah dua bagian baru', () => {
+    for (const html of Object.values(renderBoth(lengkap()))) {
+      const n = extractSectionNumbers(html);
+      expect(n).toEqual(n.map((_, i) => i + 1));
+    }
+  });
+});

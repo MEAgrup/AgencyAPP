@@ -550,9 +550,21 @@ describe('detectPdtModule — Shopee (15 modul, 2 belum terverifikasi)', () => {
     expect(detectPdtModule(anySheet, PDT_MODULES).matches).not.toContain('shopee_video');
   });
 
-  it('kelima belas modul Shopee terdaftar', () => {
-    expect(SHOPEE).toHaveLength(15);
+  it('keenam belas modul Shopee terdaftar (+ shopee_video_ringkasan, 2026-11-12)', () => {
+    expect(SHOPEE).toHaveLength(16);
     for (const kode of UNVERIFIED) expect(SHOPEE.map((m) => m.kode)).toContain(kode);
+  });
+});
+
+describe('detectPdtModule — shopee_video_ringkasan (2026-11-12)', () => {
+  it('berkas Video Overview (header Periode Data + Penonton Efektif) cocok TEPAT satu modul', () => {
+    expectExactMatch(
+      [
+        ['Periode Data', 'Penjualan(Pesanan Dibuat)', 'Penonton', 'Ditonton', 'Penonton Efektif', 'Persentase Klik'],
+        ['01-31 Agu 2026', 'Rp5.000.000', '8000', '12000', '6000', '3,00%'],
+      ],
+      'shopee_video_ringkasan',
+    );
   });
 });
 
@@ -569,9 +581,9 @@ describe('detectPdtModule — meta_ads', () => {
 });
 
 describe('detectPdtModule — registry', () => {
-  it('34 modul total, kode unik', () => {
-    expect(PDT_MODULES).toHaveLength(34);
-    expect(new Set(PDT_MODULES.map((m) => m.kode)).size).toBe(34);
+  it('35 modul total, kode unik', () => {
+    expect(PDT_MODULES).toHaveLength(35);
+    expect(new Set(PDT_MODULES.map((m) => m.kode)).size).toBe(35);
   });
 
   it('sheet kosong tidak pernah cocok ke modul manapun', () => {
