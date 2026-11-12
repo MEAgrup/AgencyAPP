@@ -449,6 +449,9 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
   const [durasiOverride, setDurasiOverride] = useState('');
   const [alasanOverride, setAlasanOverride] = useState('');
   const [targetGmvBulanan, setTargetGmvBulanan] = useState('');
+  // Link Kontrak SPK/MoU — WAJIB, diisi Sales sebelum transaksi dikirim ke
+  // Finance (keputusan pemilik 2026-11-12). Finance hanya membacanya.
+  const [contractLink, setContractLink] = useState('');
   const [installments, setInstallments] = useState<InstallmentRow[]>([]);
   const [closeSubmitting, setCloseSubmitting] = useState(false);
   const [closeError, setCloseError] = useState<string | null>(null);
@@ -1014,6 +1017,7 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
         },
         payment_scheme: paymentScheme,
         include_ppn: includePPN,
+        contract_attachment: contractLink.trim(),
         ...(managedSince ? { managed_since: managedSince } : {}),
         // Omitted entirely when blank — the server reads "absent" as "derive
         // from the catalog", so sending 0 or null here would be a different
@@ -2159,6 +2163,27 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
                     Kalau diisi, angka ini mengunci floor GMV Strategi (D-1) &mdash; AM tetap memecahnya
                     per channel, tapi jumlahnya per bulan harus sama dengan angka ini, dan Head tidak
                     perlu menyetujui ulang karena Sales sudah menguncinya di sini.
+                  </p>
+                </div>
+              </div>
+
+              {/* Link Kontrak SPK/MoU — WAJIB (keputusan pemilik 2026-11-12).
+                  Sales tangan terakhir sebelum Finance; Finance hanya melihat. */}
+              <div className="formRow">
+                <div className="field">
+                  <label htmlFor="close-contract-link">Link Kontrak SPK/MoU *</label>
+                  <input
+                    id="close-contract-link"
+                    type="url"
+                    required
+                    maxLength={255}
+                    placeholder="https://..."
+                    value={contractLink}
+                    onChange={(e) => setContractLink(e.target.value)}
+                  />
+                  <p className="muted" style={{ fontSize: 12 }}>
+                    Wajib diisi sebelum Submit Closing. Link ini ikut ke transaksi yang dikirim ke
+                    Finance &mdash; Finance hanya melihatnya, tidak lagi mengisinya.
                   </p>
                 </div>
               </div>

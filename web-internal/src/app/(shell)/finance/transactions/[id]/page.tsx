@@ -6,7 +6,6 @@ import { errorMessage } from '@/lib/api';
 import {
   SCHEME_OPTIONS,
   approveSchemeChange,
-  attachContract,
   cancelSchemeChange,
   createSchedule,
   flagBermasalah,
@@ -66,17 +65,15 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
   const [bermasalah, setBermasalah] = useState<BermasalahStatus | null>(null);
   const [bermasalahError, setBermasalahError] = useState<string | null>(null);
 
-  // Verifikasi (the contract link lives in this form — see handleVerify)
+  // Verifikasi. Link kontrak BUKAN input Finance lagi (2026-11-12): Sales mengisinya
+  // di Closing Form; di sini hanya ditampilkan.
   const [verifyInstallmentId, setVerifyInstallmentId] = useState('');
   const [verifyAmount, setVerifyAmount] = useState('');
   const [verifyDate, setVerifyDate] = useState(today());
   const [verifyProof, setVerifyProof] = useState('');
-  const [contractLink, setContractLink] = useState(''); // submitted with the verification
   const [verifySubmitting, setVerifySubmitting] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
-  // Link kontrak menyusul — tanpa mengulang verifikasi (feedback Jia 2026-11-04).
-  const [contractSubmitting, setContractSubmitting] = useState(false);
 
   // Jadwal Termin
   const [scheduleRows, setScheduleRows] = useState<ScheduleRow[]>([{ amount: '', due_date: '' }]);
@@ -117,7 +114,6 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
       const res = await getTransaction(id);
       const t = res.transaction;
       setTrx(t);
-      setContractLink(t.contract_attachment || '');
       // The installment being verified is never a free choice: it is whichever
       // rows are still open. Selecting a settled one could only ever be rejected.
       const open = t.installments.filter((i) => i.status !== INST_TERVERIFIKASI);
@@ -166,11 +162,9 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
   }, [load, loadBermasalah, loadChangeRequests]);
 
   /**
-   * One submit carries the payment AND (optionally) the contract link (M5 §7
-   * Rule 1), attached in the same DB transaction. SPK tidak lagi wajib untuk
-   * verifikasi — termasuk yang mencapai [Lunas] (keputusan 2026-11-06); yang
-   * belum ber-SPK diberi penanda "Belum SPK" dan dilengkapi lewat
-   * handleSaveContract.
+   * Verifikasi pembayaran saja. SPK tidak menjadi syarat verifikasi (2026-11-06),
+   * dan sejak 2026-11-12 link kontrak adalah input Sales (Closing Form / Client
+   * Record) — Finance hanya membacanya.
    */
   async function handleVerify(e: FormEvent) {
     e.preventDefault();
@@ -183,7 +177,6 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
         amount: verifyAmount,
         received_date: verifyDate,
         proof_of_payment: verifyProof,
-        contract_attachment: contractLink,
       });
       setVerifyMessage('Verifikasi berhasil disimpan.');
       setVerifyAmount('');
@@ -196,22 +189,6 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
       setVerifyError(errorMessage(err));
     } finally {
       setVerifySubmitting(false);
-    }
-  }
-
-  /** Lampirkan link kontrak SPK/MoU menyusul, tanpa mengulang verifikasi. */
-  async function handleSaveContract() {
-    setVerifyError(null);
-    setVerifyMessage(null);
-    setContractSubmitting(true);
-    try {
-      await attachContract(id, contractLink);
-      setVerifyMessage('Link kontrak berhasil disimpan.');
-      await load();
-    } catch (err) {
-      setVerifyError(errorMessage(err));
-    } finally {
-      setContractSubmitting(false);
     }
   }
 
@@ -568,33 +545,18 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
               />
             </div>
           </div>
-          {/* Link kontrak SPK/MoU OPSIONAL (keputusan 2026-11-06, feedback Jia):
-              boleh ikut tersimpan bersama verifikasi, atau dilengkapi menyusul
-              lewat tombol di sampingnya tanpa mengulang verifikasi. */}
+          {/* Link kontrak SPK/MoU: baca-saja untuk Finance (2026-11-12). Sales
+              mengisinya wajib di Closing Form; transaksi lama yang masih Belum SPK
+              dilengkapi Sales dari Client Record. */}
           <div className="field">
-            <label htmlFor="contract-link">Link Kontrak SPK/MoU (opsional, bisa dilengkapi menyusul)</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                id="contract-link"
-                value={contractLink}
-                onChange={(e) => setContractLink(e.target.value)}
-                placeholder="https://..."
-                style={{ flex: 1 }}
-              />
-              <button
-                type="button"
-                className="btn"
-                onClick={handleSaveContract}
-                disabled={contractSubmitting || contractLink.trim() === '' || contractLink.trim() === trx.contract_attachment}
-              >
-                {contractSubmitting ? 'Menyimpan...' : 'Simpan Link Kontrak'}
-              </button>
-            </div>
-            {trx.belum_spk && (
-              <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>
-                Transaksi ini <strong>Belum SPK</strong> — verifikasi pembayaran tetap bisa disimpan; transaksi tetap
-                di antrean Finance sampai link kontrak dilengkapi.
+            <label>Link Kontrak SPK/MoU (diisi Sales)</label>
+            {trx.belum_spk ? (
+              <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+                <span className="badge badge-amber">Belum SPK</span> — verifikasi pembayaran tetap bisa
+                disimpan. Link kontrak dilengkapi oleh Sales dari Client Record, bukan oleh Finance.
               </p>
+            ) : (
+              <a href={trx.contract_attachment} target="_blank" rel="noreferrer">{trx.contract_attachment}</a>
             )}
           </div>
           <div>

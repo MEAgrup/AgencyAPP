@@ -1,7 +1,8 @@
 /**
  * POST /api/v1/transactions/{id}/contract — M5 §7 attach the contract link to a
  * Transaction — any time, also after [Lunas] ("Belum SPK" → lengkap; SPK opsional
- * 2026-11-06). Admin & Finance / Director only.
+ * 2026-11-06). Since 2026-11-12 this is SALES' write (Sales Lead, the client's
+ * Sales PIC or an allocation member) / Director — Finance only reads the link.
  * Ports Go's handleAttachContract. Forbidden → 403, NotFound → 404,
  * Incomplete → 400.
  */

@@ -927,8 +927,10 @@ const APPROVED_DIVERGENCE: Record<string, { keys: string[]; decision: string }> 
       // Intent lock) is the same narrow-roster story as the rest of this
       // list — the roster page never reads it, only GET /clients/{id} does.
       'payment_status',
+      // Link kontrak (2026-11-12) — sama: hanya Client Record yang membacanya.
+      'contract_attachment', 'belum_spk',
     ],
-    decision: 'DECISIONS O43 (a), owner 2026-07-29',
+    decision: 'DECISIONS O43 (a), owner 2026-07-29; 2026-11-12 link-kontrak-diisi-sales-saat-closing',
   },
   /**
    * The reverse of the divergence above: `Client` also carries the roster's

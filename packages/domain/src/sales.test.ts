@@ -492,11 +492,48 @@ afterEach(async () => {
 // berhenti mengalir di salah satu sambungan, klien DITAGIH KURANG 11% dan tidak
 // ada satu baris pun yang terlihat janggal, karena semuanya konsisten sendiri.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Link Kontrak SPK/MoU — input SALES di Closing Form, WAJIB (keputusan pemilik
+// 2026-11-12). Finance tidak lagi mengisinya; transaksi tiba di Finance sudah
+// membawa link-nya.
+// ---------------------------------------------------------------------------
+describeDb('Closing — Link Kontrak SPK/MoU wajib (2026-11-12)', () => {
+  const parties = { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] };
+
+  it('menolak closing tanpa link kontrak — tidak ada CLI/TRX yang lahir', async () => {
+    const svc = await seedService('SVC-ZZ-SPK1', '10000000.00');
+    const attemptId = await autoApprovedAttempt(budi(), svc);
+    for (const bad of [undefined, '', '   ', 'https://x/' + 'a'.repeat(300)]) {
+      await expect(close(sql, budi(), attemptId, {
+        parties, paymentScheme: PAYMENT_SCHEME_LUNAS, contractAttachment: bad,
+      })).rejects.toBeInstanceOf(IncompleteError);
+    }
+    const st = await sql<{ status: string }[]>`select status from prospect_attempts where id = ${attemptId}`;
+    expect(st[0].status).not.toBe('Closed-Success');
+  });
+
+  it('menyimpan link (ter-trim) di transaksi + jejak audit closing', async () => {
+    const svc = await seedService('SVC-ZZ-SPK2', '10000000.00');
+    const attemptId = await autoApprovedAttempt(budi(), svc);
+    const res = await close(sql, budi(), attemptId, {
+      parties, paymentScheme: PAYMENT_SCHEME_LUNAS, contractAttachment: '  https://drive/spk-alpha.pdf  ',
+    });
+    const t = await sql<{ contract_attachment: string | null }[]>`
+      select contract_attachment from transactions where id = ${res.transactionId}`;
+    expect(t[0].contract_attachment).toBe('https://drive/spk-alpha.pdf');
+    const audit = await sql<{ after_json: Record<string, unknown> }[]>`
+      select after_json from audit_log
+      where entity_type = 'client' and entity_id = ${res.clientId} and action = 'closing'`;
+    expect(audit[0].after_json.contract_attachment).toBe('https://drive/spk-alpha.pdf');
+  });
+});
+
 describeDb('D-4 — tombol Include PPN mengalir sampai tagihan', () => {
   it('tombol MATI: invoice non-PPN, dan nolnya tersimpan eksplisit', async () => {
     const svc = await seedService('SVC-ZZ-PPN1', '10000000.00');
     const attemptId = await autoApprovedAttempt(budi(), svc);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
@@ -511,6 +548,7 @@ describeDb('D-4 — tombol Include PPN mengalir sampai tagihan', () => {
     const svc = await seedService('SVC-ZZ-PPN2', '10000000.00');
     const attemptId = await autoApprovedAttempt(budi(), svc);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       includePPN: true,
@@ -529,9 +567,11 @@ describeDb('D-4 — tombol Include PPN mengalir sampai tagihan', () => {
     const svc = await seedService('SVC-ZZ-PPN3', '10000000.00');
     const parties = { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] };
     const a = await close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties, paymentScheme: PAYMENT_SCHEME_LUNAS, includePPN: true,
     });
     const b = await close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties, paymentScheme: PAYMENT_SCHEME_LUNAS, includePPN: false,
     });
     const rows = await sql<{ id: string; total_ppn: string }[]>`
@@ -545,6 +585,7 @@ describeDb('D-4 — tombol Include PPN mengalir sampai tagihan', () => {
     const svc = await seedService('SVC-ZZ-PPN4', '10000000.00');
     const attemptId = await autoApprovedAttempt(budi(), svc);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       includePPN: true,
@@ -561,11 +602,13 @@ describeDb('D-4 — tombol Include PPN mengalir sampai tagihan', () => {
     const svc = await seedService('SVC-ZZ-PPN5', '10000000.00');
     const parties = { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] };
     await expect(close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties, paymentScheme: PAYMENT_SCHEME_TERMIN, includePPN: true,
       installments: [{ amount: '5000000', dueDate: '2026-08-01' }, { amount: '5000000', dueDate: '2026-09-01' }],
     })).rejects.toThrow(ClosingScheduleTotalError);
 
     const res = await close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties, paymentScheme: PAYMENT_SCHEME_TERMIN, includePPN: true,
       installments: [{ amount: '5550000', dueDate: '2026-08-01' }, { amount: '5550000', dueDate: '2026-09-01' }],
     });
@@ -579,6 +622,7 @@ describeDb('D-4 — tombol Include PPN mengalir sampai tagihan', () => {
     // satu-satunya penulis tabel ini.
     const svc = await seedService('SVC-ZZ-PPN6', '10000000.00');
     const res = await close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
@@ -1102,6 +1146,7 @@ describeDb('reviseServices — Edit Service sebelum closing', () => {
       { masterServiceId: added, quantity: 1 },
     ]);
     const closed = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
@@ -1138,6 +1183,7 @@ describeDb('reviseServices — Edit Service sebelum closing', () => {
     const attemptId = await autoApprovedAttempt(budi(), svc);
 
     const closed = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
@@ -1241,6 +1287,7 @@ describeDb('closing', () => {
     const svc = await seedService('SVC-ZZ-CLOSE');
     const attemptId = await autoApprovedAttempt(budi(), svc);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
@@ -1278,6 +1325,7 @@ describeDb('closing', () => {
     // Reject a schedule that does not sum to the total (9.000.000).
     const badAttempt = await autoApprovedAttempt(budi(), svc);
     await expect(close(sql, budi(), badAttempt, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_TERMIN,
       installments: [{ amount: '4000000', dueDate: '2026-08-01' }, { amount: '4000000', dueDate: '2026-09-01' }],
@@ -1285,6 +1333,7 @@ describeDb('closing', () => {
 
     const attemptId = await autoApprovedAttempt(budi(), svc);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_TERMIN,
       installments: [{ amount: '4000000', dueDate: '2026-08-01' }, { amount: '5000000', dueDate: '2026-09-01' }],
@@ -1300,6 +1349,7 @@ describeDb('closing', () => {
     const svc = await seedService('SVC-ZZ-NOTCLOSE');
     const attemptId = await qualifiedAttempt(budi(), svc); // still Qualified, not approved
     await expect(close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
     })).rejects.toBeInstanceOf(NotClosableError);
@@ -1333,6 +1383,7 @@ describeDb('closing', () => {
     });
     await submitNegotiation(sql, budi(), budiReg.attempt.id, [], true);
     const res = await close(sql, budi(), budiReg.attempt.id, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
@@ -1383,6 +1434,7 @@ describeDb('closing', () => {
     });
     await submitNegotiation(sql, budi(), budiReg.attempt.id, [], true);
     const res = await close(sql, budi(), budiReg.attempt.id, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
@@ -1432,6 +1484,7 @@ describeDb('closing', () => {
     });
     await submitNegotiation(sql, budi(), budiClaim.attempt.id, [], true);
     await close(sql, budi(), budiClaim.attempt.id, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
@@ -1568,6 +1621,7 @@ describeDb('read models', () => {
     const svc = await seedService('SVC-ZZ-CLIENT');
     const attemptId = await autoApprovedAttempt(budi(), svc);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_TERMIN,
       installments: [{ amount: '9000000', dueDate: '2026-08-01' }],
@@ -1606,6 +1660,7 @@ describeDb('read models', () => {
     });
     await submitNegotiation(sql, actor, attemptId, [], true);
     const res = await close(sql, actor, attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_TERMIN,
       installments: [{ amount: '9000000', dueDate: '2026-08-01' }],
@@ -1640,6 +1695,7 @@ describeDb('read models', () => {
     });
     await submitNegotiation(sql, actor, attemptId, [], true);
     const res = await close(sql, actor, attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_TERMIN,
       installments: [{ amount: '18000000', dueDate: '2026-08-01' }],
@@ -1738,6 +1794,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     ]);
 
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties,
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       managedSince: '2026-09-01',
@@ -1762,6 +1819,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
       { masterServiceId: b, quantity: 1 },
     ]);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties, paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
 
@@ -1776,6 +1834,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     const oneOff = await seedDurasiService('SVC-ZZ-A4-ONEOFF', null);
     const attemptId = await autoApprovedAttempt(budi(), oneOff);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties, paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
     expect(await contractOf(res.clientId)).toHaveLength(0);
@@ -1790,6 +1849,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     const svc = await seedDurasiService('SVC-ZZ-A4-OVR', 12);
     const attemptId = await autoApprovedAttempt(budi(), svc);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties,
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       managedSince: '2026-09-01',
@@ -1806,11 +1866,13 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     const svc = await seedDurasiService('SVC-ZZ-A4-NOREASON', 12);
     const attemptId = await autoApprovedAttempt(budi(), svc);
     await expect(close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties,
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       durasiBulanOverride: 6,
     })).rejects.toBeInstanceOf(OverrideReasonRequiredError);
     await expect(close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties,
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       durasiBulanOverride: 6,
@@ -1827,6 +1889,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     const oneOff = await seedDurasiService('SVC-ZZ-A4-OVR-ONEOFF', null);
     const attemptId = await autoApprovedAttempt(budi(), oneOff);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties,
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       managedSince: '2026-09-01',
@@ -1843,6 +1906,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     for (const bad of [0, -1, 37, 1.5]) {
       const attemptId = await autoApprovedAttempt(budi(), svc);
       await expect(close(sql, budi(), attemptId, {
+        contractAttachment: 'https://drive/spk-test.pdf',
         parties: soloParties,
         paymentScheme: PAYMENT_SCHEME_LUNAS,
         durasiBulanOverride: bad,
@@ -1857,6 +1921,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     const svc = await seedDurasiService('SVC-ZZ-A4-CAL', 1);
     const attemptId = await autoApprovedAttempt(budi(), svc);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties,
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       managedSince: '2027-01-31',
@@ -1871,6 +1936,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     const svc = await seedDurasiService('SVC-ZZ-A4-LEAP', 1);
     const attemptId = await autoApprovedAttempt(budi(), svc);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties,
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       managedSince: '2028-01-31',
@@ -1884,6 +1950,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     // 23:30 UTC on the 8th is already the 9th in WIB (+07). Slicing the UTC
     // instant would record the window as starting a day early.
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties, paymentScheme: PAYMENT_SCHEME_LUNAS,
     }, new Date('2026-09-08T23:30:00Z'));
     const ct = await contractOf(res.clientId);
@@ -1896,6 +1963,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
   it('records WHICH answer it used, and why, in the audit log (house rule #3)', async () => {
     const svc = await seedDurasiService('SVC-ZZ-A4-AUDIT', 12);
     const derived = await close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties, paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
     const ctD = (await contractOf(derived.clientId))[0];
@@ -1907,6 +1975,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     expect(rowsD[0].after_json.alasan_override).toBeNull();
 
     const overridden = await close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties,
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       durasiBulanOverride: 6,
@@ -1923,6 +1992,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
   it('names the contract on the closing audit row — explicit null when there is none', async () => {
     const svc = await seedDurasiService('SVC-ZZ-A4-CLOSEAUDIT', 6);
     const res = await close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties, paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
     const ct = (await contractOf(res.clientId))[0];
@@ -1933,6 +2003,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
 
     const oneOff = await seedDurasiService('SVC-ZZ-A4-CLOSEAUDIT-NULL', null);
     const res2 = await close(sql, budi(), await autoApprovedAttempt(budi(), oneOff), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties, paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
     const rows2 = await sql<{ after_json: { contract_id: string | null; durasi_bulan: number | null } }[]>`
@@ -1949,6 +2020,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
   it('locks the contractual GMV floor onto the contract when Sales sets it', async () => {
     const svc = await seedDurasiService('SVC-ZZ-O76-GMV', 6);
     const res = await close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties,
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       targetGmvBulanan: '400000000.00',
@@ -1960,6 +2032,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
   it('leaves target_gmv_bulanan null when Sales does not set it — not every deal has one', async () => {
     const svc = await seedDurasiService('SVC-ZZ-O76-NOGMV', 6);
     const res = await close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties, paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
     const ct = (await contractOf(res.clientId))[0];
@@ -1970,6 +2043,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     const oneOff = await seedDurasiService('SVC-ZZ-O76-ONEOFF', null);
     const attemptId = await autoApprovedAttempt(budi(), oneOff);
     await expect(close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties,
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       targetGmvBulanan: '400000000.00',
@@ -1983,6 +2057,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     for (const bad of ['0', '-1', 'sepuluh juta']) {
       const attemptId = await autoApprovedAttempt(budi(), svc);
       await expect(close(sql, budi(), attemptId, {
+        contractAttachment: 'https://drive/spk-test.pdf',
         parties: soloParties,
         paymentScheme: PAYMENT_SCHEME_LUNAS,
         targetGmvBulanan: bad,
@@ -1993,6 +2068,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
   it('records target_gmv_bulanan on the contract-create audit row — explicit null when absent', async () => {
     const svc = await seedDurasiService('SVC-ZZ-O76-AUDIT', 6);
     const withGmv = await close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties,
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       targetGmvBulanan: '400000000.00',
@@ -2004,6 +2080,7 @@ describeDb('A-4 — the cooperation window at closing (K-2)', () => {
     expect(rowsG[0].after_json.target_gmv_bulanan).toBe('400000000.00');
 
     const noGmv = await close(sql, budi(), await autoApprovedAttempt(budi(), svc), {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: soloParties, paymentScheme: PAYMENT_SCHEME_LUNAS,
     });
     const ctN = (await contractOf(noGmv.clientId))[0];
@@ -2133,6 +2210,7 @@ describeDb('FS-6b — tenor pilihan klien sampai ke deal', () => {
     expect(npl[0].durasi_bulan).toBe(12);
 
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       managedSince: '2026-09-01',
@@ -2161,6 +2239,7 @@ describeDb('FS-6b — tenor pilihan klien sampai ke deal', () => {
     const attemptId = await qualifyWithTenor(svc, null);
     await submitNegotiation(sql, budi(), attemptId, [], true);
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       managedSince: '2026-09-01',
@@ -2250,6 +2329,7 @@ describeDb('FS-6b — kontrak dan layanan tidak boleh berbeda tenor', () => {
     await decideNegotiation(sql, salesLead(), attemptId, DECISION_APPROVE);
 
     const res = await close(sql, budi(), attemptId, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_LUNAS,
       managedSince: '2026-09-01',

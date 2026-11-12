@@ -114,6 +114,7 @@ async function main() {
   });
   await submitNegotiation(sql, budi, reg.attempt.id, [], true);
   const closed = await close(sql, budi, reg.attempt.id, {
+    contractAttachment: 'https://drive/spk-test.pdf',
     parties: { primarySalespersonId: SALES, allocations: [{ salespersonId: SALES, basisPoints: 10000 }] },
     paymentScheme: PAYMENT_SCHEME_TERMIN,
     installments: [{ amount: '10000000', dueDate: '2026-07-01' }, { amount: '10000000', dueDate: '2026-12-01' }],
@@ -249,6 +250,7 @@ async function main() {
   });
   await submitNegotiation(sql, budi, regTanpa.attempt.id, [], true);
   const closedTanpa = await close(sql, budi, regTanpa.attempt.id, {
+    contractAttachment: 'https://drive/spk-test.pdf',
     parties: { primarySalespersonId: SALES, allocations: [{ salespersonId: SALES, basisPoints: 10000 }] },
     paymentScheme: PAYMENT_SCHEME_TERMIN,
     installments: [{ amount: '4000000', dueDate: '2026-08-01' }],

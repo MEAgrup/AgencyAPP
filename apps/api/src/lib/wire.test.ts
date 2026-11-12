@@ -915,6 +915,8 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       transaction_id: 'TRX-202607-0001',
       payment_intent: '[Termin]',
       payment_status: '',
+      contract_attachment: null,
+      belum_spk: false,
       released_to_account_at: null,
       platforms: [
         { client_platform_id: 1, platform: 'Shopee', store_link: 'https://shopee/alpha', managed_since: '2026-05-01', active: true, tahap_fokus: 'awareness', shop_id: 'SHOP-001' },
@@ -936,6 +938,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       'id', 'nama_pic', 'toko', 'kota', 'link_toko', 'kategori', 'gmv_baseline', 'target_gmv',
       'total_sales', 'marketing_budget', 'origin_campaign_id', 'sales_pic_id',
       'commission_payment_pic_id', 'transaction_id', 'payment_intent', 'payment_status',
+      'contract_attachment', 'belum_spk',
       'released_to_account_at', 'platforms', 'sales_allocation', 'services',
     ]) {
       expect(wire).toHaveProperty(key);
@@ -959,11 +962,33 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       transaction: {
         id: 'TRX-202607-0001', paymentIntentScheme: '[Termin]', totalAgreedValue: '9000000.00',
         paymentStatus: '[Terverifikasi - Sebagian]', bermasalah: false, releasedToAccountAt: null,
+        contractAttachment: null, belumSpk: true,
         installments: [],
       },
     });
     expect(wire.payment_status).toBe('[Terverifikasi - Sebagian]');
     expect(clientDetailToWire(detail).payment_status).toBe('');
+  });
+
+  it('carries the Sales-entered contract link; null + belum_spk=false when no transaction', () => {
+    const base = {
+      id: 'TRX-202607-0001', paymentIntentScheme: '[Termin]', totalAgreedValue: '9000000.00',
+      paymentStatus: '[Menunggu Verifikasi]', bermasalah: false, releasedToAccountAt: null, installments: [],
+    };
+    const linked = clientDetailToWire({
+      ...detail, transaction: { ...base, contractAttachment: 'https://drive/spk.pdf', belumSpk: false },
+    });
+    expect(linked.contract_attachment).toBe('https://drive/spk.pdf');
+    expect(linked.belum_spk).toBe(false);
+    const missing = clientDetailToWire({
+      ...detail, transaction: { ...base, contractAttachment: null, belumSpk: true },
+    });
+    expect(missing.contract_attachment).toBeNull();
+    expect(missing.belum_spk).toBe(true);
+    const none = clientDetailToWire(detail);
+    expect('contract_attachment' in none).toBe(true); // explicit null, never a missing key (O43)
+    expect(none.contract_attachment).toBeNull();
+    expect(none.belum_spk).toBe(false);
   });
 
   it('nullable money stays null; a null origin campaign / intent becomes an empty string', () => {
