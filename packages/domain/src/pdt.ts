@@ -1050,6 +1050,11 @@ export async function commitUploadBatch(
   // `shopee_chat` (G3-02a) sebelumnya.
   const berkasShopeeDiskon = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_diskon');
   const berkasShopeeFlashSale = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_flash_sale');
+  // 2026-11-12 (`docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`) —
+  // `meta_ads` → `pdt_fact_ads` sumber `meta_ads`; `shopee_video_ringkasan` →
+  // `pdt_fact_video_periode`. Gerbang identitas SAMA modul lain.
+  const berkasMetaAds = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'meta_ads');
+  const berkasShopeeVideoRingkasan = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_video_ringkasan');
 
   const retensiHari = status === 'ditolak' ? 30 : 120; // Rule 45 — default/ditolak; diperpanjang belakangan (G1-10/2b-ii), tidak pernah diperpendek
   const retensiSampai = tz.addDaysToDate(tz.dateString(now), retensiHari);
@@ -1140,6 +1145,7 @@ export async function commitUploadBatch(
         berkasShopeeAmsAfiliasi, berkasShopeeAmsProduk, berkasTtAdsProduct, berkasTtAdsLive,
         berkasTtamVideoViews, berkasTtamConsideration, berkasTtamFollows, berkasTtamShowcase, berkasTtProductAnalytics,
         berkasShopeeKesehatan, berkasShopeeChat, berkasShopeeDiskon, berkasShopeeFlashSale,
+        berkasMetaAds, berkasShopeeVideoRingkasan,
         hanyaFaktaHarian: batchHanyaFaktaHarian(periode.mulai, periode.selesai),
       });
 
@@ -1256,6 +1262,10 @@ interface TulisFaktaModulTerparseInput {
   berkasShopeeChat: readonly BerkasTerparse[];
   berkasShopeeDiskon: readonly BerkasTerparse[];
   berkasShopeeFlashSale: readonly BerkasTerparse[];
+  /** 2026-11-12 — `meta_ads` (Meta CPAS) → `pdt_fact_ads` sumber `meta_ads`. */
+  berkasMetaAds: readonly BerkasTerparse[];
+  /** 2026-11-12 — `shopee_video_ringkasan` → `pdt_fact_video_periode`. */
+  berkasShopeeVideoRingkasan: readonly BerkasTerparse[];
   /** PDT-MINGGUAN — lihat `batchHanyaFaktaHarian`. `true` ⇒ hanya fakta harian (+ SKU master) yang ditulis. */
   hanyaFaktaHarian: boolean;
 }
@@ -1397,6 +1407,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
     berkasTtamVideoViews: TANPA_BERKAS, berkasTtamConsideration: TANPA_BERKAS, berkasTtamFollows: TANPA_BERKAS, berkasTtamShowcase: TANPA_BERKAS,
     berkasTtProductAnalytics: TANPA_BERKAS, berkasShopeeKesehatan: TANPA_BERKAS, berkasShopeeChat: TANPA_BERKAS,
     berkasShopeeDiskon: TANPA_BERKAS, berkasShopeeFlashSale: TANPA_BERKAS,
+    berkasMetaAds: TANPA_BERKAS, berkasShopeeVideoRingkasan: TANPA_BERKAS,
   };
   const {
     id, clientPlatformId, periodeAwalBulan, akunKontenToko, now,
@@ -1406,6 +1417,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
     berkasShopeeAmsAfiliasi, berkasShopeeAmsProduk, berkasTtAdsProduct, berkasTtAdsLive,
     berkasTtamVideoViews, berkasTtamConsideration, berkasTtamFollows, berkasTtamShowcase, berkasTtProductAnalytics,
     berkasShopeeKesehatan, berkasShopeeChat, berkasShopeeDiskon, berkasShopeeFlashSale,
+    berkasMetaAds, berkasShopeeVideoRingkasan,
   } = input;
 
   // G1-09 sub-langkah 2b-ii — baris fakta tertipe, `shopee_ads_live` → `pdt_fact_ads`
@@ -1794,7 +1806,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
           client_platform_id: clientPlatformId, creator_handle: baris.creatorHandle, periode: periodeAwalBulan,
           batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI, gmv: baris.gmv, gmv_live: null, gmv_video: null,
           pesanan_teratribusi: baris.pesananTeratribusi, aov: null, ctor: null, jumlah_live: null, jumlah_video: null,
-          sampel_terkirim: null,
+          sampel_terkirim: null, komisi: baris.komisi, // komisi: 2026-11-12, Affiliate Performance
         });
       }
     }
@@ -1803,7 +1815,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
     insert into pdt_fact_creator_period ${tx(p)}
     on conflict (client_platform_id, creator_handle, periode) do update set
       batch_id = excluded.batch_id, parser_versi = excluded.parser_versi,
-      gmv = excluded.gmv, pesanan_teratribusi = excluded.pesanan_teratribusi`);
+      gmv = excluded.gmv, pesanan_teratribusi = excluded.pesanan_teratribusi, komisi = excluded.komisi`);
 
   // B33-PARENT-SKU (`docs/DECISIONS.md` 2026-09-20) — `shopee_parent_sku` →
   // `pdt_fact_sku_period` (lihat docblock `ekstrakBarisFaktaSkuShopeeParentSku`,
@@ -2072,6 +2084,56 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
     }
   }
   await insertMassal(barisShopeeFlashSale, (p) => tx`insert into pdt_fact_promo ${tx(p)}`);
+
+  // 2026-11-12 (`docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`) —
+  // `meta_ads` (Meta CPAS) → `pdt_fact_ads` sumber `meta_ads`. Replace-on-recommit per
+  // (toko, sumber, periode), sama alasan `shopee_ads_cpc` (`sku_id`/`content_id` NULL ⇒
+  // `ON CONFLICT` tidak aman). `tujuan = 'lower'` (CPAS = kampanye konversi pembelian) —
+  // TAPI baris ini SENGAJA dikecualikan dari pembaca agregat iklan Shopee yang sudah ada
+  // (`bacaKampanye`, E-03 ROAS Attainment, `pdt-prefill.bacaFaktaAds`): biaya Meta bukan
+  // saldo iklan Shopee dan atribusinya milik Meta. Bacaan Meta hanya lewat `bacaMetaCpas`.
+  const barisMetaAds: BarisInsert[] = [];
+  if (berkasMetaAds.length > 0) {
+    await tx`
+      delete from pdt_fact_ads
+       where client_platform_id = ${clientPlatformId} and sumber = 'meta_ads' and periode = ${periodeAwalBulan}::date`;
+    // Dua berkas Meta dalam satu paket digabung per kampanye (bukan menimpa) — kampanye yang
+    // sama di dua berkas berarti dua potong periode yang sama-sama sah.
+    const semua = berkasMetaAds.flatMap((b) => pdt.ekstrakBarisMetaAds(b.aoa, b.barisHeader));
+    for (const baris of pdt.gabungBarisAdsPerKampanye(semua)) {
+      barisMetaAds.push({
+        client_platform_id: clientPlatformId, sumber: 'meta_ads', kampanye_id: baris.kampanyeId,
+        sku_id: null, content_id: null, periode: periodeAwalBulan, batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI,
+        biaya: baris.biaya, tayangan: baris.tayangan, klik: baris.klik ?? null, pesanan_sku: null,
+        gmv: baris.gmv, roas: baris.roas, tipe_kampanye_sumber: null, tujuan: 'lower',
+      });
+    }
+  }
+  await insertMassal(barisMetaAds, (p) => tx`insert into pdt_fact_ads ${tx(p)}`);
+
+  // 2026-11-12 — `shopee_video_ringkasan` → `pdt_fact_video_periode` (SATU baris per toko+bulan;
+  // lihat docblock `ekstrakVideoPeriodeShopee`). Replace-on-recommit. Bila paket membawa lebih
+  // dari satu berkas Video Overview, berkas PERTAMA yang terbaca dipakai — satu periode hanya
+  // punya satu ringkasan akun; menjumlahkan dua salinan berkas yang sama = hitung dobel.
+  if (berkasShopeeVideoRingkasan.length > 0) {
+    const v = berkasShopeeVideoRingkasan.map((b) => pdt.ekstrakVideoPeriodeShopee(b.aoa)).find((x) => x != null) ?? null;
+    if (v) {
+      await tx`
+        delete from pdt_fact_video_periode
+         where client_platform_id = ${clientPlatformId} and periode = ${periodeAwalBulan}::date`;
+      await tx`insert into pdt_fact_video_periode ${tx({
+        client_platform_id: clientPlatformId, periode: periodeAwalBulan, batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI,
+        gmv_dibuat: v.gmvDibuat, gmv_siap_dikirim: v.gmvSiapDikirim, pesanan_dibuat: v.pesananDibuat,
+        pesanan_siap_dikirim: v.pesananSiapDikirim, produk_terjual: v.produkTerjual, pembeli: v.pembeli,
+        penonton: v.penonton, ditonton: v.ditonton, penonton_efektif: v.penontonEfektif, ctr: v.ctr, atc: v.atc,
+        klik_produk: v.klikProduk, suka: v.suka, dibagikan: v.dibagikan, komentar: v.komentar,
+        pengikut_baru: v.pengikutBaru, tingkat_selesai: v.tingkatSelesai,
+        sumber_penonton: tx.json(v.sumberPenonton.map((x) => ({
+          label: x.label, ditonton: x.ditonton, penonton: x.penonton, penonton_efektif: x.penontonEfektif,
+        })) as never),
+      } as never)}`;
+    }
+  }
 
   // 2026-09-16 — `tt_ads_product` → `pdt_fact_ads` (lihat docblock
   // `ekstrakBarisTtAdsProduct`, `@cdps/core` `pdt/fakta.ts`, untuk kenapa `roas`
@@ -3140,6 +3202,8 @@ export async function reparsePdtBatch(
         berkasShopeeChat: terparseUntukFakta.filter((b) => b.modul.kode === 'shopee_chat'),
         berkasShopeeDiskon: terparseUntukFakta.filter((b) => b.modul.kode === 'shopee_diskon'),
         berkasShopeeFlashSale: terparseUntukFakta.filter((b) => b.modul.kode === 'shopee_flash_sale'),
+        berkasMetaAds: terparseUntukFakta.filter((b) => b.modul.kode === 'meta_ads'),
+        berkasShopeeVideoRingkasan: terparseUntukFakta.filter((b) => b.modul.kode === 'shopee_video_ringkasan'),
         hanyaFaktaHarian: batchHanyaFaktaHarian(batch.periode_mulai, batch.periode_selesai),
       });
 
@@ -4084,11 +4148,26 @@ async function bacaKanalShopee(sql: Queryable, clientPlatformId: number, periode
       from pdt_fact_creator_period
      where client_platform_id = ${clientPlatformId}
        and periode = ${periodeAwalBulan}::date`;
+  // 2026-11-12 — Meta CPAS (nilai konversi pembelian) + Shopee Video (penjualan pesanan
+  // dibuat, basis SAMA penyebut kanal ini). `count(gmv)` — kolom null ⇒ tidak diketahui.
+  const [metaRow] = await sql<{ n: number; gmv: string }[]>`
+    select count(gmv)::int as n, coalesce(sum(gmv), 0) as gmv
+      from pdt_fact_ads
+     where client_platform_id = ${clientPlatformId}
+       and periode = ${periodeAwalBulan}::date
+       and sumber = 'meta_ads'`;
+  const [videoRow] = await sql<{ n: number; gmv: string }[]>`
+    select count(gmv_dibuat)::int as n, coalesce(sum(gmv_dibuat), 0) as gmv
+      from pdt_fact_video_periode
+     where client_platform_id = ${clientPlatformId}
+       and periode = ${periodeAwalBulan}::date`;
 
   return {
     gmvTotal: Number(shopRow.gmv),
     shopeeAds: adsRow.n === 0 ? null : Number(adsRow.gmv),
     affiliate: affRow.n === 0 ? null : Number(affRow.gmv),
+    metaCpas: metaRow.n === 0 ? null : Number(metaRow.gmv),
+    video: videoRow.n === 0 ? null : Number(videoRow.gmv),
   };
 }
 
@@ -4248,13 +4327,15 @@ async function bacaAfiliasi(sql: Queryable, clientPlatformId: number, periodeAwa
     pesanan_n: number; pesanan: string;
     live_n: number; live: string;
     video_n: number; video: string;
+    komisi_n: number; komisi: string;
   }[]>`
     select count(*)::int as total,
            coalesce(sum(case when coalesce(gmv, 0) > 0 then 1 else 0 end), 0)::int as produktif,
            count(gmv)::int as gmv_n, coalesce(sum(gmv), 0) as gmv,
            count(pesanan_teratribusi)::int as pesanan_n, coalesce(sum(pesanan_teratribusi), 0) as pesanan,
            count(jumlah_live)::int as live_n, coalesce(sum(jumlah_live), 0) as live,
-           count(jumlah_video)::int as video_n, coalesce(sum(jumlah_video), 0) as video
+           count(jumlah_video)::int as video_n, coalesce(sum(jumlah_video), 0) as video,
+           count(komisi)::int as komisi_n, coalesce(sum(komisi), 0) as komisi
       from pdt_fact_creator_period
      where client_platform_id = ${clientPlatformId}
        and periode = ${periodeAwalBulan}::date`;
@@ -4267,6 +4348,7 @@ async function bacaAfiliasi(sql: Queryable, clientPlatformId: number, periodeAwa
     pesanan: row.pesanan_n === 0 ? null : Number(row.pesanan),
     jumlahLive: row.live_n === 0 ? null : Number(row.live),
     jumlahVideo: row.video_n === 0 ? null : Number(row.video),
+    komisi: row.komisi_n === 0 ? null : Number(row.komisi),
   };
 }
 
@@ -4563,8 +4645,9 @@ async function bacaKreator(sql: Queryable, clientPlatformId: number, periodeAwal
   const rows = await sql<{
     creator_handle: string; gmv: string | null; gmv_live: string | null; gmv_video: string | null;
     pesanan_teratribusi: number | null; jumlah_live: number | null; jumlah_video: number | null;
+    komisi: string | null;
   }[]>`
-    select creator_handle, gmv, gmv_live, gmv_video, pesanan_teratribusi, jumlah_live, jumlah_video
+    select creator_handle, gmv, gmv_live, gmv_video, pesanan_teratribusi, jumlah_live, jumlah_video, komisi
       from pdt_fact_creator_period
      where client_platform_id = ${clientPlatformId}
        and periode = ${periodeAwalBulan}::date`;
@@ -4577,6 +4660,7 @@ async function bacaKreator(sql: Queryable, clientPlatformId: number, periodeAwal
     pesanan: r.pesanan_teratribusi,
     jumlahLive: r.jumlah_live,
     jumlahVideo: r.jumlah_video,
+    komisi: r.komisi == null ? null : Number(r.komisi),
   }));
 }
 
@@ -4646,6 +4730,7 @@ async function bacaKampanye(sql: Queryable, clientPlatformId: number, periodeAwa
       from pdt_fact_ads
      where client_platform_id = ${clientPlatformId}
        and periode = ${periodeAwalBulan}::date
+       and sumber <> 'meta_ads' -- 2026-11-12: Meta CPAS punya bagian sendiri (bacaMetaCpas)
      group by sumber, kampanye_id`;
   if (rows.length === 0) return null;
   return rows.map((r) => ({
@@ -4708,6 +4793,70 @@ async function bacaProdukShopee(sql: Queryable, clientPlatformId: number, period
   }));
 }
 
+/**
+ * Bagian "metaCpas" (2026-11-12, `docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`)
+ * — `pdt_fact_ads` sumber `meta_ads`, di-`group by` kampanye. Rasio TIDAK dibaca dari kolom
+ * (diturunkan `pdt.bangunLaporanMetaCpas`). `count(kolom)` per kolom — null-aware (Rule 12).
+ */
+async function bacaMetaCpas(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<pdt.PdtLaporanMetaCpasInput> {
+  const rows = await sql<{
+    kampanye_id: string; biaya: string;
+    gmv_n: number; gmv: string;
+    tayangan_n: number; tayangan: string;
+    klik_n: number; klik: string;
+  }[]>`
+    select kampanye_id, coalesce(sum(biaya), 0) as biaya,
+           count(gmv)::int as gmv_n, coalesce(sum(gmv), 0) as gmv,
+           count(tayangan)::int as tayangan_n, coalesce(sum(tayangan), 0) as tayangan,
+           count(klik)::int as klik_n, coalesce(sum(klik), 0) as klik
+      from pdt_fact_ads
+     where client_platform_id = ${clientPlatformId}
+       and periode = ${periodeAwalBulan}::date
+       and sumber = 'meta_ads'
+     group by kampanye_id`;
+  if (rows.length === 0) return null;
+  return rows.map((r) => ({
+    kampanye: r.kampanye_id,
+    biaya: Number(r.biaya),
+    gmv: r.gmv_n === 0 ? null : Number(r.gmv),
+    tayangan: r.tayangan_n === 0 ? null : Number(r.tayangan),
+    klik: r.klik_n === 0 ? null : Number(r.klik),
+  }));
+}
+
+/**
+ * Bagian "videoShopee" (2026-11-12) — SATU baris `pdt_fact_video_periode` per toko+bulan
+ * (berkas "Video Overview" adalah agregat akun, bukan per video). `null` = nol baris.
+ */
+async function bacaVideoShopee(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<pdt.PdtLaporanVideoShopeeInput> {
+  const [r] = await sql<{
+    gmv_dibuat: string | null; gmv_siap_dikirim: string | null; pesanan_dibuat: number | null;
+    pesanan_siap_dikirim: number | null; produk_terjual: number | null; pembeli: number | null;
+    penonton: string | null; ditonton: string | null; penonton_efektif: string | null; ctr: string | null;
+    atc: number | null; klik_produk: number | null; suka: number | null; dibagikan: number | null;
+    komentar: number | null; pengikut_baru: number | null; tingkat_selesai: string | null;
+    sumber_penonton: { label: string; ditonton: number | null; penonton: number | null; penonton_efektif: number | null }[];
+  }[]>`
+    select gmv_dibuat, gmv_siap_dikirim, pesanan_dibuat, pesanan_siap_dikirim, produk_terjual, pembeli,
+           penonton, ditonton, penonton_efektif, ctr, atc, klik_produk, suka, dibagikan, komentar,
+           pengikut_baru, tingkat_selesai, sumber_penonton
+      from pdt_fact_video_periode
+     where client_platform_id = ${clientPlatformId}
+       and periode = ${periodeAwalBulan}::date`;
+  if (!r) return null;
+  const n = (v: string | number | null): number | null => (v == null ? null : Number(v));
+  return {
+    gmvDibuat: n(r.gmv_dibuat), gmvSiapDikirim: n(r.gmv_siap_dikirim), pesananDibuat: r.pesanan_dibuat,
+    pesananSiapDikirim: r.pesanan_siap_dikirim, produkTerjual: r.produk_terjual, pembeli: r.pembeli,
+    penonton: n(r.penonton), ditonton: n(r.ditonton), penontonEfektif: n(r.penonton_efektif), ctr: n(r.ctr),
+    atc: r.atc, klikProduk: r.klik_produk, suka: r.suka, dibagikan: r.dibagikan, komentar: r.komentar,
+    pengikutBaru: r.pengikut_baru, tingkatSelesai: n(r.tingkat_selesai),
+    sumberPenonton: (r.sumber_penonton ?? []).map((x) => ({
+      label: x.label, ditonton: x.ditonton, penonton: x.penonton, penontonEfektif: x.penonton_efektif,
+    })),
+  };
+}
+
 /** Rakit payload laporan TikTok v1: KPI ringkas basis `'net'` (GMV kotor + CVR pembeli, keputusan pemilik 2026-11-11) + harian + kanal + iklan + live + video + produk + afiliasi + tahap + `hitungSkorTiktok`. */
 export async function rakitLaporanTiktok(
   sql: Queryable,
@@ -4750,7 +4899,7 @@ export async function rakitLaporanShopee(
   now: Date = new Date(),
 ): Promise<pdt.PdtLaporanShopee> {
   validasiPeriodeAwalBulan(periodeAwalBulan);
-  const [kpi, harian, kanal, iklan, live, video, produk, afiliasi, kreator, sesiLive, kampanye, promo, layananBaca, kpiDibayar, { hasil: skor, input: skorInput }] = await Promise.all([
+  const [kpi, harian, kanal, iklan, live, video, produk, afiliasi, kreator, sesiLive, kampanye, promo, layananBaca, kpiDibayar, { hasil: skor, input: skorInput }, videoShopee, metaCpas] = await Promise.all([
     bacaKpiShopDaily(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'siap_dikirim'),
     bacaHarian(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'siap_dikirim', 'shopee'),
     bacaKanalShopee(sql, clientPlatformId, periodeAwalBulan),
@@ -4769,6 +4918,8 @@ export async function rakitLaporanShopee(
     // hanya `.gmv`-nya yang dipakai `layanan.gmvPesananSelesai` di bawah.
     bacaKpiShopDaily(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'dibayar'),
     hitungSkorShopee(sql, clientPlatformId, periodeAwalBulan),
+    bacaVideoShopee(sql, clientPlatformId, periodeAwalBulan),
+    bacaMetaCpas(sql, clientPlatformId, periodeAwalBulan),
   ]);
   // G4-03 aksi 1/7 — cancelRate diteruskan dari `rakitInputSkorShopee` (via
   // `hitungSkorShopee`), bukan query kedua; gmvPesananSelesai dari `kpiDibayar`
@@ -4782,7 +4933,7 @@ export async function rakitLaporanShopee(
   };
   return pdt.bangunLaporanShopee({
     clientPlatformId, periodeAwalBulan, generatedAt: now.toISOString(), kpi, harian, kanal, iklan, live, video, produk, afiliasi,
-    kreator, sesiLive, kampanye, promo, layanan, skor,
+    kreator, sesiLive, kampanye, promo, layanan, videoShopee, metaCpas, skor,
   });
 }
 
@@ -5781,7 +5932,8 @@ async function recomputeAdsMetricEntriesPdt(
            (${periodeMulai}::date + interval '1 month' - interval '1 day')::date::text as periode_akhir
       from pdt_fact_ads
      where client_platform_id = ${clientPlatformId} and periode = ${periodeMulai}::date
-       and tujuan = 'lower'`;
+       and tujuan = 'lower'
+       and sumber <> 'meta_ads'`; // 2026-11-12: biaya Meta CPAS bukan belanja iklan marketplace (ad_campaigns)
   const spendVal = Number(agg.spend);
   const gmvVal = Number(agg.gmv);
   if (!(spendVal > 0 || gmvVal > 0)) return; // pola sama gerbang SH-06 — nol yang bisa diatribusikan

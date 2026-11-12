@@ -203,6 +203,7 @@ import { WIB_OFFSET_HOURS } from '../tz';
 import { parsePdtAngka } from './angka';
 import { PDT_KOLOM_ALIAS } from './modules';
 import { parseRentangTanggalTiktok, parseTanggalId, parseTanggalIdStrip, parseTanggalIdWaktu } from './identitas';
+import { parseVideo } from '../report/shopee/metrik';
 
 const norm = (s: unknown): string => String(s ?? '').trim().toLowerCase();
 
@@ -1715,6 +1716,14 @@ export interface PdtBarisKreatorShopeeAmsAfiliasi {
   creatorHandle: string;
   gmv: number | null;
   pesananTeratribusi: number | null;
+  /**
+   * `Estimasi Komisi(Rp)` — DITAMBAHKAN 2026-11-12 (keputusan pemilik, `docs/
+   * decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`) untuk bagian
+   * Affiliate Performance PDT (Total Komisi + ROI komisi = GMV ÷ komisi,
+   * DITURUNKAN di laporan, bukan dibaca dari kolom `ROI` mentah). `null` bila
+   * kolomnya tidak ada di berkas.
+   */
+  komisi: number | null;
 }
 
 /**
@@ -1731,8 +1740,10 @@ export interface PdtBarisKreatorShopeeAmsAfiliasi {
  * manapun di sini — `pdt_fact_creator_period` tidak punya kolom untuk
  * keduanya (nol `creator_platform_id` terpisah di tabel ini, beda dari
  * `pdt_fact_content`; `Produk Terjual` = hitungan unit, bukan
- * `pesanan_teratribusi`). `Estimasi Komisi(Rp)`/`ROI` JUGA tidak dipetakan —
- * keduanya sinyal **PX Flow D** (`PDT_KOLOM_DIPANEN.md` §2.10: `komisi`
+ * `pesanan_teratribusi`). `Estimasi Komisi(Rp)` DIPETAKAN ke `komisi` sejak
+ * 2026-11-12 (lihat field-nya). `ROI` TETAP tidak dipetakan — ROI komisi
+ * diturunkan GMV ÷ komisi di laporan (aturan rumah #4). Catatan lama: kolom ini
+ * juga sinyal **PX Flow D** (`PDT_KOLOM_DIPANEN.md` §2.10: `komisi`
  * sumber `commission_pct` Shopee), konsumen di domain LAIN
  * (`productexchange`), bukan `pdt_fact_creator_period` — menuliskannya di
  * sini akan mengarang kolom yang tidak diminta whitelist ini. Baris
@@ -1749,6 +1760,7 @@ export function ekstrakBarisKreatorShopeeAmsAfiliasi(
   const iUsername = idx('Username Affiliate');
   const iOmzet = idx('Omzet Penjualan(Rp)');
   const iPesanan = idx('Pesanan');
+  const iKomisi = idx('Estimasi Komisi(Rp)');
 
   const hasil: PdtBarisKreatorShopeeAmsAfiliasi[] = [];
   for (const row of aoa.slice(barisHeader)) {
@@ -1758,6 +1770,7 @@ export function ekstrakBarisKreatorShopeeAmsAfiliasi(
       creatorHandle,
       gmv: iOmzet === -1 ? null : parsePdtAngka(row?.[iOmzet], true),
       pesananTeratribusi: iPesanan === -1 ? null : parsePdtAngka(row?.[iPesanan], true),
+      komisi: iKomisi === -1 ? null : parsePdtAngka(row?.[iKomisi], true),
     });
   }
   return hasil;
@@ -1967,6 +1980,181 @@ export function ekstrakBarisShopeeAdsSearch(
     });
   }
   return hasil;
+}
+
+/**
+ * Satu baris `pdt_fact_ads` mentah dari `meta_ads` (Meta CPAS), SATU per
+ * `Nama kampanye`, SEBELUM `client_platform_id`/`batch_id`/`periode`/
+ * `parser_versi`. `pesananSku` SELALU `null` — `Pembelian dengan item bersama`
+ * tidak ada di whitelist `kolomDipanen` modul ini (Rule 8), jadi tidak dibaca.
+ */
+export interface PdtBarisAdsMeta {
+  kampanyeId: string;
+  biaya: number;
+  gmv: number | null;
+  roas: number | null;
+  tayangan: number | null;
+  klik: number | null;
+  /** SELALU `null` (lihat docblock). */
+  pesananSku: number | null;
+}
+
+/**
+ * Ekstrak `meta_ads` (Meta CPAS, `Laporan-tanpa-judul-*.xlsx` sheet "Raw Data
+ * Report") → satu baris per kampanye — keputusan pemilik 2026-11-12
+ * (`docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`).
+ *
+ * Kolom (whitelist `modules.ts`, ejaan sample asli 5 klien
+ * `header-nyata.fixture.ts`): `Nama kampanye` → `kampanyeId`, `Jumlah yang
+ * dibelanjakan (IDR)` → `biaya`, `Nilai Konversi Pembelian Khusus untuk Item
+ * Bersama` → `gmv`, `Impresi` → `tayangan`, `Klik tautan` → `klik`. `roas`
+ * DITURUNKAN Σgmv ÷ Σbiaya setelah digabung — kolom ROAS mentah per baris
+ * tidak dibaca (rata-rata dari rasio bukan rasio dari jumlah). CTR/CPM/CPC
+ * juga tidak dibaca: semuanya turunan biaya/impresi/klik dan dihitung ulang
+ * di laporan (aturan rumah #4).
+ *
+ * **Tidak hitung dobel.** Ekspor Meta bisa membawa baris RINGKASAN (tanpa
+ * `Nama kampanye` — dilewati; cermin `report/shopee/metrik.ts` `parseMeta`
+ * yang memperlakukan baris tanpa `Minggu` sebagai ringkasan) dan, bila
+ * diunduh dengan rincian mingguan, satu baris per kampanye × iklan × minggu.
+ * Bila ADA baris ber-`Minggu` terisi, HANYA baris itu yang dipakai — baris
+ * ber-kampanye tanpa `Minggu` di berkas yang sama adalah subtotal; ikut
+ * menjumlahkannya = hitung dua kali. Bila tidak ada satu pun baris mingguan
+ * (ekspor tanpa rincian waktu / kolom `Minggu` absen — kolom opsional),
+ * seluruh baris ber-kampanye dipakai. Baris satu kampanye lalu digabung
+ * `gabungBarisAdsPerKampanye` (Σbiaya/gmv/tayangan/klik).
+ *
+ * Angka: `parsePdtAngka(v, true)` — konvensi Ads Manager, cermin `parseMeta`
+ * (`pn(v, true)`).
+ */
+export function ekstrakBarisMetaAds(
+  aoa: readonly (readonly unknown[])[],
+  barisHeader: number,
+): PdtBarisAdsMeta[] {
+  const header = aoa[barisHeader - 1] ?? [];
+  const idx = (nama: string): number => header.findIndex((c) => norm(c) === norm(nama));
+  const iMinggu = idx('Minggu');
+  const iKampanye = idx('Nama kampanye');
+  const iBiaya = idx('Jumlah yang dibelanjakan (IDR)');
+  const iGmv = idx('Nilai Konversi Pembelian Khusus untuk Item Bersama');
+  const iTayangan = idx('Impresi');
+  const iKlik = idx('Klik tautan');
+
+  const sel = (row: readonly unknown[] | undefined, i: number): string => (i === -1 ? '' : String(row?.[i] ?? '').trim());
+  const barisData = aoa.slice(barisHeader).filter((row) => sel(row, iKampanye) !== '');
+  const adaMingguan = barisData.some((row) => sel(row, iMinggu) !== '');
+  const dipakai = adaMingguan ? barisData.filter((row) => sel(row, iMinggu) !== '') : barisData;
+
+  const mentah: PdtBarisAdsMeta[] = dipakai.map((row) => {
+    const biaya = iBiaya === -1 ? 0 : parsePdtAngka(row?.[iBiaya], true);
+    const gmv = iGmv === -1 ? null : parsePdtAngka(row?.[iGmv], true);
+    return {
+      kampanyeId: sel(row, iKampanye),
+      biaya,
+      gmv,
+      roas: roasTersimpan(roasTurunan(gmv, biaya)),
+      tayangan: iTayangan === -1 ? null : parsePdtAngka(row?.[iTayangan], true),
+      klik: iKlik === -1 ? null : parsePdtAngka(row?.[iKlik], true),
+      pesananSku: null,
+    };
+  });
+  return gabungBarisAdsPerKampanye(mentah);
+}
+
+/** Satu sumber penonton di blok "Kunjungan - Sumber Penonton - …" berkas Video Shopee. */
+export interface PdtVideoSumberPenonton {
+  label: string;
+  ditonton: number | null;
+  penonton: number | null;
+  penontonEfektif: number | null;
+}
+
+/**
+ * Satu baris `pdt_fact_video_periode` mentah dari `shopee_video_ringkasan`
+ * (Shopee Seller Center "Video Overview", `video-overview-v3*.csv`), SEBELUM
+ * `client_platform_id`/`batch_id`/`periode`/`parser_versi`.
+ */
+export interface PdtBarisVideoPeriodeShopee {
+  gmvDibuat: number | null;
+  gmvSiapDikirim: number | null;
+  pesananDibuat: number | null;
+  pesananSiapDikirim: number | null;
+  produkTerjual: number | null;
+  pembeli: number | null;
+  penonton: number | null;
+  ditonton: number | null;
+  penontonEfektif: number | null;
+  /** Rasio 0..1 apa adanya dari berkas (`Persentase Klik`). */
+  ctr: number | null;
+  atc: number | null;
+  klikProduk: number | null;
+  suka: number | null;
+  dibagikan: number | null;
+  komentar: number | null;
+  pengikutBaru: number | null;
+  /** Rasio 0..1 apa adanya dari berkas (`Tingkat Video Selesai Ditonton`). */
+  tingkatSelesai: number | null;
+  sumberPenonton: PdtVideoSumberPenonton[];
+}
+
+/**
+ * Ekstrak ringkasan Video Shopee (keputusan pemilik 2026-11-12, `docs/
+ * decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`).
+ *
+ * Berkas "Video Overview" TERBUKTI berisi SATU baris agregat per akun per
+ * periode (+ blok "Kunjungan - Sumber Penonton - …"), NOL baris per video
+ * (`docs/decisions/2026-09-14-pdt-g1-09-sub-langkah-2b-ii-sesi-lanjutan-pr-379-sudah-merge.md`)
+ * — makanya ia TIDAK ditulis ke `pdt_fact_content` (butir per video)
+ * melainkan ke tabel ringkasan per periode `pdt_fact_video_periode`.
+ *
+ * Parser-nya SENGAJA dipakai ulang dari mesin laporan HTML/AI Shopee lama
+ * (`report/shopee/metrik.ts` `parseVideo`), bukan ditulis ulang, supaya angka
+ * "Video / Konten" Shopee di PDT SAMA dengan "Shopee Video Performance" yang
+ * tim assessment lihat di laporan lama. Pencocokan kolomnya toleran (huruf
+ * kecil, persis dulu lalu substring); header dicari dari sel `Periode Data`;
+ * baris data = baris tak-kosong pertama di bawahnya.
+ *
+ * ⚠️ ASUMSI — belum diverifikasi ke berkas asli (sample tidak tersimpan di
+ * repo): ejaan kolom mengikuti kata kunci `parseVideo` (`Penjualan(Pesanan
+ * Dibuat)`, `Ditonton`, `Penonton Efektif`, `Persentase Klik`, `Pengikut Baru
+ * dari Video`, `Tingkat Video Selesai Ditonton`, …). Kolom yang tidak ketemu
+ * menjadi `null` (Rule 12 — tidak diketahui, bukan 0).
+ *
+ * `null` bila header `Periode Data` tidak ditemukan sama sekali (bukan
+ * melempar — satu berkas tak terbaca tidak boleh menjatuhkan commit batch).
+ */
+export function ekstrakVideoPeriodeShopee(aoa: readonly (readonly unknown[])[]): PdtBarisVideoPeriodeShopee | null {
+  let v: ReturnType<typeof parseVideo>;
+  try {
+    v = parseVideo(aoa as unknown[][]);
+  } catch {
+    return null;
+  }
+  const s = v.summary;
+  const g = (k: string): number | null => {
+    const x = s[k];
+    return x == null || Number.isNaN(x) ? null : x;
+  };
+  return {
+    gmvDibuat: g('penjualan_dibuat'),
+    gmvSiapDikirim: g('penjualan_siap'),
+    pesananDibuat: g('pesanan_dibuat'),
+    pesananSiapDikirim: g('pesanan_siap'),
+    produkTerjual: g('produk_terjual'),
+    pembeli: g('pembeli'),
+    penonton: g('penonton'),
+    ditonton: g('ditonton'),
+    penontonEfektif: g('penonton_efektif'),
+    ctr: g('ctr'),
+    atc: g('atc'),
+    klikProduk: g('klik_produk'),
+    suka: g('suka'),
+    dibagikan: g('share'),
+    komentar: g('komentar'),
+    pengikutBaru: g('follower_baru'),
+    tingkatSelesai: g('completion'),
+    sumberPenonton: v.sumber.map((x) => ({ label: x.label, ditonton: x.ditonton, penonton: x.penonton, penontonEfektif: x.penonton_efektif })),
+  };
 }
 
 /** Satu baris `pdt_fact_shop_daily` mentah dari `tt_shop_analytics`, SEBELUM `client_platform_id`/`batch_id`/`basis`/`parser_versi` (pemanggil yang melengkapi). */

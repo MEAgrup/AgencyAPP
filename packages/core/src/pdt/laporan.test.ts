@@ -42,6 +42,8 @@ import {
   type PdtLaporanTahapInput,
   type PdtLaporanVideo,
   type PdtLaporanVideoInput,
+  bangunLaporanMetaCpas,
+  bangunLaporanVideoShopee,
 } from './laporan';
 import { computeSkorShopee, computeSkorTiktok, type PdtSkorInputShopee, type PdtSkorInputTiktok } from './skor';
 
@@ -343,6 +345,8 @@ describe('bangunLaporanShopee (sesi 34 lanjutan)', () => {
       kampanye: null,
       promo: null,
       layanan: null,
+      videoShopee: null,
+      metaCpas: null,
       tahap: null,
       skor,
       insight: {
@@ -364,8 +368,8 @@ describe('bangunLaporanShopee (sesi 34 lanjutan)', () => {
           {
             bagian: 'kanal',
             lengkap: false,
-            alasan: 'Rincian kanal baru memuat Shopee Ads dan Affiliate. Voucher, Chat, Meta Ads, dan Video belum diproses PDT — GMV dari sumber itu TIDAK berarti nol, hanya belum terhitung di sini.',
-            modulHilang: ['shopee_voucher', 'shopee_chat', 'meta_ads', 'shopee_video'],
+            alasan: 'Rincian kanal memuat Shopee Ads, Affiliate, Meta CPAS, dan Shopee Video. Voucher dan Chat belum diproses PDT — GMV dari sumber itu TIDAK berarti nol, hanya belum terhitung di sini.',
+            modulHilang: ['shopee_voucher', 'shopee_chat'],
           },
         ],
       },
@@ -413,16 +417,26 @@ describe('bangunKanalShopee (G2-01 lanjutan — bagian "kanal", SELALU lengkap:f
     expect(bangunKanalShopee(null)).toEqual({ gmvTotal: null, items: [], lengkap: false });
   });
 
-  it('shopeeAds+affiliate diketahui ⇒ dua item, persen terhadap gmvTotal basis dibuat, lengkap:false', () => {
+  it('shopeeAds+affiliate diketahui, Meta/Video absen ⇒ item Meta CPAS/Shopee Video null (tidak diketahui), lengkap:false', () => {
     const input: PdtLaporanKanalInputShopee = { gmvTotal: 8_000_000, shopeeAds: 1_600_000, affiliate: 800_000 };
     expect(bangunKanalShopee(input)).toEqual({
       gmvTotal: 8_000_000,
       items: [
         { kode: 'shopee_ads', label: 'Shopee Ads', gmv: 1_600_000, persen: 0.2 },
         { kode: 'affiliate', label: 'Affiliate', gmv: 800_000, persen: 0.1 },
+        { kode: 'meta_cpas', label: 'Meta CPAS', gmv: null, persen: null },
+        { kode: 'shopee_video', label: 'Shopee Video', gmv: null, persen: null },
       ],
       lengkap: false,
     });
+  });
+
+  it('2026-11-12 — Meta CPAS + Shopee Video ikut terhitung terhadap penyebut yang sama', () => {
+    const input: PdtLaporanKanalInputShopee = { gmvTotal: 8_000_000, shopeeAds: null, affiliate: null, metaCpas: 400_000, video: 2_000_000 };
+    const hasil = bangunKanalShopee(input);
+    expect(hasil.items.find((i) => i.kode === 'meta_cpas')).toEqual({ kode: 'meta_cpas', label: 'Meta CPAS', gmv: 400_000, persen: 0.05 });
+    expect(hasil.items.find((i) => i.kode === 'shopee_video')).toEqual({ kode: 'shopee_video', label: 'Shopee Video', gmv: 2_000_000, persen: 0.25 });
+    expect(hasil.lengkap).toBe(false); // voucher + chat masih belum
   });
 
   it('affiliate null (nol baris pdt_fact_creator_period) ⇒ item affiliate null, shopeeAds tetap terisi', () => {
@@ -543,6 +557,7 @@ describe('bangunLaporanAfiliasi (G2-01 lanjutan — bagian "afiliasi" ringkasan,
     const input: PdtLaporanAfiliasiInput = { totalKreator: 5, produktif: 3, gmv: 1_000_000, pesanan: 25, jumlahLive: 8, jumlahVideo: 12 };
     expect(bangunLaporanAfiliasi(input)).toEqual({
       totalKreator: 5, produktif: 3, gmv: 1_000_000, pesanan: 25, aov: 40_000, jumlahLive: 8, jumlahVideo: 12,
+      komisi: null, roiKomisi: null, kontribusi: null,
     });
   });
 
@@ -550,7 +565,23 @@ describe('bangunLaporanAfiliasi (G2-01 lanjutan — bagian "afiliasi" ringkasan,
     const input: PdtLaporanAfiliasiInput = { totalKreator: 2, produktif: 1, gmv: 150_000, pesanan: 3, jumlahLive: null, jumlahVideo: null };
     expect(bangunLaporanAfiliasi(input)).toEqual({
       totalKreator: 2, produktif: 1, gmv: 150_000, pesanan: 3, aov: 50_000, jumlahLive: null, jumlahVideo: null,
+      komisi: null, roiKomisi: null, kontribusi: null,
     });
+  });
+
+  it('2026-11-12 Affiliate Performance — komisi Σ, ROI komisi = GMV ÷ komisi, kontribusi = GMV ÷ GMV toko', () => {
+    const input: PdtLaporanAfiliasiInput = { totalKreator: 2, produktif: 2, gmv: 3_000_000, pesanan: 30, jumlahLive: null, jumlahVideo: null, komisi: 300_000 };
+    const hasil = bangunLaporanAfiliasi(input, 12_000_000);
+    expect(hasil?.komisi).toBe(300_000);
+    expect(hasil?.roiKomisi).toBe(10);
+    expect(hasil?.kontribusi).toBe(0.25);
+  });
+
+  it('komisi 0 / GMV toko tidak diketahui ⇒ ROI & kontribusi null (bukan pembagian oleh nol)', () => {
+    const input: PdtLaporanAfiliasiInput = { totalKreator: 1, produktif: 1, gmv: 1_000, pesanan: 1, jumlahLive: null, jumlahVideo: null, komisi: 0 };
+    const hasil = bangunLaporanAfiliasi(input, null);
+    expect(hasil?.roiKomisi).toBeNull();
+    expect(hasil?.kontribusi).toBeNull();
   });
 
   it('pesanan 0 ⇒ aov null (bukan pembagian oleh nol)', () => {
@@ -1542,7 +1573,8 @@ describe('bangunLaporanKelengkapan (M20 R2 — caveat sebagai DATA, bukan prosa)
     const kanal = hasil.baris.find((b) => b.bagian === 'kanal');
     expect(hasil.semuaLengkap).toBe(false);
     expect(kanal?.lengkap).toBe(false);
-    expect(kanal?.modulHilang).toEqual(['shopee_voucher', 'shopee_chat', 'meta_ads', 'shopee_video']);
+    // 2026-11-12: meta_ads + Video Shopee sudah punya penulis fakta — tinggal voucher + chat.
+    expect(kanal?.modulHilang).toEqual(['shopee_voucher', 'shopee_chat']);
     // Rule 12 ditegakkan DI DALAM kalimatnya: "belum terhitung" bukan "nol".
     expect(kanal?.alasan).toContain('TIDAK berarti nol');
   });
@@ -1623,5 +1655,96 @@ describe('bangunLaporanTokopedia — CVR (keputusan pemilik 2026-11-11)', () => 
 
   it('pembeli tidak diketahui ⇒ cvr null, bukan dihitung dari pesanan', () => {
     expect(bangunLaporanTokopedia({ kini: { ...agregat, pembeli: null }, sebelumnya: null })?.cvr).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-11-12 — Meta CPAS / Video Shopee / komisi kreator
+// ---------------------------------------------------------------------------
+describe('bangunLaporanMetaCpas', () => {
+  it('null/kosong ⇒ null (Rule 12)', () => {
+    expect(bangunLaporanMetaCpas(null)).toBeNull();
+    expect(bangunLaporanMetaCpas([])).toBeNull();
+    expect(bangunLaporanMetaCpas(undefined)).toBeNull();
+  });
+
+  it('rasio DITURUNKAN dari total; kampanye urut biaya terbesar', () => {
+    const hasil = bangunLaporanMetaCpas([
+      { kampanye: 'Kecil', biaya: 100_000, gmv: 100_000, tayangan: 10_000, klik: 100 },
+      { kampanye: 'Besar', biaya: 900_000, gmv: 3_900_000, tayangan: 90_000, klik: 900 },
+    ]);
+    expect(hasil).toMatchObject({
+      biaya: 1_000_000, gmv: 4_000_000, roas: 4, tayangan: 100_000, klik: 1_000,
+      ctr: 0.01, cpc: 1_000, cpm: 10_000, totalKampanye: 2,
+    });
+    expect(hasil!.kampanye.map((k) => k.kampanye)).toEqual(['Besar', 'Kecil']);
+    expect(hasil!.kampanye[1].roas).toBe(1);
+  });
+
+  it('klik/impresi tidak diketahui ⇒ CTR/CPC/CPM null, bukan 0', () => {
+    const hasil = bangunLaporanMetaCpas([{ kampanye: 'A', biaya: 1_000, gmv: null, tayangan: null, klik: null }]);
+    expect(hasil).toMatchObject({ gmv: null, roas: null, ctr: null, cpc: null, cpm: null });
+  });
+});
+
+describe('bangunLaporanVideoShopee', () => {
+  const dasar = {
+    gmvDibuat: 5_000_000, gmvSiapDikirim: 4_800_000, pesananDibuat: 50, pesananSiapDikirim: 48, produkTerjual: 52,
+    pembeli: 45, penonton: 8_000, ditonton: 12_000, penontonEfektif: 6_000, ctr: 0.03, atc: 200, klikProduk: 360,
+    suka: 500, dibagikan: 80, komentar: 120, pengikutBaru: 30, tingkatSelesai: 0.4,
+    sumberPenonton: [{ label: 'Toko Saya', ditonton: 7_000, penonton: 4_000, penontonEfektif: 3_000 }],
+  };
+
+  it('null ⇒ null', () => {
+    expect(bangunLaporanVideoShopee(null)).toBeNull();
+  });
+
+  it('aktif + CR penonton + kontribusi terhadap GMV toko (basis dibuat)', () => {
+    const v = bangunLaporanVideoShopee(dasar, 50_000_000);
+    expect(v?.aktif).toBe(true);
+    expect(v?.crPenonton).toBe(0.00625);
+    expect(v?.kontribusi).toBe(0.1);
+    expect(v?.sumberPenonton).toHaveLength(1);
+  });
+
+  it('nol tayangan & nol penjualan ⇒ aktif false (berkas diunggah, akun tidak beraktivitas)', () => {
+    const v = bangunLaporanVideoShopee({ ...dasar, gmvDibuat: 0, ditonton: 0 }, null);
+    expect(v?.aktif).toBe(false);
+    expect(v?.kontribusi).toBeNull();
+  });
+});
+
+describe('bangunLaporanKreator — komisi per kreator (2026-11-12)', () => {
+  it('ROI komisi per kreator = GMV ÷ komisi; komisi absen ⇒ null', () => {
+    const hasil = bangunLaporanKreator([
+      { handle: 'a', gmv: 1_000_000, gmvLive: null, gmvVideo: null, pesanan: 10, jumlahLive: null, jumlahVideo: null, komisi: 100_000 },
+      { handle: 'b', gmv: 500_000, gmvLive: null, gmvVideo: null, pesanan: 5, jumlahLive: null, jumlahVideo: null },
+    ]);
+    expect(hasil!.top[0]).toMatchObject({ handle: 'a', komisi: 100_000, roiKomisi: 10 });
+    expect(hasil!.top[1]).toMatchObject({ handle: 'b', komisi: null, roiKomisi: null });
+  });
+});
+
+describe('bangunLaporanShopee — Meta CPAS + Video Shopee masuk payload, kanal, dan insight', () => {
+  it('kedua bagian terisi ⇒ field ada, kanal memuat GMV-nya, insight menyebutnya', () => {
+    const hasil = bangunLaporanShopee({
+      clientPlatformId: 1, periodeAwalBulan: '2026-07-01', generatedAt: '2026-08-01T00:00:00.000Z',
+      kpi: null, harian: null,
+      kanal: { gmvTotal: 10_000_000, shopeeAds: null, affiliate: null, metaCpas: 1_000_000, video: 2_000_000 },
+      iklan: null, live: null, video: null, produk: null, afiliasi: null, kreator: null, sesiLive: null,
+      kampanye: null, promo: null, layanan: null,
+      videoShopee: {
+        gmvDibuat: 2_000_000, gmvSiapDikirim: null, pesananDibuat: 20, pesananSiapDikirim: null, produkTerjual: null,
+        pembeli: null, penonton: 1_000, ditonton: 5_000, penontonEfektif: null, ctr: 0.02, atc: null, klikProduk: null,
+        suka: null, dibagikan: null, komentar: null, pengikutBaru: null, tingkatSelesai: null, sumberPenonton: [],
+      },
+      metaCpas: [{ kampanye: 'CPAS', biaya: 250_000, gmv: 1_000_000, tayangan: 10_000, klik: 100 }],
+      skor: computeSkorShopee({ ads: null, dibuat: null, produk: null, live: null, kesehatan: null }),
+    });
+    expect(hasil.videoShopee?.kontribusi).toBe(0.2);
+    expect(hasil.metaCpas?.roas).toBe(4);
+    expect(hasil.kanal.items.find((i) => i.kode === 'meta_cpas')?.gmv).toBe(1_000_000);
+    expect(hasil.insight.poin.some((x) => x.startsWith('Shopee Video:'))).toBe(true);
+    expect(hasil.insight.poin.some((x) => x.startsWith('Meta CPAS:'))).toBe(true);
   });
 });

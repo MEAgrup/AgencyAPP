@@ -570,12 +570,14 @@ jobs:
       # `grok_messages`, `grok_results`, `grok_tool_calls` (plan v4 §7 mendaftar
       # delapan tabel; "+7" di teks plan adalah salah hitung — lihat
       # docs/decisions/2026-11-09-tugas-grok-bot.md).
-      - name: Verify table count (expect 196)
+      # PDT VIDEO SHOPEE (20261226010000): 197 = 196 + `pdt_fact_video_periode`
+      #       (ringkasan Video Shopee per toko+bulan; fakta murni, nol prefix/mesin/event).
+      - name: Verify table count (expect 197)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc \
             "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE';")
           echo "public base tables: $n"
-          test "$n" -eq 196
+          test "$n" -eq 197
       # M6A §7: the prefix registry is the DB half of a two-mechanism guarantee —
       # 26 as-built prefixes + STRG/PLAN/VND + CTR (O57) + ITV (Interview). The TS
       # half (PREFIXES in packages/core/src/ident.ts) is asserted against this

@@ -382,9 +382,21 @@ export interface PdtLaporanKanalInputShopee {
   gmvTotal: number;
   shopeeAds: number | null;
   affiliate: number | null;
+  /**
+   * 2026-11-12 (`docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`) — Σ nilai
+   * konversi pembelian `pdt_fact_ads` sumber `meta_ads` (cermin `computeChannels` mesin lama:
+   * `meta_cpas` = `purchase_value`). Opsional supaya pemanggil lama tetap kompatibel; absen ⇒ `null`.
+   */
+  metaCpas?: number | null;
+  /** Σ `gmv_dibuat` `pdt_fact_video_periode` (cermin `computeChannels`: `shopee_video` = `penjualan_dibuat`). */
+  video?: number | null;
 }
 
-/** Rakit "kanal" Shopee — SELALU `lengkap: false` (lihat docblock tipe `PdtLaporanKanal` di atas untuk empat sumber legacy yang belum tercakup). */
+/**
+ * Rakit "kanal" Shopee — SELALU `lengkap: false`: Voucher dan Chat (dua dari enam sumber
+ * `computeChannels` mesin lama) masih belum punya penulis fakta. Meta CPAS dan Video Shopee
+ * tercakup sejak 2026-11-12.
+ */
 export function bangunKanalShopee(input: PdtLaporanKanalInputShopee | null): PdtLaporanKanal {
   if (input == null) return { gmvTotal: null, items: [], lengkap: false };
   return {
@@ -392,6 +404,8 @@ export function bangunKanalShopee(input: PdtLaporanKanalInputShopee | null): Pdt
     items: [
       kanalItem('shopee_ads', 'Shopee Ads', input.shopeeAds, input.gmvTotal),
       kanalItem('affiliate', 'Affiliate', input.affiliate, input.gmvTotal),
+      kanalItem('meta_cpas', 'Meta CPAS', input.metaCpas ?? null, input.gmvTotal),
+      kanalItem('shopee_video', 'Shopee Video', input.video ?? null, input.gmvTotal),
     ],
     lengkap: false,
   };
@@ -887,9 +901,19 @@ export interface PdtLaporanAfiliasi {
   aov: number | null;
   jumlahLive: number | null;
   jumlahVideo: number | null;
+  /**
+   * Affiliate Performance (2026-11-12, `docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`)
+   * — Σ `komisi` (`Estimasi Komisi(Rp)` AMS Shopee; TikTok belum menulisnya ⇒ `null`).
+   * Opsional di tipe karena payload kiriman beku sebelum tanggal itu tidak membawanya.
+   */
+  komisi?: number | null;
+  /** GMV afiliasi ÷ komisi — DITURUNKAN, bukan kolom `ROI` mentah. `null` bila salah satunya `null` atau komisi 0. */
+  roiKomisi?: number | null;
+  /** GMV afiliasi ÷ GMV toko di "kanal" (penyebut yang sama dengan persen kanal). `null` bila salah satunya tidak diketahui/0. */
+  kontribusi?: number | null;
 }
 
-/** Agregat `pdt_fact_creator_period` untuk satu periode. `gmv`/`pesanan`/`jumlahLive`/`jumlahVideo` `null` = nol baris berkolom itu (tidak diketahui, BUKAN nol) — lihat docblock tipe di atas. */
+/** Agregat `pdt_fact_creator_period` untuk satu periode. `gmv`/`pesanan`/`jumlahLive`/`jumlahVideo`/`komisi` `null` = nol baris berkolom itu (tidak diketahui, BUKAN nol) — lihat docblock tipe di atas. */
 export interface PdtLaporanAfiliasiInput {
   totalKreator: number;
   produktif: number;
@@ -897,13 +921,15 @@ export interface PdtLaporanAfiliasiInput {
   pesanan: number | null;
   jumlahLive: number | null;
   jumlahVideo: number | null;
+  komisi?: number | null;
 }
 
 /** Rakit "afiliasi". `null` (whole object) bila `input` `null` ATAU `totalKreator` 0 — lihat docblock tipe di atas. */
-export function bangunLaporanAfiliasi(input: PdtLaporanAfiliasiInput | null): PdtLaporanAfiliasi | null {
+export function bangunLaporanAfiliasi(input: PdtLaporanAfiliasiInput | null, gmvToko: number | null = null): PdtLaporanAfiliasi | null {
   if (input == null || input.totalKreator === 0) return null;
   const gmv = bulat(input.gmv);
   const pesanan = bulat(input.pesanan);
+  const komisi = bulat(input.komisi ?? null);
   return {
     totalKreator: input.totalKreator,
     produktif: input.produktif,
@@ -912,6 +938,156 @@ export function bangunLaporanAfiliasi(input: PdtLaporanAfiliasiInput | null): Pd
     aov: gmv == null || pesanan == null || pesanan === 0 ? null : bulat(gmv / pesanan),
     jumlahLive: bulat(input.jumlahLive),
     jumlahVideo: bulat(input.jumlahVideo),
+    komisi,
+    roiKomisi: gmv == null || komisi == null || komisi === 0 ? null : desimal2(gmv / komisi),
+    kontribusi: gmv == null || gmvToko == null || gmvToko === 0 ? null : persen5(gmv / gmvToko),
+  };
+}
+
+/**
+ * Bagian "metaCpas" (Meta CPAS / Collaborative Ads) — 2026-11-12, keputusan pemilik
+ * (`docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`). Cermin bagian "Meta
+ * CPAS" laporan HTML/AI Shopee lama (`report/shopee/payload.ts` `meta`: spend,
+ * purchase_value, roas, clicks, impressions) + rincian per kampanye.
+ *
+ * Sumbernya `pdt_fact_ads` sumber `meta_ads` — SENGAJA TERPISAH dari bagian "iklan" (Shopee
+ * Ads): biaya Meta dibayar di Meta Ads Manager, bukan saldo iklan Shopee, dan nilai konversinya
+ * atribusi Meta (bukan atribusi Shopee). Menjumlahkannya ke ROAS Shopee Ads akan mencampur dua
+ * sistem atribusi. Seluruh rasio DITURUNKAN dari total (aturan rumah #4): ROAS = Σgmv ÷ Σbiaya,
+ * CTR = Σklik ÷ Σimpresi, CPC = Σbiaya ÷ Σklik, CPM = Σbiaya ÷ Σimpresi × 1.000.
+ *
+ * Whole-object `null` saat nol baris `meta_ads` di periode ini (Rule 12 — tidak diketahui,
+ * bukan nol). Laporan MINGGUAN selalu `null` (fakta disimpan per bulan, sama bagian "iklan").
+ */
+const TOP_META_KAMPANYE_N = 10;
+
+export interface PdtLaporanMetaCpasKampanye {
+  kampanye: string;
+  biaya: number | null;
+  gmv: number | null;
+  roas: number | null;
+  tayangan: number | null;
+  klik: number | null;
+  ctr: number | null;
+  cpc: number | null;
+}
+
+export interface PdtLaporanMetaCpas {
+  biaya: number | null;
+  gmv: number | null;
+  roas: number | null;
+  tayangan: number | null;
+  klik: number | null;
+  ctr: number | null;
+  cpc: number | null;
+  cpm: number | null;
+  totalKampanye: number;
+  /** Maks. 10 kampanye, urut biaya terbesar. */
+  kampanye: PdtLaporanMetaCpasKampanye[];
+}
+
+/** Satu baris agregat per kampanye `pdt_fact_ads` sumber `meta_ads`. `null` per kolom = nol baris berkolom itu. */
+export interface PdtLaporanMetaCpasInputBaris {
+  kampanye: string;
+  biaya: number;
+  gmv: number | null;
+  tayangan: number | null;
+  klik: number | null;
+}
+
+export type PdtLaporanMetaCpasInput = readonly PdtLaporanMetaCpasInputBaris[] | null;
+
+const rasio = (a: number | null, b: number | null): number | null => (a == null || b == null || b === 0 ? null : a / b);
+const jumlahNullAware = <T>(rows: readonly T[], f: (r: T) => number | null): number | null =>
+  rows.some((r) => f(r) != null) ? rows.reduce((acc, r) => acc + (f(r) ?? 0), 0) : null;
+
+/** Rakit "metaCpas". `null` bila `input` `null`/kosong. */
+export function bangunLaporanMetaCpas(input: PdtLaporanMetaCpasInput | undefined): PdtLaporanMetaCpas | null {
+  if (input == null || input.length === 0) return null;
+  const biaya = input.reduce((a, r) => a + r.biaya, 0);
+  const gmv = jumlahNullAware(input, (r) => r.gmv);
+  const tayangan = jumlahNullAware(input, (r) => r.tayangan);
+  const klik = jumlahNullAware(input, (r) => r.klik);
+  const cpmMentah = rasio(biaya, tayangan);
+  return {
+    biaya: bulat(biaya),
+    gmv: bulat(gmv),
+    roas: desimal2(rasio(gmv, biaya)),
+    tayangan: bulat(tayangan),
+    klik: bulat(klik),
+    ctr: persen5(rasio(klik, tayangan)),
+    cpc: bulat(rasio(biaya, klik)),
+    cpm: cpmMentah == null ? null : bulat(cpmMentah * 1000),
+    totalKampanye: input.length,
+    kampanye: [...input]
+      .sort((a, b) => b.biaya - a.biaya)
+      .slice(0, TOP_META_KAMPANYE_N)
+      .map((r) => ({
+        kampanye: r.kampanye,
+        biaya: bulat(r.biaya),
+        gmv: bulat(r.gmv),
+        roas: desimal2(rasio(r.gmv, r.biaya)),
+        tayangan: bulat(r.tayangan),
+        klik: bulat(r.klik),
+        ctr: persen5(rasio(r.klik, r.tayangan)),
+        cpc: bulat(rasio(r.biaya, r.klik)),
+      })),
+  };
+}
+
+/**
+ * Bagian "videoShopee" (Video / Konten Shopee) — 2026-11-12, keputusan pemilik
+ * (`docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`). Cermin "Shopee Video
+ * Performance" laporan HTML/AI lama (`report/shopee/render.ts` `seksiVideo`).
+ *
+ * BEDA BENTUK dari bagian "video" TikTok (yang per-video: jumlah video, GMV/video): ekspor
+ * Shopee hanya punya SATU baris agregat akun per periode, jadi "jumlah video"/"GMV per video"
+ * TIDAK ADA dan tidak dikarang. Sumber: `pdt_fact_video_periode` (satu baris per toko+bulan).
+ * `crPenonton` = pesanan dibuat ÷ penonton (DITURUNKAN); `ctr`/`tingkatSelesai` apa adanya dari
+ * berkas (rasio milik platform, tidak bisa diturunkan ulang dari kolom lain).
+ *
+ * `null` bila nol baris periode ini. `aktif` = ada tayangan ATAU penjualan (cermin
+ * `has_activity` mesin lama) — `false` berarti berkas diunggah tapi akun tidak beraktivitas.
+ */
+export interface PdtLaporanVideoShopee {
+  aktif: boolean;
+  gmvDibuat: number | null;
+  gmvSiapDikirim: number | null;
+  pesananDibuat: number | null;
+  pesananSiapDikirim: number | null;
+  produkTerjual: number | null;
+  pembeli: number | null;
+  penonton: number | null;
+  ditonton: number | null;
+  penontonEfektif: number | null;
+  ctr: number | null;
+  atc: number | null;
+  klikProduk: number | null;
+  suka: number | null;
+  dibagikan: number | null;
+  komentar: number | null;
+  pengikutBaru: number | null;
+  tingkatSelesai: number | null;
+  /** Pesanan dibuat ÷ penonton — `null` bila salah satunya `null` atau penonton 0. */
+  crPenonton: number | null;
+  /** GMV dibuat ÷ GMV toko (penyebut kanal, basis dibuat). */
+  kontribusi: number | null;
+  sumberPenonton: { label: string; ditonton: number | null; penonton: number | null; penontonEfektif: number | null }[];
+}
+
+export type PdtLaporanVideoShopeeInput = Omit<PdtLaporanVideoShopee, 'aktif' | 'crPenonton' | 'kontribusi'> | null;
+
+/** Rakit "videoShopee". `gmvToko` = penyebut kanal (basis dibuat). */
+export function bangunLaporanVideoShopee(input: PdtLaporanVideoShopeeInput | undefined, gmvToko: number | null = null): PdtLaporanVideoShopee | null {
+  if (input == null) return null;
+  return {
+    ...input,
+    gmvDibuat: bulat(input.gmvDibuat),
+    gmvSiapDikirim: bulat(input.gmvSiapDikirim),
+    aktif: (input.ditonton ?? 0) > 0 || (input.gmvDibuat ?? 0) > 0,
+    crPenonton: persen5(rasio(input.pesananDibuat, input.penonton)),
+    kontribusi: persen5(rasio(input.gmvDibuat, gmvToko)),
+    sumberPenonton: input.sumberPenonton.map((x) => ({ ...x })),
   };
 }
 
@@ -1277,6 +1453,10 @@ export interface PdtLaporanInsightInput {
   benchTiktok: PdtBenchmarkTiktok | null;
   /** Default `bulanan`. Mengubah kata "bulan depan" → "minggu depan" dan diam soal skor yang memang tidak dihitung di laporan mingguan. */
   jenisPeriode?: PdtJenisPeriode;
+  /** 2026-11-12 — Shopee saja. */
+  videoShopee?: PdtLaporanVideoShopee | null;
+  /** 2026-11-12 — Shopee saja. */
+  metaCpas?: PdtLaporanMetaCpas | null;
 }
 
 function rekomendasiDariDimensi(dimensi: readonly PdtDimensiSkorHasil[]): { tinggi: PdtLaporanRekomendasi[]; sedang: PdtLaporanRekomendasi[] } {
@@ -1369,8 +1549,18 @@ function poinLaporanInsight(input: PdtLaporanInsightInput): string[] {
     poin.push(`Video: ${video.total} video → ${rp(video.gmv)}${video.vv != null ? ` dari ${num(video.vv)} views` : ''}${video.gmvPerVideo != null ? ` (${rp(video.gmvPerVideo)}/video)` : ''}.`);
   }
 
+  const vs = input.videoShopee;
+  if (vs?.aktif) {
+    poin.push(`Shopee Video: ${rp(vs.gmvDibuat)} GMV dari ${num(vs.pesananDibuat)} pesanan — ${num(vs.ditonton)} tayangan${vs.ctr != null ? `, CTR ${pct(vs.ctr, 2)}` : ''}.`);
+  }
+
   if (afiliasi) {
-    poin.push(`Afiliasi: ${afiliasi.produktif} dari ${afiliasi.totalKreator} kreator produktif${afiliasi.gmv != null ? `, GMV ${rp(afiliasi.gmv)}` : ''}.`);
+    poin.push(`Afiliasi: ${afiliasi.produktif} dari ${afiliasi.totalKreator} kreator produktif${afiliasi.gmv != null ? `, GMV ${rp(afiliasi.gmv)}` : ''}${afiliasi.roiKomisi != null ? ` (ROI komisi ${dec(afiliasi.roiKomisi, 1)}x)` : ''}.`);
+  }
+
+  const mc = input.metaCpas;
+  if (mc) {
+    poin.push(`Meta CPAS: belanja ${rp(mc.biaya)} → nilai pembelian ${rp(mc.gmv)}${mc.roas != null ? ` (ROAS ${dec(mc.roas, 2)}x)` : ''}.`);
   }
 
   if (platform === 'tiktok' && tahap?.fokus) {
@@ -1761,6 +1951,8 @@ export interface PdtLaporanKreatorInputBaris {
   pesanan: number | null;
   jumlahLive: number | null;
   jumlahVideo: number | null;
+  /** `Estimasi Komisi(Rp)` (2026-11-12). Opsional — pemanggil lama/TikTok tidak mengirimnya. */
+  komisi?: number | null;
 }
 
 export type PdtLaporanKreatorInput = readonly PdtLaporanKreatorInputBaris[] | null;
@@ -1775,6 +1967,10 @@ export interface PdtLaporanKreatorItem {
   aov: number | null;
   jumlahLive: number | null;
   jumlahVideo: number | null;
+  /** Opsional — payload beku sebelum 2026-11-12 tidak membawanya. */
+  komisi?: number | null;
+  /** `gmv ÷ komisi` — `null` bila salah satunya `null` atau komisi 0. */
+  roiKomisi?: number | null;
 }
 
 export interface PdtLaporanKreator {
@@ -1804,6 +2000,8 @@ export function bangunLaporanKreator(input: PdtLaporanKreatorInput): PdtLaporanK
         aov: gmv == null || pesanan == null || pesanan === 0 ? null : bulat(gmv / pesanan),
         jumlahLive: bulat(b.jumlahLive),
         jumlahVideo: bulat(b.jumlahVideo),
+        komisi: bulat(b.komisi ?? null),
+        roiKomisi: gmv == null || b.komisi == null || b.komisi === 0 ? null : desimal2(gmv / b.komisi),
       };
     });
 
@@ -2176,6 +2374,10 @@ export interface PdtLaporanShopee {
   promo: PdtLaporanPromo | null;
   /** §9 mesin lama. `null` = nol baris chat DAN nol baris kesehatan toko periode ini. */
   layanan: PdtLaporanLayanan | null;
+  /** 2026-11-12 — ringkasan Video Shopee (`pdt_fact_video_periode`). Opsional: payload kiriman beku sebelum tanggal itu tidak membawanya. */
+  videoShopee?: PdtLaporanVideoShopee | null;
+  /** 2026-11-12 — Meta CPAS (`pdt_fact_ads` sumber `meta_ads`). Opsional, alasan sama. */
+  metaCpas?: PdtLaporanMetaCpas | null;
   /** SELALU `null` — mesin lama Shopee tidak punya konsep buyer-journey sama sekali, lihat docblock `PdtLaporanTahap`. */
   tahap: PdtLaporanTahap | null;
   skor: PdtSkorHasilShopee;
@@ -2244,7 +2446,7 @@ export interface PdtLaporanKelengkapan {
 }
 
 /** Modul parser PDT yang belum punya penulis fakta, per celah yang diketahui. */
-const MODUL_KANAL_SHOPEE = ['shopee_voucher', 'shopee_chat', 'meta_ads', 'shopee_video'];
+const MODUL_KANAL_SHOPEE = ['shopee_voucher', 'shopee_chat'];
 const MODUL_IKLAN_SHOPEE = ['ads_banner'];
 
 export interface PdtLaporanKelengkapanInput {
@@ -2284,7 +2486,7 @@ export function bangunLaporanKelengkapan(input: PdtLaporanKelengkapanInput): Pdt
           bagian: 'kanal',
           lengkap: false,
           alasan: input.platform === 'shopee'
-            ? 'Rincian kanal baru memuat Shopee Ads dan Affiliate. Voucher, Chat, Meta Ads, dan Video belum diproses PDT — GMV dari sumber itu TIDAK berarti nol, hanya belum terhitung di sini.'
+            ? 'Rincian kanal memuat Shopee Ads, Affiliate, Meta CPAS, dan Shopee Video. Voucher dan Chat belum diproses PDT — GMV dari sumber itu TIDAK berarti nol, hanya belum terhitung di sini.'
             : 'Rincian kanal hanya memuat sumber yang sudah punya penulis fakta PDT. GMV dari sumber lain TIDAK berarti nol, hanya belum terhitung di sini.',
           modulHilang: input.platform === 'shopee' ? [...MODUL_KANAL_SHOPEE] : [],
         },
@@ -2370,6 +2572,10 @@ export interface PdtLaporanShopeeOptions {
   kampanye: PdtLaporanKampanyeInput;
   promo: PdtLaporanPromoInput;
   layanan: PdtLaporanLayananInput | null;
+  /** 2026-11-12 — opsional; absen ⇒ bagian `null`. */
+  videoShopee?: PdtLaporanVideoShopeeInput;
+  /** 2026-11-12 — opsional; absen ⇒ bagian `null`. */
+  metaCpas?: PdtLaporanMetaCpasInput;
   skor: PdtSkorHasilShopee;
 }
 
@@ -2377,10 +2583,10 @@ export interface PdtLaporanShopeeOptions {
 export function bangunLaporanTiktok(opts: PdtLaporanTiktokOptions): PdtLaporanTiktok {
   const kpi = bangunKpiRingkas(opts.kpi);
   const iklan = bangunIklanTiktok(opts.iklan);
-  const afiliasi = bangunLaporanAfiliasi(opts.afiliasi);
+  const kanal = bangunKanalTiktok(opts.kanal);
+  const afiliasi = bangunLaporanAfiliasi(opts.afiliasi, kanal.gmvTotal);
   const video = bangunLaporanVideo(opts.video);
   const produk = bangunLaporanProduk(opts.produk, 'tiktok');
-  const kanal = bangunKanalTiktok(opts.kanal);
   const live = bangunLaporanLive(opts.live);
   const tahap = opts.tahap == null ? null : bangunLaporanTahap(opts.tahap, kpi, iklan, afiliasi, video);
   return {
@@ -2423,8 +2629,10 @@ export function bangunLaporanShopee(opts: PdtLaporanShopeeOptions): PdtLaporanSh
   const iklan = bangunIklanShopee(opts.iklan);
   const live = bangunLaporanLive(opts.live);
   const video = bangunLaporanVideo(opts.video);
-  const afiliasi = bangunLaporanAfiliasi(opts.afiliasi);
+  const afiliasi = bangunLaporanAfiliasi(opts.afiliasi, kanal.gmvTotal);
   const produk = bangunLaporanProduk(opts.produk, 'shopee');
+  const videoShopee = bangunLaporanVideoShopee(opts.videoShopee, kanal.gmvTotal);
+  const metaCpas = bangunLaporanMetaCpas(opts.metaCpas);
   return {
     schema: 'cdps.pdt.laporan.shopee.v1',
     platform: 'shopee',
@@ -2446,11 +2654,13 @@ export function bangunLaporanShopee(opts: PdtLaporanShopeeOptions): PdtLaporanSh
     kampanye: bangunLaporanKampanye(opts.kampanye),
     promo: bangunLaporanPromo(opts.promo, kpi.gmv),
     layanan: bangunLaporanLayanan(opts.layanan),
+    videoShopee,
+    metaCpas,
     tahap: null,
     skor: opts.skor,
     insight: bangunLaporanInsight({
       platform: 'shopee', kpi, kanal, iklan, live, video, afiliasi, tahap: null, skor: opts.skor, benchTiktok: null,
-      jenisPeriode: opts.jenisPeriode,
+      jenisPeriode: opts.jenisPeriode, videoShopee, metaCpas,
     }),
     kelengkapan: bangunLaporanKelengkapan({ platform: 'shopee', kanal, iklan, tahap: null }),
   };

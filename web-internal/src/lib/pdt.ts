@@ -479,6 +479,73 @@ export interface PdtLaporanAfiliasi {
   aov: number | null;
   jumlah_live: number | null;
   jumlah_video: number | null;
+  /** 2026-11-12 Affiliate Performance — Σ Estimasi Komisi (Shopee AMS); `null` = tidak diketahui. */
+  komisi: number | null;
+  /** GMV afiliasi ÷ komisi (diturunkan). */
+  roi_komisi: number | null;
+  /** GMV afiliasi ÷ GMV toko (penyebut kanal). */
+  kontribusi: number | null;
+}
+
+/** 2026-11-12 — satu sumber penonton Video Shopee. */
+export interface PdtLaporanVideoShopeeSumber {
+  label: string;
+  ditonton: number | null;
+  penonton: number | null;
+  penonton_efektif: number | null;
+}
+
+/**
+ * 2026-11-12 — ringkasan Video Shopee (berkas "Video Overview" = agregat akun per
+ * periode, BUKAN per video — jadi tidak ada "jumlah video"). `null` untuk TikTok.
+ */
+export interface PdtLaporanVideoShopee {
+  aktif: boolean;
+  gmv_dibuat: number | null;
+  gmv_siap_dikirim: number | null;
+  pesanan_dibuat: number | null;
+  pesanan_siap_dikirim: number | null;
+  produk_terjual: number | null;
+  pembeli: number | null;
+  penonton: number | null;
+  ditonton: number | null;
+  penonton_efektif: number | null;
+  ctr: number | null;
+  atc: number | null;
+  klik_produk: number | null;
+  suka: number | null;
+  dibagikan: number | null;
+  komentar: number | null;
+  pengikut_baru: number | null;
+  tingkat_selesai: number | null;
+  cr_penonton: number | null;
+  kontribusi: number | null;
+  sumber_penonton: PdtLaporanVideoShopeeSumber[];
+}
+
+export interface PdtLaporanMetaCpasKampanye {
+  kampanye: string;
+  biaya: number | null;
+  gmv: number | null;
+  roas: number | null;
+  tayangan: number | null;
+  klik: number | null;
+  ctr: number | null;
+  cpc: number | null;
+}
+
+/** 2026-11-12 — Meta CPAS, terpisah dari Iklan Shopee (atribusi Meta). `null` untuk TikTok. */
+export interface PdtLaporanMetaCpas {
+  biaya: number | null;
+  gmv: number | null;
+  roas: number | null;
+  tayangan: number | null;
+  klik: number | null;
+  ctr: number | null;
+  cpc: number | null;
+  cpm: number | null;
+  total_kampanye: number;
+  kampanye: PdtLaporanMetaCpasKampanye[];
 }
 
 // G2-01 lanjutan — bagian "tahap" (buyer-journey Awareness→Consideration→
@@ -558,6 +625,9 @@ export interface PdtLaporanKreatorItem {
   aov: number | null;
   jumlah_live: number | null;
   jumlah_video: number | null;
+  /** 2026-11-12 — `null` bila tidak diketahui (TikTok / data lama). */
+  komisi: number | null;
+  roi_komisi: number | null;
 }
 
 /** Daftar per-kreator di balik ringkasan `afiliasi` — "Top 10 Creator" mesin lama. */
@@ -709,6 +779,10 @@ export interface PdtLaporan {
   promo: PdtLaporanPromo | null;
   /** `null` untuk TikTok SELALU. */
   layanan: PdtLaporanLayanan | null;
+  /** 2026-11-12 — `null` untuk TikTok SELALU. */
+  video_shopee: PdtLaporanVideoShopee | null;
+  /** 2026-11-12 — `null` untuk TikTok SELALU. */
+  meta_cpas: PdtLaporanMetaCpas | null;
   tahap: PdtLaporanTahap | null;
   /** F-01 (M20 R8) — `null` untuk Shopee SELALU. */
   tokopedia: PdtLaporanTokopedia | null;
