@@ -816,13 +816,19 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
     // periode — grain yang memang dimilikinya — ke `pdt_fact_video_periode`, lewat parser mesin
     // laporan HTML lama (`report/shopee/metrik.ts` `parseVideo`) supaya angkanya setara.
     //
-    // ⚠️ ASUMSI belum terverifikasi ke berkas asli (sample tidak tersimpan di repo):
+    // DIVERIFIKASI 2026-11-13 ke berkas ASLI tim assessment (`[bisnis]-Video && SP && …csv`, Okt
+    // 2026; header di `header-nyata.fixture.ts`, rekonsiliasi `apps/api/src/lib/pdt-sampel-asli-nov.test.ts`,
+    // `docs/decisions/2026-11-13-pdt-video-penonton-efektif-sampel-asli.md`):
     //  - deteksi: sel `Periode Data` (sinyal yang SAMA dipakai `report/shopee/detect.ts`
-    //    `bisnis_video`) + `Penonton Efektif` (pembeda dari modul lain ber-`Periode Data`);
-    //  - ejaan `kolomDipanen` = fixture `bisnisVideo` (`docassets/parity-fixtures.ts`), model
-    //    mesin lama. SELURUHNYA opsional kecuali `Periode Data` — ejaan yang meleset hanya
-    //    menurunkan status ke 'sebagian' + kolom itu `null`, tidak pernah menggagalkan batch.
-    //    Ekstraktornya sendiri toleran (persis lalu substring, huruf kecil).
+    //    `bisnis_video`) + `Penonton Efektif` (substring) — cocok satu modul, tidak ambigu;
+    //  - 17 dari 18 ejaan `kolomDipanen` cocok persis. Yang meleset: sel aslinya
+    //    `Penonton Efektif (Menonton >3 detik)`. Karena `validasiKolomOpsional` membandingkan PER
+    //    SEL, setiap berkas asli turun ke 'sebagian' walau nilainya terbaca benar (ekstraktor
+    //    `parseVideo` mencocokkan substring). Ejaan asli didaftarkan sebagai ALIAS di
+    //    `PDT_KOLOM_ALIAS` — kanonik SENGAJA tidak diganti supaya migrasinya murni aditif
+    //    (syarat pemilik 2026-11-12), pola sama `meta_ads` CTR.
+    //  SELURUHNYA opsional kecuali `Periode Data` — ejaan yang meleset hanya menurunkan status ke
+    //  'sebagian', tidak pernah menggagalkan batch.
     tandaTanganKolom: { must: ['Periode Data', 'Penonton Efektif'] },
     barisHeaderHint: 1, // header 2 lapis (Rule 7: dicari lewat `temukanBarisHeader`, bukan diasumsikan)
     kolomDipanen: [
@@ -1119,6 +1125,12 @@ export const PDT_KOLOM_ALIAS: readonly PdtKolomAliasDef[] = [
   // klik tayang tautan)`. Karena itu kanoniknya TIDAK dikoreksi — menggantinya
   // hanya memindahkan kegagalan dari tiga klien ke dua klien lain.
   { modulKode: 'meta_ads', kolomKanonik: 'CTR Unik (rasio klik tayang tautan)', alias: 'CTR (rasio klik tayang tautan)' },
+
+  // `shopee_video_ringkasan` — 2026-11-13, berkas asli tim assessment: sel sebenarnya bersufiks
+  // `(Menonton >3 detik)`. Tanpa alias ini setiap berkas Video Overview asli berstatus 'sebagian'
+  // ("kolom opsional 'Penonton Efektif' tidak ditemukan") walau angkanya terbaca benar. Kanonik
+  // tidak diganti (migrasi aditif), sama alasan `meta_ads` di atas.
+  { modulKode: 'shopee_video_ringkasan', kolomKanonik: 'Penonton Efektif', alias: 'Penonton Efektif (Menonton >3 detik)' },
 
   // `tt_ads_manager_videoviews` — F-03 lanjutan (2026-09-23) menambahkan
   // `anyOf` varian Bahasa Indonesia (sample Lano Batik: 'Nama Iklan'/
