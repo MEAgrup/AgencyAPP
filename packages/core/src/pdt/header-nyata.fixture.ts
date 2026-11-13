@@ -78,6 +78,22 @@ export const HEADER_NYATA: Readonly<Record<string, readonly PdtHeaderNyata[]>> =
         "Akhir pelaporan",
       ],
     },
+    {
+      // Sampel tim assessment 2026-11-12 (Okt 2026, satu klien Shopee, dianonimkan). Varian KEEMPAT:
+      // tiga judul berhuruf kecil ('… untuk item bersama', '… keranjang belanja …') — dicocokkan
+      // `validasiKolomWajib` tanpa membedakan huruf besar/kecil, jadi bukan alias baru.
+      klien: ["Assessment Okt 2026 (klien A)"],
+      header: [
+        "Minggu", "Nama kampanye", "Nama iklan", "Jumlah yang dibelanjakan (IDR)",
+        "Nilai Konversi Pembelian Khusus untuk item bersama", "ROAS pembelian khusus untuk item bersama",
+        "Pembelian dengan item bersama", "Frekuensi", "Impresi", "Klik tautan",
+        "CTR (rasio klik tayang tautan)", "Tampilan konten dengan item bersama",
+        "CPM (Biaya Per 1.000 Tayangan)", "CPC (biaya per klik tautan)",
+        "Penambahan ke keranjang belanja dengan item bersama",
+        "Nilai konversi penambahan ke keranjang belanja khusus untuk item bersama", "Awal pelaporan",
+        "Akhir pelaporan",
+      ],
+    },
   ],
   shopee_ads_cpc: [
     {
@@ -120,7 +136,7 @@ export const HEADER_NYATA: Readonly<Record<string, readonly PdtHeaderNyata[]>> =
   ],
   shopee_ams_afiliasi: [
     {
-      klien: ["Eighty eight", "Healthy", "Nubutik", "Pawlovin", "Shopee - Fim Motor", "Umar Media"],
+      klien: ["Eighty eight", "Healthy", "Nubutik", "Pawlovin", "Shopee - Fim Motor", "Umar Media", "Assessment Okt 2026 (klien A)"],
       header: [
         "ID Affiliates", "Nama Affiliate", "Username Affiliate", "Omzet Penjualan(Rp)", "Produk Terjual", "Pesanan",
         "Clicks", "Estimasi Komisi(Rp)", "ROI", "Total Pembeli", "Pembeli Baru",
@@ -129,7 +145,7 @@ export const HEADER_NYATA: Readonly<Record<string, readonly PdtHeaderNyata[]>> =
   ],
   shopee_ams_produk: [
     {
-      klien: ["Eighty eight", "Healthy", "Nubutik", "Shopee - Fim Motor", "Umar Media"],
+      klien: ["Eighty eight", "Healthy", "Nubutik", "Shopee - Fim Motor", "Umar Media", "Assessment Okt 2026 (klien A)"],
       header: [
         "Kode Item", "Nama Item", "Harga(Rp)", "Omzet Penjualan(Rp)", "Produk Terjual", "Pesanan", "Clicks",
         "Estimasi Komisi(Rp)", "ROI", "Total Pembeli", "Pembeli Baru",
@@ -235,6 +251,33 @@ export const HEADER_NYATA: Readonly<Record<string, readonly PdtHeaderNyata[]>> =
         "Total Pengunjung", "Tingkat Konversi Pesanan", "Pesanan Dibatalkan", "Penjualan Dibatalkan",
         "Pesanan Dikembalikan", "Penjualan Dikembalikan", "Pembeli", "Total Pembeli Baru", "Total Pembeli Saat Ini",
         "Total Potensi Pembeli", "Tingkat Pembelian Berulang",
+      ],
+    },
+  ],
+  shopee_video_ringkasan: [
+    {
+      // "Video Overview" Shopee (`[bisnis]-Video …csv`), sampel tim assessment 2026-11-12 —
+      // header 2 lapis: baris 1 = judul grup ("Transaksi – Tinjauan", "Kunjungan - Performa", …),
+      // baris 2 = header ini. Sel kosong dan judul ganda ('Ditonton', 'Penonton', 'Penonton Efektif
+      // (Menonton >3 detik)', 'Persentase Klik') DISALIN apa adanya — itulah yang diuji.
+      klien: ["Assessment Okt 2026 (klien A)"],
+      header: [
+        "Periode Data", "User Id", "Penjualan(Pesanan Dibuat)", "Penjualan(Pesanan Siap Dikirim)",
+        "Penjualan dari Pembeli Baru(Pesanan Dibuat)", "Penjualan dari Pembeli Baru(Pesanan Siap Dikirim)",
+        "Penjualan dari Pembeli Lama(Pesanan Dibuat)", "Penjualan dari Pembeli Lama(Pesanan Siap Dikirim)",
+        "Pesanan(Pesanan Dibuat)", "Pesanan(Pesanan Siap Dikirim)", "Produk Terjual(Pesanan Dibuat)",
+        "Produk Terjual(Pesanan Siap Dikirim)", "Nilai Penjualan per Pesanan(Pesanan Dibuat)",
+        "Nilai Penjualan per Pesanan(Pesanan Siap Dikirim)", "Penjualan per Pembeli(Pesanan Dibuat)",
+        "Penjualan per Pembeli(Pesanan Siap Dikirim)", "", "Durasi Rata-rata Menonton/Jumlah Video", "Penonton",
+        "Ditonton", "Penonton Efektif (Menonton >3 detik)", "Video dengan Produk", "", "Rasio Video Ditonton",
+        "Rasio Penonton Video", "Rasio Efektivitas Tayangan", "Ditonton", "Penonton",
+        "Penonton Efektif (Menonton >3 detik)", "", "Persentase Klik", "Pembeli(Pesanan Dibuat)",
+        "Pembeli(Pesanan Siap Dikirim)", "Pesanan per Klik(Pesanan Dibuat)", "Pesanan per Klik(Pesanan Siap Dikirim)",
+        "Tambah ke Keranjang", "Penjualan per mil(Pesanan Dibuat)", "Penjualan per mil(Pesanan Siap Dikirim)",
+        "Video Berpendapatan(Pesanan Dibuat)", "Video Berpendapatan(Pesanan Siap Dikirim)", "", "Jumlah Produk Dilihat",
+        "Persentase Klik", "Klik Produk", "Persentase Pesanan(Pesanan Dibuat)", "Persentase Pesanan(Pesanan Siap Dikirim)",
+        "Pesanan Dibuat", "Pesanan Terkonfirmasi", "", "Suka", "Share", "Komentar", "Pengikut Baru dari Video",
+        "Tingkat Video Selesai Ditonton",
       ],
     },
   ],

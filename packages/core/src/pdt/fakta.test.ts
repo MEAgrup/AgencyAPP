@@ -2089,10 +2089,15 @@ describe('invarian alias (sesi 43) — setiap modul ber-alias WAJIB punya ekstra
       'shopee_parent_sku', // alias 'Total Penjualan'/'Tingkat Konversi Pesanan'/'repeat order' — ekstrakBarisSkuMasterShopeeParentSku hanya membaca kolom identitas
       'meta_ads', // alias kolom CTR — ekstrakBarisMetaAds TIDAK membaca CTR (diturunkan dari klik ÷ impresi di laporan)
     ]);
+    // Ekstraktor yang mencocokkan kolom per SUBSTRING (huruf kecil), sehingga kanonik DAN alias
+    // sama-sama terbaca tanpa `pencariKolom` — dibuktikan di `apps/api/src/lib/pdt-sampel-asli-nov.test.ts`.
+    const DILAYANI_SUBSTRING = new Set([
+      'shopee_video_ringkasan', // `ekstrakVideoPeriodeShopee` → `parseVideo`: 'penonton efektif' cocok ke kedua ejaan
+    ]);
     const modulBerAlias = new Set(PDT_KOLOM_ALIAS.map((a) => a.modulKode));
     for (const kode of modulBerAlias) {
       expect(
-        DILAYANI_PENCARI_KOLOM.has(kode) || TANPA_KONSUMEN_EKSTRAKTOR.has(kode),
+        DILAYANI_PENCARI_KOLOM.has(kode) || TANPA_KONSUMEN_EKSTRAKTOR.has(kode) || DILAYANI_SUBSTRING.has(kode),
         `modul '${kode}' punya alias tapi tidak terdaftar di salah satu himpunan — ` +
           'tambahkan `pencariKolom` di ekstraktornya, atau catat di sini kenapa ia tidak punya konsumen',
       ).toBe(true);
