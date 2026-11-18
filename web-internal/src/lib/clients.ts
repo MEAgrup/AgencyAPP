@@ -51,6 +51,9 @@ export interface Client {
    *  `GET /clients/{id}`. Tampilkan lewat `salesPicLabel`. */
   sales_pic_nama: string;
   commission_payment_pic_id: string;
+  /** Nama Commission & Payment PIC — hanya `GET /clients/{id}` (Client Record);
+   *  roster tidak menampilkan kolom ini. Tampilkan lewat `picLabel`. */
+  commission_payment_pic_nama: string;
   transaction_id: string;
   payment_intent: string;
   /** Linked transaction's payment_status ('' when no transaction). Only ever
@@ -183,15 +186,20 @@ export function getClient(id: string): Promise<{ client: Client }> {
 }
 
 /**
- * Label Sales PIC untuk Direktori Klien & Client Record (bug report Tim OD
- * 2026-11-16: kolom menampilkan NIK, bukan nama). Nama datang dari server
- * (`private.employee_display_name`, sudah jatuh ke NIK bila nama kosong) —
- * di sini hanya dipilih: nama bila ada, NIK bila tidak, `—` bila PIC kosong.
+ * Label PIC karyawan (bug report Tim OD 2026-11-16: kolom menampilkan NIK,
+ * bukan nama). Nama datang dari server (`private.employee_display_name`, sudah
+ * jatuh ke NIK bila nama kosong) — di sini hanya dipilih: nama bila ada, NIK
+ * bila tidak, `—` bila PIC kosong.
  */
+export function picLabel(id: string | null | undefined, nama: string | null | undefined): string {
+  const n = (nama ?? '').trim();
+  if (n !== '') return n;
+  return id || '—';
+}
+
+/** Label Sales PIC untuk Direktori Klien & Client Record. */
 export function salesPicLabel(c: Pick<Client, 'sales_pic_id' | 'sales_pic_nama'>): string {
-  const nama = (c.sales_pic_nama ?? '').trim();
-  if (nama !== '') return nama;
-  return c.sales_pic_id || '—';
+  return picLabel(c.sales_pic_id, c.sales_pic_nama);
 }
 
 /**

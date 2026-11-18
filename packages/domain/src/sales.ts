@@ -2958,6 +2958,8 @@ export interface ClientDetail {
   salesPicId: string;
   salesPicNama: string;
   commissionPaymentPicId: string;
+  /** Nama tampilan Commission & Payment PIC (`private.employee_display_name`, jatuh ke id) — Tim OD 2026-11-16. */
+  commissionPaymentPicNama: string;
   paymentIntent: string | null;
   /** Σ of the closed Service prices, system-computed at closing (raw decimal). */
   totalSales: string;
@@ -2983,7 +2985,7 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
       nama_pic: string; toko: string; kota: string; link_toko: string; kategori: string;
       gmv_baseline: string; target_gmv: string; marketing_budget: string | null;
       origin_campaign_id: string | null; sales_pic_id: string; sales_pic_nama: string;
-      commission_payment_pic_id: string; payment_intent: string | null;
+      commission_payment_pic_id: string; commission_payment_pic_nama: string; payment_intent: string | null;
       total_sales: string; transaction_id: string | null;
       released_to_account_at: Date | null; created_at: Date;
     }[]
@@ -2991,7 +2993,9 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
     select c.id, c.lead_id, c.winning_attempt_id, c.nama_pic, c.toko, c.kota, c.link_toko,
            c.kategori, c.gmv_baseline, c.target_gmv, c.marketing_budget, c.origin_campaign_id,
            c.sales_pic_id, private.employee_display_name(c.sales_pic_id) as sales_pic_nama,
-           c.commission_payment_pic_id, c.payment_intent, c.total_sales, c.transaction_id,
+           c.commission_payment_pic_id,
+           private.employee_display_name(c.commission_payment_pic_id) as commission_payment_pic_nama,
+           c.payment_intent, c.total_sales, c.transaction_id,
            c.released_to_account_at, c.created_at
     from clients c
     where c.id = ${id}`;
@@ -3066,7 +3070,8 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
     toko: c.toko, kota: c.kota, linkToko: c.link_toko, kategori: c.kategori,
     gmvBaseline: c.gmv_baseline, targetGmv: c.target_gmv, marketingBudget: c.marketing_budget,
     originCampaignId: c.origin_campaign_id, salesPicId: c.sales_pic_id, salesPicNama: c.sales_pic_nama,
-    commissionPaymentPicId: c.commission_payment_pic_id, paymentIntent: c.payment_intent,
+    commissionPaymentPicId: c.commission_payment_pic_id, commissionPaymentPicNama: c.commission_payment_pic_nama,
+    paymentIntent: c.payment_intent,
     totalSales: c.total_sales, transactionId: c.transaction_id,
     releasedToAccountAt: c.released_to_account_at, createdAt: c.created_at,
     platforms: platRows.map((p) => ({

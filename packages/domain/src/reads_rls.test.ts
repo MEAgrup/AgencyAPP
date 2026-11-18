@@ -1150,6 +1150,9 @@ describeDb('read models under RLS (O37)', () => {
         );
         expect(detail.salesPicId).toBe(S_OWNER);
         expect(detail.salesPicNama).toBe(S_OWNER_NAMA);
+        // Commission & Payment PIC — pola yang sama (persetujuan owner 2026-11-18).
+        expect(detail.commissionPaymentPicId).toBe(S_OWNER);
+        expect(detail.commissionPaymentPicNama).toBe(S_OWNER_NAMA);
         // Staf Creative tanpa brief di klien ini tidak melihat barisnya sama sekali.
         await expect(
           withClaims(

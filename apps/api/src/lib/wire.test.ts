@@ -881,6 +881,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     salesPicId: 'EMP-BUDI',
     salesPicNama: 'Budi',
     commissionPaymentPicId: 'EMP-BUDI',
+    commissionPaymentPicNama: 'Budi',
     paymentIntent: '[Termin]',
     releasedToAccountAt: null,
     createdAt: new Date('2026-07-01T03:00:00.000Z'),
@@ -913,6 +914,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       sales_pic_id: 'EMP-BUDI',
       sales_pic_nama: 'Budi',
       commission_payment_pic_id: 'EMP-BUDI',
+      commission_payment_pic_nama: 'Budi',
       transaction_id: 'TRX-202607-0001',
       payment_intent: '[Termin]',
       payment_status: '',
@@ -938,7 +940,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     for (const key of [
       'id', 'nama_pic', 'toko', 'kota', 'link_toko', 'kategori', 'gmv_baseline', 'target_gmv',
       'total_sales', 'marketing_budget', 'origin_campaign_id', 'sales_pic_id', 'sales_pic_nama',
-      'commission_payment_pic_id', 'transaction_id', 'payment_intent', 'payment_status',
+      'commission_payment_pic_id', 'commission_payment_pic_nama', 'transaction_id', 'payment_intent', 'payment_status',
       'contract_attachment', 'belum_spk',
       'released_to_account_at', 'platforms', 'sales_allocation', 'services',
     ]) {

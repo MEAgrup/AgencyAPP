@@ -921,7 +921,7 @@ const APPROVED_DIVERGENCE: Record<string, { keys: string[]; decision: string }> 
   ClientListRowWire: {
     keys: [
       'link_toko', 'gmv_baseline', 'target_gmv', 'total_sales', 'marketing_budget',
-      'origin_campaign_id', 'commission_payment_pic_id', 'transaction_id',
+      'origin_campaign_id', 'commission_payment_pic_id', 'commission_payment_pic_nama', 'transaction_id',
       'platforms', 'sales_allocation', 'services',
       // 'payment_status' (added 2026-09-02 for the Client Record's Payment
       // Intent lock) is the same narrow-roster story as the rest of this

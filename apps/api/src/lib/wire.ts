@@ -2858,6 +2858,8 @@ export interface ClientDetailWire {
    */
   sales_pic_nama: string;
   commission_payment_pic_id: string;
+  /** Nama tampilan Commission & Payment PIC — sama dengan `sales_pic_nama` (aditif). */
+  commission_payment_pic_nama: string;
   transaction_id: string;
   payment_intent: string;
   /** Linked transaction's payment_status ('' when no transaction). Not part
@@ -2927,6 +2929,7 @@ export function clientDetailToWire(c: sales.ClientDetail): ClientDetailWire {
     sales_pic_id: c.salesPicId,
     sales_pic_nama: c.salesPicNama,
     commission_payment_pic_id: c.commissionPaymentPicId,
+    commission_payment_pic_nama: c.commissionPaymentPicNama,
     transaction_id: c.transactionId ?? '',
     payment_intent: c.paymentIntent ?? '',
     payment_status: c.transaction?.paymentStatus ?? '',

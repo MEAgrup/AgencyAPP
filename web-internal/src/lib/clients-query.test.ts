@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientsQueryString, salesPicLabel } from './clients';
+import { clientsQueryString, picLabel, salesPicLabel } from './clients';
 
 // Feedback OD 27-10-2026 — filter Direktori Klien dikirim ke server.
 describe('clientsQueryString', () => {
@@ -39,5 +39,15 @@ describe('salesPicLabel', () => {
 
   it('PIC kosong ⇒ —', () => {
     expect(salesPicLabel({ sales_pic_id: '', sales_pic_nama: '' })).toBe('—');
+  });
+});
+
+// Persetujuan owner 2026-11-18: Commission & Payment PIC di Client Record ikut pola yang sama.
+describe('picLabel (Commission & Payment PIC)', () => {
+  it('nama bila ada, NIK bila nama kosong, — bila PIC kosong', () => {
+    expect(picLabel('2409230432', 'Andi Komisi')).toBe('Andi Komisi');
+    expect(picLabel('2409230432', '')).toBe('2409230432');
+    expect(picLabel('2409230432', undefined)).toBe('2409230432');
+    expect(picLabel('', '')).toBe('—');
   });
 });
