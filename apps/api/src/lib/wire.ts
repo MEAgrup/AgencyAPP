@@ -2851,6 +2851,12 @@ export interface ClientDetailWire {
   marketing_budget: string | null;
   origin_campaign_id: string;
   sales_pic_id: string;
+  /**
+   * Nama tampilan Sales PIC (`private.employee_display_name`, jatuh ke id) —
+   * bug report Tim OD 2026-11-16, aditif. Dibaca sales.getClient di bawah RLS
+   * baris klien yang sama: siapa yang boleh melihat klien, melihat nama PIC-nya.
+   */
+  sales_pic_nama: string;
   commission_payment_pic_id: string;
   transaction_id: string;
   payment_intent: string;
@@ -2892,9 +2898,11 @@ function idr(decimal: string): string {
  * has to distinguish null from absent; `marketing_budget` stays nullable because
  * Go's `moneyPtr` returns JSON null for it.
  *
- * `sales_pic_nama`, `lead_id`, `winning_attempt_id`, `created_at` and the nested
- * `transaction` are deliberately NOT emitted: Go's clientView has no such keys,
- * and the FE `Client` type does not declare them. The installment schedule
+ * `lead_id`, `winning_attempt_id`, `created_at` and the nested `transaction` are
+ * deliberately NOT emitted: Go's clientView has no such keys, and the FE `Client`
+ * type does not declare them. `sales_pic_nama` WAS on that list until the Tim OD
+ * bug report of 2026-11-16 (Sales PIC tampil sebagai NIK di Client Record); it
+ * is now emitted, additively, as `GET /clients` already did. The installment schedule
  * reaches the FE through the M5 transaction endpoints instead.
  *
  * `payment_status` is the one deliberate exception to "no key beyond Go's
@@ -2917,6 +2925,7 @@ export function clientDetailToWire(c: sales.ClientDetail): ClientDetailWire {
     marketing_budget: c.marketingBudget === null ? null : idr(c.marketingBudget),
     origin_campaign_id: c.originCampaignId ?? '',
     sales_pic_id: c.salesPicId,
+    sales_pic_nama: c.salesPicNama,
     commission_payment_pic_id: c.commissionPaymentPicId,
     transaction_id: c.transactionId ?? '',
     payment_intent: c.paymentIntent ?? '',
@@ -2949,7 +2958,8 @@ export function clientDetailToWire(c: sales.ClientDetail): ClientDetailWire {
 
 /**
  * One row of the client roster — web-internal's clients list page reads
- * `id, toko, kota, kategori, sales_pic_id, payment_intent, released_to_account_at`.
+ * `id, toko, kota, kategori, sales_pic_id, sales_pic_nama, payment_intent,
+ * released_to_account_at`.
  *
  * NARROWER than Go's `handleListClients`, which renders a full `clientView` per
  * row. The domain read (`client.listClients`) is deliberately a narrow projection,

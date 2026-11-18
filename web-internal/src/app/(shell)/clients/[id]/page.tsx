@@ -37,6 +37,7 @@ import {
   approveVoidService,
   rejectVoidService,
   resumeService,
+  salesPicLabel,
   setPaymentIntent,
   setShopId,
   setTahapFokus,
@@ -606,7 +607,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
           </div>
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Sales PIC &middot; <span title="Koreksi: Sales Lead atau Director">🔒 Sales Lead</span></div>
-            <div>{client.sales_pic_id || '—'}</div>
+            <div title={client.sales_pic_id || undefined}>{salesPicLabel(client)}</div>
           </div>
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Commission &amp; Payment PIC &middot; <span title="Koreksi: Sales Lead atau Director">🔒 Sales Lead</span></div>

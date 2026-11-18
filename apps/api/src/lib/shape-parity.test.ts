@@ -899,7 +899,7 @@ const ALLOWED_EXTRA: Record<string, string[]> = {
   // Go `module14_performance.Snapshot.ID`.
   PerfSnapshotWire: ['id'],
   // The narrow roster projection — see DIVERGENCE below, same decision.
-  ClientListRowWire: ['sales_pic_nama', 'assigned_am_id', 'created_at'],
+  ClientListRowWire: ['assigned_am_id', 'created_at'],
 };
 
 /**

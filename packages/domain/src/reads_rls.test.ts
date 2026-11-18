@@ -22,7 +22,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { permission } from '@cdps/core';
 import { createClient, withClaims, type Sql } from '@cdps/db';
 import { leadDetailView, leadsDatabase, poolBoard } from './leads';
-import { listClients } from './client';
+import { getClient, listClients } from './client';
 import { getBrief, getService, listDivisionQueue, listStrategies, serviceQueue, type Actor } from './account';
 import { getAsset } from './creative';
 import { staffLanding } from './portal';
@@ -1124,6 +1124,40 @@ describeDb('read models under RLS (O37)', () => {
           (tx) => listClients(tx),
         );
         expect(page.rows.find((r) => r.id === CLI)?.salesPicNama).toBe(S_OWNER_NAMA);
+      } finally {
+        await sql`delete from clients where id = ${CLI}`;
+      }
+    });
+
+    // Bug report Tim OD 2026-11-16: Client Record (`GET /clients/{id}`) juga
+    // menampilkan NIK. Detail dibaca di bawah RLS yang sama dengan daftar —
+    // siapa yang boleh melihat klien melihat nama PIC-nya; yang tidak boleh
+    // melihat klien tidak mendapat apa pun (nama tidak bocor lewat detail).
+    it('getClient: Head Sales melihat nama Sales PIC di Client Record; pembaca di luar cakupan tidak', async () => {
+      await seedSales();
+      const CLI = 'CLI-ZZR-0003';
+      await sql`
+        insert into clients (id, toko, nama_pic, kota, kategori, link_toko, gmv_baseline, target_gmv,
+                             sales_pic_id, commission_payment_pic_id, payment_intent, created_by)
+        values (${CLI}, 'Toko Detail PIC', 'Ibu ZZR', 'Bandung', 'Fashion', 'https://shopee/zzr3',
+                '1000000.00', '2000000.00', ${S_OWNER}, ${S_OWNER}, '[Termin]', ${S_OWNER})
+        on conflict (id) do nothing`;
+      try {
+        const detail = await withClaims(
+          sql,
+          claims({ employeeId: S_LEAD, division: 'Sales', level: 'lead' }),
+          (tx) => getClient(tx, CLI),
+        );
+        expect(detail.salesPicId).toBe(S_OWNER);
+        expect(detail.salesPicNama).toBe(S_OWNER_NAMA);
+        // Staf Creative tanpa brief di klien ini tidak melihat barisnya sama sekali.
+        await expect(
+          withClaims(
+            sql,
+            claims({ employeeId: 'ZZR-CRE-LUAR', division: 'Creative', level: 'staff' }),
+            (tx) => getClient(tx, CLI),
+          ),
+        ).rejects.toThrow();
       } finally {
         await sql`delete from clients where id = ${CLI}`;
       }

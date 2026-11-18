@@ -46,6 +46,10 @@ export interface Client {
   marketing_budget: string | null;
   origin_campaign_id: string;
   sales_pic_id: string;
+  /** Nama Sales PIC dari server (`private.employee_display_name`, jatuh ke
+   *  NIK bila nama tidak ditemukan) — dikirim `GET /clients` dan
+   *  `GET /clients/{id}`. Tampilkan lewat `salesPicLabel`. */
+  sales_pic_nama: string;
   commission_payment_pic_id: string;
   transaction_id: string;
   payment_intent: string;
@@ -176,6 +180,18 @@ export function listClients(params?: ListClientsParams): Promise<{ data: Client[
 
 export function getClient(id: string): Promise<{ client: Client }> {
   return api.get<{ client: Client }>(`/clients/${id}`);
+}
+
+/**
+ * Label Sales PIC untuk Direktori Klien & Client Record (bug report Tim OD
+ * 2026-11-16: kolom menampilkan NIK, bukan nama). Nama datang dari server
+ * (`private.employee_display_name`, sudah jatuh ke NIK bila nama kosong) —
+ * di sini hanya dipilih: nama bila ada, NIK bila tidak, `—` bila PIC kosong.
+ */
+export function salesPicLabel(c: Pick<Client, 'sales_pic_id' | 'sales_pic_nama'>): string {
+  const nama = (c.sales_pic_nama ?? '').trim();
+  if (nama !== '') return nama;
+  return c.sales_pic_id || '—';
 }
 
 /**

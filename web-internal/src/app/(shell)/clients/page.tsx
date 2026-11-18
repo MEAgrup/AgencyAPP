@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { errorMessage } from '@/lib/api';
-import { listClients, type Client, type ListClientsParams, type StatusRilisFilter, type UrutClients } from '@/lib/clients';
+import { listClients, salesPicLabel, type Client, type ListClientsParams, type StatusRilisFilter, type UrutClients } from '@/lib/clients';
 import { SisaBadge } from '@/components/clients/ContractSection';
 import { TanggalClosing } from '@/components/clients/TanggalClosing';
 
@@ -210,7 +210,7 @@ export default function ClientsPage() {
                     <td>{c.toko}</td>
                     <td>{c.kota}</td>
                     <td>{c.kategori}</td>
-                    <td>{c.sales_pic_id}</td>
+                    <td title={c.sales_pic_id || undefined}>{salesPicLabel(c)}</td>
                     <td><TanggalClosing c={c} /></td>
                     <td><DurasiKontrak c={c} /></td>
                     <td>

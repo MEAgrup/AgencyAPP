@@ -911,6 +911,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       marketing_budget: 'Rp. 15.000.000,00',
       origin_campaign_id: '',
       sales_pic_id: 'EMP-BUDI',
+      sales_pic_nama: 'Budi',
       commission_payment_pic_id: 'EMP-BUDI',
       transaction_id: 'TRX-202607-0001',
       payment_intent: '[Termin]',
@@ -936,7 +937,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     const wire = clientDetailToWire(detail) as unknown as Record<string, unknown>;
     for (const key of [
       'id', 'nama_pic', 'toko', 'kota', 'link_toko', 'kategori', 'gmv_baseline', 'target_gmv',
-      'total_sales', 'marketing_budget', 'origin_campaign_id', 'sales_pic_id',
+      'total_sales', 'marketing_budget', 'origin_campaign_id', 'sales_pic_id', 'sales_pic_nama',
       'commission_payment_pic_id', 'transaction_id', 'payment_intent', 'payment_status',
       'contract_attachment', 'belum_spk',
       'released_to_account_at', 'platforms', 'sales_allocation', 'services',
@@ -949,9 +950,9 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     }
   });
 
-  it('drops the keys Go clientView does not have (no lead/attempt/PIC-name leak)', () => {
+  it('drops the keys Go clientView does not have (no lead/attempt leak)', () => {
     const wire = clientDetailToWire(detail) as unknown as Record<string, unknown>;
-    for (const absent of ['lead_id', 'winning_attempt_id', 'sales_pic_nama', 'created_at', 'transaction']) {
+    for (const absent of ['lead_id', 'winning_attempt_id', 'created_at', 'transaction']) {
       expect(absent in wire).toBe(false);
     }
   });
@@ -1067,7 +1068,7 @@ describe('M4 clientListRowToWire (the roster page read res.data)', () => {
   it('covers every field the roster page renders', () => {
     const wire = clientListRowToWire(row) as unknown as Record<string, unknown>;
     for (const key of [
-      'id', 'toko', 'kota', 'kategori', 'sales_pic_id', 'payment_intent', 'released_to_account_at',
+      'id', 'toko', 'kota', 'kategori', 'sales_pic_id', 'sales_pic_nama', 'payment_intent', 'released_to_account_at',
       'contract_durasi_bulan', 'contract_tanggal_mulai', 'contract_tanggal_akhir',
       'tanggal_closing', 'lama_menunggu_hari',
     ]) {
