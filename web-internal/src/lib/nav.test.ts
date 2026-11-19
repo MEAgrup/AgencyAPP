@@ -118,7 +118,9 @@ describe('visibleNav — Sales', () => {
       '/marketing',
       '/marketing/performance',
       '/health',
-      '/account/pdt/laporan',
+      // `/account/pdt/laporan` DIBUKA untuk Sales sejak PDT-SALES-BACA
+      // (2026-11-19, read-only, Sales PIC saja) — diuji di blok Laporan PDT.
+      '/account/pdt/upload',
     ]) {
       expect(seen, `Sales staff must not see ${href}`).not.toContain(href);
     }
@@ -221,7 +223,7 @@ describe('visibleNav — the delivery divisions (symmetry)', () => {
         '/health',
         // PDT-ADS-BANTU-AM (2026-10-01): Ads MELIHAT Laporan PDT — diuji
         // terpisah di blok Account di bawah.
-        ...(division === 'Ads' ? [] : ['/account/pdt/laporan']),
+        ...(division === 'Ads' || division === 'Sales' ? [] : ['/account/pdt/laporan']),
         '/account',
       ]) {
         expect(seen, `${division} must not see ${href}`).not.toContain(href);
@@ -282,7 +284,11 @@ describe('visibleNav — Account', () => {
     // (`canKirimLaporan`: divisi Ads, seluruh klien) ada di server.
     expect(hrefs(role('Ads', 'staff'))).toContain('/account/pdt/laporan');
     expect(hrefs(role('Ads', 'lead'))).toContain('/account/pdt/laporan');
-    for (const division of ['Sales', 'Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
+    // PDT-SALES-BACA (2026-11-19): Sales melihat menu (read-only); gerbang
+    // baris Sales PIC (`canBacaLaporanPdt` + RLS) ada di server.
+    expect(hrefs(role('Sales', 'staff'))).toContain('/account/pdt/laporan');
+    expect(hrefs(role('Sales', 'lead'))).toContain('/account/pdt/laporan');
+    for (const division of ['Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
       expect(hrefs(role(division, 'staff')), `${division} must not see /account/pdt/laporan`)
         .not.toContain('/account/pdt/laporan');
     }
