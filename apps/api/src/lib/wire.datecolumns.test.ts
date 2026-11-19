@@ -146,7 +146,7 @@ describe('O49 — kolom `date` dikirim YYYY-MM-DD, bukan RFC3339', () => {
     toko: 'Alpha Digital', kota: 'Jakarta', linkToko: null, kategori: 'Fashion',
     gmvBaseline: '0.00', targetGmv: '0.00', marketingBudget: '0.00', totalSales: '0.00',
     transactionId: null, originCampaignId: null, salesPicId: 'EMP-BUDI', salesPicNama: 'Budi',
-    commissionPaymentPicId: 'EMP-BUDI', paymentIntent: null, releasedToAccountAt: null,
+    commissionPaymentPicId: 'EMP-BUDI', commissionPaymentPicNama: 'Budi', paymentIntent: null, releasedToAccountAt: null,
     createdAt: new Date('2026-07-01T03:00:00.000Z'),
     platforms: [{ platform: 'Shopee', storeLink: null, managedSince, active: true }],
     allocations: [], services: [], transaction: null,
