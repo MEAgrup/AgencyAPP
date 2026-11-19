@@ -125,7 +125,10 @@ const SHOPEE_FULL_BASE: PdtLaporanShopeeOptions = {
     { tanggal: '2026-08-02', gmv: null, pesanan: null, pengunjung: 400, pembeli: null },
   ],
   kanal: { gmvTotal: 15_000_000, shopeeAds: 3_000_000, affiliate: 1_500_000 },
-  iklan: { cpc: { biaya: 800_000, gmv: 3_200_000 }, search: { biaya: 200_000, gmv: null }, live: null },
+  iklan: [
+    { sumber: 'shopee_ads_cpc', kampanyeId: 'Grup 1', tipeKampanyeSumber: 'GMV Max ROAS', biaya: 800_000, gmv: 3_200_000 },
+    { sumber: 'shopee_ads_search', kampanyeId: 'Iklan Toko A :: Semua', tipeKampanyeSumber: 'Bidding Manual', biaya: 200_000, gmv: null },
+  ],
   live: { sesi: 8, gmv: 2_000_000, vv: 40_000, jam: null },
   video: null,
   produk: [
@@ -435,5 +438,16 @@ describe('Shopee — Video / Meta CPAS / komisi afiliasi ikut dirender (laporan 
       const n = extractSectionNumbers(html);
       expect(n).toEqual(n.map((_, i) => i + 1));
     }
+  });
+});
+
+describe('iklan Shopee — kategori dasbor Shopee di HTML (bug Ibnu 2026-11-16)', () => {
+  it('klien melihat label kategori Shopee, bukan kode sumber mentah atau label lama yang tertukar', () => {
+    const html = renderLaporanHtml(bangunLaporanShopee(SHOPEE_FULL_BASE), 'klien');
+    expect(html).toContain('Iklan Produk');
+    expect(html).toContain('Iklan Toko');
+    expect(html).not.toContain('shopee_ads_cpc');
+    expect(html).not.toContain('Iklan Toko (CPC)');
+    expect(html).not.toContain('Iklan Pencarian');
   });
 });

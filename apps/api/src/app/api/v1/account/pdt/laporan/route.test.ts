@@ -331,9 +331,11 @@ describeDb('GET /pdt/laporan — real DB', () => {
     expect(body.iklan).toEqual({
       biaya: 100_000, gmv: 300_000, roas: 3,
       items: [
-        { kode: 'shopee_ads_cpc', label: 'Iklan Toko (CPC)', biaya: 100_000, gmv: 300_000, roas: 3 },
-        { kode: 'shopee_ads_search', label: 'Iklan Pencarian', biaya: null, gmv: null, roas: null },
-        { kode: 'shopee_ads_live', label: 'Iklan Live', biaya: null, gmv: null, roas: null },
+        // Bug Ibnu 2026-11-16 — kategori dasbor Shopee (berkas Keseluruhan = Shop GMV Max + Iklan Produk).
+        { kode: 'shopee_shop_gmv_max', label: 'Shop GMV Max', biaya: null, gmv: null, roas: null },
+        { kode: 'shopee_iklan_produk', label: 'Iklan Produk', biaya: 100_000, gmv: 300_000, roas: 3 },
+        { kode: 'shopee_iklan_toko', label: 'Iklan Toko', biaya: null, gmv: null, roas: null },
+        { kode: 'shopee_iklan_live', label: 'Iklan Live', biaya: null, gmv: null, roas: null },
       ],
       lengkap: false,
     });

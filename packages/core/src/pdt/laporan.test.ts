@@ -10,6 +10,7 @@ import {
   bangunLaporanInsight,
   bangunLaporanKelengkapan,
   bangunLaporanKampanye,
+  kampanyeShopee,
   bangunLaporanKreator,
   bangunLaporanLayanan,
   bangunLaporanLive,
@@ -511,35 +512,118 @@ describe('bangunIklanTiktok (2026-09-16, SELALU lengkap:true — dua sumber, ked
   });
 });
 
-describe('bangunIklanShopee (2026-09-16, SELALU lengkap:false — ads_banner legacy tidak pernah punya modul PDT)', () => {
-  it('input null ⇒ null (whole object)', () => {
+describe('bangunIklanShopee — kategori dasbor Shopee (bug Ibnu 2026-11-16), SELALU lengkap:false', () => {
+  // Angka = fakta tersimpan satu klien nyata (Okt 2026, cp 156), nama kampanye dianonimkan.
+  // "Data Keseluruhan Iklan" (shopee_ads_cpc) memuat Shop GMV Max + Iklan Produk; Search Ads
+  // (shopee_ads_search) = Iklan Toko di dasbor Shopee; shopee_ads_live = Iklan Live.
+  const OKT: PdtLaporanIklanInputShopee = [
+    { sumber: 'shopee_ads_cpc', kampanyeId: 'Shop GMV Max', tipeKampanyeSumber: 'Iklan Produk Otomatis', biaya: 19_999_532, gmv: 147_086_246 },
+    { sumber: 'shopee_ads_cpc', kampanyeId: 'Grup 2', tipeKampanyeSumber: 'GMV Max ROAS', biaya: 60_000_000, gmv: 451_078_828 },
+    { sumber: 'shopee_ads_cpc', kampanyeId: 'Produk A', tipeKampanyeSumber: 'GMV Max ROAS', biaya: 37_442_621, gmv: 300_000_000 },
+    { sumber: 'shopee_ads_cpc', kampanyeId: 'Produk B', tipeKampanyeSumber: 'Bidding Manual', biaya: 0, gmv: 0 },
+    { sumber: 'shopee_ads_search', kampanyeId: 'Iklan Toko Merek :: Semua', tipeKampanyeSumber: 'Bidding Manual', biaya: 2_363_637, gmv: 18_584_041 },
+    { sumber: 'shopee_ads_live', kampanyeId: '462861820', tipeKampanyeSumber: 'Tingkatkan Jumlah Penonton', biaya: 1_000_000, gmv: 3_000_000 },
+    { sumber: 'shopee_ads_live', kampanyeId: '496503588', tipeKampanyeSumber: 'Tingkatkan Jumlah Penonton', biaya: 699_745, gmv: 1_762_275 },
+  ];
+
+  it('input null / kosong ⇒ null (whole object)', () => {
     expect(bangunIklanShopee(null)).toBeNull();
+    expect(bangunIklanShopee([])).toBeNull();
   });
 
-  it('ketiga sumber null ⇒ null', () => {
-    expect(bangunIklanShopee({ cpc: null, search: null, live: null })).toBeNull();
+  it('berkas Keseluruhan dipecah Shop GMV Max vs Iklan Produk; Search Ads berlabel Iklan Toko (bukan "Iklan Pencarian")', () => {
+    const h = bangunIklanShopee(OKT);
+    expect(h?.lengkap).toBe(false);
+    expect(h?.items.map((i) => [i.kode, i.label])).toEqual([
+      ['shopee_shop_gmv_max', 'Shop GMV Max'],
+      ['shopee_iklan_produk', 'Iklan Produk'],
+      ['shopee_iklan_toko', 'Iklan Toko'],
+      ['shopee_iklan_live', 'Iklan Live'],
+    ]);
+    expect(h?.items.map((i) => i.label)).not.toContain('Iklan Toko (CPC)');
+    expect(h?.items.map((i) => i.label)).not.toContain('Iklan Pencarian');
+    expect(h?.items[0]).toEqual({ kode: 'shopee_shop_gmv_max', label: 'Shop GMV Max', biaya: 19_999_532, gmv: 147_086_246, roas: 7.35 });
+    expect(h?.items[1]).toEqual({ kode: 'shopee_iklan_produk', label: 'Iklan Produk', biaya: 97_442_621, gmv: 751_078_828, roas: 7.71 });
+    expect(h?.items[2]).toEqual({ kode: 'shopee_iklan_toko', label: 'Iklan Toko', biaya: 2_363_637, gmv: 18_584_041, roas: 7.86 });
+    expect(h?.items[3]).toEqual({ kode: 'shopee_iklan_live', label: 'Iklan Live', biaya: 1_699_745, gmv: 4_762_275, roas: 2.8 });
   });
 
-  it('ketiga sumber terisi ⇒ tiga item, total dijumlah, lengkap:false', () => {
-    const input: PdtLaporanIklanInputShopee = {
-      cpc: { biaya: 100_000, gmv: 300_000 },
-      search: { biaya: 50_000, gmv: 100_000 },
-      live: { biaya: 200_000, gmv: 1_000_000 },
-    };
-    const hasil = bangunIklanShopee(input);
-    expect(hasil?.lengkap).toBe(false);
-    expect(hasil?.biaya).toBe(350_000);
-    expect(hasil?.gmv).toBe(1_400_000);
-    expect(hasil?.items.map((i) => i.kode)).toEqual(['shopee_ads_cpc', 'shopee_ads_search', 'shopee_ads_live']);
-    expect(hasil?.items.find((i) => i.kode === 'shopee_ads_search')).toEqual({ kode: 'shopee_ads_search', label: 'Iklan Pencarian', biaya: 50_000, gmv: 100_000, roas: 2 });
+  it('total = Σ keempat kategori (berkas disjoint ⇒ angka sama dengan Σ mentah)', () => {
+    const h = bangunIklanShopee(OKT);
+    const sigma = OKT.reduce((a, r) => a + r.biaya, 0);
+    expect(h?.biaya).toBe(sigma);
+    expect(h?.biaya).toBe(h?.items.reduce((a, i) => a + (i.biaya ?? 0), 0));
+    expect(h?.gmv).toBe(h?.items.reduce((a, i) => a + (i.gmv ?? 0), 0));
+    expect(h?.roas).toBe(Math.round(((h?.gmv ?? 0) / sigma) * 100) / 100);
   });
 
-  it('hanya cpc terisi ⇒ search/live jadi item null, total dari cpc saja', () => {
-    const input: PdtLaporanIklanInputShopee = { cpc: { biaya: 100_000, gmv: 300_000 }, search: null, live: null };
-    const hasil = bangunIklanShopee(input);
-    expect(hasil?.items.find((i) => i.kode === 'shopee_ads_search')).toEqual({ kode: 'shopee_ads_search', label: 'Iklan Pencarian', biaya: null, gmv: null, roas: null });
-    expect(hasil?.biaya).toBe(100_000);
-    expect(hasil?.roas).toBe(3);
+  it('Mode Bidding "GMV Max Auto Bidding (Shop)" juga Shop GMV Max walau namanya lain', () => {
+    const h = bangunIklanShopee([{ sumber: 'shopee_ads_cpc', kampanyeId: 'Iklan Otomatis Toko', tipeKampanyeSumber: 'GMV Max Auto Bidding (Shop)', biaya: 100, gmv: 500 }]);
+    expect(h?.items[0]).toMatchObject({ kode: 'shopee_shop_gmv_max', biaya: 100, gmv: 500 });
+    expect(h?.items[1]).toMatchObject({ kode: 'shopee_iklan_produk', biaya: null, gmv: null, roas: null });
+  });
+
+  it('ANTI DOBEL HITUNG: iklan toko yang ikut muncul di berkas Keseluruhan dibuang bila berkas Iklan Toko ada', () => {
+    const h = bangunIklanShopee([
+      ...OKT,
+      // Baris yang sama dengan berkas Search Ads, ikut terekspor di berkas Keseluruhan.
+      { sumber: 'shopee_ads_cpc', kampanyeId: 'Iklan Toko Merek', tipeKampanyeSumber: 'Bidding Manual', biaya: 2_363_637, gmv: 18_584_041 },
+    ]);
+    expect(h?.biaya).toBe(OKT.reduce((a, r) => a + r.biaya, 0));
+    expect(h?.items[1]?.biaya).toBe(97_442_621);
+    expect(h?.items[2]?.biaya).toBe(2_363_637);
+  });
+
+  it('ANTI DOBEL HITUNG: iklan Live di berkas Keseluruhan dibuang bila berkas Iklan Live ada, dipertahankan bila tidak', () => {
+    const liveDiKeseluruhan = { sumber: 'shopee_ads_cpc', kampanyeId: 'Live Toko', tipeKampanyeSumber: 'Live GMV Max ROAS', biaya: 1_699_745, gmv: 4_762_275 };
+    const dobel = bangunIklanShopee([...OKT, liveDiKeseluruhan]);
+    expect(dobel?.biaya).toBe(OKT.reduce((a, r) => a + r.biaya, 0));
+    expect(dobel?.items[3]?.biaya).toBe(1_699_745);
+    const tanpaBerkasLive = bangunIklanShopee([...OKT.filter((r) => r.sumber !== 'shopee_ads_live'), liveDiKeseluruhan]);
+    expect(tanpaBerkasLive?.items[3]).toMatchObject({ kode: 'shopee_iklan_live', biaya: 1_699_745, gmv: 4_762_275 });
+    expect(tanpaBerkasLive?.items[1]?.biaya).toBe(97_442_621);
+  });
+
+  it('hanya berkas Keseluruhan ⇒ Iklan Toko/Live jadi item null (tidak diketahui, BUKAN 0); meta_ads diabaikan', () => {
+    const h = bangunIklanShopee([
+      ...OKT.filter((r) => r.sumber === 'shopee_ads_cpc'),
+      { sumber: 'meta_ads', kampanyeId: 'Remarketing 1', biaya: 9_999_999, gmv: 1 },
+    ]);
+    expect(h?.items[2]).toEqual({ kode: 'shopee_iklan_toko', label: 'Iklan Toko', biaya: null, gmv: null, roas: null });
+    expect(h?.items[3]).toEqual({ kode: 'shopee_iklan_live', label: 'Iklan Live', biaya: null, gmv: null, roas: null });
+    expect(h?.biaya).toBe(19_999_532 + 97_442_621);
+  });
+
+  it('gmv null seluruh baris suatu kategori ⇒ gmv/roas kategori null, total gmv dari yang diketahui', () => {
+    const h = bangunIklanShopee([
+      { sumber: 'shopee_ads_cpc', kampanyeId: 'Grup 1', tipeKampanyeSumber: 'GMV Max ROAS', biaya: 100_000, gmv: 300_000 },
+      { sumber: 'shopee_ads_search', kampanyeId: 'Toko :: Semua', biaya: 50_000, gmv: null },
+    ]);
+    expect(h?.items[2]).toEqual({ kode: 'shopee_iklan_toko', label: 'Iklan Toko', biaya: 50_000, gmv: null, roas: null });
+    expect(h?.gmv).toBe(300_000);
+    expect(h?.roas).toBe(2);
+  });
+});
+
+describe('kampanyeShopee — label kategori + anti dobel hitung di tabel Per Kampanye', () => {
+  it('label kategori Shopee per kampanye; duplikat berkas Keseluruhan dibuang; TikTok tetap memakai label sumber', () => {
+    const k = kampanyeShopee([
+      { sumber: 'shopee_ads_cpc', kampanyeId: 'Shop GMV Max', tipeKampanyeSumber: null, biaya: 10, gmv: 70, tayangan: null, klik: null, pesanan: null },
+      { sumber: 'shopee_ads_cpc', kampanyeId: 'Grup 1', tipeKampanyeSumber: 'GMV Max ROAS', biaya: 20, gmv: 80, tayangan: null, klik: null, pesanan: null },
+      { sumber: 'shopee_ads_cpc', kampanyeId: 'Toko A', tipeKampanyeSumber: 'Bidding Manual', biaya: 5, gmv: 9, tayangan: null, klik: null, pesanan: null },
+      { sumber: 'shopee_ads_search', kampanyeId: 'Toko A :: Semua', tipeKampanyeSumber: 'Bidding Manual', biaya: 5, gmv: 9, tayangan: null, klik: null, pesanan: null },
+      { sumber: 'shopee_ads_live', kampanyeId: '123', tipeKampanyeSumber: null, biaya: 1, gmv: 2, tayangan: null, klik: null, pesanan: null },
+    ]);
+    const h = bangunLaporanKampanye(k);
+    expect(h?.totalKampanye).toBe(4);
+    expect(h?.top.map((x) => [x.kampanyeId, x.label])).toEqual([
+      ['Grup 1', 'Iklan Produk'],
+      ['Shop GMV Max', 'Shop GMV Max'],
+      ['Toko A :: Semua', 'Iklan Toko'],
+      ['123', 'Iklan Live'],
+    ]);
+    const tt = bangunLaporanKampanye([{ sumber: 'tt_ads_live', kampanyeId: 'L1', biaya: 1, gmv: 1, tayangan: null, klik: null, pesanan: null }]);
+    expect(tt?.top[0]?.label).toBe('Iklan Live');
   });
 });
 

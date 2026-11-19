@@ -6242,7 +6242,7 @@ describeDb('rakitLaporanTiktok/Shopee — bagian "iklan" (2026-09-16)', () => {
     expect(hasil.iklan).toBeNull();
   });
 
-  it('Shopee: cpc+search+live terisi ⇒ tiga item, total dijumlah, SELALU lengkap:false', async () => {
+  it('Shopee: cpc+search+live terisi ⇒ empat kategori dasbor Shopee, total dijumlah, SELALU lengkap:false', async () => {
     const { cpId, batchId } = await fixtureShopee();
     await sql`
       insert into pdt_fact_ads (client_platform_id, sumber, kampanye_id, periode, batch_id, parser_versi, biaya, gmv, tujuan)
@@ -6254,7 +6254,47 @@ describeDb('rakitLaporanTiktok/Shopee — bagian "iklan" (2026-09-16)', () => {
     expect(hasil.iklan?.lengkap).toBe(false);
     expect(hasil.iklan?.biaya).toBe(350_000);
     expect(hasil.iklan?.gmv).toBe(1_400_000);
-    expect(hasil.iklan?.items.map((i) => i.kode)).toEqual(['shopee_ads_cpc', 'shopee_ads_search', 'shopee_ads_live']);
+    expect(hasil.iklan?.items.map((i) => [i.kode, i.label, i.biaya])).toEqual([
+      ['shopee_shop_gmv_max', 'Shop GMV Max', null],
+      ['shopee_iklan_produk', 'Iklan Produk', 100_000],
+      ['shopee_iklan_toko', 'Iklan Toko', 50_000],
+      ['shopee_iklan_live', 'Iklan Live', 200_000],
+    ]);
+  });
+
+  it('Shopee (bug Ibnu 2026-11-16): berkas Keseluruhan + per-jenis ⇒ Shop GMV Max/Iklan Produk terpisah, TANPA dobel hitung di iklan, kampanye, dan skor', async () => {
+    const { cpId, batchId } = await fixtureShopee();
+    const v = pdtCore.PDT_PARSER_VERSI;
+    await sql`
+      insert into pdt_fact_ads (client_platform_id, sumber, kampanye_id, periode, batch_id, parser_versi, biaya, gmv, klik, tayangan, tipe_kampanye_sumber, tujuan)
+      values (${cpId}, 'shopee_ads_cpc', 'Shop GMV Max', '2026-07-01'::date, ${batchId}, ${v}, 20_000, 140_000, 200, 6_000, 'Iklan Produk Otomatis', 'lower'),
+             (${cpId}, 'shopee_ads_cpc', 'Grup 1', '2026-07-01'::date, ${batchId}, ${v}, 100_000, 800_000, 1_000, 30_000, 'GMV Max ROAS', 'lower'),
+             (${cpId}, 'shopee_ads_cpc', 'Iklan Toko Merek', '2026-07-01'::date, ${batchId}, ${v}, 2_000, 18_000, 40, 1_500, 'Bidding Manual', 'lower'),
+             (${cpId}, 'shopee_ads_cpc', 'Live Toko', '2026-07-01'::date, ${batchId}, ${v}, 1_500, 4_500, null, null, 'Live GMV Max ROAS', 'lower'),
+             (${cpId}, 'shopee_ads_search', 'Iklan Toko Merek :: Semua', '2026-07-01'::date, ${batchId}, ${v}, 2_000, 18_000, 40, 1_500, 'Bidding Manual', 'lower'),
+             (${cpId}, 'shopee_ads_live', '462861820', '2026-07-01'::date, ${batchId}, ${v}, 1_500, 4_500, null, 600, 'Tingkatkan Jumlah Penonton', 'lower')`;
+
+    const hasil = await rakitLaporanShopee(sql, cpId, '2026-07-01');
+    // Duplikat "Iklan Toko Merek" & "Live Toko" di berkas Keseluruhan tidak ikut dijumlah.
+    expect(hasil.iklan?.biaya).toBe(20_000 + 100_000 + 2_000 + 1_500);
+    expect(hasil.iklan?.gmv).toBe(140_000 + 800_000 + 18_000 + 4_500);
+    expect(hasil.iklan?.items.map((i) => [i.label, i.biaya, i.gmv, i.roas])).toEqual([
+      ['Shop GMV Max', 20_000, 140_000, 7],
+      ['Iklan Produk', 100_000, 800_000, 8],
+      ['Iklan Toko', 2_000, 18_000, 9],
+      ['Iklan Live', 1_500, 4_500, 3],
+    ]);
+    expect(hasil.kampanye?.totalKampanye).toBe(4);
+    expect(hasil.kampanye?.top.map((k) => [k.kampanyeId, k.label])).toEqual([
+      ['Grup 1', 'Iklan Produk'],
+      ['Shop GMV Max', 'Shop GMV Max'],
+      ['Iklan Toko Merek :: Semua', 'Iklan Toko'],
+      ['462861820', 'Iklan Live'],
+    ]);
+    const skorInput = await rakitInputSkorShopee(sql, cpId, '2026-07-01');
+    expect(skorInput.ads?.spend).toBe(123_500);
+    expect(skorInput.ads?.omzet).toBe(962_500);
+    expect(skorInput.ads?.ctr).toBeCloseTo((200 + 1_000 + 40) / (6_000 + 30_000 + 1_500), 10);
   });
 
   it('Shopee: nol baris pdt_fact_ads sumber shopee_ads_* ⇒ iklan null', async () => {

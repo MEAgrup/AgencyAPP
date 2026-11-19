@@ -660,6 +660,8 @@ export interface PdtLaporanSesiLive {
 export interface PdtLaporanKampanyeItem {
   sumber: string;
   kampanye_id: string;
+  /** Kategori iklan berbahasa dasbor platform (Shopee: Shop GMV Max/Iklan Produk/Iklan Toko/Iklan Live). */
+  label: string;
   biaya: number;
   gmv: number | null;
   roas: number | null;

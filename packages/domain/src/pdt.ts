@@ -3762,6 +3762,11 @@ export async function tambahVersiBenchmark(sql: Sql, actor: Actor, input: PdtBen
 //    `detect.ts` baris "search-ads" → `ads_produk`).
 //  - `shopee_ads_live` ↔ `ads_live` lama (docblock modul `shopee_ads_live`,
 //    `pdt/modules.ts`, sudah menyatakan ini eksplisit).
+//  - ⚠️ 2026-11-19 (bug Ibnu): nama slot lama di atas BUKAN kategori dasbor.
+//    Untuk TAMPILAN dan total, baris dipilah `pdt.pilahIklanShopee` ke Shop
+//    GMV Max / Iklan Produk (berkas Keseluruhan) / Iklan Toko (Search Ads) /
+//    Iklan Live, dengan pagar anti dobel hitung — lihat
+//    `docs/decisions/2026-11-19-pdt-kategori-iklan-shopee.md`.
 //  - `ads_banner` lama TIDAK punya padanan modul PDT sama sekali — bukan gap
 //    baru, catatan `detect.ts` sendiri sudah bilang trio `ads_toko`/
 //    `ads_produk`/`ads_banner` "diparse SATU parser dan DIJUMLAH bersama
@@ -3832,21 +3837,18 @@ export async function rakitInputSkorShopee(
 ): Promise<pdt.PdtSkorInputShopee> {
   validasiPeriodeAwalBulan(periodeAwalBulan);
 
-  const [adsRow] = await sql<{ n: number; spend: string; omzet: string | null; klik: string | null; tayangan: string | null }[]>`
-    select count(*)::int as n,
-           coalesce(sum(biaya), 0) as spend,
-           sum(gmv) as omzet,
-           sum(case when sumber <> 'shopee_ads_live' then klik end) as klik,
-           sum(case when sumber <> 'shopee_ads_live' then tayangan end) as tayangan
-      from pdt_fact_ads
-     where client_platform_id = ${clientPlatformId}
-       and periode = ${periodeAwalBulan}::date
-       and sumber in ('shopee_ads_cpc', 'shopee_ads_search', 'shopee_ads_live')`;
-  const klik = adsRow.klik == null ? null : Number(adsRow.klik);
-  const tayangan = adsRow.tayangan == null ? null : Number(adsRow.tayangan);
-  const ads: pdt.PdtSkorInputAdsShopee | null = adsRow.n === 0 ? null : {
-    spend: Number(adsRow.spend),
-    omzet: adsRow.omzet == null ? null : Number(adsRow.omzet),
+  // Bug Ibnu 2026-11-16 — dibaca per kampanye lalu dipilah `pilahIklanShopee`
+  // (anti dobel hitung berkas Keseluruhan vs per-jenis), bukan SUM tiga sumber
+  // mentah. CTR tetap tanpa baris berkas `shopee_ads_live` (aturan lama).
+  const adsBaris = pdt.pilahIklanShopee(await bacaBarisIklanShopee(sql, clientPlatformId, periodeAwalBulan));
+  const jumlahDiketahui = (vals: (number | null)[]): number | null =>
+    vals.some((v) => v != null) ? vals.reduce<number>((a, v) => a + (v ?? 0), 0) : null;
+  const adsNonLive = adsBaris.filter((r) => r.sumber !== 'shopee_ads_live');
+  const klik = jumlahDiketahui(adsNonLive.map((r) => r.klik));
+  const tayangan = jumlahDiketahui(adsNonLive.map((r) => r.tayangan));
+  const ads: pdt.PdtSkorInputAdsShopee | null = adsBaris.length === 0 ? null : {
+    spend: adsBaris.reduce((a, r) => a + r.biaya, 0),
+    omzet: jumlahDiketahui(adsBaris.map((r) => r.gmv)),
     ctr: klik == null || tayangan == null || tayangan <= 0 ? null : klik / tayangan,
   };
 
@@ -4137,12 +4139,9 @@ async function bacaKanalShopee(sql: Queryable, clientPlatformId: number, periode
        and tanggal < (${periodeAwalBulan}::date + interval '1 month')`;
   if (shopRow.n === 0) return null;
 
-  const [adsRow] = await sql<{ n: number; gmv: string }[]>`
-    select count(*)::int as n, coalesce(sum(gmv), 0) as gmv
-      from pdt_fact_ads
-     where client_platform_id = ${clientPlatformId}
-       and periode = ${periodeAwalBulan}::date
-       and sumber in ('shopee_ads_cpc', 'shopee_ads_search', 'shopee_ads_live')`;
+  // Bug Ibnu 2026-11-16 — pemilahan anti dobel hitung yang sama dengan bagian "iklan".
+  const adsBaris = pdt.pilahIklanShopee(await bacaBarisIklanShopee(sql, clientPlatformId, periodeAwalBulan));
+  const adsRow = { n: adsBaris.length, gmv: adsBaris.reduce((a, r) => a + (r.gmv ?? 0), 0) };
   const [affRow] = await sql<{ n: number; gmv: string }[]>`
     select count(*)::int as n, coalesce(sum(gmv), 0) as gmv
       from pdt_fact_creator_period
@@ -4289,23 +4288,46 @@ async function bacaIklanTiktok(sql: Queryable, clientPlatformId: number, periode
  * `rakitInputSkorShopee`'s dimensi `ads` yang menjumlah ketiganya.
  */
 async function bacaIklanShopee(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<pdt.PdtLaporanIklanInputShopee | null> {
-  const rows = await sql<{ sumber: string; n: number; biaya: string; gmv_n: number; gmv: string }[]>`
-    select sumber, count(*)::int as n,
+  const rows = await bacaBarisIklanShopee(sql, clientPlatformId, periodeAwalBulan);
+  return rows.length === 0 ? null : rows;
+}
+
+/** Satu baris per (sumber, kampanye) `pdt_fact_ads` Shopee — bahan `pdt.pilahIklanShopee`. `null` per kolom = nol nilai diketahui. */
+interface BarisIklanShopee extends pdt.PdtLaporanIklanShopeeBaris {
+  klik: number | null;
+  tayangan: number | null;
+}
+
+/**
+ * Baris iklan Shopee per (sumber, kampanye) untuk satu periode — SATU
+ * pembaca untuk semua agregat iklan Shopee (bagian "iklan", skor dimensi
+ * `ads`, kanal "Shopee Ads"), supaya ketiganya memakai pemilahan anti dobel
+ * hitung yang sama (`pdt.pilahIklanShopee`, bug Ibnu 2026-11-16).
+ */
+async function bacaBarisIklanShopee(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<BarisIklanShopee[]> {
+  const rows = await sql<{
+    sumber: string; kampanye_id: string; tipe: string | null; biaya: string;
+    gmv_n: number; gmv: string; klik_n: number; klik: string; tayangan_n: number; tayangan: string;
+  }[]>`
+    select sumber, kampanye_id, max(tipe_kampanye_sumber) as tipe,
            coalesce(sum(biaya), 0) as biaya,
-           count(gmv)::int as gmv_n, coalesce(sum(gmv), 0) as gmv
+           count(gmv)::int as gmv_n, coalesce(sum(gmv), 0) as gmv,
+           count(klik)::int as klik_n, coalesce(sum(klik), 0) as klik,
+           count(tayangan)::int as tayangan_n, coalesce(sum(tayangan), 0) as tayangan
       from pdt_fact_ads
      where client_platform_id = ${clientPlatformId}
        and periode = ${periodeAwalBulan}::date
        and sumber in ('shopee_ads_cpc', 'shopee_ads_search', 'shopee_ads_live')
-     group by sumber`;
-  if (rows.length === 0) return null;
-  const bySumber = new Map(rows.map((r) => [r.sumber, r]));
-  const pick = (sumber: string): { biaya: number; gmv: number | null } | null => {
-    const r = bySumber.get(sumber);
-    if (!r || r.n === 0) return null;
-    return { biaya: Number(r.biaya), gmv: r.gmv_n === 0 ? null : Number(r.gmv) };
-  };
-  return { cpc: pick('shopee_ads_cpc'), search: pick('shopee_ads_search'), live: pick('shopee_ads_live') };
+     group by sumber, kampanye_id`;
+  return rows.map((r) => ({
+    sumber: r.sumber,
+    kampanyeId: r.kampanye_id,
+    tipeKampanyeSumber: r.tipe,
+    biaya: Number(r.biaya),
+    gmv: r.gmv_n === 0 ? null : Number(r.gmv),
+    klik: r.klik_n === 0 ? null : Number(r.klik),
+    tayangan: r.tayangan_n === 0 ? null : Number(r.tayangan),
+  }));
 }
 
 /**
@@ -4716,13 +4738,13 @@ async function bacaSesiLive(sql: Queryable, clientPlatformId: number, periodeAwa
  */
 async function bacaKampanye(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<pdt.PdtLaporanKampanyeInput> {
   const rows = await sql<{
-    sumber: string; kampanye_id: string; biaya: string;
+    sumber: string; kampanye_id: string; tipe: string | null; biaya: string;
     gmv_n: number; gmv: string;
     tayangan_n: number; tayangan: string;
     klik_n: number; klik: string;
     pesanan_n: number; pesanan: string;
   }[]>`
-    select sumber, kampanye_id, coalesce(sum(biaya), 0) as biaya,
+    select sumber, kampanye_id, max(tipe_kampanye_sumber) as tipe, coalesce(sum(biaya), 0) as biaya,
            count(gmv)::int as gmv_n, coalesce(sum(gmv), 0) as gmv,
            count(tayangan)::int as tayangan_n, coalesce(sum(tayangan), 0) as tayangan,
            count(klik)::int as klik_n, coalesce(sum(klik), 0) as klik,
@@ -4736,6 +4758,7 @@ async function bacaKampanye(sql: Queryable, clientPlatformId: number, periodeAwa
   return rows.map((r) => ({
     sumber: r.sumber,
     kampanyeId: r.kampanye_id,
+    tipeKampanyeSumber: r.tipe,
     biaya: Number(r.biaya),
     gmv: r.gmv_n === 0 ? null : Number(r.gmv),
     tayangan: r.tayangan_n === 0 ? null : Number(r.tayangan),
