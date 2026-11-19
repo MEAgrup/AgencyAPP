@@ -46,8 +46,19 @@ export interface SlotRow {
   sisa_qty: number | null;
   penyelesaian_pct: number | null;
   notes: string | null;
+  /** Instruksi per PIC dari Brief Creative aktif klien ini untuk PIC slot ini (M7). */
+  instruksi_pic: SlotInstruksiPic[];
   created_by: string;
   created_at: string;
+}
+
+export interface SlotInstruksiPic {
+  brief_id: string;
+  brief_title: string;
+  instruksi: string | null;
+  /** coalesce(due date khusus PIC, Due Date Brief). */
+  due_date: string | null;
+  due_date_khusus_pic: boolean;
 }
 
 /** Hasil tulisan yang BISA memperingatkan tapi TETAP tersimpan (D3/D4). */

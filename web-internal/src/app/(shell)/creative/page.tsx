@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
+  dueDatePicLabel,
   isCreativeDivision,
   isDirector,
   listCreativeBriefQueue,
@@ -156,7 +157,8 @@ export default function CreativeWorkspacePage() {
           <h2>Antrean Aset Saya</h2>
         </div>
         <p className="muted" style={{ fontSize: 13 }}>
-          Semua Asset yang ditugaskan ke Anda, lintas Brief/klien, urut jatuh tempo (M7 §3 Rule 2).
+          Semua Asset yang ditugaskan ke Anda, lintas Brief/klien, urut jatuh tempo (M7 §3 Rule 2). Jatuh tempo &ldquo;khusus PIC&rdquo;
+          adalah due date yang diberikan Leader untuk Anda; selain itu ikut Due Date Brief.
         </p>
         {myAssetsLoading && <p className="muted">Memuat...</p>}
         {myAssetsError && <div className="alert alertError" role="alert">{myAssetsError}</div>}
@@ -175,6 +177,7 @@ export default function CreativeWorkspacePage() {
                   <th>Prioritas</th>
                   <th>Status</th>
                   <th>Jatuh Tempo</th>
+                  <th>Instruksi untuk Saya</th>
                 </tr>
               </thead>
               <tbody>
@@ -186,7 +189,10 @@ export default function CreativeWorkspacePage() {
                     <td><Link href={`/creative/briefs/${a.brief_id}`}>{a.brief_title}</Link></td>
                     <td>{a.priority || '—'}</td>
                     <td><StatusBadge status={a.status} /></td>
-                    <td>{a.due_date || '—'}</td>
+                    <td>{dueDatePicLabel(a)}</td>
+                    <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: 320 }}>
+                      {a.pic_instruksi || <span className="muted">— (ikut Instruksi Brief)</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>

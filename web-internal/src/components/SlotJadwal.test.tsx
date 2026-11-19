@@ -23,6 +23,7 @@ const SLOT: SlotRow = {
   actual_qty: null,
   sisa_qty: null,
   penyelesaian_pct: null,
+  instruksi_pic: [],
   notes: 'Bawa properti merah.\nTalent datang jam 08.30, jangan telat.',
   created_by: '2601010001',
   created_at: '2026-11-17T10:00:00Z',

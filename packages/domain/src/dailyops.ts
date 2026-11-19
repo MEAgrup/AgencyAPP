@@ -197,8 +197,26 @@ export interface SlotRow {
   /** actual ÷ target × 100, 2 desimal. null ⇒ FE render '—' (aturan rumah #7). */
   penyelesaianPct: number | null;
   notes: string | null;
+  /**
+   * Instruksi + due date per PIC (M7, permintaan Creative 2026-11-19) dari
+   * Brief Creative AKTIF milik klien slot ini yang ditujukan ke PIC slot ini.
+   * Selalu array (kosong bila tidak ada) — kunci hilang lebih berbahaya.
+   * Diisi oleh `daySchedule`/`getSlot`; tulisan slot mengembalikan [].
+   */
+  instruksiPic: SlotInstruksiPic[];
   createdBy: string;
   createdAt: Date;
+}
+
+/** Satu instruksi PIC yang relevan untuk sebuah slot (dibaca dari M7). */
+export interface SlotInstruksiPic {
+  briefId: string;
+  briefTitle: string;
+  instruksi: string | null;
+  /** coalesce(due date PIC, Due Date Brief). */
+  dueDate: string | null;
+  /** true ⇒ due date di atas khusus PIC; false ⇒ ikut Brief. */
+  dueDateKhususPic: boolean;
 }
 
 /** Hasil sebuah tulisan yang BISA memperingatkan tapi tetap tersimpan. */
@@ -369,9 +387,48 @@ function toSlotRow(r: SlotDbRow): SlotRow {
     sisaQty: actual === null ? null : target - actual,
     penyelesaianPct: actual === null ? null : pct(actual, target),
     notes: r.notes,
+    instruksiPic: [],
     createdBy: r.created_by,
     createdAt: r.created_at,
   };
+}
+
+/**
+ * lampirkanInstruksiPic: untuk setiap slot, instruksi per PIC dari Brief
+ * Creative yang masih berjalan, milik klien slot, ditujukan ke PIC slot.
+ *
+ * Slot ber-`client_id` (bukan `brief_id`, D1), jadi pasangannya (klien, PIC).
+ * Dibaca di bawah sql yang SAMA dengan slotnya: di `readAsActor` RLS
+ * `brief_pic_instruksi_select` memastikan staff hanya melihat instruksinya
+ * sendiri dan Leader melihat semua — nol perluasan akses. Baris yang kedua
+ * kolomnya kosong dilewati: ia tidak mengatakan apa pun.
+ */
+async function lampirkanInstruksiPic(sql: Queryable, slots: SlotRow[]): Promise<void> {
+  const pics = [...new Set(slots.map((s) => s.assignedPic))];
+  if (pics.length === 0) return;
+  const rows = await sql<{
+    brief_id: string; brief_title: string; client_id: string | null; pic_employee_id: string;
+    instruksi: string | null; pic_due_date: string | null; brief_due_date: string | null;
+  }[]>`
+    select i.brief_id, b.title as brief_title, private.brief_client_id(i.brief_id) as client_id,
+           i.pic_employee_id, i.instruksi,
+           to_char(i.due_date, 'YYYY-MM-DD') as pic_due_date,
+           to_char(b.due_date, 'YYYY-MM-DD') as brief_due_date
+      from brief_pic_instruksi i
+      join briefs b on b.id = i.brief_id
+     where i.pic_employee_id = any(${pics}::text[])
+       and b.assigned_division = ${DIVISION}
+       and b.status not in ('[Approved]', '[Cancelled — Service Voided]')
+       and (i.instruksi is not null or i.due_date is not null)
+     order by coalesce(i.due_date, b.due_date) asc nulls last, i.brief_id asc`;
+  for (const slot of slots) {
+    slot.instruksiPic = rows
+      .filter((r) => r.pic_employee_id === slot.assignedPic && r.client_id === slot.clientId)
+      .map((r) => ({
+        briefId: r.brief_id, briefTitle: r.brief_title, instruksi: r.instruksi,
+        dueDate: r.pic_due_date ?? r.brief_due_date, dueDateKhususPic: r.pic_due_date !== null,
+      }));
+  }
 }
 
 interface UnavDbRow {
@@ -757,7 +814,9 @@ export function listStudios(): readonly vocab.Studio[] {
 
 export async function getSlot(sql: Queryable, actor: Actor, id: string): Promise<SlotRow> {
   if (!canReadSchedule(actor)) throw new ForbiddenError(MSG_BACA_JADWAL_FORBIDDEN);
-  return toSlotRow(await readSlot(sql, id));
+  const slot = toSlotRow(await readSlot(sql, id));
+  await lampirkanInstruksiPic(sql, [slot]);
+  return slot;
 }
 
 /**
@@ -804,6 +863,7 @@ export async function daySchedule(
     [tanggal, hanyaSendiri ? actor.employeeId : null],
   );
   const slots = rows.map(toSlotRow);
+  await lampirkanInstruksiPic(sql, slots);
 
   const unavRows = await sql<UnavDbRow[]>`
     select u.id, u.employee_id,

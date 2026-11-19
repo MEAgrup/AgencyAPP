@@ -435,6 +435,7 @@ const WIRE_TO_FE: Record<string, string> = {
   // yang BENAR-BENAR dibaca halaman (`web-internal/src/lib/dailyops.ts`), bukan
   // salinan paralel — pelajaran empat bentuk `Brief`.
   SlotWire: 'dailyops.ts::SlotRow',
+  SlotInstruksiPicWire: 'dailyops.ts::SlotInstruksiPic',
   SlotSaveResultWire: 'dailyops.ts::SlotSaveResult',
   StudioWire: 'dailyops.ts::StudioRow',
   UnavailabilityWire: 'dailyops.ts::UnavailabilityRow',
@@ -675,6 +676,9 @@ const WIRE_TO_FE: Record<string, string> = {
   // A REQUEST body (same reasoning as ProposalLineBody above): the fan-out batch
   // line the FE sends per PIC, mapped by `toAssetAssignments`.
   AssetAssignmentWire: 'creative.ts::AssetAssignmentInput',
+  // Instruksi + due date per PIC (permintaan Creative 2026-11-19).
+  PicInstruksiWire: 'creative.ts::PicInstruksi',
+  PicInstruksiBody: 'creative.ts::PicInstruksiInput',
   // C2 (Revisi Sales/Creative/Performa) — Submit Output Massal. AssetExecLineWire
   // is a REQUEST body (same reasoning as ProposalLineBody/AssetAssignmentWire);
   // the other two are the batch report response, shared by submit-batch/

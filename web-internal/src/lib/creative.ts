@@ -222,6 +222,10 @@ export function isAccountRole(role: Role | null): boolean {
 export interface AssetAssignmentInput {
   assigned_pic?: string;
   quantity: number;
+  /** Instruksi khusus PIC baris ini (Leader saja; butuh assigned_pic). */
+  instruksi?: string | null;
+  /** Due date khusus PIC baris ini, YYYY-MM-DD (Leader saja; butuh assigned_pic). */
+  due_date?: string | null;
 }
 
 /**
@@ -231,6 +235,39 @@ export interface AssetAssignmentInput {
  */
 export function createAssetBatch(briefId: string, rows: AssetAssignmentInput[]): Promise<{ data: Asset[] }> {
   return api.post<{ data: Asset[] }>(`/briefs/${briefId}/assets/batch`, { rows });
+}
+
+/**
+ * Instruksi + due date PER PIC pada sebuah Brief (permintaan Creative
+ * 2026-11-19). Leader/AM/OD/Director menerima semua PIC; staff hanya miliknya.
+ * `due_date` = due date efektif (khusus PIC, kalau tidak Due Date Brief).
+ */
+export interface PicInstruksi {
+  brief_id: string;
+  pic_employee_id: string;
+  pic_nama: string;
+  instruksi: string | null;
+  pic_due_date: string | null;
+  brief_due_date: string | null;
+  due_date: string | null;
+  updated_by: string;
+  updated_at: string;
+}
+
+export function listPicInstruksi(briefId: string): Promise<{ data: PicInstruksi[] }> {
+  return api.get<{ data: PicInstruksi[] }>(`/briefs/${briefId}/pic-instruksi`);
+}
+
+/** Badan PUT /briefs/{id}/pic-instruksi. Kosongkan keduanya = kembali ke brief umum. */
+export interface PicInstruksiInput {
+  pic_employee_id: string;
+  instruksi: string | null;
+  due_date: string | null;
+}
+
+/** Leader Creative / Director: tulis atau revisi instruksi + due date satu PIC. */
+export function setPicInstruksi(briefId: string, body: PicInstruksiInput): Promise<PicInstruksi> {
+  return api.put<PicInstruksi>(`/briefs/${briefId}/pic-instruksi`, body);
 }
 
 export function listBriefAssets(briefId: string): Promise<{ data: Asset[] }> {
@@ -448,7 +485,13 @@ export interface MyAssetQueueItem {
   sequence_no: number;
   status: string;
   priority: string;
+  /** Due date EFEKTIF: due date khusus PIC dari Leader bila ada, kalau tidak Due Date Brief. */
   due_date: string | null;
+  brief_due_date: string | null;
+  /** null ⇒ ikut Due Date Brief. */
+  pic_due_date: string | null;
+  /** Instruksi khusus untuk saya dari Leader; null ⇒ tidak ada. */
+  pic_instruksi: string | null;
   sla_target_hours: number | null;
   revision_sla_target_hours: number | null;
   created_at: string;
@@ -654,3 +697,47 @@ export function listCreativeBriefQueue(): Promise<{ data: Brief[] }> {
 // PATCH is not exposed by lib/api.ts (only get/post/put/delete). M7 has no PATCH
 // endpoint in scope today, so no local patch() helper is needed — kept out
 // intentionally (see lib/clients.ts for the pattern if a future ticket adds one).
+
+// ---------------------------------------------------------------------------
+// Instruksi + due date per PIC (permintaan Creative 2026-11-19) — helper murni.
+// ---------------------------------------------------------------------------
+
+/** Pesan server yang sama (`creative.MSG_PIC_INSTRUKSI_BUTUH_PIC`), dicek lebih awal di form. */
+export const MSG_PIC_INSTRUKSI_BUTUH_PIC = '[instruksi dan due date per PIC hanya dapat diisi bila PIC dipilih]';
+
+/** Satu baris form Assign Team, apa adanya dari input. */
+export interface AssignRowDraft {
+  assigned_pic: string;
+  quantity: string;
+  instruksi: string;
+  due_date: string;
+}
+
+/**
+ * Baris form → badan batch. Instruksi/due date yang kosong TIDAK dikirim sama
+ * sekali (kunci absen = "jangan sentuh instruksi PIC yang sudah ada"), supaya
+ * meng-assign unit tambahan ke PIC yang sama tidak menghapus instruksinya.
+ */
+export function assignRowToInput(r: AssignRowDraft): AssetAssignmentInput {
+  const out: AssetAssignmentInput = { assigned_pic: r.assigned_pic || undefined, quantity: Number(r.quantity) };
+  const instruksi = r.instruksi.trim();
+  const due = r.due_date.trim();
+  if (instruksi !== '') out.instruksi = instruksi;
+  if (due !== '') out.due_date = due;
+  return out;
+}
+
+/** Instruksi/due date diisi tapi PIC kosong ⇒ pesan error baris; selain itu null. */
+export function assignRowPicNoteError(r: AssignRowDraft): string | null {
+  const adaCatatan = r.instruksi.trim() !== '' || r.due_date.trim() !== '';
+  return adaCatatan && r.assigned_pic === '' ? MSG_PIC_INSTRUKSI_BUTUH_PIC : null;
+}
+
+/**
+ * Label due date untuk PIC: due date khusus PIC bila Leader mengisinya, kalau
+ * tidak Due Date Brief (fallback), kalau tidak '—'.
+ */
+export function dueDatePicLabel(x: { due_date: string | null; pic_due_date: string | null }): string {
+  if (!x.due_date) return '—';
+  return x.pic_due_date ? `${x.due_date} (khusus PIC)` : `${x.due_date} (Due Date Brief)`;
+}
