@@ -15,6 +15,7 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { fmtPersen, fmtQty, ringkasCatatan, type SlotRow } from '@/lib/dailyops';
+import { groupOfSlotTask, TOTAL_GROUPS } from '@/lib/stage-groups';
 
 export const LABEL_CATATAN_LEADER = 'Catatan Leader';
 
@@ -22,12 +23,19 @@ export const LABEL_CATATAN_LEADER = 'Catatan Leader';
  *  pemanggil DI LUAR tombol ini — tombol bersarang di dalam tombol tidak sah. */
 export function SlotKartuIsi({ slot, bentrok }: { slot: SlotRow; bentrok: boolean }) {
   const pratinjau = ringkasCatatan(slot.notes);
+  // 3 grup tahapan Creative (permintaan Boy 2026-11-19) — dari jenis pekerjaan slot.
+  const grup = groupOfSlotTask(slot.task_type);
   return (
     <>
       <div className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
         <strong style={{ fontSize: 13 }}>{slot.waktu_mulai}&ndash;{slot.waktu_selesai}</strong>
         <span className="badge badge-blue">{slot.task_type}</span>
       </div>
+      {grup && (
+        <div data-testid="slot-grup" className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+          {grup.nomor}/{TOTAL_GROUPS} · {grup.label}
+        </div>
+      )}
       <div style={{ fontSize: 13, marginTop: 4 }}>{slot.client_name || slot.client_id}</div>
       <div className="muted" style={{ fontSize: 12 }}>
         {slot.assigned_pic_nama || slot.assigned_pic}
@@ -91,7 +99,10 @@ export function SlotDetailIsi({ slot }: { slot: SlotRow }) {
         <Baris label="Tanggal">{slot.tanggal}</Baris>
         <Baris label="Waktu">{slot.waktu_mulai}&ndash;{slot.waktu_selesai} WIB</Baris>
         <Baris label="Studio">{slot.studio_nama || slot.studio_code}</Baris>
-        <Baris label="Jenis pekerjaan">{slot.task_type}</Baris>
+        <Baris label="Jenis pekerjaan">
+          {slot.task_type}
+          {groupOfSlotTask(slot.task_type) && ` · ${groupOfSlotTask(slot.task_type)!.label}`}
+        </Baris>
         <Baris label="Jenis paket">{slot.jenis_paket || '—'}</Baris>
         <Baris label="Status">{slot.actual_qty === null ? 'Belum ditutup' : 'Sudah ditutup'}</Baris>
         <Baris label="Target / aktual / sisa">

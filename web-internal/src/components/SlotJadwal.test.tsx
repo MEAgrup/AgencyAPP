@@ -107,3 +107,19 @@ describe('SlotDetailIsi — detail slot', () => {
     expect(html).toContain('80.00%');
   });
 });
+
+describe('grup tahapan di kartu slot (3 grup, Boy 2026-11-19)', () => {
+  it('Shoot ⇒ "2/3 · Produksi"', () => {
+    const html = renderToStaticMarkup(<SlotKartuIsi slot={SLOT} bentrok={false} />);
+    expect(html).toContain('data-testid="slot-grup"');
+    expect(html).toContain('2/3 · Produksi');
+  });
+  it('Script ⇒ Pra-produksi', () => {
+    const html = renderToStaticMarkup(<SlotKartuIsi slot={{ ...SLOT, task_type: 'Script' }} bentrok={false} />);
+    expect(html).toContain('1/3 · Pra-produksi');
+  });
+  it('Other ⇒ tidak ada baris grup', () => {
+    const html = renderToStaticMarkup(<SlotKartuIsi slot={{ ...SLOT, task_type: 'Other' }} bentrok={false} />);
+    expect(html).not.toContain('slot-grup');
+  });
+});
