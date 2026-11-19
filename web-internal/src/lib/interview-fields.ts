@@ -280,9 +280,14 @@ export interface FieldValue {
 /** The whole Blok B draft: field-key → value. */
 export type InterviewDraft = Record<string, FieldValue>;
 
-export function emptyDraft(): InterviewDraft {
+/**
+ * `fields` defaults to the static catalog. The Interview page passes the catalog
+ * ∪ the per-jenis-jasa template fields (`interview-form-template.ts`), so custom
+ * questions get a draft slot while every scored field still has one.
+ */
+export function emptyDraft(fields: readonly FieldSpec[] = INTERVIEW_FIELDS): InterviewDraft {
   const d: InterviewDraft = {};
-  for (const f of INTERVIEW_FIELDS) {
+  for (const f of fields) {
     d[f.fieldKey] = { raw: '', sumber: f.sumber ? '' : undefined, dasar: '' };
   }
   return d;
@@ -313,11 +318,11 @@ export function minorToRupiah(minor: bigint | string | number | null | undefined
 // draft ← detail (rebuild the form from loaded answers)
 // ===========================================================================
 
-export function draftFromDetail(detail: InterviewDetail): InterviewDraft {
-  const d = emptyDraft();
+export function draftFromDetail(detail: InterviewDetail, fields: readonly FieldSpec[] = INTERVIEW_FIELDS): InterviewDraft {
+  const d = emptyDraft(fields);
   const byKey = new Map<string, InterviewAnswer>();
   for (const a of detail.answers) byKey.set(a.field_key, a);
-  for (const f of INTERVIEW_FIELDS) {
+  for (const f of fields) {
     const a = byKey.get(f.fieldKey);
     if (!a) continue;
     let raw = '';
@@ -361,9 +366,9 @@ export interface AnswerWire {
  * and letting autosave 400 every 20s over a half-typed estimate is worse than
  * waiting for the basis. `isAnswersDraftValid` reports those so the page can nudge.
  */
-export function buildAnswersPayload(draft: InterviewDraft): AnswerWire[] {
+export function buildAnswersPayload(draft: InterviewDraft, fields: readonly FieldSpec[] = INTERVIEW_FIELDS): AnswerWire[] {
   const out: AnswerWire[] = [];
-  for (const f of INTERVIEW_FIELDS) {
+  for (const f of fields) {
     const v = draft[f.fieldKey];
     if (!v) continue;
     const raw = v.raw.trim();
@@ -402,8 +407,8 @@ export function buildAnswersPayload(draft: InterviewDraft): AnswerWire[] {
 }
 
 /** Field keys whose estimate is missing its written basis (blocks a clean save). */
-export function estimasiTanpaDasar(draft: InterviewDraft): string[] {
-  return INTERVIEW_FIELDS.filter((f) => {
+export function estimasiTanpaDasar(draft: InterviewDraft, fields: readonly FieldSpec[] = INTERVIEW_FIELDS): string[] {
+  return fields.filter((f) => {
     const v = draft[f.fieldKey];
     return !!f.sumber && !!v && v.raw.trim() !== '' && v.sumber === SUMBER_ANGKA.EstimasiAm && (v.dasar ?? '').trim() === '';
   }).map((f) => f.fieldKey);

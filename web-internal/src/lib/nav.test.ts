@@ -785,7 +785,7 @@ describe('Sidebar IA v3 — struktur 9 grup', () => {
       '/penugasan', '/portal/team', '/performance',
       '/admin/employees', '/admin/role-mappings', '/admin/hari-libur',
       '/admin/vendor-accounts', '/admin/client-contacts', '/px/eligibility-policy',
-      '/px/kandidat', '/px/katalog',
+      '/px/kandidat', '/px/katalog', '/admin/interview-template',
     ]) {
       expect(ALL_HREFS, `${href} hilang dari model navigasi`).toContain(href);
     }

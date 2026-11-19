@@ -95,6 +95,7 @@ export * as vendor from './vendor';
 export * as clientPortalAuth from './client-portal-auth';
 export * as strategi from './strategi';
 export * as interview from './interview';
+export * as interviewTemplate from './interview-template';
 export * as risetAwal from './riset-awal';
 export * as plan from './plan';
 export * as briefInherit from './brief-inherit';

@@ -622,6 +622,9 @@ const WIRE_TO_FE: Record<string, string> = {
   InterviewAnswerWire: 'interview.ts::InterviewAnswer',
   InterviewDetailWire: 'interview.ts::InterviewDetail',
   InterviewVerdictWire: 'interview.ts::InterviewVerdict',
+  // Template pertanyaan Interview per jenis jasa (2026-11-19).
+  InterviewPertanyaanWire: 'interview.ts::InterviewPertanyaan',
+  InterviewFormGroupWire: 'interview.ts::InterviewFormGroup',
   InterviewListRowWire: 'interview.ts::InterviewListRow',
   // Riset Awal Baseline (RAB-04/RAB-05) — the per-platform baseline read-model.
   RisetAwalBaselineWire: 'riset-awal.ts::RisetAwalBaseline',

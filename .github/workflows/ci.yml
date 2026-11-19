@@ -574,12 +574,14 @@ jobs:
       #       (ringkasan Video Shopee per toko+bulan; fakta murni, nol prefix/mesin/event).
       # M7 INSTRUKSI PER PIC (20261228050000): 198 = 197 + `brief_pic_instruksi`
       #       (instruksi + due date per PIC per Brief; nol prefix/mesin/event).
-      - name: Verify table count (expect 198)
+      # TEMPLATE PERTANYAAN INTERVIEW (20261228090000): 199 = 198 +
+      #       `interview_pertanyaan_template` (config per jenis jasa; nol prefix/mesin/event).
+      - name: Verify table count (expect 199)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc \
             "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE';")
           echo "public base tables: $n"
-          test "$n" -eq 198
+          test "$n" -eq 199
       # M6A §7: the prefix registry is the DB half of a two-mechanism guarantee —
       # 26 as-built prefixes + STRG/PLAN/VND + CTR (O57) + ITV (Interview). The TS
       # half (PREFIXES in packages/core/src/ident.ts) is asserted against this
