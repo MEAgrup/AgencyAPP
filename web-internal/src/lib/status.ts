@@ -34,6 +34,16 @@ const EXACT_MAP: Record<string, BadgeTone> = {
   // BRIEF-KEMBALI-SIKLUS — status TAMPILAN Brief yang dikembalikan ke AM
   // (`briefDisplayStatus`), bukan state mesin. Merah-ish amber: butuh aksi AM.
   '[Hold]': 'red',
+  // M21 Tugas Grok Bot (machine `grok_task`, STATE_MACHINES §26). `[Selesai]`
+  // dan `[Dibatalkan]` sudah di atas. Tanpa baris eksplisit ini label BI-nya
+  // jatuh ke 'gray' semua: `[Menunggu User]` (butuh aksi pengguna) dan
+  // `[Gagal]` (butuh aksi) harus terbaca beda dari `[Antre]`.
+  '[Antre]': 'gray',
+  '[Diproses]': 'blue',
+  '[Menunggu User]': 'amber',
+  '[Hasil Siap]': 'green',
+  '[Revisi]': 'purple',
+  '[Gagal]': 'red',
 };
 
 export function badgeTone(status: string): BadgeTone {

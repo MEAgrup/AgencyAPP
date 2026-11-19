@@ -262,6 +262,13 @@ const MODUL_TT_ADS_LIVE: ReadonlySet<string> = new Set(['tt_ads_live', 'tt_ads_l
  * berkas yang sama terunggah dua kali (mis. ZIP berisi berkas asli "Product
  * campaign data …" DAN salinan yang sudah diganti nama tim), bukan dua
  * kampanye. Baris kedua dilewati supaya belanja/GMV tidak terhitung ganda.
+ * Dedup ini bekerja ANTAR-BERKAS, bukan antar-baris: berkas ringkasan yang
+ * diunduh dengan rincian "Per Hari" membawa satu baris per kampanye PER
+ * TANGGAL, jadi baris-baris itu lebih dulu DIJUMLAH jadi satu baris per
+ * kampanye per berkas (`pdt.gabungBarisAdsPerKampanye`, lihat
+ * `barisTtAdsUntukDitulis`) sebelum fungsi ini dipanggil. Sebelum
+ * TT-ADS-KAMPANYE-PER-HARI (2026-11-10) dedup dijalankan per baris, sehingga
+ * hanya hari PERTAMA tiap kampanye yang tersimpan.
  * Format lama per materi/per sesi TIDAK pernah dilewati (di sana satu kampanye
  * memang banyak baris dan dijumlahkan di hilir) tapi ID-nya ikut dicatat:
  * kampanye yang sudah masuk lewat format lama tidak ditulis ULANG oleh
@@ -274,6 +281,22 @@ function lewatiKampanyeGanda(modulKode: string, kampanyeId: string, tertulis: Se
   if (ringkasan && tertulis.has(kampanyeId)) return true;
   tertulis.add(kampanyeId);
   return false;
+}
+
+/**
+ * Baris satu berkas iklan GMV Max yang siap ditulis: berkas ringkasan
+ * (`*_kampanye`) digabung dulu jadi satu baris per kampanye (rincian "Per
+ * Hari" dijumlah), lalu kampanye yang sudah ditulis berkas sebelumnya dalam
+ * batch yang sama dilewati (`lewatiKampanyeGanda`). Berkas format lama keluar
+ * per baris apa adanya (ID-nya tetap dicatat).
+ */
+function barisTtAdsUntukDitulis<T extends pdt.PdtBarisAdsPerKampanye>(
+  modulKode: string,
+  baris: readonly T[],
+  tertulis: Set<string>,
+): T[] {
+  const sumber = modulKode.endsWith('_kampanye') ? pdt.gabungBarisAdsPerKampanye(baris) : baris;
+  return sumber.filter((b) => !lewatiKampanyeGanda(modulKode, b.kampanyeId, tertulis));
 }
 
 const formatLamaDulu = (berkas: readonly BerkasTerparse[]): BerkasTerparse[] =>
@@ -1027,6 +1050,11 @@ export async function commitUploadBatch(
   // `shopee_chat` (G3-02a) sebelumnya.
   const berkasShopeeDiskon = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_diskon');
   const berkasShopeeFlashSale = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_flash_sale');
+  // 2026-11-12 (`docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`) —
+  // `meta_ads` → `pdt_fact_ads` sumber `meta_ads`; `shopee_video_ringkasan` →
+  // `pdt_fact_video_periode`. Gerbang identitas SAMA modul lain.
+  const berkasMetaAds = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'meta_ads');
+  const berkasShopeeVideoRingkasan = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_video_ringkasan');
 
   const retensiHari = status === 'ditolak' ? 30 : 120; // Rule 45 — default/ditolak; diperpanjang belakangan (G1-10/2b-ii), tidak pernah diperpendek
   const retensiSampai = tz.addDaysToDate(tz.dateString(now), retensiHari);
@@ -1117,6 +1145,7 @@ export async function commitUploadBatch(
         berkasShopeeAmsAfiliasi, berkasShopeeAmsProduk, berkasTtAdsProduct, berkasTtAdsLive,
         berkasTtamVideoViews, berkasTtamConsideration, berkasTtamFollows, berkasTtamShowcase, berkasTtProductAnalytics,
         berkasShopeeKesehatan, berkasShopeeChat, berkasShopeeDiskon, berkasShopeeFlashSale,
+        berkasMetaAds, berkasShopeeVideoRingkasan,
         hanyaFaktaHarian: batchHanyaFaktaHarian(periode.mulai, periode.selesai),
       });
 
@@ -1233,6 +1262,10 @@ interface TulisFaktaModulTerparseInput {
   berkasShopeeChat: readonly BerkasTerparse[];
   berkasShopeeDiskon: readonly BerkasTerparse[];
   berkasShopeeFlashSale: readonly BerkasTerparse[];
+  /** 2026-11-12 — `meta_ads` (Meta CPAS) → `pdt_fact_ads` sumber `meta_ads`. */
+  berkasMetaAds: readonly BerkasTerparse[];
+  /** 2026-11-12 — `shopee_video_ringkasan` → `pdt_fact_video_periode`. */
+  berkasShopeeVideoRingkasan: readonly BerkasTerparse[];
   /** PDT-MINGGUAN — lihat `batchHanyaFaktaHarian`. `true` ⇒ hanya fakta harian (+ SKU master) yang ditulis. */
   hanyaFaktaHarian: boolean;
 }
@@ -1374,6 +1407,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
     berkasTtamVideoViews: TANPA_BERKAS, berkasTtamConsideration: TANPA_BERKAS, berkasTtamFollows: TANPA_BERKAS, berkasTtamShowcase: TANPA_BERKAS,
     berkasTtProductAnalytics: TANPA_BERKAS, berkasShopeeKesehatan: TANPA_BERKAS, berkasShopeeChat: TANPA_BERKAS,
     berkasShopeeDiskon: TANPA_BERKAS, berkasShopeeFlashSale: TANPA_BERKAS,
+    berkasMetaAds: TANPA_BERKAS, berkasShopeeVideoRingkasan: TANPA_BERKAS,
   };
   const {
     id, clientPlatformId, periodeAwalBulan, akunKontenToko, now,
@@ -1383,6 +1417,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
     berkasShopeeAmsAfiliasi, berkasShopeeAmsProduk, berkasTtAdsProduct, berkasTtAdsLive,
     berkasTtamVideoViews, berkasTtamConsideration, berkasTtamFollows, berkasTtamShowcase, berkasTtProductAnalytics,
     berkasShopeeKesehatan, berkasShopeeChat, berkasShopeeDiskon, berkasShopeeFlashSale,
+    berkasMetaAds, berkasShopeeVideoRingkasan,
   } = input;
 
   // G1-09 sub-langkah 2b-ii — baris fakta tertipe, `shopee_ads_live` → `pdt_fact_ads`
@@ -1771,7 +1806,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
           client_platform_id: clientPlatformId, creator_handle: baris.creatorHandle, periode: periodeAwalBulan,
           batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI, gmv: baris.gmv, gmv_live: null, gmv_video: null,
           pesanan_teratribusi: baris.pesananTeratribusi, aov: null, ctor: null, jumlah_live: null, jumlah_video: null,
-          sampel_terkirim: null,
+          sampel_terkirim: null, komisi: baris.komisi, // komisi: 2026-11-12, Affiliate Performance
         });
       }
     }
@@ -1780,7 +1815,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
     insert into pdt_fact_creator_period ${tx(p)}
     on conflict (client_platform_id, creator_handle, periode) do update set
       batch_id = excluded.batch_id, parser_versi = excluded.parser_versi,
-      gmv = excluded.gmv, pesanan_teratribusi = excluded.pesanan_teratribusi`);
+      gmv = excluded.gmv, pesanan_teratribusi = excluded.pesanan_teratribusi, komisi = excluded.komisi`);
 
   // B33-PARENT-SKU (`docs/DECISIONS.md` 2026-09-20) — `shopee_parent_sku` →
   // `pdt_fact_sku_period` (lihat docblock `ekstrakBarisFaktaSkuShopeeParentSku`,
@@ -2050,6 +2085,56 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
   }
   await insertMassal(barisShopeeFlashSale, (p) => tx`insert into pdt_fact_promo ${tx(p)}`);
 
+  // 2026-11-12 (`docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`) —
+  // `meta_ads` (Meta CPAS) → `pdt_fact_ads` sumber `meta_ads`. Replace-on-recommit per
+  // (toko, sumber, periode), sama alasan `shopee_ads_cpc` (`sku_id`/`content_id` NULL ⇒
+  // `ON CONFLICT` tidak aman). `tujuan = 'lower'` (CPAS = kampanye konversi pembelian) —
+  // TAPI baris ini SENGAJA dikecualikan dari pembaca agregat iklan Shopee yang sudah ada
+  // (`bacaKampanye`, E-03 ROAS Attainment, `pdt-prefill.bacaFaktaAds`): biaya Meta bukan
+  // saldo iklan Shopee dan atribusinya milik Meta. Bacaan Meta hanya lewat `bacaMetaCpas`.
+  const barisMetaAds: BarisInsert[] = [];
+  if (berkasMetaAds.length > 0) {
+    await tx`
+      delete from pdt_fact_ads
+       where client_platform_id = ${clientPlatformId} and sumber = 'meta_ads' and periode = ${periodeAwalBulan}::date`;
+    // Dua berkas Meta dalam satu paket digabung per kampanye (bukan menimpa) — kampanye yang
+    // sama di dua berkas berarti dua potong periode yang sama-sama sah.
+    const semua = berkasMetaAds.flatMap((b) => pdt.ekstrakBarisMetaAds(b.aoa, b.barisHeader));
+    for (const baris of pdt.gabungBarisAdsPerKampanye(semua)) {
+      barisMetaAds.push({
+        client_platform_id: clientPlatformId, sumber: 'meta_ads', kampanye_id: baris.kampanyeId,
+        sku_id: null, content_id: null, periode: periodeAwalBulan, batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI,
+        biaya: baris.biaya, tayangan: baris.tayangan, klik: baris.klik ?? null, pesanan_sku: null,
+        gmv: baris.gmv, roas: baris.roas, tipe_kampanye_sumber: null, tujuan: 'lower',
+      });
+    }
+  }
+  await insertMassal(barisMetaAds, (p) => tx`insert into pdt_fact_ads ${tx(p)}`);
+
+  // 2026-11-12 — `shopee_video_ringkasan` → `pdt_fact_video_periode` (SATU baris per toko+bulan;
+  // lihat docblock `ekstrakVideoPeriodeShopee`). Replace-on-recommit. Bila paket membawa lebih
+  // dari satu berkas Video Overview, berkas PERTAMA yang terbaca dipakai — satu periode hanya
+  // punya satu ringkasan akun; menjumlahkan dua salinan berkas yang sama = hitung dobel.
+  if (berkasShopeeVideoRingkasan.length > 0) {
+    const v = berkasShopeeVideoRingkasan.map((b) => pdt.ekstrakVideoPeriodeShopee(b.aoa)).find((x) => x != null) ?? null;
+    if (v) {
+      await tx`
+        delete from pdt_fact_video_periode
+         where client_platform_id = ${clientPlatformId} and periode = ${periodeAwalBulan}::date`;
+      await tx`insert into pdt_fact_video_periode ${tx({
+        client_platform_id: clientPlatformId, periode: periodeAwalBulan, batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI,
+        gmv_dibuat: v.gmvDibuat, gmv_siap_dikirim: v.gmvSiapDikirim, pesanan_dibuat: v.pesananDibuat,
+        pesanan_siap_dikirim: v.pesananSiapDikirim, produk_terjual: v.produkTerjual, pembeli: v.pembeli,
+        penonton: v.penonton, ditonton: v.ditonton, penonton_efektif: v.penontonEfektif, ctr: v.ctr, atc: v.atc,
+        klik_produk: v.klikProduk, suka: v.suka, dibagikan: v.dibagikan, komentar: v.komentar,
+        pengikut_baru: v.pengikutBaru, tingkat_selesai: v.tingkatSelesai,
+        sumber_penonton: tx.json(v.sumberPenonton.map((x) => ({
+          label: x.label, ditonton: x.ditonton, penonton: x.penonton, penonton_efektif: x.penontonEfektif,
+        })) as never),
+      } as never)}`;
+    }
+  }
+
   // 2026-09-16 — `tt_ads_product` → `pdt_fact_ads` (lihat docblock
   // `ekstrakBarisTtAdsProduct`, `@cdps/core` `pdt/fakta.ts`, untuk kenapa `roas`
   // DITURUNKAN dan `sku_id`/`content_id` SELALU null). Replace-on-recommit,
@@ -2064,8 +2149,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
        where client_platform_id = ${clientPlatformId} and sumber = 'tt_ads_product' and periode = ${periodeAwalBulan}::date`;
     const kampanyeTertulis = new Set<string>();
     for (const b of formatLamaDulu(berkasTtAdsProduct)) {
-      for (const baris of pdt.ekstrakBarisTtAdsProduct(b.aoa, b.barisHeader)) {
-        if (lewatiKampanyeGanda(b.modul.kode, baris.kampanyeId, kampanyeTertulis)) continue;
+      for (const baris of barisTtAdsUntukDitulis(b.modul.kode, pdt.ekstrakBarisTtAdsProduct(b.aoa, b.barisHeader), kampanyeTertulis)) {
         barisTtAdsProduct.push({
           client_platform_id: clientPlatformId, sumber: 'tt_ads_product', kampanye_id: baris.kampanyeId, sku_id: null,
           content_id: null, periode: periodeAwalBulan, batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI,
@@ -2094,8 +2178,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
        where client_platform_id = ${clientPlatformId} and sumber = 'tt_ads_live' and periode = ${periodeAwalBulan}::date`;
     const kampanyeTertulis = new Set<string>();
     for (const b of formatLamaDulu(berkasTtAdsLive)) {
-      for (const baris of pdt.ekstrakBarisTtAdsLive(b.aoa, b.barisHeader)) {
-        if (lewatiKampanyeGanda(b.modul.kode, baris.kampanyeId, kampanyeTertulis)) continue;
+      for (const baris of barisTtAdsUntukDitulis(b.modul.kode, pdt.ekstrakBarisTtAdsLive(b.aoa, b.barisHeader), kampanyeTertulis)) {
         barisTtAdsLive.push({
           client_platform_id: clientPlatformId, sumber: 'tt_ads_live', kampanye_id: baris.kampanyeId, sku_id: null,
           content_id: null, periode: periodeAwalBulan, batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI,
@@ -3119,6 +3202,8 @@ export async function reparsePdtBatch(
         berkasShopeeChat: terparseUntukFakta.filter((b) => b.modul.kode === 'shopee_chat'),
         berkasShopeeDiskon: terparseUntukFakta.filter((b) => b.modul.kode === 'shopee_diskon'),
         berkasShopeeFlashSale: terparseUntukFakta.filter((b) => b.modul.kode === 'shopee_flash_sale'),
+        berkasMetaAds: terparseUntukFakta.filter((b) => b.modul.kode === 'meta_ads'),
+        berkasShopeeVideoRingkasan: terparseUntukFakta.filter((b) => b.modul.kode === 'shopee_video_ringkasan'),
         hanyaFaktaHarian: batchHanyaFaktaHarian(batch.periode_mulai, batch.periode_selesai),
       });
 
@@ -3854,10 +3939,12 @@ export async function hitungSkorShopee(
 // (`@cdps/core`, keputusan scope v1 lewat `AskUserQuestion` — lihat docblock
 // `laporan.ts` untuk sebelas bagian mesin lama yang SENGAJA belum dikerjakan).
 //
-// Basis KPI ringkas per platform DIVERIFIKASI dari PRD, bukan ditebak:
-// TikTok = GMV−refund (Rule 15) dibaca dari `pdt_fact_shop_daily` basis
-// `'net'` (gmv/refund disimpan MENTAH, "GMV−refund" adalah kontrak
-// KONSUMEN — sama seperti dokblock TikTok G2-01 di atas); Shopee = basis
+// Basis KPI ringkas per platform: TikTok = GMV KOTOR baris basis `'net'`
+// `pdt_fact_shop_daily` (gmv/refund disimpan MENTAH) — TIDAK dikurangi
+// refund, dan CVR = pembeli ÷ pengunjung, keputusan pemilik 2026-11-11
+// (`docs/decisions/2026-11-11-pdt-gmv-cvr-ikut-dasbor-tiktok.md`, menyimpang
+// dari PRD Rule 15 "TikTok = GMV−refund") supaya laporan sama dengan dasbor
+// TikTok; Shopee = basis
 // `'siap_dikirim'` ("Basis default untuk laporan klien Shopee = Pesanan
 // Siap Dikirim", Rule 16) — BEDA dari basis `'dibuat'` yang dipakai
 // `rakitInputSkorShopee` untuk dimensi Conversion & Retention (dua tujuan
@@ -3884,15 +3971,17 @@ function rentangBulan(periodeAwalBulan: string): PdtRentangTanggal {
 }
 
 async function bacaKpiShopDaily(sql: Queryable, clientPlatformId: number, rentang: PdtRentangTanggal, basis: string): Promise<pdt.PdtLaporanKpiInput | null> {
-  // `produk_diklik` dihitung TERPISAH (`count(...)`) dari `sum(...)`-nya: kolom
-  // ini opsional di sumbernya, dan `sum()` atas nol baris non-null tetap 0 —
-  // 0 berarti "nol barang dibuka" sementara yang benar "tidak diketahui"
-  // (Rule 12). Konsumennya `kpi.barangPerPengunjung` (kedalaman jelajah).
-  const [row] = await sql<{ n: number; gmv: string; pesanan: string; pengunjung: string; diklik_n: number; diklik: string }[]>`
+  // `produk_diklik` dan `pembeli` dihitung TERPISAH (`count(...)`) dari
+  // `sum(...)`-nya: keduanya opsional di sumbernya, dan `sum()` atas nol baris
+  // non-null tetap 0 — 0 berarti "nol" sementara yang benar "tidak diketahui"
+  // (Rule 12). Konsumennya `kpi.barangPerPengunjung` (kedalaman jelajah) dan
+  // `kpi.cvr` (pembeli ÷ pengunjung, keputusan pemilik 2026-11-11 — sama TikTok).
+  const [row] = await sql<{ n: number; gmv: string; pesanan: string; pengunjung: string; pembeli_n: number; pembeli: string; diklik_n: number; diklik: string }[]>`
     select count(*)::int as n,
            coalesce(sum(gmv), 0) as gmv,
            coalesce(sum(pesanan), 0) as pesanan,
            coalesce(sum(pengunjung), 0) as pengunjung,
+           count(pembeli)::int as pembeli_n, coalesce(sum(pembeli), 0) as pembeli,
            count(produk_diklik)::int as diklik_n, coalesce(sum(produk_diklik), 0) as diklik
       from pdt_fact_shop_daily
      where client_platform_id = ${clientPlatformId}
@@ -3901,17 +3990,24 @@ async function bacaKpiShopDaily(sql: Queryable, clientPlatformId: number, rentan
        and tanggal <= ${rentang.selesai}::date`;
   return row.n === 0 ? null : {
     gmv: Number(row.gmv), pesanan: Number(row.pesanan), pengunjung: Number(row.pengunjung),
+    pembeli: row.pembeli_n === 0 ? null : Number(row.pembeli),
     produkDiklik: row.diklik_n === 0 ? null : Number(row.diklik),
   };
 }
 
-async function bacaKpiTiktokNet(sql: Queryable, clientPlatformId: number, rentang: PdtRentangTanggal): Promise<pdt.PdtLaporanKpiInput | null> {
-  const [row] = await sql<{ n: number; gmv: string; refund: string; pesanan: string; pengunjung: string; diklik_n: number; diklik: string }[]>`
+/**
+ * KPI ringkas TikTok — GMV KOTOR (tanpa dikurangi refund) + Σ `pembeli`
+ * sebagai pembilang CVR, keduanya mengikuti dasbor TikTok (keputusan pemilik
+ * 2026-11-11). `pembeli` dihitung TERPISAH (`count()`) dari `sum()`-nya:
+ * nol baris terisi = "tidak diketahui" (CVR `null`), bukan 0 (Rule 12).
+ */
+async function bacaKpiTiktok(sql: Queryable, clientPlatformId: number, rentang: PdtRentangTanggal): Promise<pdt.PdtLaporanKpiInput | null> {
+  const [row] = await sql<{ n: number; gmv: string; pesanan: string; pengunjung: string; pembeli_n: number; pembeli: string; diklik_n: number; diklik: string }[]>`
     select count(*)::int as n,
            coalesce(sum(gmv), 0) as gmv,
-           coalesce(sum(refund), 0) as refund,
            coalesce(sum(pesanan), 0) as pesanan,
            coalesce(sum(pengunjung), 0) as pengunjung,
+           count(pembeli)::int as pembeli_n, coalesce(sum(pembeli), 0) as pembeli,
            count(produk_diklik)::int as diklik_n, coalesce(sum(produk_diklik), 0) as diklik
       from pdt_fact_shop_daily
      where client_platform_id = ${clientPlatformId}
@@ -3925,19 +4021,21 @@ async function bacaKpiTiktokNet(sql: Queryable, clientPlatformId: number, rentan
   // jelajah muncul untuk dua-duanya. `count()` terpisah dari `sum()` supaya
   // nol baris terisi terbaca 'tidak diketahui', bukan 0 palsu (Rule 12).
   return {
-    gmv: Number(row.gmv) - Number(row.refund), pesanan: Number(row.pesanan), pengunjung: Number(row.pengunjung),
+    gmv: Number(row.gmv), pesanan: Number(row.pesanan), pengunjung: Number(row.pengunjung),
+    pembeli: row.pembeli_n === 0 ? null : Number(row.pembeli),
     produkDiklik: row.diklik_n === 0 ? null : Number(row.diklik),
   };
 }
 
 /**
  * Bagian "harian" (tren GMV per hari) — baris `pdt_fact_shop_daily` APA
- * ADANYA, tabel yang sama yang `bacaKpiShopDaily`/`bacaKpiTiktokNet` di atas
+ * ADANYA, tabel yang sama yang `bacaKpiShopDaily`/`bacaKpiTiktok` di atas
  * langsung `sum()` jadi satu angka bulanan. Nol query ke tabel baru.
  *
- * `basis` DAN netting refund mengikuti bagian "kpi" platform yang sama
- * (Shopee `'siap_dikirim'` Rule 16 tanpa netting; TikTok `'net'` Rule 15
- * dengan `gmv − refund`), supaya Σ titik harian SELALU sama dengan
+ * `basis` mengikuti bagian "kpi" platform yang sama (Shopee `'siap_dikirim'`
+ * Rule 16; TikTok `'net'`), dan GMV-nya KOTOR untuk keduanya (TikTok tidak
+ * lagi dikurangi refund sejak keputusan pemilik 2026-11-11), supaya Σ titik
+ * harian SELALU sama dengan
  * `kpi.gmv` — kalau keduanya berbeda basis, laporan memuat dua angka GMV
  * yang sama-sama benar tapi tidak cocok, dan pembacanya tidak punya cara
  * tahu yang mana yang dimaksud.
@@ -3950,11 +4048,10 @@ async function bacaHarian(
   clientPlatformId: number,
   rentang: PdtRentangTanggal,
   basis: string,
-  netkanRefund: boolean,
   kanal: 'tiktok' | 'shopee',
 ): Promise<pdt.PdtLaporanHarianInput> {
-  const rows = await sql<{ tanggal: string; gmv: string | null; refund: string | null; pesanan: number | null; pengunjung: number | null }[]>`
-    select to_char(tanggal, 'YYYY-MM-DD') as tanggal, gmv, refund, pesanan, pengunjung
+  const rows = await sql<{ tanggal: string; gmv: string | null; pesanan: number | null; pengunjung: number | null; pembeli: number | null }[]>`
+    select to_char(tanggal, 'YYYY-MM-DD') as tanggal, gmv, pesanan, pengunjung, pembeli
       from pdt_fact_shop_daily
      where client_platform_id = ${clientPlatformId}
        and basis = ${basis}
@@ -3968,11 +4065,12 @@ async function bacaHarian(
   if (rows.length === 0) return null;
   return rows.map((r) => ({
     tanggal: r.tanggal,
-    // `gmv` null = kolomnya memang tidak diketahui hari itu; netting hanya berlaku
-    // bila gmv-nya ADA (null − refund tetap "tidak diketahui", bukan minus refund).
-    gmv: r.gmv == null ? null : Number(r.gmv) - (netkanRefund ? Number(r.refund ?? 0) : 0),
+    // `gmv` null = kolomnya memang tidak diketahui hari itu.
+    gmv: r.gmv == null ? null : Number(r.gmv),
     pesanan: r.pesanan == null ? null : Number(r.pesanan),
     pengunjung: r.pengunjung == null ? null : Number(r.pengunjung),
+    // Pembilang CVR harian, kedua platform (pembeli ÷ pengunjung).
+    pembeli: r.pembeli == null ? null : Number(r.pembeli),
   }));
 }
 
@@ -3980,8 +4078,7 @@ async function bacaHarian(
  * Bagian "kanal" TikTok (keputusan pemilik via `AskUserQuestion`, 2026-09-16
  * — lihat docblock `pdt.PdtLaporanKanal`, `@cdps/core`, untuk penjelasan
  * lengkap). GMV total dari `pdt_fact_shop_daily` basis `'net'` (SAMA query
- * `bacaKpiTiktokNet`, tapi GROSS — penyebut persen "kanal" adalah GMV kotor,
- * bukan net-refund). `live`/`video` dari `pdt_fact_content` — `live` TANPA
+ * `bacaKpiTiktok` — GMV kotor, penyebut persen "kanal"). `live`/`video` dari `pdt_fact_content` — `live` TANPA
  * filter `is_akun_toko` (beda dimensi skor LIVE yang sengaja memisah toko
  * vs afiliasi, "kanal" menjumlah keduanya jadi satu bucket, cermin
  * `T.liveToko + T.liveAff` mesin lama). `null` = nol baris jenis terkait
@@ -4051,11 +4148,26 @@ async function bacaKanalShopee(sql: Queryable, clientPlatformId: number, periode
       from pdt_fact_creator_period
      where client_platform_id = ${clientPlatformId}
        and periode = ${periodeAwalBulan}::date`;
+  // 2026-11-12 — Meta CPAS (nilai konversi pembelian) + Shopee Video (penjualan pesanan
+  // dibuat, basis SAMA penyebut kanal ini). `count(gmv)` — kolom null ⇒ tidak diketahui.
+  const [metaRow] = await sql<{ n: number; gmv: string }[]>`
+    select count(gmv)::int as n, coalesce(sum(gmv), 0) as gmv
+      from pdt_fact_ads
+     where client_platform_id = ${clientPlatformId}
+       and periode = ${periodeAwalBulan}::date
+       and sumber = 'meta_ads'`;
+  const [videoRow] = await sql<{ n: number; gmv: string }[]>`
+    select count(gmv_dibuat)::int as n, coalesce(sum(gmv_dibuat), 0) as gmv
+      from pdt_fact_video_periode
+     where client_platform_id = ${clientPlatformId}
+       and periode = ${periodeAwalBulan}::date`;
 
   return {
     gmvTotal: Number(shopRow.gmv),
     shopeeAds: adsRow.n === 0 ? null : Number(adsRow.gmv),
     affiliate: affRow.n === 0 ? null : Number(affRow.gmv),
+    metaCpas: metaRow.n === 0 ? null : Number(metaRow.gmv),
+    video: videoRow.n === 0 ? null : Number(videoRow.gmv),
   };
 }
 
@@ -4215,13 +4327,15 @@ async function bacaAfiliasi(sql: Queryable, clientPlatformId: number, periodeAwa
     pesanan_n: number; pesanan: string;
     live_n: number; live: string;
     video_n: number; video: string;
+    komisi_n: number; komisi: string;
   }[]>`
     select count(*)::int as total,
            coalesce(sum(case when coalesce(gmv, 0) > 0 then 1 else 0 end), 0)::int as produktif,
            count(gmv)::int as gmv_n, coalesce(sum(gmv), 0) as gmv,
            count(pesanan_teratribusi)::int as pesanan_n, coalesce(sum(pesanan_teratribusi), 0) as pesanan,
            count(jumlah_live)::int as live_n, coalesce(sum(jumlah_live), 0) as live,
-           count(jumlah_video)::int as video_n, coalesce(sum(jumlah_video), 0) as video
+           count(jumlah_video)::int as video_n, coalesce(sum(jumlah_video), 0) as video,
+           count(komisi)::int as komisi_n, coalesce(sum(komisi), 0) as komisi
       from pdt_fact_creator_period
      where client_platform_id = ${clientPlatformId}
        and periode = ${periodeAwalBulan}::date`;
@@ -4234,6 +4348,7 @@ async function bacaAfiliasi(sql: Queryable, clientPlatformId: number, periodeAwa
     pesanan: row.pesanan_n === 0 ? null : Number(row.pesanan),
     jumlahLive: row.live_n === 0 ? null : Number(row.live),
     jumlahVideo: row.video_n === 0 ? null : Number(row.video),
+    komisi: row.komisi_n === 0 ? null : Number(row.komisi),
   };
 }
 
@@ -4245,7 +4360,7 @@ async function bacaAfiliasi(sql: Queryable, clientPlatformId: number, periodeAwa
  *  - `tahap_fokus` dari `client_platforms` — kolom SAMA yang sudah dipakai
  *    mesin lama (`report.ts`), nol migrasi baru.
  *  - `klik` — `pdt_fact_shop_daily.produk_diklik` basis `'net'` (SAMA basis
- *    KPI TikTok, Rule 15) — sudah ditulis writer sejak G1-09, belum pernah
+ *    KPI TikTok) — sudah ditulis writer sejak G1-09, belum pernah
  *    dibaca laporan manapun.
  *  - `cpaInput` — `pdt_fact_ads.pesanan_sku` sumber `tt_ads_product`/
  *    `tt_ads_live`, TERPISAH dari `bacaIklanTiktok` (kolom itu tidak
@@ -4530,8 +4645,9 @@ async function bacaKreator(sql: Queryable, clientPlatformId: number, periodeAwal
   const rows = await sql<{
     creator_handle: string; gmv: string | null; gmv_live: string | null; gmv_video: string | null;
     pesanan_teratribusi: number | null; jumlah_live: number | null; jumlah_video: number | null;
+    komisi: string | null;
   }[]>`
-    select creator_handle, gmv, gmv_live, gmv_video, pesanan_teratribusi, jumlah_live, jumlah_video
+    select creator_handle, gmv, gmv_live, gmv_video, pesanan_teratribusi, jumlah_live, jumlah_video, komisi
       from pdt_fact_creator_period
      where client_platform_id = ${clientPlatformId}
        and periode = ${periodeAwalBulan}::date`;
@@ -4544,6 +4660,7 @@ async function bacaKreator(sql: Queryable, clientPlatformId: number, periodeAwal
     pesanan: r.pesanan_teratribusi,
     jumlahLive: r.jumlah_live,
     jumlahVideo: r.jumlah_video,
+    komisi: r.komisi == null ? null : Number(r.komisi),
   }));
 }
 
@@ -4613,6 +4730,7 @@ async function bacaKampanye(sql: Queryable, clientPlatformId: number, periodeAwa
       from pdt_fact_ads
      where client_platform_id = ${clientPlatformId}
        and periode = ${periodeAwalBulan}::date
+       and sumber <> 'meta_ads' -- 2026-11-12: Meta CPAS punya bagian sendiri (bacaMetaCpas)
      group by sumber, kampanye_id`;
   if (rows.length === 0) return null;
   return rows.map((r) => ({
@@ -4675,7 +4793,71 @@ async function bacaProdukShopee(sql: Queryable, clientPlatformId: number, period
   }));
 }
 
-/** Rakit payload laporan TikTok v1: KPI ringkas basis `'net'` (Rule 15) + harian + kanal + iklan + live + video + produk + afiliasi + tahap + `hitungSkorTiktok`. */
+/**
+ * Bagian "metaCpas" (2026-11-12, `docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`)
+ * — `pdt_fact_ads` sumber `meta_ads`, di-`group by` kampanye. Rasio TIDAK dibaca dari kolom
+ * (diturunkan `pdt.bangunLaporanMetaCpas`). `count(kolom)` per kolom — null-aware (Rule 12).
+ */
+async function bacaMetaCpas(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<pdt.PdtLaporanMetaCpasInput> {
+  const rows = await sql<{
+    kampanye_id: string; biaya: string;
+    gmv_n: number; gmv: string;
+    tayangan_n: number; tayangan: string;
+    klik_n: number; klik: string;
+  }[]>`
+    select kampanye_id, coalesce(sum(biaya), 0) as biaya,
+           count(gmv)::int as gmv_n, coalesce(sum(gmv), 0) as gmv,
+           count(tayangan)::int as tayangan_n, coalesce(sum(tayangan), 0) as tayangan,
+           count(klik)::int as klik_n, coalesce(sum(klik), 0) as klik
+      from pdt_fact_ads
+     where client_platform_id = ${clientPlatformId}
+       and periode = ${periodeAwalBulan}::date
+       and sumber = 'meta_ads'
+     group by kampanye_id`;
+  if (rows.length === 0) return null;
+  return rows.map((r) => ({
+    kampanye: r.kampanye_id,
+    biaya: Number(r.biaya),
+    gmv: r.gmv_n === 0 ? null : Number(r.gmv),
+    tayangan: r.tayangan_n === 0 ? null : Number(r.tayangan),
+    klik: r.klik_n === 0 ? null : Number(r.klik),
+  }));
+}
+
+/**
+ * Bagian "videoShopee" (2026-11-12) — SATU baris `pdt_fact_video_periode` per toko+bulan
+ * (berkas "Video Overview" adalah agregat akun, bukan per video). `null` = nol baris.
+ */
+async function bacaVideoShopee(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<pdt.PdtLaporanVideoShopeeInput> {
+  const [r] = await sql<{
+    gmv_dibuat: string | null; gmv_siap_dikirim: string | null; pesanan_dibuat: number | null;
+    pesanan_siap_dikirim: number | null; produk_terjual: number | null; pembeli: number | null;
+    penonton: string | null; ditonton: string | null; penonton_efektif: string | null; ctr: string | null;
+    atc: number | null; klik_produk: number | null; suka: number | null; dibagikan: number | null;
+    komentar: number | null; pengikut_baru: number | null; tingkat_selesai: string | null;
+    sumber_penonton: { label: string; ditonton: number | null; penonton: number | null; penonton_efektif: number | null }[];
+  }[]>`
+    select gmv_dibuat, gmv_siap_dikirim, pesanan_dibuat, pesanan_siap_dikirim, produk_terjual, pembeli,
+           penonton, ditonton, penonton_efektif, ctr, atc, klik_produk, suka, dibagikan, komentar,
+           pengikut_baru, tingkat_selesai, sumber_penonton
+      from pdt_fact_video_periode
+     where client_platform_id = ${clientPlatformId}
+       and periode = ${periodeAwalBulan}::date`;
+  if (!r) return null;
+  const n = (v: string | number | null): number | null => (v == null ? null : Number(v));
+  return {
+    gmvDibuat: n(r.gmv_dibuat), gmvSiapDikirim: n(r.gmv_siap_dikirim), pesananDibuat: r.pesanan_dibuat,
+    pesananSiapDikirim: r.pesanan_siap_dikirim, produkTerjual: r.produk_terjual, pembeli: r.pembeli,
+    penonton: n(r.penonton), ditonton: n(r.ditonton), penontonEfektif: n(r.penonton_efektif), ctr: n(r.ctr),
+    atc: r.atc, klikProduk: r.klik_produk, suka: r.suka, dibagikan: r.dibagikan, komentar: r.komentar,
+    pengikutBaru: r.pengikut_baru, tingkatSelesai: n(r.tingkat_selesai),
+    sumberPenonton: (r.sumber_penonton ?? []).map((x) => ({
+      label: x.label, ditonton: x.ditonton, penonton: x.penonton, penontonEfektif: x.penonton_efektif,
+    })),
+  };
+}
+
+/** Rakit payload laporan TikTok v1: KPI ringkas basis `'net'` (GMV kotor + CVR pembeli, keputusan pemilik 2026-11-11) + harian + kanal + iklan + live + video + produk + afiliasi + tahap + `hitungSkorTiktok`. */
 export async function rakitLaporanTiktok(
   sql: Queryable,
   clientPlatformId: number,
@@ -4684,8 +4866,8 @@ export async function rakitLaporanTiktok(
 ): Promise<pdt.PdtLaporanTiktok> {
   validasiPeriodeAwalBulan(periodeAwalBulan);
   const [kpi, harian, kanal, iklan, live, video, afiliasi, kreator, sesiLive, kampanye, tahap, tokopedia, { hasil: skor, benchmarkVersi, bench }] = await Promise.all([
-    bacaKpiTiktokNet(sql, clientPlatformId, rentangBulan(periodeAwalBulan)),
-    bacaHarian(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'net', true, 'tiktok'),
+    bacaKpiTiktok(sql, clientPlatformId, rentangBulan(periodeAwalBulan)),
+    bacaHarian(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'net', 'tiktok'),
     bacaKanalTiktok(sql, clientPlatformId, periodeAwalBulan),
     bacaIklanTiktok(sql, clientPlatformId, periodeAwalBulan),
     bacaLive(sql, clientPlatformId, periodeAwalBulan),
@@ -4709,7 +4891,7 @@ export async function rakitLaporanTiktok(
   });
 }
 
-/** Rakit payload laporan Shopee v1: KPI ringkas basis `'siap_dikirim'` (Rule 16) + harian + kanal + iklan + live + video + afiliasi + `hitungSkorShopee`. */
+/** Rakit payload laporan Shopee v1: KPI ringkas basis `'siap_dikirim'` (Rule 16, CVR = pembeli ÷ pengunjung) + harian + kanal + iklan + live + video + afiliasi + `hitungSkorShopee`. */
 export async function rakitLaporanShopee(
   sql: Queryable,
   clientPlatformId: number,
@@ -4717,9 +4899,9 @@ export async function rakitLaporanShopee(
   now: Date = new Date(),
 ): Promise<pdt.PdtLaporanShopee> {
   validasiPeriodeAwalBulan(periodeAwalBulan);
-  const [kpi, harian, kanal, iklan, live, video, produk, afiliasi, kreator, sesiLive, kampanye, promo, layananBaca, kpiDibayar, { hasil: skor, input: skorInput }] = await Promise.all([
+  const [kpi, harian, kanal, iklan, live, video, produk, afiliasi, kreator, sesiLive, kampanye, promo, layananBaca, kpiDibayar, { hasil: skor, input: skorInput }, videoShopee, metaCpas] = await Promise.all([
     bacaKpiShopDaily(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'siap_dikirim'),
-    bacaHarian(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'siap_dikirim', false, 'shopee'),
+    bacaHarian(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'siap_dikirim', 'shopee'),
     bacaKanalShopee(sql, clientPlatformId, periodeAwalBulan),
     bacaIklanShopee(sql, clientPlatformId, periodeAwalBulan),
     bacaLive(sql, clientPlatformId, periodeAwalBulan),
@@ -4736,6 +4918,8 @@ export async function rakitLaporanShopee(
     // hanya `.gmv`-nya yang dipakai `layanan.gmvPesananSelesai` di bawah.
     bacaKpiShopDaily(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'dibayar'),
     hitungSkorShopee(sql, clientPlatformId, periodeAwalBulan),
+    bacaVideoShopee(sql, clientPlatformId, periodeAwalBulan),
+    bacaMetaCpas(sql, clientPlatformId, periodeAwalBulan),
   ]);
   // G4-03 aksi 1/7 — cancelRate diteruskan dari `rakitInputSkorShopee` (via
   // `hitungSkorShopee`), bukan query kedua; gmvPesananSelesai dari `kpiDibayar`
@@ -4749,7 +4933,7 @@ export async function rakitLaporanShopee(
   };
   return pdt.bangunLaporanShopee({
     clientPlatformId, periodeAwalBulan, generatedAt: now.toISOString(), kpi, harian, kanal, iklan, live, video, produk, afiliasi,
-    kreator, sesiLive, kampanye, promo, layanan, skor,
+    kreator, sesiLive, kampanye, promo, layanan, videoShopee, metaCpas, skor,
   });
 }
 
@@ -4806,8 +4990,8 @@ export async function rakitLaporanTiktokMingguan(
   validasiPeriodeMingguan(periodeMulai);
   const r = rentangMinggu(periodeMulai);
   const [kpi, harian, tokopedia, { versi, bench }] = await Promise.all([
-    bacaKpiTiktokNet(sql, clientPlatformId, r),
-    bacaHarian(sql, clientPlatformId, r, 'net', true, 'tiktok'),
+    bacaKpiTiktok(sql, clientPlatformId, r),
+    bacaHarian(sql, clientPlatformId, r, 'net', 'tiktok'),
     bacaTokopedia(sql, clientPlatformId, r, rentangMinggu(tz.addDaysToDate(periodeMulai, -7))),
     bacaBenchmarkAktifTiktok(sql),
   ]);
@@ -4829,7 +5013,7 @@ export async function rakitLaporanShopeeMingguan(
   const r = rentangMinggu(periodeMulai);
   const [kpi, harian, kpiDibayar, dibuat] = await Promise.all([
     bacaKpiShopDaily(sql, clientPlatformId, r, 'siap_dikirim'),
-    bacaHarian(sql, clientPlatformId, r, 'siap_dikirim', false, 'shopee'),
+    bacaHarian(sql, clientPlatformId, r, 'siap_dikirim', 'shopee'),
     bacaKpiShopDaily(sql, clientPlatformId, r, 'dibayar'),
     bacaPesananDibuatShopee(sql, clientPlatformId, r),
   ]);
@@ -5748,7 +5932,8 @@ async function recomputeAdsMetricEntriesPdt(
            (${periodeMulai}::date + interval '1 month' - interval '1 day')::date::text as periode_akhir
       from pdt_fact_ads
      where client_platform_id = ${clientPlatformId} and periode = ${periodeMulai}::date
-       and tujuan = 'lower'`;
+       and tujuan = 'lower'
+       and sumber <> 'meta_ads'`; // 2026-11-12: biaya Meta CPAS bukan belanja iklan marketplace (ad_campaigns)
   const spendVal = Number(agg.spend);
   const gmvVal = Number(agg.gmv);
   if (!(spendVal > 0 || gmvVal > 0)) return; // pola sama gerbang SH-06 — nol yang bisa diatribusikan

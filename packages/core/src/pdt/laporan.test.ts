@@ -19,6 +19,7 @@ import {
   bangunLaporanShopee,
   bangunLaporanTahap,
   bangunLaporanTiktok,
+  bangunLaporanTokopedia,
   bangunLaporanVideo,
   type PdtLaporanAfiliasi,
   type PdtLaporanAfiliasiInput,
@@ -41,6 +42,8 @@ import {
   type PdtLaporanTahapInput,
   type PdtLaporanVideo,
   type PdtLaporanVideoInput,
+  bangunLaporanMetaCpas,
+  bangunLaporanVideoShopee,
 } from './laporan';
 import { computeSkorShopee, computeSkorTiktok, type PdtSkorInputShopee, type PdtSkorInputTiktok } from './skor';
 
@@ -67,20 +70,32 @@ describe('bangunKpiRingkas (sesi 34 lanjutan — G2-01 lanjutan, payload laporan
     expect(bangunKpiRingkas(null)).toEqual({ gmv: null, pesanan: null, pengunjung: null, cvr: null, barangPerPengunjung: null, kedalaman: null });
   });
 
-  it('membulatkan gmv/pesanan/pengunjung, cvr = pesanan/pengunjung dibulatkan 5 desimal', () => {
-    const input: PdtLaporanKpiInput = { gmv: 1_234_567.8, pesanan: 40, pengunjung: 2_000, produkDiklik: null };
-    expect(bangunKpiRingkas(input)).toEqual({ gmv: 1_234_568, pesanan: 40, pengunjung: 2_000, cvr: 0.02, barangPerPengunjung: null, kedalaman: null });
+  it('membulatkan gmv/pesanan/pengunjung, cvr = pembeli/pengunjung dibulatkan 5 desimal', () => {
+    const input: PdtLaporanKpiInput = { gmv: 1_234_567.8, pesanan: 40, pengunjung: 2_000, pembeli: 30, produkDiklik: null };
+    expect(bangunKpiRingkas(input)).toEqual({ gmv: 1_234_568, pesanan: 40, pengunjung: 2_000, cvr: 0.015, barangPerPengunjung: null, kedalaman: null });
+  });
+
+  it('cvr = pembeli ÷ pengunjung (bukan pesanan) — satu definisi TikTok & Shopee, sama dengan dasbor TikTok', () => {
+    // Angka nyata Linda Hijab Okt 2026: 18.243 pembeli / 499.066 pengunjung = 3,655% (dasbor 3,66%);
+    // memakai pesanan (19.940) akan menghasilkan 3,995% — angka yang dulu dikeluhkan tim.
+    const input: PdtLaporanKpiInput = { gmv: 2_464_009_945, pesanan: 19_940, pengunjung: 499_066, pembeli: 18_243, produkDiklik: null };
+    expect(bangunKpiRingkas(input).cvr).toBe(0.03655);
+  });
+
+  it('pembeli tidak diketahui ⇒ cvr null, TIDAK jatuh balik ke pesanan', () => {
+    const input: PdtLaporanKpiInput = { gmv: 100, pesanan: 10, pengunjung: 500, pembeli: null, produkDiklik: null };
+    expect(bangunKpiRingkas(input).cvr).toBeNull();
   });
 
   it('pengunjung 0 ⇒ cvr null (BUKAN pembagian oleh nol yang mengarang 0/Infinity)', () => {
-    const input: PdtLaporanKpiInput = { gmv: 0, pesanan: 0, pengunjung: 0, produkDiklik: null };
+    const input: PdtLaporanKpiInput = { gmv: 0, pesanan: 0, pengunjung: 0, pembeli: 0, produkDiklik: null };
     expect(bangunKpiRingkas(input).cvr).toBeNull();
   });
 });
 
 describe('kedalaman jelajah (barangPerPengunjung) — metrik NIAT, keputusan pemilik 2026-09-22', () => {
   const kpi = (pengunjung: number, produkDiklik: number | null, pesanan = 0) =>
-    bangunKpiRingkas({ gmv: 1_000, pesanan, pengunjung, produkDiklik });
+    bangunKpiRingkas({ gmv: 1_000, pesanan, pengunjung, pembeli: pesanan, produkDiklik });
 
   it('barangPerPengunjung = produk_diklik / pengunjung, dibulatkan 2 desimal', () => {
     // Angka NYATA Fim Motor Juli 2026 pada penyebut yang laporan SUNGGUH pakai:
@@ -137,7 +152,9 @@ describe('bangunLaporanTiktok (sesi 34 lanjutan)', () => {
       clientPlatformId: 42,
       periodeAwalBulan: '2026-07-01',
       generatedAt: '2026-08-01T00:00:00.000Z',
-      kpi: { gmv: 10_000_000, pesanan: 100, pengunjung: 5_000, produkDiklik: null },
+      // CVR-pembeli vs CVR-pesanan dikunci tes `bangunKpiRingkas`/`bangunLaporanHarian`; di sini pembeli = pesanan
+      // supaya teks insight turunan tidak ikut berubah.
+      kpi: { gmv: 10_000_000, pesanan: 100, pengunjung: 5_000, pembeli: 100, produkDiklik: null },
       harian: null,
       kanal: null,
       iklan: null,
@@ -161,6 +178,7 @@ describe('bangunLaporanTiktok (sesi 34 lanjutan)', () => {
       periodeAwalBulan: '2026-07-01',
       jenisPeriode: 'bulanan',
       generatedAt: '2026-08-01T00:00:00.000Z',
+      // TikTok: CVR = pembeli ÷ pengunjung (100 / 5.000), bukan pesanan (keputusan pemilik 2026-11-11).
       kpi: { gmv: 10_000_000, pesanan: 100, pengunjung: 5_000, cvr: 0.02, barangPerPengunjung: null, kedalaman: null },
       harian: null,
       kanal: { gmvTotal: null, items: [], lengkap: true },
@@ -291,7 +309,8 @@ describe('bangunLaporanShopee (sesi 34 lanjutan)', () => {
       clientPlatformId: 7,
       periodeAwalBulan: '2026-07-01',
       generatedAt: '2026-08-01T00:00:00.000Z',
-      kpi: { gmv: 5_000_000, pesanan: 50, pengunjung: 2_500, produkDiklik: null },
+      // pembeli = pesanan supaya teks insight turunan tetap; CVR-pembeli dikunci tes `bangunKpiRingkas`.
+      kpi: { gmv: 5_000_000, pesanan: 50, pengunjung: 2_500, pembeli: 50, produkDiklik: null },
       harian: null,
       kanal: null,
       iklan: null,
@@ -326,6 +345,8 @@ describe('bangunLaporanShopee (sesi 34 lanjutan)', () => {
       kampanye: null,
       promo: null,
       layanan: null,
+      videoShopee: null,
+      metaCpas: null,
       tahap: null,
       skor,
       insight: {
@@ -347,8 +368,8 @@ describe('bangunLaporanShopee (sesi 34 lanjutan)', () => {
           {
             bagian: 'kanal',
             lengkap: false,
-            alasan: 'Rincian kanal baru memuat Shopee Ads dan Affiliate. Voucher, Chat, Meta Ads, dan Video belum diproses PDT — GMV dari sumber itu TIDAK berarti nol, hanya belum terhitung di sini.',
-            modulHilang: ['shopee_voucher', 'shopee_chat', 'meta_ads', 'shopee_video'],
+            alasan: 'Rincian kanal memuat Shopee Ads, Affiliate, Meta CPAS, dan Shopee Video. Voucher dan Chat belum diproses PDT — GMV dari sumber itu TIDAK berarti nol, hanya belum terhitung di sini.',
+            modulHilang: ['shopee_voucher', 'shopee_chat'],
           },
         ],
       },
@@ -396,16 +417,26 @@ describe('bangunKanalShopee (G2-01 lanjutan — bagian "kanal", SELALU lengkap:f
     expect(bangunKanalShopee(null)).toEqual({ gmvTotal: null, items: [], lengkap: false });
   });
 
-  it('shopeeAds+affiliate diketahui ⇒ dua item, persen terhadap gmvTotal basis dibuat, lengkap:false', () => {
+  it('shopeeAds+affiliate diketahui, Meta/Video absen ⇒ item Meta CPAS/Shopee Video null (tidak diketahui), lengkap:false', () => {
     const input: PdtLaporanKanalInputShopee = { gmvTotal: 8_000_000, shopeeAds: 1_600_000, affiliate: 800_000 };
     expect(bangunKanalShopee(input)).toEqual({
       gmvTotal: 8_000_000,
       items: [
         { kode: 'shopee_ads', label: 'Shopee Ads', gmv: 1_600_000, persen: 0.2 },
         { kode: 'affiliate', label: 'Affiliate', gmv: 800_000, persen: 0.1 },
+        { kode: 'meta_cpas', label: 'Meta CPAS', gmv: null, persen: null },
+        { kode: 'shopee_video', label: 'Shopee Video', gmv: null, persen: null },
       ],
       lengkap: false,
     });
+  });
+
+  it('2026-11-12 — Meta CPAS + Shopee Video ikut terhitung terhadap penyebut yang sama', () => {
+    const input: PdtLaporanKanalInputShopee = { gmvTotal: 8_000_000, shopeeAds: null, affiliate: null, metaCpas: 400_000, video: 2_000_000 };
+    const hasil = bangunKanalShopee(input);
+    expect(hasil.items.find((i) => i.kode === 'meta_cpas')).toEqual({ kode: 'meta_cpas', label: 'Meta CPAS', gmv: 400_000, persen: 0.05 });
+    expect(hasil.items.find((i) => i.kode === 'shopee_video')).toEqual({ kode: 'shopee_video', label: 'Shopee Video', gmv: 2_000_000, persen: 0.25 });
+    expect(hasil.lengkap).toBe(false); // voucher + chat masih belum
   });
 
   it('affiliate null (nol baris pdt_fact_creator_period) ⇒ item affiliate null, shopeeAds tetap terisi', () => {
@@ -526,6 +557,7 @@ describe('bangunLaporanAfiliasi (G2-01 lanjutan — bagian "afiliasi" ringkasan,
     const input: PdtLaporanAfiliasiInput = { totalKreator: 5, produktif: 3, gmv: 1_000_000, pesanan: 25, jumlahLive: 8, jumlahVideo: 12 };
     expect(bangunLaporanAfiliasi(input)).toEqual({
       totalKreator: 5, produktif: 3, gmv: 1_000_000, pesanan: 25, aov: 40_000, jumlahLive: 8, jumlahVideo: 12,
+      komisi: null, roiKomisi: null, kontribusi: null,
     });
   });
 
@@ -533,7 +565,23 @@ describe('bangunLaporanAfiliasi (G2-01 lanjutan — bagian "afiliasi" ringkasan,
     const input: PdtLaporanAfiliasiInput = { totalKreator: 2, produktif: 1, gmv: 150_000, pesanan: 3, jumlahLive: null, jumlahVideo: null };
     expect(bangunLaporanAfiliasi(input)).toEqual({
       totalKreator: 2, produktif: 1, gmv: 150_000, pesanan: 3, aov: 50_000, jumlahLive: null, jumlahVideo: null,
+      komisi: null, roiKomisi: null, kontribusi: null,
     });
+  });
+
+  it('2026-11-12 Affiliate Performance — komisi Σ, ROI komisi = GMV ÷ komisi, kontribusi = GMV ÷ GMV toko', () => {
+    const input: PdtLaporanAfiliasiInput = { totalKreator: 2, produktif: 2, gmv: 3_000_000, pesanan: 30, jumlahLive: null, jumlahVideo: null, komisi: 300_000 };
+    const hasil = bangunLaporanAfiliasi(input, 12_000_000);
+    expect(hasil?.komisi).toBe(300_000);
+    expect(hasil?.roiKomisi).toBe(10);
+    expect(hasil?.kontribusi).toBe(0.25);
+  });
+
+  it('komisi 0 / GMV toko tidak diketahui ⇒ ROI & kontribusi null (bukan pembagian oleh nol)', () => {
+    const input: PdtLaporanAfiliasiInput = { totalKreator: 1, produktif: 1, gmv: 1_000, pesanan: 1, jumlahLive: null, jumlahVideo: null, komisi: 0 };
+    const hasil = bangunLaporanAfiliasi(input, null);
+    expect(hasil?.roiKomisi).toBeNull();
+    expect(hasil?.kontribusi).toBeNull();
   });
 
   it('pesanan 0 ⇒ aov null (bukan pembagian oleh nol)', () => {
@@ -950,8 +998,8 @@ describe('bangunLaporanInsight (G2-01 lanjutan — bagian "insight", 2026-09-16,
   // Kedalaman jelajah dibaca BERSAMA CVR — empat kombinasi menunjuk empat
   // tindakan yang berbeda. Inti keputusan pemilik 2026-09-22.
   const kpiDepth = (barang: number | null, cvr: number | null): PdtLaporanKpiRingkas =>
-    bangunKpiRingkas(barang == null ? { gmv: 1_000, pesanan: 0, pengunjung: 1_000, produkDiklik: null }
-      : { gmv: 1_000, pesanan: Math.round((cvr ?? 0) * 1_000), pengunjung: 1_000, produkDiklik: Math.round(barang * 1_000) });
+    bangunKpiRingkas(barang == null ? { gmv: 1_000, pesanan: 0, pengunjung: 1_000, pembeli: 0, produkDiklik: null }
+      : { gmv: 1_000, pesanan: Math.round((cvr ?? 0) * 1_000), pengunjung: 1_000, pembeli: Math.round((cvr ?? 0) * 1_000), produkDiklik: Math.round(barang * 1_000) });
 
   it('jelajah DALAM + CVR rendah ⇒ menunjuk PRODUK/HARGA, dan melarang menambah budget iklan', () => {
     const poin = bangunLaporanInsight(dasar({ kpi: kpiDepth(1.8, 0.005) })).poin;
@@ -1105,7 +1153,7 @@ describe('bangunLaporanInsight (G2-01 lanjutan — bagian "insight", 2026-09-16,
 // ---------------------------------------------------------------------------
 describe('bangunLaporanHarian', () => {
   const hari = (tanggal: string, gmv: number | null, pesanan: number | null = null, pengunjung: number | null = null) =>
-    ({ tanggal, gmv, pesanan, pengunjung });
+    ({ tanggal, gmv, pesanan, pengunjung, pembeli: pesanan });
 
   it('nol baris ⇒ null (bukan objek kosong yang menggambar grafik hampa)', () => {
     expect(bangunLaporanHarian(null)).toBeNull();
@@ -1125,7 +1173,7 @@ describe('bangunLaporanHarian', () => {
     expect(h?.titik.map((t) => t.tanggal)).not.toContain('2026-07-02');
   });
 
-  it('cvr per hari = pesanan ÷ pengunjung hari itu; pengunjung 0/tidak diketahui ⇒ null, bukan galat', () => {
+  it('pengunjung 0/tidak diketahui ⇒ cvr harian null, bukan galat', () => {
     const h = bangunLaporanHarian([
       hari('2026-07-01', 100, 10, 500),
       hari('2026-07-02', 100, 10, 0),
@@ -1134,6 +1182,15 @@ describe('bangunLaporanHarian', () => {
     expect(h?.titik[0].cvr).toBe(0.02);
     expect(h?.titik[1].cvr).toBeNull();
     expect(h?.titik[2].cvr).toBeNull();
+  });
+
+  it('cvr harian = pembeli ÷ pengunjung hari itu (bukan pesanan); pembeli null ⇒ null', () => {
+    const h = bangunLaporanHarian([
+      { tanggal: '2026-07-01', gmv: 100, pesanan: 10, pengunjung: 500, pembeli: 8 },
+      { tanggal: '2026-07-02', gmv: 100, pesanan: 10, pengunjung: 500, pembeli: null },
+    ]);
+    expect(h?.titik[0].cvr).toBe(0.016);
+    expect(h?.titik[1].cvr).toBeNull();
   });
 
   it('tertinggi/terendah/rata-rata dihitung HANYA atas hari yang GMV-nya diketahui', () => {
@@ -1159,7 +1216,7 @@ describe('bangunLaporanHarian', () => {
   it('Σ titik[].gmv === kpi.gmv — keduanya membaca baris yang sama dengan basis yang sama', () => {
     const baris = [hari('2026-07-01', 1_000_000, 10, 100), hari('2026-07-02', 2_500_000, 20, 200)];
     const h = bangunLaporanHarian(baris);
-    const kpi = bangunKpiRingkas({ gmv: 3_500_000, pesanan: 30, pengunjung: 300, produkDiklik: null });
+    const kpi = bangunKpiRingkas({ gmv: 3_500_000, pesanan: 30, pengunjung: 300, pembeli: 30, produkDiklik: null });
     expect(h?.titik.reduce((a, t) => a + (t.gmv ?? 0), 0)).toBe(kpi.gmv);
   });
 });
@@ -1516,7 +1573,8 @@ describe('bangunLaporanKelengkapan (M20 R2 — caveat sebagai DATA, bukan prosa)
     const kanal = hasil.baris.find((b) => b.bagian === 'kanal');
     expect(hasil.semuaLengkap).toBe(false);
     expect(kanal?.lengkap).toBe(false);
-    expect(kanal?.modulHilang).toEqual(['shopee_voucher', 'shopee_chat', 'meta_ads', 'shopee_video']);
+    // 2026-11-12: meta_ads + Video Shopee sudah punya penulis fakta — tinggal voucher + chat.
+    expect(kanal?.modulHilang).toEqual(['shopee_voucher', 'shopee_chat']);
     // Rule 12 ditegakkan DI DALAM kalimatnya: "belum terhitung" bukan "nol".
     expect(kanal?.alasan).toContain('TIDAK berarti nol');
   });
@@ -1585,5 +1643,108 @@ describe('bangunLaporanKelengkapan (M20 R2 — caveat sebagai DATA, bukan prosa)
       .baris.find((b) => b.bagian === 'tahap');
     expect(baris?.lengkap).toBe(false);
     expect(baris?.modulHilang).toEqual([]);
+  });
+});
+
+describe('bangunLaporanTokopedia — CVR (keputusan pemilik 2026-11-11)', () => {
+  const agregat = { gmv: 1_000_000, pesanan: 50, pengunjung: 2_000, produkTerjual: null };
+
+  it('cvr = pembeli ÷ pengunjung', () => {
+    expect(bangunLaporanTokopedia({ kini: { ...agregat, pembeli: 40 }, sebelumnya: null })?.cvr).toBe(0.02);
+  });
+
+  it('pembeli tidak diketahui ⇒ cvr null, bukan dihitung dari pesanan', () => {
+    expect(bangunLaporanTokopedia({ kini: { ...agregat, pembeli: null }, sebelumnya: null })?.cvr).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-11-12 — Meta CPAS / Video Shopee / komisi kreator
+// ---------------------------------------------------------------------------
+describe('bangunLaporanMetaCpas', () => {
+  it('null/kosong ⇒ null (Rule 12)', () => {
+    expect(bangunLaporanMetaCpas(null)).toBeNull();
+    expect(bangunLaporanMetaCpas([])).toBeNull();
+    expect(bangunLaporanMetaCpas(undefined)).toBeNull();
+  });
+
+  it('rasio DITURUNKAN dari total; kampanye urut biaya terbesar', () => {
+    const hasil = bangunLaporanMetaCpas([
+      { kampanye: 'Kecil', biaya: 100_000, gmv: 100_000, tayangan: 10_000, klik: 100 },
+      { kampanye: 'Besar', biaya: 900_000, gmv: 3_900_000, tayangan: 90_000, klik: 900 },
+    ]);
+    expect(hasil).toMatchObject({
+      biaya: 1_000_000, gmv: 4_000_000, roas: 4, tayangan: 100_000, klik: 1_000,
+      ctr: 0.01, cpc: 1_000, cpm: 10_000, totalKampanye: 2,
+    });
+    expect(hasil!.kampanye.map((k) => k.kampanye)).toEqual(['Besar', 'Kecil']);
+    expect(hasil!.kampanye[1].roas).toBe(1);
+  });
+
+  it('klik/impresi tidak diketahui ⇒ CTR/CPC/CPM null, bukan 0', () => {
+    const hasil = bangunLaporanMetaCpas([{ kampanye: 'A', biaya: 1_000, gmv: null, tayangan: null, klik: null }]);
+    expect(hasil).toMatchObject({ gmv: null, roas: null, ctr: null, cpc: null, cpm: null });
+  });
+});
+
+describe('bangunLaporanVideoShopee', () => {
+  const dasar = {
+    gmvDibuat: 5_000_000, gmvSiapDikirim: 4_800_000, pesananDibuat: 50, pesananSiapDikirim: 48, produkTerjual: 52,
+    pembeli: 45, penonton: 8_000, ditonton: 12_000, penontonEfektif: 6_000, ctr: 0.03, atc: 200, klikProduk: 360,
+    suka: 500, dibagikan: 80, komentar: 120, pengikutBaru: 30, tingkatSelesai: 0.4,
+    sumberPenonton: [{ label: 'Toko Saya', ditonton: 7_000, penonton: 4_000, penontonEfektif: 3_000 }],
+  };
+
+  it('null ⇒ null', () => {
+    expect(bangunLaporanVideoShopee(null)).toBeNull();
+  });
+
+  it('aktif + CR penonton + kontribusi terhadap GMV toko (basis dibuat)', () => {
+    const v = bangunLaporanVideoShopee(dasar, 50_000_000);
+    expect(v?.aktif).toBe(true);
+    expect(v?.crPenonton).toBe(0.00625);
+    expect(v?.kontribusi).toBe(0.1);
+    expect(v?.sumberPenonton).toHaveLength(1);
+  });
+
+  it('nol tayangan & nol penjualan ⇒ aktif false (berkas diunggah, akun tidak beraktivitas)', () => {
+    const v = bangunLaporanVideoShopee({ ...dasar, gmvDibuat: 0, ditonton: 0 }, null);
+    expect(v?.aktif).toBe(false);
+    expect(v?.kontribusi).toBeNull();
+  });
+});
+
+describe('bangunLaporanKreator — komisi per kreator (2026-11-12)', () => {
+  it('ROI komisi per kreator = GMV ÷ komisi; komisi absen ⇒ null', () => {
+    const hasil = bangunLaporanKreator([
+      { handle: 'a', gmv: 1_000_000, gmvLive: null, gmvVideo: null, pesanan: 10, jumlahLive: null, jumlahVideo: null, komisi: 100_000 },
+      { handle: 'b', gmv: 500_000, gmvLive: null, gmvVideo: null, pesanan: 5, jumlahLive: null, jumlahVideo: null },
+    ]);
+    expect(hasil!.top[0]).toMatchObject({ handle: 'a', komisi: 100_000, roiKomisi: 10 });
+    expect(hasil!.top[1]).toMatchObject({ handle: 'b', komisi: null, roiKomisi: null });
+  });
+});
+
+describe('bangunLaporanShopee — Meta CPAS + Video Shopee masuk payload, kanal, dan insight', () => {
+  it('kedua bagian terisi ⇒ field ada, kanal memuat GMV-nya, insight menyebutnya', () => {
+    const hasil = bangunLaporanShopee({
+      clientPlatformId: 1, periodeAwalBulan: '2026-07-01', generatedAt: '2026-08-01T00:00:00.000Z',
+      kpi: null, harian: null,
+      kanal: { gmvTotal: 10_000_000, shopeeAds: null, affiliate: null, metaCpas: 1_000_000, video: 2_000_000 },
+      iklan: null, live: null, video: null, produk: null, afiliasi: null, kreator: null, sesiLive: null,
+      kampanye: null, promo: null, layanan: null,
+      videoShopee: {
+        gmvDibuat: 2_000_000, gmvSiapDikirim: null, pesananDibuat: 20, pesananSiapDikirim: null, produkTerjual: null,
+        pembeli: null, penonton: 1_000, ditonton: 5_000, penontonEfektif: null, ctr: 0.02, atc: null, klikProduk: null,
+        suka: null, dibagikan: null, komentar: null, pengikutBaru: null, tingkatSelesai: null, sumberPenonton: [],
+      },
+      metaCpas: [{ kampanye: 'CPAS', biaya: 250_000, gmv: 1_000_000, tayangan: 10_000, klik: 100 }],
+      skor: computeSkorShopee({ ads: null, dibuat: null, produk: null, live: null, kesehatan: null }),
+    });
+    expect(hasil.videoShopee?.kontribusi).toBe(0.2);
+    expect(hasil.metaCpas?.roas).toBe(4);
+    expect(hasil.kanal.items.find((i) => i.kode === 'meta_cpas')?.gmv).toBe(1_000_000);
+    expect(hasil.insight.poin.some((x) => x.startsWith('Shopee Video:'))).toBe(true);
+    expect(hasil.insight.poin.some((x) => x.startsWith('Meta CPAS:'))).toBe(true);
   });
 });

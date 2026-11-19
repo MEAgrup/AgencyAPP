@@ -65,12 +65,12 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
   const [bermasalah, setBermasalah] = useState<BermasalahStatus | null>(null);
   const [bermasalahError, setBermasalahError] = useState<string | null>(null);
 
-  // Verifikasi (the contract link lives in this form — see handleVerify)
+  // Verifikasi. Link kontrak BUKAN input Finance lagi (2026-11-12): Sales mengisinya
+  // di Closing Form; di sini hanya ditampilkan.
   const [verifyInstallmentId, setVerifyInstallmentId] = useState('');
   const [verifyAmount, setVerifyAmount] = useState('');
   const [verifyDate, setVerifyDate] = useState(today());
   const [verifyProof, setVerifyProof] = useState('');
-  const [contractLink, setContractLink] = useState(''); // submitted with the verification
   const [verifySubmitting, setVerifySubmitting] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
@@ -114,7 +114,6 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
       const res = await getTransaction(id);
       const t = res.transaction;
       setTrx(t);
-      setContractLink(t.contract_attachment || '');
       // The installment being verified is never a free choice: it is whichever
       // rows are still open. Selecting a settled one could only ever be rejected.
       const open = t.installments.filter((i) => i.status !== INST_TERVERIFIKASI);
@@ -163,10 +162,9 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
   }, [load, loadBermasalah, loadChangeRequests]);
 
   /**
-   * One submit carries the payment AND the contract link (M5 §7 Rule 1): the
-   * contract is the hard gate before [Lunas] (§7 Rule 2), so keeping it behind its
-   * own button meant the verification that trips the gate failed with nothing on
-   * screen connecting the two. The API attaches it in the same DB transaction.
+   * Verifikasi pembayaran saja. SPK tidak menjadi syarat verifikasi (2026-11-06),
+   * dan sejak 2026-11-12 link kontrak adalah input Sales (Closing Form / Client
+   * Record) — Finance hanya membacanya.
    */
   async function handleVerify(e: FormEvent) {
     e.preventDefault();
@@ -179,7 +177,6 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
         amount: verifyAmount,
         received_date: verifyDate,
         proof_of_payment: verifyProof,
-        contract_attachment: contractLink,
       });
       setVerifyMessage('Verifikasi berhasil disimpan.');
       setVerifyAmount('');
@@ -422,10 +419,10 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Kontrak</div>
             <div>
-              {trx.contract_attachment ? (
-                <a href={trx.contract_attachment} target="_blank" rel="noreferrer">Lihat Kontrak</a>
+              {trx.belum_spk ? (
+                <span className="badge badge-amber">Belum SPK</span>
               ) : (
-                '—'
+                <a href={trx.contract_attachment} target="_blank" rel="noreferrer">Lihat Kontrak</a>
               )}
             </div>
           </div>
@@ -548,17 +545,19 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
               />
             </div>
           </div>
-          {/* Contract link lives in this form, not behind its own button: it is the
-              hard gate before [Lunas] (M5 §7 Rule 2), so it belongs to the submit
-              that needs it. Saved in the same transaction as the verification. */}
+          {/* Link kontrak SPK/MoU: baca-saja untuk Finance (2026-11-12). Sales
+              mengisinya wajib di Closing Form; transaksi lama yang masih Belum SPK
+              dilengkapi Sales dari Client Record. */}
           <div className="field">
-            <label htmlFor="contract-link">Link Kontrak (wajib sebelum pelunasan)</label>
-            <input
-              id="contract-link"
-              value={contractLink}
-              onChange={(e) => setContractLink(e.target.value)}
-              placeholder="https://..."
-            />
+            <label>Link Kontrak SPK/MoU (diisi Sales)</label>
+            {trx.belum_spk ? (
+              <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+                <span className="badge badge-amber">Belum SPK</span> — verifikasi pembayaran tetap bisa
+                disimpan. Link kontrak dilengkapi oleh Sales dari Client Record, bukan oleh Finance.
+              </p>
+            ) : (
+              <a href={trx.contract_attachment} target="_blank" rel="noreferrer">{trx.contract_attachment}</a>
+            )}
           </div>
           <div>
             <button type="submit" className="btn btnPrimary" disabled={verifySubmitting}>

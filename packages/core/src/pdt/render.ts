@@ -89,7 +89,7 @@ function seksiRingkasan(p: Laporan, mode: RenderMode): string {
   const cards = [
     kartuOpsional(mode, k.gmv, 'GMV', rpPendek(k.gmv), k.pesanan != null ? `${num(k.pesanan)} pesanan` : ''),
     kartuOpsional(mode, k.pengunjung, 'Pengunjung', num(k.pengunjung), 'ke toko'),
-    kartuOpsional(mode, k.cvr, 'CVR Toko', pct(k.cvr, 2), 'pesanan / pengunjung'),
+    kartuOpsional(mode, k.cvr, 'CVR Toko', pct(k.cvr, 2), 'pembeli / pengunjung'),
     kartuOpsional(
       mode, k.barangPerPengunjung, 'Kedalaman Jelajah',
       k.barangPerPengunjung == null ? DASH : dec(k.barangPerPengunjung, 2),
@@ -142,7 +142,7 @@ function seksiFunnel(t: PdtLaporanTahap, mode: RenderMode): string {
       return `<tr class="border-b last:border-0">${td(esc(f.label))}${td(nilai, true)}${td(lolos, true)}</tr>`;
     });
   return `<div class="bg-white rounded-xl border border-slate-100 p-5">${tabel(['Tahap', 'Jumlah', 'Lolos ke tahap ini'], rows, ['l', 'r', 'r'])}
-  <p class="text-sm text-slate-600 mt-3">Konversi ujung ke ujung (pesanan dari pengunjung): <b>${pct(t.konversiTotal.nilai, 2)}</b></p></div>`;
+  <p class="text-sm text-slate-600 mt-3">Konversi ujung ke ujung (pembeli dari pengunjung): <b>${pct(t.konversiTotal.nilai, 2)}</b></p></div>`;
 }
 
 function seksiTahapBlok(b: PdtLaporanTahapBlok, mode: RenderMode): string {
@@ -189,7 +189,7 @@ function seksiTokopedia(p: Laporan, mode: RenderMode): string {
   const cards = [
     kpi('GMV', rpPendek(t.gmv), `${num(t.pesanan)} pesanan`),
     kpi('Pengunjung', num(t.pengunjung)),
-    kartuOpsional(mode, t.cvr, 'CVR', t.cvr == null ? DASH : pct(t.cvr, 2)),
+    kartuOpsional(mode, t.cvr, 'CVR', t.cvr == null ? DASH : pct(t.cvr, 2), 'pembeli / pengunjung'),
     kartuOpsional(mode, t.produkTerjual, 'Produk Terjual', t.produkTerjual == null ? DASH : num(t.produkTerjual)),
     kartuOpsional(mode, t.pembeli, 'Pembeli', t.pembeli == null ? DASH : num(t.pembeli)),
   ].filter(Boolean);
@@ -259,6 +259,7 @@ function seksiSesiLive(p: Laporan, mode: RenderMode): string {
 // Video
 // ---------------------------------------------------------------------------
 function seksiVideo(p: Laporan, mode: RenderMode): string {
+  if (p.platform === 'shopee') return seksiVideoShopee(p, mode);
   const V = p.video;
   if (!V) return mode === 'internal' ? kosong('Berkas video tidak diunggah / nol video periode ini.') : '';
   const cards = [
@@ -268,6 +269,53 @@ function seksiVideo(p: Laporan, mode: RenderMode): string {
     kartuOpsional(mode, V.gmvPerVideo, 'GMV / Video', rpPendek(V.gmvPerVideo)),
   ].filter(Boolean);
   return grid(cards);
+}
+
+/**
+ * Video / Konten Shopee (2026-11-12) — ringkasan akun per periode, cermin "Shopee Video
+ * Performance" mesin HTML lama (`report/shopee/render.ts` `seksiVideo`). Nol "jumlah video":
+ * ekspor Shopee tidak punya baris per video.
+ */
+function seksiVideoShopee(p: PdtLaporanShopee, mode: RenderMode): string {
+  const V = p.videoShopee ?? null;
+  if (!V) return mode === 'internal' ? kosong('Berkas Video Shopee (Video Overview) tidak diunggah periode ini.') : '';
+  if (!V.aktif) return kosong('Tidak ada aktivitas Shopee Video di periode ini — kanal traffic gratis yang belum dimanfaatkan.');
+  const cards = [
+    kartuOpsional(mode, V.gmvDibuat, 'GMV Video (Dibuat)', rpPendek(V.gmvDibuat), V.pesananDibuat == null ? '' : `${num(V.pesananDibuat)} pesanan`),
+    kartuOpsional(mode, V.ditonton, 'Ditonton', num(V.ditonton), V.penonton == null ? '' : `${num(V.penonton)} penonton`),
+    kartuOpsional(mode, V.ctr, 'CTR Video', pct(V.ctr, 2), V.klikProduk == null ? '' : `${num(V.klikProduk)} klik produk`),
+    kartuOpsional(mode, V.crPenonton, 'CR Penonton', pct(V.crPenonton, 2), 'pesanan ÷ penonton'),
+    kartuOpsional(mode, V.atc, 'Tambah ke Keranjang', num(V.atc)),
+    kartuOpsional(mode, V.tingkatSelesai, 'Selesai Ditonton', pct(V.tingkatSelesai, 1)),
+    kartuOpsional(mode, V.pengikutBaru, 'Pengikut Baru', num(V.pengikutBaru)),
+    kartuOpsional(mode, V.kontribusi, 'Kontribusi GMV', pct(V.kontribusi, 1), 'dari GMV toko (pesanan dibuat)'),
+  ].filter(Boolean);
+  const sumber = V.sumberPenonton.filter((x) => (x.ditonton ?? 0) > 0);
+  const tabelSumber = sumber.length === 0 ? '' : `<div class="bg-white rounded-xl border border-slate-100 p-5 mt-4"><h3 class="font-semibold text-sm text-slate-600 mb-3">Sumber Penonton</h3>${tabel(
+    ['Sumber', 'Ditonton', 'Penonton', 'Penonton Efektif'],
+    sumber.map((x) => `<tr class="border-b last:border-0">${td(esc(x.label))}${td(x.ditonton == null ? DASH : num(x.ditonton), true)}${td(x.penonton == null ? DASH : num(x.penonton), true)}${td(x.penontonEfektif == null ? DASH : num(x.penontonEfektif), true)}</tr>`),
+    ['l', 'r', 'r', 'r'],
+  )}</div>`;
+  return grid(cards) + tabelSumber;
+}
+
+// ---------------------------------------------------------------------------
+// Meta CPAS — Shopee-only (2026-11-12)
+// ---------------------------------------------------------------------------
+function seksiMetaCpas(p: PdtLaporanShopee, mode: RenderMode): string {
+  const M = p.metaCpas ?? null;
+  if (!M) return mode === 'internal' ? kosong('Berkas Meta Ads (CPAS) tidak diunggah periode ini.') : '';
+  const cards = [
+    kpi('Biaya Meta', rpPendek(M.biaya)),
+    kartuOpsional(mode, M.gmv, 'Nilai Pembelian', rpPendek(M.gmv)),
+    kartuOpsional(mode, M.roas, 'ROAS', M.roas == null ? DASH : `${dec(M.roas, 2)}x`),
+    kartuOpsional(mode, M.ctr, 'CTR', pct(M.ctr, 2), M.klik == null ? '' : `${num(M.klik)} klik`),
+    kartuOpsional(mode, M.cpc, 'CPC', M.cpc == null ? DASH : rp(M.cpc)),
+    kartuOpsional(mode, M.cpm, 'CPM', M.cpm == null ? DASH : rp(M.cpm)),
+  ].filter(Boolean);
+  const rows = M.kampanye.map((k) => `<tr class="border-b last:border-0">${td(esc(k.kampanye))}${td(`<b>${k.biaya == null ? DASH : rp(k.biaya)}</b>`, true)}${td(selCell(mode, k.gmv, k.gmv == null ? DASH : rp(k.gmv)), true)}${td(selCell(mode, k.roas, k.roas == null ? DASH : `${dec(k.roas, 2)}x`), true)}${td(selCell(mode, k.ctr, k.ctr == null ? DASH : pct(k.ctr, 2)), true)}</tr>`);
+  return `${grid(cards)}<div class="bg-white rounded-xl border border-slate-100 p-5 mt-4">${tabel(['Kampanye', 'Biaya', 'Nilai Pembelian', 'ROAS', 'CTR'], rows, ['l', 'r', 'r', 'r', 'r'])}
+  <p class="text-xs text-slate-400 mt-2">${num(M.totalKampanye)} kampanye Meta periode ini. Atribusi pembelian milik Meta — tidak dijumlah ke ROAS Shopee Ads.</p></div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -313,8 +361,10 @@ function seksiAfiliasi(p: Laporan, mode: RenderMode): string {
   const cards = [
     kpi('Total Kreator', num(A.totalKreator)),
     kpi('Kreator Produktif', num(A.produktif)),
-    kartuOpsional(mode, A.gmv, 'GMV Afiliasi', rpPendek(A.gmv)),
+    kartuOpsional(mode, A.gmv, 'GMV Afiliasi', rpPendek(A.gmv), A.pesanan == null ? '' : `${num(A.pesanan)} pesanan`),
     kartuOpsional(mode, A.aov, 'AOV Afiliasi', rpPendek(A.aov)),
+    kartuOpsional(mode, A.komisi ?? null, 'Total Komisi', rpPendek(A.komisi ?? null), A.roiKomisi == null ? '' : `ROI ${dec(A.roiKomisi, 1)}x`),
+    kartuOpsional(mode, A.kontribusi ?? null, 'Kontribusi Affiliate', pct(A.kontribusi ?? null, 1), '% dari GMV toko'),
   ].filter(Boolean);
   return grid(cards);
 }
@@ -322,8 +372,11 @@ function seksiAfiliasi(p: Laporan, mode: RenderMode): string {
 function seksiKreator(p: Laporan, mode: RenderMode): string {
   const K = p.kreator;
   if (!K) return mode === 'internal' ? kosong('Belum ada rincian per kreator periode ini.') : '';
-  const rows = K.top.map((it) => `<tr class="border-b last:border-0">${td(esc(it.handle))}${td(`<b>${it.gmv == null ? DASH : rp(it.gmv)}</b>`, true)}${td(selCell(mode, it.pesanan, it.pesanan == null ? DASH : num(it.pesanan)), true)}${td(selCell(mode, it.aov, it.aov == null ? DASH : rp(it.aov)), true)}</tr>`);
-  return `<div class="bg-white rounded-xl border border-slate-100 p-5">${tabel(['Kreator', 'GMV', 'Pesanan', 'AOV'], rows, ['l', 'r', 'r', 'r'])}
+  const adaKomisi = K.top.some((it) => it.komisi != null);
+  const rows = K.top.map((it) => `<tr class="border-b last:border-0">${td(esc(it.handle))}${td(`<b>${it.gmv == null ? DASH : rp(it.gmv)}</b>`, true)}${td(selCell(mode, it.pesanan, it.pesanan == null ? DASH : num(it.pesanan)), true)}${td(selCell(mode, it.aov, it.aov == null ? DASH : rp(it.aov)), true)}${adaKomisi ? td(selCell(mode, it.komisi ?? null, it.komisi == null ? DASH : rp(it.komisi)), true) + td(selCell(mode, it.roiKomisi ?? null, it.roiKomisi == null ? DASH : `${dec(it.roiKomisi, 1)}x`), true) : ''}</tr>`);
+  const kepala = adaKomisi ? ['Kreator', 'GMV', 'Pesanan', 'AOV', 'Komisi', 'ROI'] : ['Kreator', 'GMV', 'Pesanan', 'AOV'];
+  const rata: ('l' | 'r')[] = adaKomisi ? ['l', 'r', 'r', 'r', 'r', 'r'] : ['l', 'r', 'r', 'r'];
+  return `<div class="bg-white rounded-xl border border-slate-100 p-5">${tabel(kepala, rows, rata)}
   <p class="text-xs text-slate-400 mt-2">Total kreator: ${num(K.totalKreator)} • kontribusi ${K.top.length} kreator teratas: ${K.kontribusiTop == null ? DASH : pct(K.kontribusiTop, 1)}.</p></div>`;
 }
 
@@ -477,12 +530,13 @@ function bangunSeksi(p: Laporan, mode: RenderMode): [string, string, IconName][]
   add('Rincian Kampanye', seksiKampanye(p, mode), 'fa-bullhorn');
   add('LIVE Performance', seksiLive(p, mode), 'fa-video');
   add('Rincian Sesi LIVE', seksiSesiLive(p, mode), 'fa-hourglass-half');
-  add('Video Performance', seksiVideo(p, mode), 'fa-film');
+  add(p.platform === 'shopee' ? 'Shopee Video Performance' : 'Video Performance', seksiVideo(p, mode), 'fa-film');
   add('Matriks Produk', seksiProduk(p, mode), 'fa-table-cells-large');
   add('Affiliate', seksiAfiliasi(p, mode), 'fa-users');
   add('Rincian Kreator', seksiKreator(p, mode), 'fa-users');
 
   if (p.platform === 'shopee') {
+    add('Meta CPAS', seksiMetaCpas(p, mode), 'fa-bullhorn');
     add('Voucher & Promo', seksiPromo(p, mode), 'fa-ticket');
     add('Layanan & Kesehatan Toko', seksiLayanan(p, mode), 'fa-shield-heart');
   }

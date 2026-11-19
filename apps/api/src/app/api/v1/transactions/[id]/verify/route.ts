@@ -5,7 +5,8 @@
  * Record releases to Account (§5). Ports Go's handleVerifyPayment.
  *
  * mapError: Incomplete / OverVerification → 400, Forbidden → 403,
- * NotFound → 404, ContractRequired → 409.
+ * NotFound → 404. No contract link here: since 2026-11-12 Sales enters it at
+ * Closing; Finance only reads it (a stray `contract_attachment` is ignored).
  *
  * Responds with the re-read Transaction aggregate under `transaction`, at 200 —
  * both to match Go (handleVerifyPayment) and because that is what web-internal
@@ -24,13 +25,6 @@ interface Body {
   amount?: string;
   received_date?: string;
   proof_of_payment?: string;
-  /**
-   * Optional contract link, attached in the SAME domain transaction as the
-   * verification (M5 §7 Rule 1). The finance page now carries this field inside
-   * the verification form, so the [Lunas] gate (§7 Rule 2) can be satisfied by
-   * the one submit that trips it instead of a separate action nothing linked to it.
-   */
-  contract_attachment?: string;
 }
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -44,7 +38,6 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       amount: b.amount ?? '',
       receivedDate: b.received_date ?? '',
       proofOfPayment: b.proof_of_payment,
-      contractAttachment: b.contract_attachment,
     });
     // Re-read as the actor so the response reflects post-verification state
     // (payment_status, derived amounts, installment statuses) in one round trip.

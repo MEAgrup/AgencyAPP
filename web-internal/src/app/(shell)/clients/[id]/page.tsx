@@ -26,6 +26,7 @@ import {
   TAHAP_OPTIONS,
   addPlatform,
   editClient,
+  canAttachContract,
   getClient,
   requestHoldService,
   approveHoldService,
@@ -36,7 +37,9 @@ import {
   requestVoidService,
   approveVoidService,
   rejectVoidService,
+  picLabel,
   resumeService,
+  salesPicLabel,
   setPaymentIntent,
   setShopId,
   setTahapFokus,
@@ -58,6 +61,7 @@ import {
 import { getBoard, UNIVERSAL_COLUMNS, type Card } from '@/lib/board';
 import BoardCard from '../../board/BoardCard';
 import RenewalPanel from '@/components/clients/RenewalPanel';
+import { attachContract } from '@/lib/finance';
 import ContractSection from '@/components/clients/ContractSection';
 import ClientActivityLogPanel from '@/components/ClientActivityLogPanel';
 
@@ -139,6 +143,14 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
   const [intentSubmitting, setIntentSubmitting] = useState(false);
   const [intentError, setIntentError] = useState<string | null>(null);
   const [intentMessage, setIntentMessage] = useState<string | null>(null);
+
+  // Link Kontrak SPK/MoU — input SALES (2026-11-12). Wajib di Closing Form; di
+  // sini untuk melengkapi transaksi yang masih Belum SPK (lahir sebelum aturan
+  // itu, atau lewat renewal) atau mengganti link yang salah.
+  const [contractLink, setContractLink] = useState('');
+  const [contractSubmitting, setContractSubmitting] = useState(false);
+  const [contractError, setContractError] = useState<string | null>(null);
+  const [contractMessage, setContractMessage] = useState<string | null>(null);
 
   // Koreksi field
   const [correctionField, setCorrectionField] = useState<string>(EDITABLE_FIELDS[0].field);
@@ -371,6 +383,25 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
     );
   }
 
+  async function handleSaveContract(e: FormEvent) {
+    e.preventDefault();
+    if (!client?.transaction_id) return;
+    setContractError(null);
+    setContractMessage(null);
+    setContractSubmitting(true);
+    try {
+      await attachContract(client.transaction_id, contractLink.trim());
+      const res = await getClient(id);
+      setClient(res.client);
+      setContractLink('');
+      setContractMessage('Link kontrak berhasil disimpan.');
+    } catch (err) {
+      setContractError(errorMessage(err));
+    } finally {
+      setContractSubmitting(false);
+    }
+  }
+
   async function handleSetIntent(e: FormEvent) {
     e.preventDefault();
     setIntentError(null);
@@ -578,11 +609,13 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
           </div>
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Sales PIC &middot; <span title="Koreksi: Sales Lead atau Director">🔒 Sales Lead</span></div>
-            <div>{client.sales_pic_id || '—'}</div>
+            <div title={client.sales_pic_id || undefined}>{salesPicLabel(client)}</div>
           </div>
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Commission &amp; Payment PIC &middot; <span title="Koreksi: Sales Lead atau Director">🔒 Sales Lead</span></div>
-            <div>{client.commission_payment_pic_id || '—'}</div>
+            <div title={client.commission_payment_pic_id || undefined}>
+              {picLabel(client.commission_payment_pic_id, client.commission_payment_pic_nama)}
+            </div>
           </div>
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Transaction ID</div>
@@ -594,7 +627,46 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
               )}
             </div>
           </div>
+          {client.transaction_id && (
+            <div>
+              <div className="muted" style={{ fontSize: 12 }}>Link Kontrak SPK/MoU &middot; <span title="Diisi Sales">Sales</span></div>
+              <div>
+                {client.belum_spk || !client.contract_attachment ? (
+                  <span className="badge badge-amber">Belum SPK</span>
+                ) : (
+                  <a href={client.contract_attachment} target="_blank" rel="noreferrer">Lihat Kontrak</a>
+                )}
+              </div>
+            </div>
+          )}
         </div>
+
+        {client.transaction_id && canAttachContract(role, employee?.employee_id, client) && (
+          <form className="form" onSubmit={handleSaveContract} style={{ marginTop: 16 }}>
+            {contractError && <div className="alert alertError" role="alert">{contractError}</div>}
+            {contractMessage && <div className="alert alertSuccess" role="status">{contractMessage}</div>}
+            <div className="field">
+              <label htmlFor="client-contract-link">
+                {client.belum_spk ? 'Lengkapi Link Kontrak SPK/MoU' : 'Ganti Link Kontrak SPK/MoU'}
+              </label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  id="client-contract-link"
+                  type="url"
+                  required
+                  maxLength={255}
+                  placeholder="https://..."
+                  value={contractLink}
+                  onChange={(e) => setContractLink(e.target.value)}
+                  style={{ flex: 1 }}
+                />
+                <button type="submit" className="btn" disabled={contractSubmitting || contractLink.trim() === ''}>
+                  {contractSubmitting ? 'Menyimpan...' : 'Simpan Link Kontrak'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
 
         <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--color-border)' }}>
           <h3 style={{ fontSize: 14, marginBottom: 8 }}>Payment Intent</h3>

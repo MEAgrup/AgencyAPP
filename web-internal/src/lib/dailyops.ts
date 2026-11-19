@@ -248,3 +248,20 @@ export function geserHari(ymd: string, n: number): string {
   t.setUTCDate(t.getUTCDate() + n);
   return t.toISOString().slice(0, 10);
 }
+
+/**
+ * Pratinjau "Catatan Leader" untuk kartu slot di grid harian (bug Boy,
+ * 17 Nov 2026: catatan tersimpan tapi tidak terlihat di jadwal).
+ *
+ * Kosong/whitespace ⇒ null (kartu tidak merender baris catatan sama sekali).
+ * Baris baru dilipat jadi spasi supaya kartu tetap satu-dua baris; teks
+ * LENGKAP tetap dibaca di detail slot. Pemotongan per code point, bukan per
+ * unit UTF-16, supaya emoji tidak terbelah jadi karakter rusak.
+ */
+export function ringkasCatatan(notes: string | null | undefined, maks = 80): string | null {
+  const bersih = (notes ?? '').replace(/\s+/g, ' ').trim();
+  if (bersih === '') return null;
+  const cp = Array.from(bersih);
+  if (cp.length <= maks) return bersih;
+  return `${cp.slice(0, maks).join('').trimEnd()}…`;
+}

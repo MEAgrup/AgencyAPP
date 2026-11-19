@@ -10,6 +10,15 @@ describe('badgeTone', () => {
     expect(badgeTone('[Unrespon]')).toBe('amber');
   });
 
+  it('M21 grok_task: tiap status terbaca beda dari [Antre]', () => {
+    expect(badgeTone('[Antre]')).toBe('gray');
+    expect(badgeTone('[Diproses]')).toBe('blue');
+    expect(badgeTone('[Menunggu User]')).toBe('amber');
+    expect(badgeTone('[Hasil Siap]')).toBe('green');
+    expect(badgeTone('[Revisi]')).toBe('purple');
+    expect(badgeTone('[Gagal]')).toBe('red');
+  });
+
   it('falls back to gray for an unrecognized status', () => {
     expect(badgeTone('[Some New Status]')).toBe('gray');
   });

@@ -160,7 +160,7 @@ describeDb('GET /pdt/laporan — real DB', () => {
     expect(((await bulanan.json()) as { jenis_periode: string }).jenis_periode).toBe('bulanan');
   });
 
-  it('200 TikTok: KPI basis net (GMV−refund) + skor + benchmark_versi, wire snake_case', async () => {
+  it('200 TikTok: KPI basis net (GMV kotor, CVR pembeli) + skor + benchmark_versi, wire snake_case', async () => {
     const clientId = nextClientId();
     await insertClient(clientId, 'ZZ-PDTLAP-AM');
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop');
@@ -170,8 +170,8 @@ describeDb('GET /pdt/laporan — real DB', () => {
       values (${clientId}, ${cpId}, 'tiktok', '2026-07-01'::date, '2026-07-31'::date, 'verified', ${pdtCore.PDT_PARSER_VERSI}, '2027-07-31'::date, 'ZZ-PDTLAP-AM')
       returning id`;
     await sql`
-      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pengunjung)
-      values (${cpId}, '2026-07-05'::date, 'net', 'tiktok', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 1_000_000, 50_000, 40, 2_000)`;
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pembeli, pengunjung)
+      values (${cpId}, '2026-07-05'::date, 'net', 'tiktok', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 1_000_000, 50_000, 40, 30, 2_000)`;
     await sql`
       insert into pdt_fact_content (client_platform_id, platform_content_id, periode, batch_id, parser_versi, jenis, is_akun_toko, gmv, vv, durasi_detik)
       values (${cpId}, 'live-1', '2026-07-01'::date, ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 'live', true, 400_000, 1_000, 7_200)`;
@@ -202,10 +202,11 @@ describeDb('GET /pdt/laporan — real DB', () => {
     // yang HILANG lebih berbahaya daripada null (kelas O43): FE membacanya, dan
     // fixture ini memang tidak mengisi `produk_diklik` (Rule 12, bukan 0).
     expect(body.kpi).toEqual({
-      gmv: 950_000,
+      // GMV kotor (refund tidak dikurangi) + CVR pembeli ÷ pengunjung — keputusan pemilik 2026-11-11.
+      gmv: 1_000_000,
       pesanan: 40,
       pengunjung: 2_000,
-      cvr: 0.02,
+      cvr: 0.015,
       barang_per_pengunjung: null,
       kedalaman: null,
     });
@@ -237,7 +238,12 @@ describeDb('GET /pdt/laporan — real DB', () => {
     // TikTok afiliasi — satu kreator, jumlah_live/jumlah_video terisi (tt_transaction_creator menulisnya).
     expect(body.afiliasi).toEqual({
       total_kreator: 1, produktif: 1, gmv: 200_000, pesanan: 5, aov: 40_000, jumlah_live: 2, jumlah_video: 3,
+      // 2026-11-12 Affiliate Performance — TikTok tidak menulis komisi (null); kontribusi = GMV afiliasi ÷ GMV toko kanal.
+      komisi: null, roi_komisi: null, kontribusi: 0.2,
     });
+    // Bagian khusus Shopee SELALU null untuk TikTok — kuncinya tetap ada (bukan hilang).
+    expect(body.video_shopee).toBeNull();
+    expect(body.meta_cpas).toBeNull();
     // TikTok tahap — tahap_fokus belum diset ⇒ fokus null. Impresi PERMANEN null dengan catatan
     // (gap skema toko, F-04 tidak menutupnya); atc null (nol baris tt_ads_manager_showcase periode
     // ini di fixture); klik funnel null (produk_diklik tidak diisi fixture); reuse langsung
@@ -252,7 +258,7 @@ describeDb('GET /pdt/laporan — real DB', () => {
     const blokByKode = Object.fromEntries(body.tahap.blok.map((b: { kode: string }) => [b.kode, b]));
     const metrikByKode = (blok: string): Record<string, unknown> =>
       Object.fromEntries(blokByKode[blok].metrik.map((m: { kode: string; nilai: unknown }) => [m.kode, m.nilai]));
-    expect(metrikByKode('conversion').gmv).toBe(950_000);
+    expect(metrikByKode('conversion').gmv).toBe(1_000_000);
     expect(metrikByKode('conversion').roi).toBe(4);
     expect(metrikByKode('conversion').cpa).toBeNull();
     expect(metrikByKode('conversion').aff_produktif).toBe(1);
@@ -262,8 +268,8 @@ describeDb('GET /pdt/laporan — real DB', () => {
     expect(metrikByKode('awareness').konten_vv).toBe(5_000);
     expect(blokByKode.conversion.belanja).toBe(100_000);
     // "insight" — nol query baru, dirangkai dari kpi/iklan/live/video/afiliasi di atas + skor.dimensi.
-    expect(body.insight.ringkasan).toContain('GMV Rp. 950.000,00 dari 40 pesanan');
-    expect(body.insight.poin).toContain('GMV Rp. 950.000,00 dari 40 pesanan (CVR 2,00%).');
+    expect(body.insight.ringkasan).toContain('GMV Rp. 1.000.000,00 dari 40 pesanan');
+    expect(body.insight.poin).toContain('GMV Rp. 1.000.000,00 dari 40 pesanan (CVR 1,50%).');
     expect(body.insight.poin).toContain('Iklan: belanja Rp. 100.000,00 → GMV Rp. 400.000,00 (ROAS 4,00x).');
     expect(body.insight.poin).toContain('LIVE: 1 sesi/2,0 jam → Rp. 400.000,00 (Rp. 200.000,00/jam).');
     expect(body.insight.poin).toContain('Video: 1 video → Rp. 300.000,00 dari 5.000 views (Rp. 300.000,00/video).');
@@ -274,7 +280,7 @@ describeDb('GET /pdt/laporan — real DB', () => {
     expect(roasIndikator?.target).toContain('kini 4,00x');
   });
 
-  it('200 Shopee: KPI basis siap_dikirim TANPA net-refund, benchmark_versi null (kunci TETAP ada)', async () => {
+  it('200 Shopee: KPI basis siap_dikirim TANPA net-refund, CVR pembeli, benchmark_versi null (kunci TETAP ada)', async () => {
     const clientId = nextClientId();
     await insertClient(clientId, 'ZZ-PDTLAP-AM');
     const cpId = await insertClientPlatform(clientId, 'Shopee');
@@ -284,8 +290,8 @@ describeDb('GET /pdt/laporan — real DB', () => {
       values (${clientId}, ${cpId}, 'shopee', '2026-07-01'::date, '2026-07-31'::date, 'verified', ${pdtCore.PDT_PARSER_VERSI}, '2027-07-31'::date, 'ZZ-PDTLAP-AM')
       returning id`;
     await sql`
-      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pengunjung)
-      values (${cpId}, '2026-07-05'::date, 'siap_dikirim', 'shopee', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 800_000, 50_000, 20, 1_000)`;
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, refund, pesanan, pembeli, pengunjung)
+      values (${cpId}, '2026-07-05'::date, 'siap_dikirim', 'shopee', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 800_000, 50_000, 20, 16, 1_000)`;
     await sql`
       insert into pdt_fact_content (client_platform_id, platform_content_id, periode, batch_id, parser_versi, jenis, is_akun_toko, gmv, vv)
       values (${cpId}, 'live-1', '2026-07-01'::date, ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 'live', true, 400_000, 1_000)`;
@@ -301,11 +307,12 @@ describeDb('GET /pdt/laporan — real DB', () => {
     const body = await res.json();
     expect(body.schema).toBe('cdps.pdt.laporan.shopee.v1');
     expect(body.platform).toBe('shopee');
+    // CVR = pembeli (16) ÷ pengunjung (1.000) — sama TikTok, keputusan pemilik 2026-11-11.
     expect(body.kpi).toEqual({
       gmv: 800_000,
       pesanan: 20,
       pengunjung: 1_000,
-      cvr: 0.02,
+      cvr: 0.016,
       barang_per_pengunjung: null,
       kedalaman: null,
     });
@@ -333,7 +340,12 @@ describeDb('GET /pdt/laporan — real DB', () => {
     // Shopee afiliasi — jumlah_live/jumlah_video SELALU null (shopee_ams_afiliasi tidak pernah menulisnya).
     expect(body.afiliasi).toEqual({
       total_kreator: 1, produktif: 1, gmv: 150_000, pesanan: 3, aov: 50_000, jumlah_live: null, jumlah_video: null,
+      komisi: null, roi_komisi: null, kontribusi: null,
     });
+    // 2026-11-12 — nol berkas Video/Meta di fixture ⇒ null, kunci TETAP ada.
+    expect('video_shopee' in body).toBe(true);
+    expect(body.video_shopee).toBeNull();
+    expect(body.meta_cpas).toBeNull();
     // Shopee tahap SELALU null — mesin lama Shopee tidak punya konsep buyer-journey sama sekali.
     expect(body.tahap).toBeNull();
     // "insight" Shopee — narasi performa SAJA; nol indikator ber-benchTiktok (asimetri asli).
@@ -356,7 +368,7 @@ describeDb('GET /pdt/laporan — real DB', () => {
       body.kelengkapan.baris.map((b: { bagian: string }) => [b.bagian, b]),
     );
     expect(kelengkapan.kanal.lengkap).toBe(false);
-    expect(kelengkapan.kanal.modul_hilang).toEqual(['shopee_voucher', 'shopee_chat', 'meta_ads', 'shopee_video']);
+    expect(kelengkapan.kanal.modul_hilang).toEqual(['shopee_voucher', 'shopee_chat'] /* 2026-11-12: meta_ads + Video Shopee sudah tercakup */);
     expect(kelengkapan.kanal.alasan).toContain('TIDAK berarti nol');
     expect(kelengkapan.iklan.lengkap).toBe(false);
     expect(kelengkapan.iklan.modul_hilang).toEqual(['ads_banner']);

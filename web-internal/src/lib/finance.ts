@@ -30,6 +30,12 @@ export interface Transaction {
   payment_status: string;
   bermasalah: boolean;
   contract_attachment: string;
+  /**
+   * Penanda "Belum SPK" (feedback Jia 2026-11-04): link kontrak SPK/MoU belum
+   * dilampirkan. Verifikasi pembayaran TIDAK menunggu SPK; transaksi ini tetap
+   * di antrean Finance sampai link-nya dilengkapi.
+   */
+  belum_spk: boolean;
   released_to_account_at: string | null;
   installments: Installment[];
   /**
@@ -175,8 +181,6 @@ export interface VerifyInput {
   amount: string;
   received_date: string;
   proof_of_payment: string;
-  /** Contract link saved together with the verification (M5 §7 Rule 1). */
-  contract_attachment: string;
 }
 
 /**
@@ -193,6 +197,11 @@ export function verify(id: string, body: VerifyInput): Promise<{ transaction: Tr
   return api.post<{ transaction: Transaction }>(`/transactions/${id}/verify`, body);
 }
 
+/**
+ * Lengkapi/ganti Link Kontrak SPK/MoU sebuah transaksi. Sejak 2026-11-12 ini
+ * aksi SALES (Sales Lead, Sales PIC klien, anggota alokasi) / Director —
+ * Finance hanya membaca. Dipanggil dari Client Record.
+ */
 export function attachContract(id: string, contractAttachment: string): Promise<{ status: string }> {
   return api.post<{ status: string }>(`/transactions/${id}/contract`, {
     contract_attachment: contractAttachment,

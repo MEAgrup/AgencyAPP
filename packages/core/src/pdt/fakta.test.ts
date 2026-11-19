@@ -7,6 +7,8 @@ import {
   ekstrakBarisShopeeAdsCpc,
   ekstrakBarisShopeeAdsLive,
   ekstrakBarisShopeeAdsSearch,
+  ekstrakBarisMetaAds,
+  ekstrakVideoPeriodeShopee,
   ekstrakBarisShopeeAmsProduk,
   ekstrakBarisFaktaSkuShopeeParentSku,
   ekstrakBarisShopeeLive,
@@ -29,6 +31,7 @@ import {
   ekstrakBarisTtLive,
   ekstrakBarisTtProductAnalytics,
   ekstrakBarisTtVideo,
+  gabungBarisAdsPerKampanye,
 } from './fakta';
 import { PDT_KOLOM_ALIAS, PDT_MODULES } from './modules';
 
@@ -289,6 +292,58 @@ describe('format ringkasan per kampanye GMV Max (tt_ads_*_kampanye)', () => {
     expect(ekstrakBarisTtAdsLive(aoa, 1)).toEqual([
       { kampanyeId: '1872486598855729', biaya: 1893821, pesananSku: 91, gmv: 15743867, roas: 15743867 / 1893821, tayangan: 7249 },
     ]);
+  });
+});
+
+// TT-ADS-KAMPANYE-PER-HARI (2026-11-10) — ekspor GMV Max dengan rincian
+// "Per Hari": satu baris per kampanye PER TANGGAL (Linda Hijab Okt 2026).
+describe('gabungBarisAdsPerKampanye (rincian "Per Hari")', () => {
+  const HEADER_PRODUCT_PER_HARI = [
+    'Per Hari', 'ID Campaign', 'Nama kampanye', 'Biaya', 'Biaya Bersih', 'Anggaran harian', 'Pesanan SKU', 'Pendapatan kotor', 'ROI', 'Mata uang',
+  ];
+  const HEADER_LIVE_PER_HARI = [
+    'Per Hari', 'ID Campaign', 'Nama kampanye', 'Biaya', 'Pendapatan kotor', 'Pesanan SKU', 'Tayangan LIVE', 'Mata uang',
+  ];
+
+  it('product: baris per tanggal dijumlah jadi satu baris per kampanye, ROAS diturunkan dari total', () => {
+    const aoa = [
+      HEADER_PRODUCT_PER_HARI,
+      ['2026-10-01', 'K-A', 'Kampanye A', '1000000', '1000000', '1000000', '10', '20000000', '20', 'IDR'],
+      ['2026-10-01', 'K-B', 'Kampanye B', '50000', '50000', '100000', '0', '0', '0', 'IDR'],
+      ['2026-10-02', 'K-A', 'Kampanye A', '3000000', '3000000', '1000000', '30', '40000000', '13.33', 'IDR'],
+      ['2026-10-03', 'K-A', 'Kampanye A', '0', '0', '1000000', '0', '0', '0', 'IDR'],
+    ];
+    const hasil = gabungBarisAdsPerKampanye(ekstrakBarisTtAdsProduct(aoa, 1));
+    expect(hasil).toEqual([
+      { kampanyeId: 'K-A', biaya: 4000000, pesananSku: 40, gmv: 60000000, roas: 15, tayangan: null, klik: null, tipeKampanyeSumber: null },
+      { kampanyeId: 'K-B', biaya: 50000, pesananSku: 0, gmv: 0, roas: 0, tayangan: null, klik: null, tipeKampanyeSumber: null },
+    ]);
+  });
+
+  it('live: tayangan ikut dijumlah; bentuk baris live (tanpa klik/tipe) dipertahankan', () => {
+    const aoa = [
+      HEADER_LIVE_PER_HARI,
+      ['2026-10-01', 'L-1', 'GMAX LIVE', '2000000', '40000000', '50', '1000', 'IDR'],
+      ['2026-10-02', 'L-1', 'GMAX LIVE', '2000000', '52000000', '70', '1500', 'IDR'],
+    ];
+    const hasil = gabungBarisAdsPerKampanye(ekstrakBarisTtAdsLive(aoa, 1));
+    expect(hasil).toEqual([{ kampanyeId: 'L-1', biaya: 4000000, pesananSku: 120, gmv: 92000000, roas: 23, tayangan: 2500 }]);
+  });
+
+  it('null-aware: null hanya bila semua hari tidak diketahui; satu sisi diketahui ⇒ nilainya dipakai', () => {
+    const baris = [
+      { kampanyeId: 'X', biaya: 100, pesananSku: null, gmv: null, roas: null, tayangan: null },
+      { kampanyeId: 'X', biaya: 100, pesananSku: 2, gmv: null, roas: null, tayangan: null },
+    ];
+    expect(gabungBarisAdsPerKampanye(baris)).toEqual([{ kampanyeId: 'X', biaya: 200, pesananSku: 2, gmv: null, roas: null, tayangan: null }]);
+  });
+
+  it('berkas satu baris per kampanye (tanpa rincian harian) keluar apa adanya', () => {
+    const baris = [
+      { kampanyeId: 'A', biaya: 10, pesananSku: 1, gmv: 50, roas: 5, tayangan: null },
+      { kampanyeId: 'B', biaya: 20, pesananSku: 2, gmv: 60, roas: 3, tayangan: null },
+    ];
+    expect(gabungBarisAdsPerKampanye(baris)).toEqual(baris);
   });
 });
 
@@ -1152,13 +1207,13 @@ describe('ekstrakBarisKreatorTtTransactionCreator', () => {
 const HEADER_SHOPEE_AMS_AFILIASI = ['ID Affiliates', 'Username Affiliate', 'Omzet Penjualan(Rp)', 'Produk Terjual', 'Pesanan', 'Estimasi Komisi(Rp)', 'ROI'];
 
 describe('ekstrakBarisKreatorShopeeAmsAfiliasi', () => {
-  it('memetakan Username/Omzet/Pesanan — ID Affiliates/Produk Terjual/Komisi/ROI TIDAK dipetakan (nol kolom/konsumen lain di pdt_fact_creator_period)', () => {
+  it('memetakan Username/Omzet/Pesanan/Estimasi Komisi — ID Affiliates/Produk Terjual/ROI mentah TIDAK dipetakan (ROI diturunkan di laporan)', () => {
     const aoa = [
       HEADER_SHOPEE_AMS_AFILIASI,
       ['AFF-1', 'kreator_a', '2000000', '15', '10', '100000', '5'],
     ];
     expect(ekstrakBarisKreatorShopeeAmsAfiliasi(aoa, 1)).toEqual([
-      { creatorHandle: 'kreator_a', gmv: 2000000, pesananTeratribusi: 10 },
+      { creatorHandle: 'kreator_a', gmv: 2000000, pesananTeratribusi: 10, komisi: 100000 },
     ]);
   });
 
@@ -1185,7 +1240,7 @@ describe('ekstrakBarisKreatorShopeeAmsAfiliasi', () => {
     const headerMinimal = ['Username Affiliate'];
     const aoa = [headerMinimal, ['kreator_a']];
     expect(ekstrakBarisKreatorShopeeAmsAfiliasi(aoa, 1)).toEqual([
-      { creatorHandle: 'kreator_a', gmv: null, pesananTeratribusi: null },
+      { creatorHandle: 'kreator_a', gmv: null, pesananTeratribusi: null, komisi: null },
     ]);
   });
 });
@@ -2032,12 +2087,17 @@ describe('invarian alias (sesi 43) — setiap modul ber-alias WAJIB punya ekstra
     const TANPA_KONSUMEN_EKSTRAKTOR = new Set([
       'tt_shop_analytics', // alias 'GMV LIVE penjual'/'GMV tidak langsung dari LIVE penjual' — ekstrakBarisShopDailyTiktok tidak membaca kolom itu
       'shopee_parent_sku', // alias 'Total Penjualan'/'Tingkat Konversi Pesanan'/'repeat order' — ekstrakBarisSkuMasterShopeeParentSku hanya membaca kolom identitas
-      'meta_ads', // nol writer fakta (wajib:false, audit kolom saja)
+      'meta_ads', // alias kolom CTR — ekstrakBarisMetaAds TIDAK membaca CTR (diturunkan dari klik ÷ impresi di laporan)
+    ]);
+    // Ekstraktor yang mencocokkan kolom per SUBSTRING (huruf kecil), sehingga kanonik DAN alias
+    // sama-sama terbaca tanpa `pencariKolom` — dibuktikan di `apps/api/src/lib/pdt-sampel-asli-nov.test.ts`.
+    const DILAYANI_SUBSTRING = new Set([
+      'shopee_video_ringkasan', // `ekstrakVideoPeriodeShopee` → `parseVideo`: 'penonton efektif' cocok ke kedua ejaan
     ]);
     const modulBerAlias = new Set(PDT_KOLOM_ALIAS.map((a) => a.modulKode));
     for (const kode of modulBerAlias) {
       expect(
-        DILAYANI_PENCARI_KOLOM.has(kode) || TANPA_KONSUMEN_EKSTRAKTOR.has(kode),
+        DILAYANI_PENCARI_KOLOM.has(kode) || TANPA_KONSUMEN_EKSTRAKTOR.has(kode) || DILAYANI_SUBSTRING.has(kode),
         `modul '${kode}' punya alias tapi tidak terdaftar di salah satu himpunan — ` +
           'tambahkan `pencariKolom` di ekstraktornya, atau catat di sini kenapa ia tidak punya konsumen',
       ).toBe(true);
@@ -2114,5 +2174,112 @@ describe('ekstrakBarisPromo* (G4-03 aksi 4) — diskon dan flash sale tidak bole
   it('baris tanpa kunci (Tanggal/Periode Waktu kosong) dilewati, bukan ditulis sebagai baris nol', () => {
     expect(ekstrakBarisPromoDiskonShopee([HEADER_DISKON, ['', 'Semua', '1', '1', '1', '1']], 1)).toHaveLength(0);
     expect(ekstrakBarisPromoFlashSaleShopee([HEADER_FLASH, ['', '1', '1', '1', '1', '1', '1']], 1)).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-11-12 — Meta CPAS + Video Shopee (docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md)
+// ---------------------------------------------------------------------------
+// Header DISALIN dari ekspor asli Fim Motor (`header-nyata.fixture.ts`).
+const HEADER_META_ASLI = [
+  'Minggu', 'Nama kampanye', 'Nama iklan', 'Jumlah yang dibelanjakan (IDR)',
+  'Nilai Konversi Pembelian Khusus untuk Item Bersama', 'ROAS pembelian khusus untuk item bersama',
+  'Pembelian dengan item bersama', 'Frekuensi', 'Impresi', 'Klik tautan',
+  'CTR Unik (rasio klik tayang tautan)', 'Tampilan konten dengan item bersama',
+  'CPM (Biaya Per 1.000 Tayangan)', 'CPC (biaya per klik tautan)',
+  'Penambahan ke Keranjang Belanja dengan Item Bersama',
+  'Nilai Konversi Penambahan ke Keranjang Belanja Khusus untuk Item Bersama', 'Awal pelaporan', 'Akhir pelaporan',
+];
+const barisMeta = (minggu: string, kampanye: string, biaya: number, gmv: number, impresi: number, klik: number): unknown[] =>
+  [minggu, kampanye, 'Iklan', biaya, gmv, gmv / biaya, 3, 1.2, impresi, klik, 0.01, 10, 1, 1, 5, 0, '2026-07-01', '2026-07-31'];
+
+describe('ekstrakBarisMetaAds (Meta CPAS)', () => {
+  it('baris mingguan per kampanye digabung; ROAS diturunkan Σgmv ÷ Σbiaya', () => {
+    const aoa = [
+      HEADER_META_ASLI,
+      barisMeta('2026-07-01 - 2026-07-07', 'CPAS A', 100_000, 400_000, 10_000, 100),
+      barisMeta('2026-07-08 - 2026-07-14', 'CPAS A', 300_000, 800_000, 30_000, 200),
+      barisMeta('2026-07-01 - 2026-07-07', 'CPAS B', 50_000, 0, 5_000, 10),
+    ];
+    expect(ekstrakBarisMetaAds(aoa, 1)).toEqual([
+      { kampanyeId: 'CPAS A', biaya: 400_000, gmv: 1_200_000, roas: 3, tayangan: 40_000, klik: 300, pesananSku: null },
+      { kampanyeId: 'CPAS B', biaya: 50_000, gmv: 0, roas: 0, tayangan: 5_000, klik: 10, pesananSku: null },
+    ]);
+  });
+
+  it('TIDAK hitung dobel: baris ringkasan (tanpa kampanye) dan subtotal kampanye tanpa Minggu dibuang bila ada baris mingguan', () => {
+    const aoa = [
+      HEADER_META_ASLI,
+      barisMeta('', '', 999_999, 999_999, 1, 1), // ringkasan seluruh akun
+      barisMeta('', 'CPAS A', 400_000, 1_200_000, 40_000, 300), // subtotal kampanye
+      barisMeta('2026-07-01 - 2026-07-07', 'CPAS A', 100_000, 400_000, 10_000, 100),
+      barisMeta('2026-07-08 - 2026-07-14', 'CPAS A', 300_000, 800_000, 30_000, 200),
+    ];
+    const hasil = ekstrakBarisMetaAds(aoa, 1);
+    expect(hasil).toHaveLength(1);
+    expect(hasil[0].biaya).toBe(400_000);
+    expect(hasil[0].gmv).toBe(1_200_000);
+  });
+
+  it('ekspor TANPA rincian mingguan (kolom Minggu kosong/absen) ⇒ seluruh baris ber-kampanye dipakai', () => {
+    const aoa = [
+      HEADER_META_ASLI.slice(1),
+      barisMeta('', 'CPAS A', 400_000, 1_200_000, 40_000, 300).slice(1),
+      barisMeta('', 'CPAS B', 100_000, 100_000, 1_000, 5).slice(1),
+    ];
+    expect(ekstrakBarisMetaAds(aoa, 1).map((b) => [b.kampanyeId, b.biaya])).toEqual([['CPAS A', 400_000], ['CPAS B', 100_000]]);
+  });
+
+  it('biaya 0 ⇒ roas null (bukan Infinity)', () => {
+    const aoa = [HEADER_META_ASLI, barisMeta('2026-07-01 - 2026-07-07', 'CPAS A', 0, 10_000, 1, 1)];
+    aoa[1][3] = 0;
+    expect(ekstrakBarisMetaAds(aoa, 1)[0].roas).toBeNull();
+  });
+});
+
+// Model berkas "Video Overview" yang dibaca mesin HTML lama (`parseVideo`) —
+// ejaan kolom = fixture `bisnisVideo` (`docassets/parity-fixtures.ts`). ASUMSI,
+// lihat docblock `ekstrakVideoPeriodeShopee`.
+const AOA_VIDEO_SHOPEE: unknown[][] = [
+  ['Ringkasan Video', '', '', ''],
+  ['Periode Data', 'Penjualan(Pesanan Dibuat)', 'Penjualan(Pesanan Siap Dikirim)', 'Pesanan(Pesanan Dibuat)',
+    'Pesanan(Pesanan Siap Dikirim)', 'Produk Terjual(Pesanan Dibuat)', 'Penonton', 'Ditonton', 'Penonton Efektif',
+    'Persentase Klik', 'Pembeli(Pesanan Dibuat)', 'Tambah ke Keranjang', 'Klik Produk', 'Suka', 'Share',
+    'Komentar', 'Pengikut Baru dari Video', 'Tingkat Video Selesai Ditonton'],
+  ['01-31 Jul 2026', 'Rp5.000.000', 'Rp4.800.000', '50', '48', '52', '8000', '12000', '6000', '3,00%', '45', '200', '360', '500', '80', '120', '30', '40,00%'],
+  [],
+  ['Kunjungan - Sumber Penonton - Toko Saya'],
+  ['Ditonton', 'Penonton', 'Penonton Efektif'],
+  ['7000', '4000', '3000'],
+  ['Kunjungan - Sumber Penonton - Semua Sumber'],
+  ['Ditonton', 'Penonton', 'Penonton Efektif'],
+  ['12000', '8000', '6000'],
+];
+
+describe('ekstrakVideoPeriodeShopee (Video Overview → pdt_fact_video_periode)', () => {
+  it('membaca SATU baris agregat akun + sumber penonton (tanpa "Semua Sumber")', () => {
+    const v = ekstrakVideoPeriodeShopee(AOA_VIDEO_SHOPEE);
+    expect(v).not.toBeNull();
+    expect(v!.gmvDibuat).toBe(5_000_000);
+    expect(v!.gmvSiapDikirim).toBe(4_800_000);
+    expect(v!.pesananDibuat).toBe(50);
+    expect(v!.ditonton).toBe(12_000);
+    expect(v!.penontonEfektif).toBe(6_000);
+    expect(v!.ctr).toBeCloseTo(0.03, 6);
+    expect(v!.dibagikan).toBe(80);
+    expect(v!.pengikutBaru).toBe(30);
+    expect(v!.tingkatSelesai).toBeCloseTo(0.4, 6);
+    expect(v!.sumberPenonton).toEqual([{ label: 'Toko Saya', ditonton: 7000, penonton: 4000, penontonEfektif: 3000 }]);
+  });
+
+  it('header Periode Data tidak ada ⇒ null (bukan melempar — tidak menjatuhkan commit batch)', () => {
+    expect(ekstrakVideoPeriodeShopee([['Bukan', 'Video'], ['1', '2']])).toBeNull();
+  });
+
+  it('kolom yang tidak ada ⇒ null, bukan 0 (Rule 12)', () => {
+    const v = ekstrakVideoPeriodeShopee([['Periode Data', 'Ditonton'], ['01-31 Jul 2026', '100']]);
+    expect(v!.ditonton).toBe(100);
+    expect(v!.gmvDibuat).toBeNull();
+    expect(v!.komentar).toBeNull();
   });
 });

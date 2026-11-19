@@ -70,8 +70,6 @@ const SCHEDULED_SCHEMES = new Set<string>([SCHEME_TERMIN, SCHEME_DI_BELAKANG]);
 
 /** A verification would push Amount Verified past the agreed total (§3 Rule 4). */
 export const MSG_OVER_VERIFICATION = '[jumlah melebihi total transaksi, periksa kembali]';
-/** The contract must be attached before a Transaction may reach [Lunas] (§7 Rule 2). */
-export const MSG_CONTRACT_REQUIRED = '[kontrak belum diupload, lengkapi sebelum verifikasi penuh]';
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -106,14 +104,6 @@ export class OverVerificationError extends Error {
   constructor() {
     super(MSG_OVER_VERIFICATION);
     this.name = 'OverVerificationError';
-  }
-}
-
-/** Full verification blocked: no contract attached yet (verbatim BI, → 409). */
-export class ContractRequiredError extends Error {
-  constructor() {
-    super(MSG_CONTRACT_REQUIRED);
-    this.name = 'ContractRequiredError';
   }
 }
 
@@ -332,16 +322,8 @@ export interface VerifyInput {
   amount: string;
   receivedDate: string; // YYYY-MM-DD
   proofOfPayment?: string;
-  /**
-   * Optional contract link recorded in the SAME transaction as the verification
-   * (M5 §7 Rule 1). The contract is the hard gate before [Lunas] (§7 Rule 2), so
-   * Finance used to have to remember a second, separate action before the
-   * verification that settles a deal could be accepted at all — and the page
-   * offered no hint that the two were connected. Attaching it here makes "money
-   * in + paperwork in" one atomic step: if the verification rolls back, the
-   * contract link does not survive on its own.
-   */
-  contractAttachment?: string;
+  // No contract link here any more: SPK/MoU is Sales' input at Closing (wajib)
+  // and Finance only reads it — docs/decisions/2026-11-12-link-kontrak-diisi-sales-saat-closing.md.
 }
 
 /** The outcome of a verification. */
@@ -362,9 +344,15 @@ export interface VerifyResult {
  * and on the FIRST verification releases the Client Record to Account (§5) — all
  * in one transaction. Admin & Finance / Director only.
  *
- * Guards (verbatim BI): a verification may not push Amount Verified past the
- * agreed total (OverVerificationError); a Transaction may not reach [Lunas]
- * without a contract attached (ContractRequiredError, §7 Rule 2).
+ * Guard (verbatim BI): a verification may not push Amount Verified past the
+ * agreed total (OverVerificationError).
+ *
+ * The contract (SPK/MoU) is NOT a gate on verification any more — not even the
+ * one that reaches [Lunas] (feedback Jia, ACC pemilik 2026-11-06; M5 §7 Rule 2
+ * di-deviasi, lihat docs/decisions/2026-11-06-spk-opsional-di-verifikasi-payment.md).
+ * A Transaction without one is surfaced as "Belum SPK" (`belumSpk`). Since
+ * 2026-11-12 the link is Sales' input (wajib di Closing Form; legacy rows are
+ * completed by Sales via `attachContract`) — Finance no longer writes it.
  */
 export async function verifyPayment(
   sql: Sql,
@@ -430,28 +418,9 @@ export async function verifyPayment(
     const instVerified = inst ? await sumVerifiedForInstallment(tx, inst.id) : 0n;
     const instSettled = inst !== null && instVerified + amount >= inst.amount;
 
-    // Contract link recorded in the same transaction, BEFORE the [Lunas] gate is
-    // evaluated — so one submit can carry both the paperwork and the payment that
-    // needs it.
-    const contractLink = nullString(input.contractAttachment);
-    if (contractLink !== null && contractLink !== trx.contractAttachment) {
-      await tx`update transactions set contract_attachment = ${contractLink} where id = ${trx.id}`;
-      await ex.audit.insertAudit({
-        entityType: 'transaction', entityId: trx.id, actorEmployeeId: actor.employeeId,
-        action: 'contract_attached', beforeJson: { contract_attachment: trx.contractAttachment },
-        afterJson: { contract_attachment: contractLink, via: 'verify' }, createdBy: actor.employeeId,
-      });
-      trx.contractAttachment = contractLink;
-    }
-
     // Target Payment Status. Scheduled schemes reach [Lunas] only when EVERY
     // installment is [Terverifikasi] (§4 Rule 3); Lunas / Sebagian are amount-based.
     const target = await computeTarget(tx, trx, newTotal, instSettled ? inst : null, scheduled);
-
-    // Contract gate (§7 Rule 2): no [Lunas] without a contract attached.
-    if (target === PAYMENT_LUNAS && !trx.contractAttachment) {
-      throw new ContractRequiredError();
-    }
 
     // 1) Append the immutable verification event (one proof per event, §7 Rule 1).
     await tx`
@@ -595,17 +564,37 @@ function instTransition(
 }
 
 // ---------------------------------------------------------------------------
-// Contract attachment (M5 §7) — the hard gate before [Lunas].
+// Contract attachment (M5 §7) — Sales' input since 2026-11-12.
 // ---------------------------------------------------------------------------
 
 /**
- * attachContract records the Transaction's contract link (M5 §7 Rule 1). It is
- * settable at any point ≤ full settlement and is the hard precondition for
- * reaching [Lunas] (§7 Rule 2). Admin & Finance / Director only. Attachments are
- * permanent — a new link supersedes the previous one and is audited (§7 Rule 4).
+ * canAttachContract — who may write a Transaction's SPK/MoU link. Since
+ * 2026-11-12 (keputusan pemilik) the link is SALES' job: it is captured on the
+ * Closing Form (wajib, `sales.close`), and a Transaction still "Belum SPK"
+ * (born before that rule, or via renewal) is completed by the deal's Sales
+ * side — Sales Lead, the client's Sales PIC, or a member of its Sales
+ * Allocation (the same Sales arm as `canCreateSchedule`). Director always.
+ * Finance is deliberately EXCLUDED: it reads the link, it no longer types it.
+ */
+export function canAttachContract(actor: Actor, salesPicId: string, allocationMember: boolean): boolean {
+  if (actor.role.director) {
+    return true;
+  }
+  if (actor.role.division !== SALES_DIVISION) {
+    return false;
+  }
+  return actor.role.level === permission.LevelLead ||
+    (actor.role.level === permission.LevelStaff && (actor.employeeId === salesPicId || allocationMember));
+}
+
+/**
+ * attachContract records (or replaces) the Transaction's contract link (M5 §7
+ * Rule 1) — any time, also after [Lunas]. Sales / Director only (see
+ * `canAttachContract`). Attachments are permanent — a new link supersedes the
+ * previous one and is audited (§7 Rule 4).
  */
 export async function attachContract(sql: Sql, actor: Actor, transactionId: string, link: string): Promise<void> {
-  if (!canVerifyPayment(actor)) {
+  if (!actor.role.director && actor.role.division !== SALES_DIVISION) {
     throw new ForbiddenError();
   }
   const trimmed = (link ?? '').trim();
@@ -615,6 +604,14 @@ export async function attachContract(sql: Sql, actor: Actor, transactionId: stri
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const trx = await loadTransaction(tx, transactionId, true);
+    const owner = await tx<{ sales_pic_id: string | null }[]>`
+      select sales_pic_id from clients where id = ${trx.clientId}`;
+    const memberRows = await tx<{ one: number }[]>`
+      select 1 as one from client_sales_allocations
+      where client_id = ${trx.clientId} and salesperson_id = ${actor.employeeId} limit 1`;
+    if (!canAttachContract(actor, owner[0]?.sales_pic_id ?? '', memberRows.length > 0)) {
+      throw new ForbiddenError();
+    }
     await tx`update transactions set contract_attachment = ${trimmed} where id = ${trx.id}`;
     await ex.audit.insertAudit({
       entityType: 'transaction', entityId: trx.id, actorEmployeeId: actor.employeeId,
@@ -1043,18 +1040,24 @@ export async function scanReminders(sql: Sql, now: Date = new Date()): Promise<S
     }
 
     // 3) Soft 7-day contract flag: routed > grace days ago, no contract, not flagged.
-    const contract = await tx<{ id: string }[]>`
-      select id from transactions
-      where released_to_account_at is not null and contract_attachment is null
-        and contract_overdue_flagged_at is null
-        and released_to_account_at < ${now}::timestamptz - (${CONTRACT_GRACE_DAYS}::int * interval '1 day')
-      order by id
-      for update`;
+    //    Since 2026-11-12 the link is Sales' input, so the nudge goes to the
+    //    client's Sales PIC (falling back to Sales Leads) and deep-links to the
+    //    Client Record, where the "Simpan Link Kontrak" form lives.
+    const contract = await tx<{ id: string; client_id: string; sales_pic_id: string | null }[]>`
+      select t.id, t.client_id, c.sales_pic_id from transactions t
+      join clients c on c.id = t.client_id
+      where t.released_to_account_at is not null and t.contract_attachment is null
+        and t.contract_overdue_flagged_at is null
+        and t.released_to_account_at < ${now}::timestamptz - (${CONTRACT_GRACE_DAYS}::int * interval '1 day')
+      order by t.id
+      for update of t`;
     for (const row of contract) {
       await notification.emit(ex.notify, {
         event: notification.EVENTS.ContractNotReceived,
         entityType: 'transaction', entityId: row.id, actor: 'SYSTEM',
-        division: FINANCE_DIVISION, notifyActor: false, deepLink: `/transactions/${row.id}`,
+        division: SALES_DIVISION,
+        explicitRecipients: row.sales_pic_id ? [row.sales_pic_id] : [],
+        notifyActor: false, deepLink: `/clients/${row.client_id}`,
       });
       await tx`update transactions set contract_overdue_flagged_at = ${now} where id = ${row.id}`;
       summary.contractFlagged++;
@@ -1912,6 +1915,11 @@ export interface TransactionAggregate {
   paymentStatus: string;
   bermasalah: boolean;
   contractAttachment: string | null;
+  /**
+   * Penanda "Belum SPK" (feedback Jia 2026-11-04): link kontrak SPK/MoU belum
+   * dilampirkan. DERIVED dari `contract_attachment` — tidak pernah disimpan.
+   */
+  belumSpk: boolean;
   releasedToAccountAt: Date | null;
   installments: InstallmentRow[];
 }
@@ -1987,6 +1995,7 @@ async function hydrateAggregate(sql: Queryable, r: TransactionDbRow): Promise<Tr
     paymentStatus: r.payment_status,
     bermasalah: r.bermasalah,
     contractAttachment: r.contract_attachment,
+    belumSpk: (r.contract_attachment ?? '').trim() === '',
     releasedToAccountAt: r.released_to_account_at,
     installments: instRows.map(toInstallmentRow),
   };
@@ -2005,6 +2014,11 @@ async function hydrateAggregate(sql: Queryable, r: TransactionDbRow): Promise<Tr
  * when it is touched — the queue's subject is Amount Outstanding, and §6 makes
  * chasing the remainder Finance's work. [Lunas] is the only exit (it is the
  * terminal state, §2), so the list still shrinks on its own.
+ *
+ * (2026-11-06 sempat menahan transaksi [Lunas] yang "Belum SPK" di sini. Sejak
+ * 2026-11-12 link kontrak adalah input Sales — Finance tidak bisa menindaklanjutinya
+ * — jadi pengecualian itu dicabut; badge "Belum SPK" tetap tampil selama baris
+ * masih di antrean.)
  *
  * The `join clients` is safe under RLS here and is NOT an O52 row-erasure: the
  * live `clients_select` policy carries a `jwt_division() = 'Finance'` arm, so

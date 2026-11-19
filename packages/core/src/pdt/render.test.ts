@@ -55,10 +55,10 @@ const TIKTOK_FULL_BASE: PdtLaporanTiktokOptions = {
   // `produkDiklik: null` deliberately — `barangPerPengunjung`/`kedalaman` stay
   // null while `gmv`/`pesanan`/`pengunjung`/`cvr` are known: exactly the
   // "one null metric inside an otherwise-populated section" case R2.3 covers.
-  kpi: { gmv: 20_000_000, pesanan: 400, pengunjung: 20_000, produkDiklik: null },
+  kpi: { gmv: 20_000_000, pesanan: 400, pengunjung: 20_000, pembeli: 400, produkDiklik: null },
   harian: [
-    { tanggal: '2026-08-01', gmv: 1_000_000, pesanan: 20, pengunjung: 1_000 },
-    { tanggal: '2026-08-02', gmv: 800_000, pesanan: 15, pengunjung: 900 },
+    { tanggal: '2026-08-01', gmv: 1_000_000, pesanan: 20, pengunjung: 1_000, pembeli: 20 },
+    { tanggal: '2026-08-02', gmv: 800_000, pesanan: 15, pengunjung: 900, pembeli: 15 },
   ],
   kanal: { gmvTotal: 20_000_000, live: 8_000_000, video: 5_000_000 },
   iklan: { product: { biaya: 1_000_000, gmv: 4_000_000 }, live: { biaya: 1_000_000, gmv: 6_000_000 } },
@@ -119,10 +119,10 @@ const SHOPEE_FULL_BASE: PdtLaporanShopeeOptions = {
   clientPlatformId: 202,
   periodeAwalBulan: '2026-08-01',
   generatedAt: '2026-09-01T00:00:00.000Z',
-  kpi: { gmv: 15_000_000, pesanan: 300, pengunjung: 15_000, produkDiklik: 18_000 },
+  kpi: { gmv: 15_000_000, pesanan: 300, pengunjung: 15_000, pembeli: 300, produkDiklik: 18_000 },
   harian: [
-    { tanggal: '2026-08-01', gmv: 500_000, pesanan: 10, pengunjung: 600 },
-    { tanggal: '2026-08-02', gmv: null, pesanan: null, pengunjung: 400 },
+    { tanggal: '2026-08-01', gmv: 500_000, pesanan: 10, pengunjung: 600, pembeli: 10 },
+    { tanggal: '2026-08-02', gmv: null, pesanan: null, pengunjung: 400, pembeli: null },
   ],
   kanal: { gmvTotal: 15_000_000, shopeeAds: 3_000_000, affiliate: 1_500_000 },
   iklan: { cpc: { biaya: 800_000, gmv: 3_200_000 }, search: { biaya: 200_000, gmv: null }, live: null },
@@ -336,6 +336,36 @@ describe('structural parity — tiktok and shopee both render through the SAME r
 });
 
 // ---------------------------------------------------------------------------
+// CVR toko = pembeli ÷ pengunjung di KEDUA platform (keputusan pemilik 2026-11-11)
+// ---------------------------------------------------------------------------
+
+describe('CVR toko — label "pembeli / pengunjung" untuk TikTok DAN Shopee', () => {
+  it.each([
+    ['tiktok', () => buildTiktokFull()],
+    ['shopee', () => buildShopeeFull()],
+  ] as const)('%s: kartu CVR Toko menyebut pembeli, tidak pernah pesanan', (_label, build) => {
+    for (const html of Object.values(renderBoth(build()))) {
+      expect(html).toContain('pembeli / pengunjung');
+      expect(html).not.toContain('pesanan / pengunjung');
+    }
+  });
+
+  it('shopee: angka kartu CVR = Σpembeli ÷ Σpengunjung, bukan pesanan', () => {
+    // 240 pembeli dari 15.000 pengunjung = 1,60%; pesanan 300 akan menghasilkan 2,00%.
+    const laporan = bangunLaporanShopee({ ...SHOPEE_FULL_BASE, kpi: { ...SHOPEE_FULL_BASE.kpi!, pembeli: 240 } });
+    expect(laporan.kpi.cvr).toBe(0.016);
+  });
+
+  it('tiktok: label funnel "Konversi ujung ke ujung" menyebut pembeli (nilainya kpi.cvr)', () => {
+    // Fixture TikTok penuh membawa `tahap`, jadi funnel PASTI dirender.
+    for (const html of Object.values(renderBoth(buildTiktokFull()))) {
+      expect(html).toContain('Konversi ujung ke ujung (pembeli dari pengunjung)');
+      expect(html).not.toContain('pesanan dari pengunjung');
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // namaBerkasLaporan
 // ---------------------------------------------------------------------------
 
@@ -357,5 +387,53 @@ describe('namaBerkasLaporan', () => {
     expect(t).not.toBe(s);
     expect(t).toContain('TikTok');
     expect(s).toContain('Shopee');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-11-12 — Video Shopee, Meta CPAS, Affiliate Performance (komisi)
+// ---------------------------------------------------------------------------
+describe('Shopee — Video / Meta CPAS / komisi afiliasi ikut dirender (laporan HTML PDT)', () => {
+  const lengkap = (): PdtLaporanShopee => bangunLaporanShopee({
+    ...SHOPEE_FULL_BASE,
+    kanal: { gmvTotal: 15_000_000, shopeeAds: 3_000_000, affiliate: 1_500_000, metaCpas: 900_000, video: 1_200_000 },
+    afiliasi: { totalKreator: 6, produktif: 3, gmv: 1_500_000, pesanan: 30, jumlahLive: null, jumlahVideo: null, komisi: 150_000 },
+    kreator: [
+      { handle: '@shopkreator1', gmv: 900_000, gmvLive: null, gmvVideo: null, pesanan: 18, jumlahLive: null, jumlahVideo: null, komisi: 90_000 },
+    ],
+    videoShopee: {
+      gmvDibuat: 1_200_000, gmvSiapDikirim: 1_100_000, pesananDibuat: 12, pesananSiapDikirim: 11, produkTerjual: 13,
+      pembeli: 11, penonton: 4_000, ditonton: 9_000, penontonEfektif: 3_000, ctr: 0.025, atc: 80, klikProduk: 225,
+      suka: 300, dibagikan: 40, komentar: 20, pengikutBaru: 15, tingkatSelesai: 0.35,
+      sumberPenonton: [{ label: 'Rekomendasi', ditonton: 6_000, penonton: 2_500, penontonEfektif: 2_000 }],
+    },
+    metaCpas: [{ kampanye: 'CPAS Agustus', biaya: 300_000, gmv: 900_000, tayangan: 50_000, klik: 500 }],
+  });
+
+  it('klien & internal memuat Shopee Video Performance, Meta CPAS, dan kartu komisi', () => {
+    for (const html of Object.values(renderBoth(lengkap()))) {
+      expect(html).toContain('Shopee Video Performance');
+      expect(html).toContain('Sumber Penonton');
+      expect(html).toContain('Meta CPAS');
+      expect(html).toContain('CPAS Agustus');
+      expect(html).toContain('Total Komisi');
+      expect(html).toContain('Kontribusi Affiliate');
+      expect(html).toContain('ROI');
+    }
+  });
+
+  it('tanpa berkas Video/Meta: internal memberi catatan, klien tidak menampilkan bagian kosong', () => {
+    const { klien, internal } = renderBoth(buildShopeeFull());
+    expect(internal).toContain('Berkas Video Shopee (Video Overview) tidak diunggah');
+    expect(internal).toContain('Berkas Meta Ads (CPAS) tidak diunggah');
+    expect(klien).not.toContain('tidak diunggah periode ini');
+    expect(klien).not.toContain('Meta CPAS</h2>');
+  });
+
+  it('penomoran bagian tetap berurutan setelah dua bagian baru', () => {
+    for (const html of Object.values(renderBoth(lengkap()))) {
+      const n = extractSectionNumbers(html);
+      expect(n).toEqual(n.map((_, i) => i + 1));
+    }
   });
 });

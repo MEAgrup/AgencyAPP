@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, dailyactivity, dailyops, demo, directory, finance, health, internaltask, interview, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -264,6 +264,8 @@ export interface IntakeClientWire {
   kota: string;
   kategori: string;
   service_count: number;
+  /** Services bought (§3 Flow 2); `[]` when none — never absent. */
+  services: { service_id: string; name: string }[];
   released_to_account_at: string | null;
 }
 
@@ -275,6 +277,7 @@ export function intakeClientToWire(c: account.IntakeClient): IntakeClientWire {
     kota: c.kota,
     kategori: c.kategori,
     service_count: c.serviceCount,
+    services: c.services.map((sv) => ({ service_id: sv.serviceId, name: sv.name })),
     released_to_account_at: c.releasedToAccountAt ? c.releasedToAccountAt.toISOString() : null,
   };
 }
@@ -2848,7 +2851,15 @@ export interface ClientDetailWire {
   marketing_budget: string | null;
   origin_campaign_id: string;
   sales_pic_id: string;
+  /**
+   * Nama tampilan Sales PIC (`private.employee_display_name`, jatuh ke id) —
+   * bug report Tim OD 2026-11-16, aditif. Dibaca sales.getClient di bawah RLS
+   * baris klien yang sama: siapa yang boleh melihat klien, melihat nama PIC-nya.
+   */
+  sales_pic_nama: string;
   commission_payment_pic_id: string;
+  /** Nama tampilan Commission & Payment PIC — sama dengan `sales_pic_nama` (aditif). */
+  commission_payment_pic_nama: string;
   transaction_id: string;
   payment_intent: string;
   /** Linked transaction's payment_status ('' when no transaction). Not part
@@ -2856,6 +2867,10 @@ export interface ClientDetailWire {
    *  page (owner request, Nerissa, 2026-09-02): FE hides the editable form
    *  once verification has moved this past PAYMENT_MENUNGGU. */
   payment_status: string;
+  /** Linked transaction's SPK/MoU link — Sales' input since 2026-11-12. null = none / no transaction. */
+  contract_attachment: string | null;
+  /** DERIVED — true only when a transaction exists and has no contract link. */
+  belum_spk: boolean;
   released_to_account_at: string | null;
   platforms: PlatformWire[];
   sales_allocation: AllocationWire[];
@@ -2885,9 +2900,11 @@ function idr(decimal: string): string {
  * has to distinguish null from absent; `marketing_budget` stays nullable because
  * Go's `moneyPtr` returns JSON null for it.
  *
- * `sales_pic_nama`, `lead_id`, `winning_attempt_id`, `created_at` and the nested
- * `transaction` are deliberately NOT emitted: Go's clientView has no such keys,
- * and the FE `Client` type does not declare them. The installment schedule
+ * `lead_id`, `winning_attempt_id`, `created_at` and the nested `transaction` are
+ * deliberately NOT emitted: Go's clientView has no such keys, and the FE `Client`
+ * type does not declare them. `sales_pic_nama` WAS on that list until the Tim OD
+ * bug report of 2026-11-16 (Sales PIC tampil sebagai NIK di Client Record); it
+ * is now emitted, additively, as `GET /clients` already did. The installment schedule
  * reaches the FE through the M5 transaction endpoints instead.
  *
  * `payment_status` is the one deliberate exception to "no key beyond Go's
@@ -2910,10 +2927,14 @@ export function clientDetailToWire(c: sales.ClientDetail): ClientDetailWire {
     marketing_budget: c.marketingBudget === null ? null : idr(c.marketingBudget),
     origin_campaign_id: c.originCampaignId ?? '',
     sales_pic_id: c.salesPicId,
+    sales_pic_nama: c.salesPicNama,
     commission_payment_pic_id: c.commissionPaymentPicId,
+    commission_payment_pic_nama: c.commissionPaymentPicNama,
     transaction_id: c.transactionId ?? '',
     payment_intent: c.paymentIntent ?? '',
     payment_status: c.transaction?.paymentStatus ?? '',
+    contract_attachment: c.transaction?.contractAttachment ?? null,
+    belum_spk: c.transaction?.belumSpk ?? false,
     released_to_account_at: c.releasedToAccountAt ? c.releasedToAccountAt.toISOString() : null,
     platforms: c.platforms.map((p) => ({
       client_platform_id: p.clientPlatformId,
@@ -2940,7 +2961,8 @@ export function clientDetailToWire(c: sales.ClientDetail): ClientDetailWire {
 
 /**
  * One row of the client roster — web-internal's clients list page reads
- * `id, toko, kota, kategori, sales_pic_id, payment_intent, released_to_account_at`.
+ * `id, toko, kota, kategori, sales_pic_id, sales_pic_nama, payment_intent,
+ * released_to_account_at`.
  *
  * NARROWER than Go's `handleListClients`, which renders a full `clientView` per
  * row. The domain read (`client.listClients`) is deliberately a narrow projection,
@@ -3231,6 +3253,8 @@ export interface TransactionWire {
   payment_status: string;
   bermasalah: boolean;
   contract_attachment: string;
+  /** Penanda "Belum SPK" — link kontrak SPK/MoU belum dilampirkan (derived). */
+  belum_spk: boolean;
   released_to_account_at: string | null;
   installments: InstallmentWire[];
   // Feedback OD 2026-09-07 Finance #1 — antrean approval menyebut nama toko,
@@ -3254,6 +3278,7 @@ export function transactionToWire(t: finance.TransactionAggregate): TransactionW
     payment_status: t.paymentStatus,
     bermasalah: t.bermasalah,
     contract_attachment: t.contractAttachment ?? '',
+    belum_spk: t.belumSpk,
     released_to_account_at: t.releasedToAccountAt ? t.releasedToAccountAt.toISOString() : null,
     installments: t.installments.map(installmentToWire),
     toko: t.toko,
@@ -3840,6 +3865,8 @@ export interface DailyActivityWire {
   id: string;
   employee_id: string;
   employee_nama: string;
+  /** F-6c — jabatan HRIS pelaku (label filter Riwayat), null kalau tak terpetakan. */
+  employee_jabatan: string | null;
   divisi: string;
   activity_type: string;
   activity_date: string;
@@ -3860,6 +3887,7 @@ export function dailyActivityToWire(a: dailyactivity.DailyActivity): DailyActivi
     id: a.id,
     employee_id: a.employeeId,
     employee_nama: a.employeeNama,
+    employee_jabatan: a.employeeJabatan,
     divisi: a.divisi,
     activity_type: a.activityType,
     activity_date: a.activityDate,
@@ -8903,6 +8931,10 @@ export interface BridgeMerchantWire {
   pic_whatsapp: string | null;
   tanggal_mulai_kontrak: string;
   tanggal_akhir_kontrak: string;
+  gmv_baseline: string | null;
+  target_gmv: string | null;
+  link_toko: string | null;
+  kategori: string | null;
 }
 
 /** bridge.BridgeAttestation as web-internal's `BridgeAttestation` expects it. */
@@ -8947,6 +8979,10 @@ function bridgePayloadToWire(p: bridge.BridgeOrderPayloadV1): BridgeOrderPayload
       pic_whatsapp: p.merchant.picWhatsapp,
       tanggal_mulai_kontrak: p.merchant.tanggalMulaiKontrak,
       tanggal_akhir_kontrak: p.merchant.tanggalAkhirKontrak,
+      gmv_baseline: p.merchant.gmvBaseline,
+      target_gmv: p.merchant.targetGmv,
+      link_toko: p.merchant.linkToko,
+      kategori: p.merchant.kategori,
     },
     attestation: {
       external_trx_ref: p.attestation.externalTrxRef,
@@ -9499,6 +9535,12 @@ export interface PdtLaporanAfiliasiWire {
   aov: number | null;
   jumlah_live: number | null;
   jumlah_video: number | null;
+  /** 2026-11-12 Affiliate Performance — Σ Estimasi Komisi (Shopee AMS). `null` = tidak diketahui (TikTok / payload beku lama). */
+  komisi: number | null;
+  /** GMV afiliasi ÷ komisi (diturunkan). */
+  roi_komisi: number | null;
+  /** GMV afiliasi ÷ GMV toko di "kanal". */
+  kontribusi: number | null;
 }
 
 export interface PdtLaporanFunnelLangkahWire {
@@ -9642,6 +9684,9 @@ export interface PdtLaporanKreatorItemWire {
   aov: number | null;
   jumlah_live: number | null;
   jumlah_video: number | null;
+  /** 2026-11-12 — `null` bila tidak diketahui. */
+  komisi: number | null;
+  roi_komisi: number | null;
 }
 
 /** Daftar per-kreator di balik ringkasan `afiliasi` — "Top 10 Creator" mesin lama. `null` = nol baris kreator periode ini. */
@@ -9805,6 +9850,10 @@ export interface PdtLaporanWire {
   promo: PdtLaporanPromoWire | null;
   /** `null` untuk TikTok SELALU. */
   layanan: PdtLaporanLayananWire | null;
+  /** 2026-11-12 — `null` untuk TikTok SELALU; `null` juga untuk payload beku lama. */
+  video_shopee: PdtLaporanVideoShopeeWire | null;
+  /** 2026-11-12 — `null` untuk TikTok SELALU; `null` juga untuk payload beku lama. */
+  meta_cpas: PdtLaporanMetaCpasWire | null;
   tahap: PdtLaporanTahapWire | null;
   /** F-01 (M20 R8) — `null` untuk Shopee SELALU (berkas Tokopedia menumpang batch TikTok Shop). */
   tokopedia: PdtLaporanTokopediaWire | null;
@@ -9932,6 +9981,7 @@ function pdtLaporanKreatorToWire(k: pdtCore.PdtLaporanKreator | null): PdtLapora
     top: k.top.map((x) => ({
       handle: x.handle, gmv: x.gmv, gmv_live: x.gmvLive, gmv_video: x.gmvVideo,
       pesanan: x.pesanan, aov: x.aov, jumlah_live: x.jumlahLive, jumlah_video: x.jumlahVideo,
+      komisi: x.komisi ?? null, roi_komisi: x.roiKomisi ?? null,
     })),
     total_kreator: k.totalKreator,
     kontribusi_top: k.kontribusiTop,
@@ -10015,6 +10065,86 @@ function pdtLaporanAfiliasiToWire(a: pdtCore.PdtLaporanAfiliasi | null): PdtLapo
   return {
     total_kreator: a.totalKreator, produktif: a.produktif, gmv: a.gmv, pesanan: a.pesanan, aov: a.aov,
     jumlah_live: a.jumlahLive, jumlah_video: a.jumlahVideo,
+    komisi: a.komisi ?? null, roi_komisi: a.roiKomisi ?? null, kontribusi: a.kontribusi ?? null,
+  };
+}
+
+/** 2026-11-12 — ringkasan Video Shopee (agregat akun per periode, BUKAN per video). `null` = berkas tidak diunggah / TikTok / payload beku lama. */
+export interface PdtLaporanVideoShopeeSumberWire {
+  label: string;
+  ditonton: number | null;
+  penonton: number | null;
+  penonton_efektif: number | null;
+}
+
+export interface PdtLaporanVideoShopeeWire {
+  aktif: boolean;
+  gmv_dibuat: number | null;
+  gmv_siap_dikirim: number | null;
+  pesanan_dibuat: number | null;
+  pesanan_siap_dikirim: number | null;
+  produk_terjual: number | null;
+  pembeli: number | null;
+  penonton: number | null;
+  ditonton: number | null;
+  penonton_efektif: number | null;
+  ctr: number | null;
+  atc: number | null;
+  klik_produk: number | null;
+  suka: number | null;
+  dibagikan: number | null;
+  komentar: number | null;
+  pengikut_baru: number | null;
+  tingkat_selesai: number | null;
+  cr_penonton: number | null;
+  kontribusi: number | null;
+  sumber_penonton: PdtLaporanVideoShopeeSumberWire[];
+}
+
+function pdtLaporanVideoShopeeToWire(v: pdtCore.PdtLaporanVideoShopee | null | undefined): PdtLaporanVideoShopeeWire | null {
+  if (v == null) return null;
+  return {
+    aktif: v.aktif, gmv_dibuat: v.gmvDibuat, gmv_siap_dikirim: v.gmvSiapDikirim, pesanan_dibuat: v.pesananDibuat,
+    pesanan_siap_dikirim: v.pesananSiapDikirim, produk_terjual: v.produkTerjual, pembeli: v.pembeli,
+    penonton: v.penonton, ditonton: v.ditonton, penonton_efektif: v.penontonEfektif, ctr: v.ctr, atc: v.atc,
+    klik_produk: v.klikProduk, suka: v.suka, dibagikan: v.dibagikan, komentar: v.komentar,
+    pengikut_baru: v.pengikutBaru, tingkat_selesai: v.tingkatSelesai, cr_penonton: v.crPenonton,
+    kontribusi: v.kontribusi,
+    sumber_penonton: v.sumberPenonton.map((x) => ({ label: x.label, ditonton: x.ditonton, penonton: x.penonton, penonton_efektif: x.penontonEfektif })),
+  };
+}
+
+/** 2026-11-12 — Meta CPAS (`pdt_fact_ads` sumber `meta_ads`), terpisah dari Iklan Shopee. `null` = berkas tidak diunggah / TikTok / payload beku lama. */
+export interface PdtLaporanMetaCpasKampanyeWire {
+  kampanye: string;
+  biaya: number | null;
+  gmv: number | null;
+  roas: number | null;
+  tayangan: number | null;
+  klik: number | null;
+  ctr: number | null;
+  cpc: number | null;
+}
+
+export interface PdtLaporanMetaCpasWire {
+  biaya: number | null;
+  gmv: number | null;
+  roas: number | null;
+  tayangan: number | null;
+  klik: number | null;
+  ctr: number | null;
+  cpc: number | null;
+  cpm: number | null;
+  total_kampanye: number;
+  kampanye: PdtLaporanMetaCpasKampanyeWire[];
+}
+
+function pdtLaporanMetaCpasToWire(m: pdtCore.PdtLaporanMetaCpas | null | undefined): PdtLaporanMetaCpasWire | null {
+  if (m == null) return null;
+  return {
+    biaya: m.biaya, gmv: m.gmv, roas: m.roas, tayangan: m.tayangan, klik: m.klik, ctr: m.ctr, cpc: m.cpc, cpm: m.cpm,
+    total_kampanye: m.totalKampanye,
+    kampanye: m.kampanye.map((k) => ({ kampanye: k.kampanye, biaya: k.biaya, gmv: k.gmv, roas: k.roas, tayangan: k.tayangan, klik: k.klik, ctr: k.ctr, cpc: k.cpc })),
   };
 }
 
@@ -10117,6 +10247,8 @@ export function pdtLaporanTiktokToWire(l: pdtCore.PdtLaporanTiktok): PdtLaporanW
     kampanye: pdtLaporanKampanyeToWire(l.kampanye),
     promo: null,
     layanan: null,
+    video_shopee: null,
+    meta_cpas: null,
     tahap: pdtLaporanTahapToWire(l.tahap),
     tokopedia: pdtLaporanTokopediaToWire(l.tokopedia),
     skor: pdtLaporanSkorToWire(l.skor),
@@ -10148,6 +10280,8 @@ export function pdtLaporanShopeeToWire(l: pdtCore.PdtLaporanShopee): PdtLaporanW
     kampanye: pdtLaporanKampanyeToWire(l.kampanye),
     promo: pdtLaporanPromoToWire(l.promo),
     layanan: pdtLaporanLayananToWire(l.layanan),
+    video_shopee: pdtLaporanVideoShopeeToWire(l.videoShopee),
+    meta_cpas: pdtLaporanMetaCpasToWire(l.metaCpas),
     tahap: null,
     tokopedia: null,
     skor: pdtLaporanSkorToWire(l.skor),
@@ -10382,5 +10516,205 @@ export function katalogPilarAksiToWire(a: strategi.KatalogPilarAksi): KatalogPil
     quick_win: a.quickWin,
     platform: [...a.platform],
     relevan_saat: [...a.relevanSaat],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// M21 Tugas Grok Bot (docs/prd/CDPS_Module21_Tugas_Grok_Bot.md §6, §8.2).
+// snake_case, `null` eksplisit — kunci yang hilang lebih berbahaya daripada null.
+// ---------------------------------------------------------------------------
+const isoOrNull = (d: Date | null): string | null => (d ? d.toISOString() : null);
+
+export interface GrokTaskWire {
+  id: string;
+  judul: string;
+  instruksi: string;
+  status: string;
+  created_by: string;
+  pembuat_nama: string | null;
+  division: string;
+  run_seq: number;
+  pesan_seq: number;
+  batch_seq: number;
+  revisi_ke: number;
+  hasil_versi: number;
+  hasil_diterima_versi: number | null;
+  dimulai_pada: string | null;
+  hasil_siap_pada: string | null;
+  selesai_pada: string | null;
+  dibatalkan_pada: string | null;
+  gagal_pada: string | null;
+  alasan_pembatalan: string;
+  alasan_gagal: string;
+  jumlah_draft: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export function grokTaskToWire(t: grokbot.GrokTask): GrokTaskWire {
+  return {
+    id: t.id, judul: t.judul, instruksi: t.instruksi, status: t.status,
+    created_by: t.createdBy, pembuat_nama: t.pembuatNama, division: t.division,
+    run_seq: t.runSeq, pesan_seq: t.pesanSeq, batch_seq: t.batchSeq, revisi_ke: t.revisiKe,
+    hasil_versi: t.hasilVersi, hasil_diterima_versi: t.hasilDiterimaVersi,
+    dimulai_pada: isoOrNull(t.dimulaiPada), hasil_siap_pada: isoOrNull(t.hasilSiapPada),
+    selesai_pada: isoOrNull(t.selesaiPada), dibatalkan_pada: isoOrNull(t.dibatalkanPada),
+    gagal_pada: isoOrNull(t.gagalPada), alasan_pembatalan: t.alasanPembatalan, alasan_gagal: t.alasanGagal,
+    jumlah_draft: t.jumlahDraft, created_at: t.createdAt.toISOString(), updated_at: t.updatedAt.toISOString(),
+  };
+}
+
+export interface GrokMessageWire {
+  seq: number;
+  run_id: string | null;
+  batch_no: number | null;
+  peran: string;
+  jenis: string;
+  isi: string;
+  created_by: string;
+  created_at: string;
+}
+
+export function grokMessageToWire(m: grokbot.GrokMessage): GrokMessageWire {
+  return {
+    seq: m.seq, run_id: m.runId, batch_no: m.batchNo, peran: m.peran, jenis: m.jenis,
+    isi: m.isi, created_by: m.createdBy, created_at: m.createdAt.toISOString(),
+  };
+}
+
+export interface GrokResultWire {
+  versi: number;
+  run_id: string;
+  ringkasan: string;
+  markdown: string;
+  link_artefak: string | null;
+  created_at: string;
+}
+
+export function grokResultToWire(r: grokbot.GrokResult): GrokResultWire {
+  return {
+    versi: r.versi, run_id: r.runId, ringkasan: r.ringkasan, markdown: r.markdown,
+    link_artefak: r.linkArtefak, created_at: r.createdAt.toISOString(),
+  };
+}
+
+export interface GrokRunWire {
+  id: string;
+  run_no: number;
+  event: string;
+  batch_no: number | null;
+  attempt: number;
+  status: string;
+  lease_until: string | null;
+  dispatched_at: string | null;
+  dispatch_http_status: number | null;
+  dispatch_error: string | null;
+  started_at: string | null;
+  last_heartbeat_at: string | null;
+  tool_calls: number;
+  finished_at: string | null;
+  finish_reason: string | null;
+  created_at: string;
+}
+
+export function grokRunToWire(r: grokbot.GrokRun): GrokRunWire {
+  return {
+    id: r.id, run_no: r.runNo, event: r.event, batch_no: r.batchNo, attempt: r.attempt, status: r.status,
+    lease_until: isoOrNull(r.leaseUntil), dispatched_at: isoOrNull(r.dispatchedAt),
+    dispatch_http_status: r.dispatchHttpStatus, dispatch_error: r.dispatchError,
+    started_at: isoOrNull(r.startedAt), last_heartbeat_at: isoOrNull(r.lastHeartbeatAt),
+    tool_calls: r.toolCalls, finished_at: isoOrNull(r.finishedAt), finish_reason: r.finishReason,
+    created_at: r.createdAt.toISOString(),
+  };
+}
+
+export interface GrokDraftWire {
+  id: number;
+  isi: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function grokDraftToWire(d: grokbot.GrokDraft): GrokDraftWire {
+  return { id: d.id, isi: d.isi, created_by: d.createdBy, created_at: d.createdAt.toISOString(), updated_at: d.updatedAt.toISOString() };
+}
+
+export interface GrokMemberWire {
+  employee_id: string;
+  nama: string | null;
+  added_by: string;
+  created_at: string;
+}
+
+export function grokMemberToWire(m: grokbot.GrokMember): GrokMemberWire {
+  return { employee_id: m.employeeId, nama: m.nama, added_by: m.addedBy, created_at: m.createdAt.toISOString() };
+}
+
+export interface GrokTaskDetailWire {
+  task: GrokTaskWire;
+  links: { urutan: number; url: string; label: string }[];
+  members: GrokMemberWire[];
+  results: GrokResultWire[];
+  runs: GrokRunWire[];
+  izin: { tulis_catatan: boolean; kirim_feedback: boolean; terima: boolean; batal: boolean; kelola_kolaborator: boolean };
+}
+
+export function grokTaskDetailToWire(d: grokbot.GrokTaskDetail): GrokTaskDetailWire {
+  return {
+    task: grokTaskToWire(d.task),
+    links: d.links.map((l) => ({ urutan: l.urutan, url: l.url, label: l.label })),
+    members: d.members.map(grokMemberToWire),
+    results: d.results.map(grokResultToWire),
+    runs: d.runs.map(grokRunToWire),
+    izin: {
+      tulis_catatan: d.izin.tulisCatatan, kirim_feedback: d.izin.kirimFeedback, terima: d.izin.terima,
+      batal: d.izin.batal, kelola_kolaborator: d.izin.kelolaKolaborator,
+    },
+  };
+}
+
+/** Hasil tool `grok_task_get` (plan §10b) — bentuk wire untuk Bot. */
+export function grokToolGetToWire(g: grokbot.ToolGetResult): Record<string, unknown> {
+  return {
+    task_id: g.taskId, status: g.status, judul: g.judul, instruksi: g.instruksi, revisi_ke: g.revisiKe,
+    batch_terakhir: g.batchTerakhir,
+    link_referensi: g.linkReferensi.map((l) => ({ urutan: l.urutan, url: l.url, label: l.label })),
+    pesan: g.pesan.map((m) => ({
+      seq: m.seq, peran: m.peran, jenis: m.jenis, batch_no: m.batchNo, isi: m.isi, dibuat_pada: m.createdAt.toISOString(),
+    })),
+    hasil_terakhir: g.hasilTerakhir ? grokResultToWire(g.hasilTerakhir) : null,
+    pesan_seq_terakhir: g.pesanSeqTerakhir,
+  };
+}
+
+export function grokToolPostToWire(r: grokbot.ToolPostResult): Record<string, unknown> {
+  return { seq: r.seq, duplikat: r.duplikat, status_tugas: r.statusTugas, run_selesai: r.runSelesai };
+}
+
+export function grokToolSubmitToWire(r: grokbot.ToolSubmitResult): Record<string, unknown> {
+  return { versi: r.versi, duplikat: r.duplikat, status_tugas: r.statusTugas, run_selesai: r.runSelesai };
+}
+
+export interface GrokQueueStatusWire {
+  aktif: boolean;
+  webhook_dikonfigurasi: boolean;
+  mcp_dikonfigurasi: boolean;
+  antre: number;
+  inflight: number;
+  gagal_kirim: number;
+  stuck_24j: number;
+  gagal_24j: number;
+  usia_run_tertua_detik: number | null;
+  tick_terakhir: string | null;
+}
+
+export function grokQueueStatusToWire(
+  s: grokbot.QueueStatus, flags: { aktif: boolean; webhook: boolean; mcp: boolean },
+): GrokQueueStatusWire {
+  return {
+    aktif: flags.aktif, webhook_dikonfigurasi: flags.webhook, mcp_dikonfigurasi: flags.mcp,
+    antre: s.antre, inflight: s.inflight, gagal_kirim: s.gagalKirim, stuck_24j: s.stuck24j, gagal_24j: s.gagal24j,
+    usia_run_tertua_detik: s.usiaRunTertuaDetik, tick_terakhir: isoOrNull(s.tickTerakhir),
   };
 }

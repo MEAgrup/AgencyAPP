@@ -462,7 +462,11 @@ export interface PdtFaktaAdsBaris extends PdtSumberBatch {
  * Baris `pdt_fact_ads` bulan berjalan (satu baris/kampanye) — dipakai G3-06
  * (B-4/B-5 belanja+ROAS+kampanye). `sumber` opsional menyaring modul parser
  * tertentu (pola sama `bacaKanalShopee` di `pdt.ts`, mis. `shopee_ads_cpc`/
- * `shopee_ads_search`/`shopee_ads_live`) — tanpa filter, seluruh sumber ikut.
+ * `shopee_ads_search`/`shopee_ads_live`) — tanpa filter, seluruh sumber ikut KECUALI
+ * `meta_ads` (2026-11-12): biaya Meta CPAS dibayar di Meta Ads Manager dan
+ * atribusinya milik Meta — mencampurnya ke ROAS/ACoS/belanja iklan marketplace
+ * (verdict Shopee, prefill strategi B-4/B-5) mengubah angka yang sudah ada.
+ * Minta eksplisit lewat `sumber: ['meta_ads']` bila memang dibutuhkan.
  */
 export async function bacaFaktaAds(
   sql: Queryable,
@@ -492,7 +496,7 @@ export async function bacaFaktaAds(
       from pdt_fact_ads
      where client_platform_id = ${clientPlatformId}
        and periode = ${periodeAwalBulan}::date
-       ${sumber && sumber.length > 0 ? sql`and sumber = any(${sumber})` : sql``}
+       ${sumber && sumber.length > 0 ? sql`and sumber = any(${sumber})` : sql`and sumber <> 'meta_ads'`}
      order by sumber, kampanye_id`;
 
   return rows.map((r) => ({

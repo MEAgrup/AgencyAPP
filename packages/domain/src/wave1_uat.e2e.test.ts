@@ -27,9 +27,9 @@ import {
 import {
   verifyPayment, attachContract, getPaymentStatus, commissionAchievement, scanReminders,
   reminderDashboard, requestSchemeChange, cancelSchemeChange,
-  OverVerificationError, ContractRequiredError, ScheduleTotalError, SchemeLockedError,
+  OverVerificationError, ScheduleTotalError, SchemeLockedError,
   PAYMENT_SEBAGIAN, PAYMENT_LUNAS, INST_JATUH_TEMPO, INST_TERVERIFIKASI,
-  MSG_OVER_VERIFICATION, MSG_CONTRACT_REQUIRED, MSG_SCHEDULE_TOTAL, MSG_OUTSTANDING_TOTAL,
+  MSG_OVER_VERIFICATION, MSG_SCHEDULE_TOTAL, MSG_OUTSTANDING_TOTAL,
 } from './finance';
 import {
   updateClient, addPlatform, updatePlatform, voidService,
@@ -196,6 +196,7 @@ describeDb('Wave 1 exit — end-to-end money-path UAT', () => {
     try { validateParties({ primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 6000 }, { salespersonId: 'ZZ-ANDI', basisPoints: 3000 }], commissionPaymentPicId: 'ZZ-ANDI' }); fail('B7 Σ≠100% blocked', 'Sales Budi', 'not blocked'); }
     catch (e) { pass('B7 Σ≠100% blocked', 'Sales Budi', e instanceof AllocationTotalError ? '[total alokasi sales harus 100%]' : (e as Error).message); }
     const closed = await close(sql, budi(), reg.attempt.id, {
+      contractAttachment: 'https://drive/spk-test.pdf',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_TERMIN,
       installments: [{ amount: '10000000', dueDate: '2026-07-01' }, { amount: '11900000', dueDate: '2026-12-01' }],
@@ -293,10 +294,10 @@ describeDb('Wave 1 exit — end-to-end money-path UAT', () => {
       : fail('C4 change awaits Director ACC', 'Finance SPV', JSON.stringify({ st: tcr.status, instWhilePending }));
     await cancelSchemeChange(sql, financeLead(), tcr.id);
 
-    // === C8 — contract gate before final verify, then [Lunas]
-    await expectThrow('C8 contract gate before Lunas', 'Finance', MSG_CONTRACT_REQUIRED, () =>
-      verifyPayment(sql, finance(), { transactionId: trxId, installmentId: inst2, amount: '11900000', receivedDate: '2026-07-23' }));
-    await attachContract(sql, finance(), trxId, 'https://drive/contract-alpha');
+    // === C8 — contract link (Sales' input since 2026-11-12: entered at Closing;
+    // Sales PIC replaces it here with the signed copy), then final verify → [Lunas].
+    // The contract is no longer a gate (SPK opsional, 2026-11-06).
+    await attachContract(sql, budi(), trxId, 'https://drive/contract-alpha');
     const v2 = await verifyPayment(sql, finance(), { transactionId: trxId, installmentId: inst2, amount: '11900000', receivedDate: '2026-07-23' });
     const relStable = (await sql<{ released_to_account_at: Date | null }[]>`select released_to_account_at from transactions where id = ${trxId}`)[0].released_to_account_at;
     v2.paymentStatus === PAYMENT_LUNAS && relStable?.getTime() === rel1[0].released_to_account_at?.getTime()

@@ -251,8 +251,8 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
     // `pdt/fakta.ts`). Tanda tangan LANGSUNG dari R8 (bersumber
     // `baseline/detect.ts` `shop_tp`): GMV + Pendapatan bruto + Pengunjung,
     // MENYANGKAL GMV dari LIVE kreator (menolak file TikTok `tt_shop_analytics`
-    // sendiri) dan ID Produk. `prod_tp` (Analitik Produk Tokopedia) SENGAJA
-    // tidak didaftarkan modul terpisah — R8 eksplisit "prod_tp tidak ikut".
+    // sendiri) dan ID Produk. `prod_tp` (Analitik Produk Tokopedia) kini
+    // modul tersendiri `tt_product_analytics_tokopedia` di bawah (2026-11-06).
     tandaTanganKolom: { must: ['GMV', 'Pendapatan bruto', 'Pengunjung'], mustNot: ['GMV dari LIVE kreator', 'ID Produk'] },
     barisHeaderHint: 1,
     // Sample TIDAK punya 'Klik produk' (kolom itu murni TikTok) — daftar di
@@ -264,6 +264,33 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
     // independen lewat marker (docblock `ekstrakBarisShopDailyTokopedia`).
     kolomDipanen: ['GMV', 'Pesanan', 'Pembeli', 'Produk terjual', 'Pengembalian dana', 'Pengunjung', 'Persentase konversi'],
     wajib: true,
+  },
+  {
+    kode: 'tt_product_analytics_tokopedia',
+    // Kembaran `tt_shop_analytics_tokopedia` di atas untuk berkas
+    // "[bisnis]-Tokopedia produk" (`prod_tp`) — `docs/DECISIONS.md`
+    // 2026-11-06 M20-R8-PROD-TP (laporan Yulianti 29-10, ACC Yohan): berkas
+    // ini menumpang batch/ZIP TikTok Shop yang sama, jadi `platform: 'tiktok'`
+    // dengan alasan yang PERSIS sama (PDT-22 tetap berlaku untuk toko yang
+    // platform UTAMA-nya Tokopedia).
+    platform: 'tiktok',
+    namaTampilan: 'Tokopedia — Analitik Produk (via TikTok Shop)',
+    // Tanda tangan dari registry lama `baseline/detect.ts` `prod_tp` (tiga
+    // kolom EKSAK yang M14 sudah kenali dari ekspor nyata). `mustNot: 'GMV
+    // dari kreator'` menolak Analitik Produk TikTok (`tt_product_analytics`,
+    // yang punya 'GMV tab Toko' juga) — pola penyangkal yang sama dengan
+    // `tt_shop_analytics_tokopedia` ('GMV dari LIVE kreator').
+    tandaTanganKolom: { must: ['GMV tab Toko', 'GMV dari kartu produk', 'Produk'], mustNot: ['GMV dari kreator'] },
+    barisHeaderHint: 1, // Rule 7: dicari (`temukanBarisHeader`), hint hanya titik awal
+    // HANYA tiga kolom tanda tangan — satu-satunya kolom yang terbukti ada di
+    // berkas nyata. Modul ini SENGAJA belum punya penulis fakta (sama seperti
+    // `shopee_video`/`meta_ads`): berkas dikenali, divalidasi, dan raw-nya
+    // tersimpan di ZIP batch, sehingga batch tidak lagi macet di "Perlu Pilih
+    // Modul". Penulis fakta + bagian laporan menyusul begitu sample asli
+    // membuka kolom per-produk lainnya; saat itu `PDT_PARSER_VERSI` naik dan
+    // batch lama diproses ulang `planPdtReparseTick`.
+    kolomDipanen: ['Produk', 'GMV tab Toko', 'GMV dari kartu produk'],
+    wajib: false, // opsional — bukan pasangan rekonsiliasi GMV TikTok
   },
   {
     kode: 'tt_ads_product',
@@ -774,6 +801,48 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
     // Shopee Seller Center TIDAK punya laporan lain yang satu baris per video ("D. Tidak ada").
     // Dimensi Video HANYA terisi dari TikTok (`tt_video`, sudah jalan) sampai Shopee mengekspos
     // laporan begitu di masa depan.
+    //
+    // 2026-11-12 — baris ini SENGAJA TIDAK diubah (migrasi wajib aditif, keputusan pemilik):
+    // berkas yang SAMA kini dibaca modul `shopee_video_ringkasan` di bawah sebagai RINGKASAN
+    // per periode (`pdt_fact_video_periode`), bukan per video. Modul ini tetap sentinel.
+    wajib: false,
+  },
+  {
+    kode: 'shopee_video_ringkasan',
+    platform: 'shopee',
+    namaTampilan: 'Shopee — Video (Ringkasan Akun)',
+    // 2026-11-12 (`docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`, ACC Yohan):
+    // berkas "Video Overview" (`video-overview-v3*.csv`) dibaca sebagai SATU baris agregat per
+    // periode — grain yang memang dimilikinya — ke `pdt_fact_video_periode`, lewat parser mesin
+    // laporan HTML lama (`report/shopee/metrik.ts` `parseVideo`) supaya angkanya setara.
+    //
+    // DIVERIFIKASI 2026-11-13 ke berkas ASLI tim assessment (`[bisnis]-Video && SP && …csv`, Okt
+    // 2026; header di `header-nyata.fixture.ts`, rekonsiliasi `apps/api/src/lib/pdt-sampel-asli-nov.test.ts`,
+    // `docs/decisions/2026-11-13-pdt-video-penonton-efektif-sampel-asli.md`):
+    //  - deteksi: sel `Periode Data` (sinyal yang SAMA dipakai `report/shopee/detect.ts`
+    //    `bisnis_video`) + `Penonton Efektif` (substring) — cocok satu modul, tidak ambigu;
+    //  - 17 dari 18 ejaan `kolomDipanen` cocok persis. Yang meleset: sel aslinya
+    //    `Penonton Efektif (Menonton >3 detik)`. Karena `validasiKolomOpsional` membandingkan PER
+    //    SEL, setiap berkas asli turun ke 'sebagian' walau nilainya terbaca benar (ekstraktor
+    //    `parseVideo` mencocokkan substring). Ejaan asli didaftarkan sebagai ALIAS di
+    //    `PDT_KOLOM_ALIAS` — kanonik SENGAJA tidak diganti supaya migrasinya murni aditif
+    //    (syarat pemilik 2026-11-12), pola sama `meta_ads` CTR.
+    //  SELURUHNYA opsional kecuali `Periode Data` — ejaan yang meleset hanya menurunkan status ke
+    //  'sebagian', tidak pernah menggagalkan batch.
+    tandaTanganKolom: { must: ['Periode Data', 'Penonton Efektif'] },
+    barisHeaderHint: 1, // header 2 lapis (Rule 7: dicari lewat `temukanBarisHeader`, bukan diasumsikan)
+    kolomDipanen: [
+      'Periode Data', 'Penjualan(Pesanan Dibuat)', 'Penjualan(Pesanan Siap Dikirim)', 'Pesanan(Pesanan Dibuat)',
+      'Pesanan(Pesanan Siap Dikirim)', 'Produk Terjual(Pesanan Dibuat)', 'Penonton', 'Ditonton', 'Penonton Efektif',
+      'Persentase Klik', 'Pembeli(Pesanan Dibuat)', 'Tambah ke Keranjang', 'Klik Produk', 'Suka', 'Share',
+      'Komentar', 'Pengikut Baru dari Video', 'Tingkat Video Selesai Ditonton',
+    ],
+    kolomOpsional: [
+      'Penjualan(Pesanan Dibuat)', 'Penjualan(Pesanan Siap Dikirim)', 'Pesanan(Pesanan Dibuat)',
+      'Pesanan(Pesanan Siap Dikirim)', 'Produk Terjual(Pesanan Dibuat)', 'Penonton', 'Ditonton', 'Penonton Efektif',
+      'Persentase Klik', 'Pembeli(Pesanan Dibuat)', 'Tambah ke Keranjang', 'Klik Produk', 'Suka', 'Share',
+      'Komentar', 'Pengikut Baru dari Video', 'Tingkat Video Selesai Ditonton',
+    ],
     wajib: false,
   },
   {
@@ -1056,6 +1125,12 @@ export const PDT_KOLOM_ALIAS: readonly PdtKolomAliasDef[] = [
   // klik tayang tautan)`. Karena itu kanoniknya TIDAK dikoreksi — menggantinya
   // hanya memindahkan kegagalan dari tiga klien ke dua klien lain.
   { modulKode: 'meta_ads', kolomKanonik: 'CTR Unik (rasio klik tayang tautan)', alias: 'CTR (rasio klik tayang tautan)' },
+
+  // `shopee_video_ringkasan` — 2026-11-13, berkas asli tim assessment: sel sebenarnya bersufiks
+  // `(Menonton >3 detik)`. Tanpa alias ini setiap berkas Video Overview asli berstatus 'sebagian'
+  // ("kolom opsional 'Penonton Efektif' tidak ditemukan") walau angkanya terbaca benar. Kanonik
+  // tidak diganti (migrasi aditif), sama alasan `meta_ads` di atas.
+  { modulKode: 'shopee_video_ringkasan', kolomKanonik: 'Penonton Efektif', alias: 'Penonton Efektif (Menonton >3 detik)' },
 
   // `tt_ads_manager_videoviews` — F-03 lanjutan (2026-09-23) menambahkan
   // `anyOf` varian Bahasa Indonesia (sample Lano Batik: 'Nama Iklan'/

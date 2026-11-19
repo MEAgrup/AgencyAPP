@@ -219,20 +219,31 @@ describe('M6 account wire mappers', () => {
   it('intakeClientToWire maps IntakeClient (ISO released_to_account_at)', () => {
     const c: account.IntakeClient = {
       clientId: 'CLI-202607-0001', namaPic: 'Ibu Alpha', toko: 'Alpha Digital', kota: 'Jakarta',
-      kategori: 'Fashion', serviceCount: 2, releasedToAccountAt: new Date('2026-07-01T00:00:00.000Z'),
+      kategori: 'Fashion', serviceCount: 2,
+      services: [
+        { serviceId: 'SVC-202607-0001', name: 'TikTok Shop Full Management' },
+        { serviceId: 'SVC-202607-0002', name: 'Shopee Ads' },
+      ],
+      releasedToAccountAt: new Date('2026-07-01T00:00:00.000Z'),
     };
     expect(intakeClientToWire(c)).toEqual({
       client_id: 'CLI-202607-0001', nama_pic: 'Ibu Alpha', toko: 'Alpha Digital', kota: 'Jakarta',
-      kategori: 'Fashion', service_count: 2, released_to_account_at: '2026-07-01T00:00:00.000Z',
+      kategori: 'Fashion', service_count: 2,
+      services: [
+        { service_id: 'SVC-202607-0001', name: 'TikTok Shop Full Management' },
+        { service_id: 'SVC-202607-0002', name: 'Shopee Ads' },
+      ],
+      released_to_account_at: '2026-07-01T00:00:00.000Z',
     });
   });
 
   it('intakeClientToWire renders a null release timestamp as null', () => {
     const c: account.IntakeClient = {
       clientId: 'CLI-1', namaPic: 'P', toko: 'T', kota: 'K', kategori: 'F',
-      serviceCount: 0, releasedToAccountAt: null,
+      serviceCount: 0, services: [], releasedToAccountAt: null,
     };
     expect(intakeClientToWire(c).released_to_account_at).toBeNull();
+    expect(intakeClientToWire(c).services).toEqual([]);
   });
 
   it('amWorkloadToWire maps AMWorkload', () => {
@@ -823,9 +834,17 @@ describe('M5 transactionToWire (Finance #1 — antrean menyebut nama toko)', () 
     paymentStatus: '[Terverifikasi - Sebagian]',
     bermasalah: false,
     contractAttachment: null,
+    belumSpk: true,
     releasedToAccountAt: null,
     installments: [],
   };
+
+  it('carries the "Belum SPK" flag explicitly, both ways (SPK opsional 2026-11-06)', () => {
+    expect(transactionToWire(trx).belum_spk).toBe(true);
+    const done = transactionToWire({ ...trx, contractAttachment: 'https://drive/spk.pdf', belumSpk: false });
+    expect(done.belum_spk).toBe(false);
+    expect(done.contract_attachment).toBe('https://drive/spk.pdf');
+  });
 
   it('carries toko through to the wire, alongside client_id — not instead of it', () => {
     const w = transactionToWire(trx);
@@ -862,6 +881,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     salesPicId: 'EMP-BUDI',
     salesPicNama: 'Budi',
     commissionPaymentPicId: 'EMP-BUDI',
+    commissionPaymentPicNama: 'Budi',
     paymentIntent: '[Termin]',
     releasedToAccountAt: null,
     createdAt: new Date('2026-07-01T03:00:00.000Z'),
@@ -892,10 +912,14 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       marketing_budget: 'Rp. 15.000.000,00',
       origin_campaign_id: '',
       sales_pic_id: 'EMP-BUDI',
+      sales_pic_nama: 'Budi',
       commission_payment_pic_id: 'EMP-BUDI',
+      commission_payment_pic_nama: 'Budi',
       transaction_id: 'TRX-202607-0001',
       payment_intent: '[Termin]',
       payment_status: '',
+      contract_attachment: null,
+      belum_spk: false,
       released_to_account_at: null,
       platforms: [
         { client_platform_id: 1, platform: 'Shopee', store_link: 'https://shopee/alpha', managed_since: '2026-05-01', active: true, tahap_fokus: 'awareness', shop_id: 'SHOP-001' },
@@ -915,8 +939,9 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     const wire = clientDetailToWire(detail) as unknown as Record<string, unknown>;
     for (const key of [
       'id', 'nama_pic', 'toko', 'kota', 'link_toko', 'kategori', 'gmv_baseline', 'target_gmv',
-      'total_sales', 'marketing_budget', 'origin_campaign_id', 'sales_pic_id',
-      'commission_payment_pic_id', 'transaction_id', 'payment_intent', 'payment_status',
+      'total_sales', 'marketing_budget', 'origin_campaign_id', 'sales_pic_id', 'sales_pic_nama',
+      'commission_payment_pic_id', 'commission_payment_pic_nama', 'transaction_id', 'payment_intent', 'payment_status',
+      'contract_attachment', 'belum_spk',
       'released_to_account_at', 'platforms', 'sales_allocation', 'services',
     ]) {
       expect(wire).toHaveProperty(key);
@@ -927,9 +952,9 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     }
   });
 
-  it('drops the keys Go clientView does not have (no lead/attempt/PIC-name leak)', () => {
+  it('drops the keys Go clientView does not have (no lead/attempt leak)', () => {
     const wire = clientDetailToWire(detail) as unknown as Record<string, unknown>;
-    for (const absent of ['lead_id', 'winning_attempt_id', 'sales_pic_nama', 'created_at', 'transaction']) {
+    for (const absent of ['lead_id', 'winning_attempt_id', 'created_at', 'transaction']) {
       expect(absent in wire).toBe(false);
     }
   });
@@ -940,11 +965,33 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       transaction: {
         id: 'TRX-202607-0001', paymentIntentScheme: '[Termin]', totalAgreedValue: '9000000.00',
         paymentStatus: '[Terverifikasi - Sebagian]', bermasalah: false, releasedToAccountAt: null,
+        contractAttachment: null, belumSpk: true,
         installments: [],
       },
     });
     expect(wire.payment_status).toBe('[Terverifikasi - Sebagian]');
     expect(clientDetailToWire(detail).payment_status).toBe('');
+  });
+
+  it('carries the Sales-entered contract link; null + belum_spk=false when no transaction', () => {
+    const base = {
+      id: 'TRX-202607-0001', paymentIntentScheme: '[Termin]', totalAgreedValue: '9000000.00',
+      paymentStatus: '[Menunggu Verifikasi]', bermasalah: false, releasedToAccountAt: null, installments: [],
+    };
+    const linked = clientDetailToWire({
+      ...detail, transaction: { ...base, contractAttachment: 'https://drive/spk.pdf', belumSpk: false },
+    });
+    expect(linked.contract_attachment).toBe('https://drive/spk.pdf');
+    expect(linked.belum_spk).toBe(false);
+    const missing = clientDetailToWire({
+      ...detail, transaction: { ...base, contractAttachment: null, belumSpk: true },
+    });
+    expect(missing.contract_attachment).toBeNull();
+    expect(missing.belum_spk).toBe(true);
+    const none = clientDetailToWire(detail);
+    expect('contract_attachment' in none).toBe(true); // explicit null, never a missing key (O43)
+    expect(none.contract_attachment).toBeNull();
+    expect(none.belum_spk).toBe(false);
   });
 
   it('nullable money stays null; a null origin campaign / intent becomes an empty string', () => {
@@ -1023,7 +1070,7 @@ describe('M4 clientListRowToWire (the roster page read res.data)', () => {
   it('covers every field the roster page renders', () => {
     const wire = clientListRowToWire(row) as unknown as Record<string, unknown>;
     for (const key of [
-      'id', 'toko', 'kota', 'kategori', 'sales_pic_id', 'payment_intent', 'released_to_account_at',
+      'id', 'toko', 'kota', 'kategori', 'sales_pic_id', 'sales_pic_nama', 'payment_intent', 'released_to_account_at',
       'contract_durasi_bulan', 'contract_tanggal_mulai', 'contract_tanggal_akhir',
       'tanggal_closing', 'lama_menunggu_hari',
     ]) {

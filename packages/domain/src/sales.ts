@@ -1773,6 +1773,31 @@ export interface ClosingInput {
    * never agreed to it.
    */
   includePPN?: boolean;
+  /**
+   * Link Kontrak SPK/MoU — WAJIB di Closing Form (keputusan pemilik 2026-11-12,
+   * docs/decisions/2026-11-12-link-kontrak-diisi-sales-saat-closing.md). Sales is
+   * the last hand before Finance and the one holding the signed agreement, so
+   * the link travels WITH the Transaction it is born on; Finance only reads it.
+   * Optional in the type only because `renewal.ts` reuses this shape for its
+   * parties/payment check — `close` itself rejects an empty value.
+   */
+  contractAttachment?: string;
+}
+
+/** Max length of `transactions.contract_attachment` (varchar(255)). */
+export const CONTRACT_LINK_MAX = 255;
+
+/**
+ * normalizeContractLink trims the Closing Form's SPK/MoU link and enforces that
+ * it is present and fits the column. Empty or oversize ⇒ IncompleteError (the
+ * default BI message) — a 500 from the varchar limit would tell Sales nothing.
+ */
+export function normalizeContractLink(link: string | undefined | null): string {
+  const t = (link ?? '').trim();
+  if (t === '' || t.length > CONTRACT_LINK_MAX) {
+    throw new IncompleteError();
+  }
+  return t;
 }
 
 /** The ids birthed by a successful closing. */
@@ -2068,6 +2093,7 @@ export async function close(
   now: Date = new Date(),
 ): Promise<ClosingResult> {
   validateShape(input);
+  const contractLink = normalizeContractLink(input.contractAttachment);
 
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
@@ -2237,10 +2263,10 @@ export async function close(
     await tx`
       insert into transactions
         (id, client_id, payment_intent_scheme, total_agreed_value, include_ppn, total_ppn,
-         payment_status, created_by)
+         payment_status, contract_attachment, created_by)
       values
         (${trxId}, ${clientId}, ${input.paymentScheme}, ${money.decimal(total)}, ${includePPN},
-         ${money.decimal(totalPPN)}, ${TRX_STATUS_MENUNGGU}, ${actor.employeeId})`;
+         ${money.decimal(totalPPN)}, ${TRX_STATUS_MENUNGGU}, ${contractLink}, ${actor.employeeId})`;
     await tx`update clients set transaction_id = ${trxId}, payment_intent = ${input.paymentScheme} where id = ${clientId}`;
     // PR3-RNW-TRX — tautan balik kontrak → transaksi, ditulis DI SINI dan bukan
     // pada `insert into contracts` di atas semata karena transaksinya belum
@@ -2284,6 +2310,8 @@ export async function close(
         // applied to the audit trail).
         contract_id: contractId,
         durasi_bulan: window === null ? null : window.durasiBulan,
+        // 2026-11-12 — SPK/MoU link captured by Sales at closing (wajib).
+        contract_attachment: contractLink,
       },
       createdBy: actor.employeeId,
     });
@@ -2905,6 +2933,10 @@ export interface ClientTransaction {
   paymentStatus: string;
   bermasalah: boolean;
   releasedToAccountAt: Date | null;
+  /** SPK/MoU link — Sales' input (Closing, or completed later; 2026-11-12). */
+  contractAttachment: string | null;
+  /** DERIVED: no contract link yet ("Belum SPK"). Never stored. */
+  belumSpk: boolean;
   installments: ClientInstallmentRow[];
 }
 
@@ -2926,6 +2958,8 @@ export interface ClientDetail {
   salesPicId: string;
   salesPicNama: string;
   commissionPaymentPicId: string;
+  /** Nama tampilan Commission & Payment PIC (`private.employee_display_name`, jatuh ke id) — Tim OD 2026-11-16. */
+  commissionPaymentPicNama: string;
   paymentIntent: string | null;
   /** Σ of the closed Service prices, system-computed at closing (raw decimal). */
   totalSales: string;
@@ -2951,7 +2985,7 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
       nama_pic: string; toko: string; kota: string; link_toko: string; kategori: string;
       gmv_baseline: string; target_gmv: string; marketing_budget: string | null;
       origin_campaign_id: string | null; sales_pic_id: string; sales_pic_nama: string;
-      commission_payment_pic_id: string; payment_intent: string | null;
+      commission_payment_pic_id: string; commission_payment_pic_nama: string; payment_intent: string | null;
       total_sales: string; transaction_id: string | null;
       released_to_account_at: Date | null; created_at: Date;
     }[]
@@ -2959,7 +2993,9 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
     select c.id, c.lead_id, c.winning_attempt_id, c.nama_pic, c.toko, c.kota, c.link_toko,
            c.kategori, c.gmv_baseline, c.target_gmv, c.marketing_budget, c.origin_campaign_id,
            c.sales_pic_id, private.employee_display_name(c.sales_pic_id) as sales_pic_nama,
-           c.commission_payment_pic_id, c.payment_intent, c.total_sales, c.transaction_id,
+           c.commission_payment_pic_id,
+           private.employee_display_name(c.commission_payment_pic_id) as commission_payment_pic_nama,
+           c.payment_intent, c.total_sales, c.transaction_id,
            c.released_to_account_at, c.created_at
     from clients c
     where c.id = ${id}`;
@@ -3001,10 +3037,11 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
     sql<
       {
         id: string; payment_intent_scheme: string; total_agreed_value: string; payment_status: string;
-        bermasalah: boolean; released_to_account_at: Date | null;
+        bermasalah: boolean; released_to_account_at: Date | null; contract_attachment: string | null;
       }[]
     >`
-      select id, payment_intent_scheme, total_agreed_value, payment_status, bermasalah, released_to_account_at
+      select id, payment_intent_scheme, total_agreed_value, payment_status, bermasalah, released_to_account_at,
+             contract_attachment
       from transactions where client_id = ${id} order by created_at desc, id desc limit 1`,
   ]);
 
@@ -3019,6 +3056,8 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
     transaction = {
       id: t.id, paymentIntentScheme: t.payment_intent_scheme, totalAgreedValue: t.total_agreed_value,
       paymentStatus: t.payment_status, bermasalah: t.bermasalah, releasedToAccountAt: t.released_to_account_at,
+      contractAttachment: t.contract_attachment,
+      belumSpk: (t.contract_attachment ?? '').trim() === '',
       installments: instRows.map((i) => ({
         id: i.id, installmentNo: i.installment_no, amount: i.amount, dueDate: i.due_date,
         status: i.status, jatuhTempo: i.jatuh_tempo,
@@ -3031,7 +3070,8 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
     toko: c.toko, kota: c.kota, linkToko: c.link_toko, kategori: c.kategori,
     gmvBaseline: c.gmv_baseline, targetGmv: c.target_gmv, marketingBudget: c.marketing_budget,
     originCampaignId: c.origin_campaign_id, salesPicId: c.sales_pic_id, salesPicNama: c.sales_pic_nama,
-    commissionPaymentPicId: c.commission_payment_pic_id, paymentIntent: c.payment_intent,
+    commissionPaymentPicId: c.commission_payment_pic_id, commissionPaymentPicNama: c.commission_payment_pic_nama,
+    paymentIntent: c.payment_intent,
     totalSales: c.total_sales, transactionId: c.transaction_id,
     releasedToAccountAt: c.released_to_account_at, createdAt: c.created_at,
     platforms: platRows.map((p) => ({

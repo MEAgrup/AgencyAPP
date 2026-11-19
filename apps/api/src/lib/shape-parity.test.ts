@@ -194,7 +194,7 @@ const FE_FILES = [
   // lahir yang kelima.
   'account.ts', 'adopsi.ts', 'ads.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
   'finance.ts', 'health.ts', 'interview.ts', 'kol.ts', 'leads.ts', 'marketing.ts', 'milestone.ts',
-  'livestream.ts', 'penugasan.ts', 'permintaan.ts', 'plan.ts',
+  'livestream.ts', 'penugasan.ts', 'grokbot.ts', 'permintaan.ts', 'plan.ts',
   'pdt.ts', 'performance.ts', 'portal.ts', 'px.ts', 'recap.ts', 'renewal.ts', 'riset-awal.ts', 'sales.ts', 'salesperf.ts', 'showcase.ts', 'skuscreener.ts', 'adsscanner.ts', 'stage.ts', 'storeops.ts', 'strategi.ts', 'tasks.ts', 'tutupbuku.ts', 'types.ts',
   // web-client-portal (M15-C2) — the external realm's own app, see FE_LIB_PORTAL.
   'klien/types.ts',
@@ -357,6 +357,15 @@ function walkPairs(): { pairs: Pair[]; unfollowed: Unfollowed[] } {
  * next endpoint cannot quietly ship an unchecked shape.
  */
 const WIRE_TO_FE: Record<string, string> = {
+  // M21 Tugas Grok Bot — grokbot.ts
+  GrokTaskWire: 'grokbot.ts::GrokTask',
+  GrokMessageWire: 'grokbot.ts::GrokMessage',
+  GrokResultWire: 'grokbot.ts::GrokResult',
+  GrokRunWire: 'grokbot.ts::GrokRun',
+  GrokDraftWire: 'grokbot.ts::GrokDraft',
+  GrokMemberWire: 'grokbot.ts::GrokMember',
+  GrokTaskDetailWire: 'grokbot.ts::GrokTaskDetail',
+  GrokQueueStatusWire: 'grokbot.ts::GrokQueueStatus',
   // D-3 tutup buku (Gelombang D) — tutupbuku.ts
   PeriodeWire: 'tutupbuku.ts::Periode',
   BarisAngkaWire: 'tutupbuku.ts::BarisAngka',
@@ -821,6 +830,11 @@ const WIRE_TO_FE: Record<string, string> = {
   PdtLaporanKampanyeWire: 'pdt.ts::PdtLaporanKampanye',
   PdtLaporanKampanyeItemWire: 'pdt.ts::PdtLaporanKampanyeItem',
   PdtLaporanPromoWire: 'pdt.ts::PdtLaporanPromo',
+  // 2026-11-12 — Video Shopee + Meta CPAS (docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md).
+  PdtLaporanVideoShopeeWire: 'pdt.ts::PdtLaporanVideoShopee',
+  PdtLaporanVideoShopeeSumberWire: 'pdt.ts::PdtLaporanVideoShopeeSumber',
+  PdtLaporanMetaCpasWire: 'pdt.ts::PdtLaporanMetaCpas',
+  PdtLaporanMetaCpasKampanyeWire: 'pdt.ts::PdtLaporanMetaCpasKampanye',
   PdtLaporanPromoAngkaWire: 'pdt.ts::PdtLaporanPromoAngka',
   PdtLaporanPromoTipeWire: 'pdt.ts::PdtLaporanPromoTipe',
   PdtLaporanPromoFlashSaleWire: 'pdt.ts::PdtLaporanPromoFlashSale',
@@ -891,7 +905,7 @@ const ALLOWED_EXTRA: Record<string, string[]> = {
   // Go `module14_performance.Snapshot.ID`.
   PerfSnapshotWire: ['id'],
   // The narrow roster projection — see DIVERGENCE below, same decision.
-  ClientListRowWire: ['sales_pic_nama', 'assigned_am_id', 'created_at'],
+  ClientListRowWire: ['assigned_am_id', 'created_at'],
 };
 
 /**
@@ -913,14 +927,16 @@ const APPROVED_DIVERGENCE: Record<string, { keys: string[]; decision: string }> 
   ClientListRowWire: {
     keys: [
       'link_toko', 'gmv_baseline', 'target_gmv', 'total_sales', 'marketing_budget',
-      'origin_campaign_id', 'commission_payment_pic_id', 'transaction_id',
+      'origin_campaign_id', 'commission_payment_pic_id', 'commission_payment_pic_nama', 'transaction_id',
       'platforms', 'sales_allocation', 'services',
       // 'payment_status' (added 2026-09-02 for the Client Record's Payment
       // Intent lock) is the same narrow-roster story as the rest of this
       // list — the roster page never reads it, only GET /clients/{id} does.
       'payment_status',
+      // Link kontrak (2026-11-12) — sama: hanya Client Record yang membacanya.
+      'contract_attachment', 'belum_spk',
     ],
-    decision: 'DECISIONS O43 (a), owner 2026-07-29',
+    decision: 'DECISIONS O43 (a), owner 2026-07-29; 2026-11-12 link-kontrak-diisi-sales-saat-closing',
   },
   /**
    * The reverse of the divergence above: `Client` also carries the roster's

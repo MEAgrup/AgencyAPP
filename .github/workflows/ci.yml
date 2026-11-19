@@ -294,12 +294,15 @@ jobs:
       # WEBSITE-LEAD (20261221010000_website_lead_inbox.sql): +1 event katalog
       # v23 `m1.lead.website_masuk` (84→85) — lead form website diterima → lead
       # Sales (+ pemilik attempt bila nomor sudah diproses). Nol mesin baru.
-      - name: Verify migration seed counts (36 machines, 85 events, catalog registry consistent)
+      # M21 TUGAS GROK BOT (20261224010000_m21_tugas_grok_bot.sql): +1 mesin
+      # #37 `grok_task` (36→37) + 3 event katalog v24 `grok.pertanyaan`,
+      # `grok.hasil_siap`, `grok.gagal` (85→88) → pembuat + kolaborator.
+      - name: Verify migration seed counts (37 machines, 88 events, catalog registry consistent)
         run: |
           psql -h 127.0.0.1 -U postgres -d cdps -v ON_ERROR_STOP=1 -c \
             "do \$\$ begin
-               if (select count(*) from sm_machines) <> 36 then raise exception 'expected 36 machines'; end if;
-               if (select count(*) from notif_events) <> 85 then raise exception 'expected 85 events'; end if;
+               if (select count(*) from sm_machines) <> 37 then raise exception 'expected 37 machines'; end if;
+               if (select count(*) from notif_events) <> 88 then raise exception 'expected 88 events'; end if;
                if (select count(*) from notif_events)
                   <> (select coalesce(sum(event_count), 0) from notif_catalog_versions)
                  then raise exception 'notif_events does not match the registered catalog versions'; end if;
@@ -562,12 +565,19 @@ jobs:
       # BRIEF-KEMBALI-SIKLUS (20261213010000): 187 = 186 + `brief_kirim_ulang`
       # (kiriman ulang AM atas brief yang dikembalikan divisi, per putaran).
       # WEBSITE-LEAD (20261221010000): 188 = 187 + `website_lead_inbox`.
-      - name: Verify table count (expect 188)
+      # M21 TUGAS GROK BOT (20261224010000): 196 = 188 + 8 tabel `grok_tasks`,
+      # `grok_task_links`, `grok_task_members`, `grok_task_drafts`, `grok_runs`,
+      # `grok_messages`, `grok_results`, `grok_tool_calls` (plan v4 §7 mendaftar
+      # delapan tabel; "+7" di teks plan adalah salah hitung — lihat
+      # docs/decisions/2026-11-09-tugas-grok-bot.md).
+      # PDT VIDEO SHOPEE (20261226010000): 197 = 196 + `pdt_fact_video_periode`
+      #       (ringkasan Video Shopee per toko+bulan; fakta murni, nol prefix/mesin/event).
+      - name: Verify table count (expect 197)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc \
             "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE';")
           echo "public base tables: $n"
-          test "$n" -eq 188
+          test "$n" -eq 197
       # M6A §7: the prefix registry is the DB half of a two-mechanism guarantee —
       # 26 as-built prefixes + STRG/PLAN/VND + CTR (O57) + ITV (Interview). The TS
       # half (PREFIXES in packages/core/src/ident.ts) is asserted against this
@@ -600,7 +610,8 @@ jobs:
       # (F-4) adalah kolom pada entitas NEG- yang sudah ada, bukan prefix baru.
       # F-6 Daily Activity: 45 = 44 + DACT (bukan reuse ACT — sudah dipakai
       # Prospect activity).
-      - name: Verify entity_prefix registry (expect 45)
+      # M21 Tugas Grok Bot: 46 = 45 + GBT (20261224010000_m21_tugas_grok_bot.sql).
+      - name: Verify entity_prefix registry (expect 46)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc "select count(*) from entity_prefix;")
           echo "entity_prefix rows: $n"
@@ -608,8 +619,8 @@ jobs:
           # (`20261007010000_bridge_msdps_fase1.sql`) menambah prefix ORD; 45
           # sejak F-6 Daily Activity (DACT) di atas.
           # Naikkan KEDUA gate (di sini dan di scripts/db-rebuild.sh) dalam
-          # satu commit — persis pelajaran PR #170/#335.
-          test "$n" -eq 45
+          # satu commit — persis pelajaran PR #170/#335. 46 sejak M21 (GBT).
+          test "$n" -eq 46
       - name: Invariant — ID generator (gap-free, WIB period)
         run: psql -h 127.0.0.1 -U postgres -d cdps -v ON_ERROR_STOP=1 -q -f supabase/tests/ident_checks.sql
       - name: Invariant — append-only history (immutability)

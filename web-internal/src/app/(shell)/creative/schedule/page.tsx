@@ -25,6 +25,7 @@ import { errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { LEVEL_STAFF, useAssignableEmployees } from '@/lib/directory';
 import EmployeePicker from '@/components/EmployeePicker';
+import { SlotDetailModal, SlotKartuIsi } from '@/components/SlotJadwal';
 import {
   DIVISION,
   TASK_TYPES,
@@ -32,14 +33,13 @@ import {
   canManageSlot,
   createSlot,
   enterActual,
-  fmtPersen,
-  fmtQty,
   geserHari,
   getDaySchedule,
   hariIniWib,
   listStudios,
   type DaySchedule,
   type SlotInput,
+  type SlotRow,
   type StudioRow,
 } from '@/lib/dailyops';
 
@@ -61,6 +61,10 @@ export default function JadwalProduksiPage() {
   const [sukses, setSukses] = useState<string | null>(null);
   const [form, setForm] = useState<SlotInput>(KOSONG);
   const [menyimpan, setMenyimpan] = useState(false);
+  /** Slot yang detailnya sedang dibuka — baris dari jadwal yang SUDAH dimuat
+   *  (scope server/RLS yang sama), bukan panggilan baca baru. */
+  const [detail, setDetail] = useState<SlotRow | null>(null);
+  const tutupDetail = useCallback(() => setDetail(null), []);
 
   const { employees: picCandidates, loading: picLoading, error: picError } =
     useAssignableEmployees(DIVISION, LEVEL_STAFF, bolehKelola);
@@ -229,26 +233,22 @@ export default function JadwalProduksiPage() {
                             borderLeft: bentrok ? '4px solid #e0a800' : undefined,
                           }}
                         >
-                          <div className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
-                            <strong style={{ fontSize: 13 }}>{s.waktu_mulai}&ndash;{s.waktu_selesai}</strong>
-                            <span className="badge badge-blue">{s.task_type}</span>
-                          </div>
-                          <div style={{ fontSize: 13, marginTop: 4 }}>{s.client_name || s.client_id}</div>
-                          <div className="muted" style={{ fontSize: 12 }}>
-                            {s.assigned_pic_nama || s.assigned_pic}
-                            {s.jenis_paket ? ` · ${s.jenis_paket}` : ''}
-                          </div>
-                          <div style={{ fontSize: 12, marginTop: 6 }}>
-                            target <strong>{s.target_qty}</strong>
-                            {' · '}aktual <strong>{fmtQty(s.actual_qty)}</strong>
-                            {' · '}sisa <strong>{fmtQty(s.sisa_qty)}</strong>
-                            {' · '}{fmtPersen(s.penyelesaian_pct)}
-                          </div>
-                          {bentrok && (
-                            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                              bertumpang dengan slot lain di studio ini
-                            </div>
-                          )}
+                          {/* Seluruh isi kartu = satu tombol yang membuka detail
+                              (bug Boy 17 Nov 2026). "Tutup slot" sengaja di LUAR
+                              tombol ini: tombol bersarang tidak sah. */}
+                          <button
+                            type="button"
+                            onClick={() => setDetail(s)}
+                            aria-haspopup="dialog"
+                            title="Klik untuk melihat detail slot"
+                            style={{
+                              display: 'block', width: '100%', padding: 0, margin: 0, border: 0,
+                              background: 'none', color: 'inherit', font: 'inherit',
+                              textAlign: 'left', cursor: 'pointer',
+                            }}
+                          >
+                            <SlotKartuIsi slot={s} bentrok={bentrok} />
+                          </button>
                           {s.actual_qty === null
                             && canEnterActual(role, employee?.employee_id ?? '', s.assigned_pic) && (
                             <button
@@ -270,6 +270,8 @@ export default function JadwalProduksiPage() {
           </div>
         )}
       </section>
+
+      {detail && <SlotDetailModal slot={detail} onClose={tutupDetail} />}
 
       {bolehKelola && (
         <section className="card">
@@ -342,6 +344,7 @@ export default function JadwalProduksiPage() {
             </div>
             <div className="field">
               <label htmlFor="notes">Catatan</label>
+              {/* Tampil di kartu slot dan di detail slot sebagai "Catatan Leader". */}
               <input
                 id="notes" value={form.notes ?? ''}
                 onChange={(e) => setForm({ ...form, notes: e.target.value || null })}

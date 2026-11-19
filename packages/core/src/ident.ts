@@ -183,6 +183,10 @@ export const PREFIXES = {
   // dipakai (Prospect activity) — `DACT` (Daily Activity) dipilih supaya tidak
   // bentrok, bukan reuse yang menyamarkan dua entitas berbeda.
   DACT: { entity: 'Daily activity (keluaran kerja harian)', module: 'M14' },
+  // M21 Tugas Grok Bot (docs/prd/CDPS_Module21_Tugas_Grok_Bot.md, keputusan
+  // 2026-11-09). Penghubung task + chat ke Grok Bot MEA; machine #37
+  // `grok_task`, registered by 20261224010000_m21_tugas_grok_bot.sql.
+  GBT: { entity: 'Tugas Grok Bot (grok task)', module: 'M21' },
 } as const satisfies Record<string, PrefixInfo>;
 
 /** A registered prefix string (e.g. 'CLI', 'TRX'). */

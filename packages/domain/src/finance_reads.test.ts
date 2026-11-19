@@ -168,6 +168,7 @@ async function closedDeal(
   });
   await sales.submitNegotiation(sql, budi(), attempt.id, [], true);
   const res = await sales.close(sql, budi(), attempt.id, {
+    contractAttachment: 'https://drive/spk-test.pdf',
     parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
     paymentScheme: scheme,
     installments,
@@ -249,13 +250,22 @@ describeDb('financeQueue', () => {
 
   it('drops a transaction only when it is [Lunas] — settlement is the single exit', async () => {
     const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_SEBAGIAN);
-    await attachContract(sql, financeStaff(), transactionId, 'https://drive/contract.pdf');
+    await attachContract(sql, budi(), transactionId, 'https://drive/contract.pdf');
     await verifyPayment(sql, financeStaff(), { transactionId, amount: '4000000', receivedDate: '2026-06-03' });
     expect((await financeQueue(sql, financeStaff())).map((r) => r.id)).toContain(transactionId);
 
     await verifyPayment(sql, financeStaff(), { transactionId, amount: '5000000', receivedDate: '2026-06-20' });
     const settled = await loadTransactionAggregate(sql, financeStaff(), transactionId);
     expect(settled.paymentStatus).toBe('[Lunas]');
+    expect((await financeQueue(sql, financeStaff())).map((r) => r.id)).not.toContain(transactionId);
+  });
+
+  it('drops a [Lunas] transaction even when it is still "Belum SPK" (Sales completes it, not Finance)', async () => {
+    // 2026-11-06 kept these on the queue; since 2026-11-12 the contract link is
+    // Sales' input and Finance cannot act on it, so the exception is gone.
+    const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
+    await sql`update transactions set contract_attachment = null where id = ${transactionId}`; // legacy row
+    await verifyPayment(sql, financeStaff(), { transactionId, amount: '9000000', receivedDate: '2026-06-03' });
     expect((await financeQueue(sql, financeStaff())).map((r) => r.id)).not.toContain(transactionId);
   });
 
@@ -300,7 +310,7 @@ describeDb('loadTransactionAggregate', () => {
     // The transaction-detail header names the client too (Finance #1).
     expect(loaded.toko).toBe('Alpha Digital');
 
-    await attachContract(sql, financeStaff(), transactionId, 'https://drive/contract.pdf');
+    await attachContract(sql, budi(), transactionId, 'https://drive/contract.pdf');
     await verifyPayment(sql, financeStaff(), {
       transactionId, amount: '9000000', receivedDate: '2026-06-03', proofOfPayment: 'https://drive/p.pdf',
     });
@@ -479,7 +489,7 @@ describeDb('scheduleOutstanding', () => {
 
   it('refuses when there is nothing left to collect', async () => {
     const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_SEBAGIAN);
-    await attachContract(sql, financeStaff(), transactionId, 'https://drive/c.pdf');
+    await attachContract(sql, budi(), transactionId, 'https://drive/c.pdf');
     await verifyPayment(sql, financeStaff(), { transactionId, amount: '9000000', receivedDate: '2026-06-03' });
     await expect(scheduleOutstanding(sql, financeStaff(), transactionId, [
       { amount: '1000000', dueDate: '2026-07-10' },
@@ -533,7 +543,7 @@ describeDb('scheduleOutstanding', () => {
 
   it('the scheduled shortfall is then verifiable installment by installment', async () => {
     const transactionId = await partiallyPaid();
-    await attachContract(sql, financeStaff(), transactionId, 'https://drive/c.pdf');
+    await attachContract(sql, budi(), transactionId, 'https://drive/c.pdf');
     const created = await scheduleOutstanding(sql, financeStaff(), transactionId, [
       { amount: '2000000', dueDate: '2026-07-10' },
       { amount: '3000000', dueDate: '2026-08-10' },

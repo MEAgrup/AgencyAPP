@@ -90,6 +90,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   CustomTermRequiresNegotiationError: 400, // sales.CustomTermRequiresNegotiationError
   FinanceIncompleteError: 400, // finance.IncompleteError
   IncompleteError: 400, // demo.IncompleteError
+  GrokTaskValidationError: 400, // grokbot.ValidationError
   InternalTaskValidationError: 400, // internaltask.ValidationError
   KolValidationError: 400, // kol.ValidationError
   LeadIncompleteError: 400, // leads.IncompleteError
@@ -139,6 +140,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   FinanceForbiddenError: 403, // finance.ForbiddenError
   ForbiddenError: 403, // demo.ForbiddenError
   HealthForbiddenError: 403, // health.ForbiddenError
+  GrokTaskForbiddenError: 403, // grokbot.ForbiddenError
   InternalTaskForbiddenError: 403, // internaltask.ForbiddenError
   KolForbiddenError: 403, // kol.ForbiddenError
   LeadForbiddenError: 403, // leads.ForbiddenError
@@ -174,6 +176,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   DailyOpsNotFoundError: 404, // dailyops.NotFoundError (M19)
   FinanceNotFoundError: 404, // finance.NotFoundError
   HealthNotFoundError: 404, // health.NotFoundError
+  GrokTaskNotFoundError: 404, // grokbot.NotFoundError
   InternalTaskNotFoundError: 404, // internaltask.NotFoundError
   KolNotFoundError: 404, // kol.NotFoundError
   LeadNotFoundError: 404, // leads.NotFoundError
@@ -205,11 +208,12 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   ChangeDecidedError: 409, // finance.ChangeDecidedError
   ChangePendingError: 409, // finance.ChangePendingError
   ClientPlatformDuplicateError: 409, // client.PlatformDuplicateError (PX-M2a §4b)
-  ContractRequiredError: 409, // finance.ContractRequiredError
   CreativeConflictError: 409, // creative.ConflictError
   DailyActivityConflictError: 409, // dailyactivity.ConflictError (F-6b — sudah dikoreksi)
   DailyOpsConflictError: 409, // dailyops.ConflictError (M19)
   IntentLockedError: 409, // client.IntentLockedError
+  GrokTaskConflictError: 409, // grokbot.ConflictError
+  GrokRunInactiveError: 409, // grokbot.RunInactiveError (MCP)
   InternalTaskConflictError: 409, // internaltask.ConflictError
   KolConflictError: 409, // kol.ConflictError
   LeadAlreadyResolvedError: 409, // leads.AlreadyResolvedError

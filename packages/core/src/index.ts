@@ -100,3 +100,6 @@ export * as pdt from './pdt';
 // Lihat packages/domain/src/productexchange-m3.ts untuk pembaca DB + penulis
 // px_sku_volume/px_sku_eligibility yang memanggil mesin ini.
 export * as px from './px';
+// M21 Tugas Grok Bot — skema 3 tool MCP, validasi argumen, konfigurasi
+// GROKBOT_*, jendela sweeper WIB, payload webhook (murni, nol I/O).
+export * as grokbot from './grokbot-tools';

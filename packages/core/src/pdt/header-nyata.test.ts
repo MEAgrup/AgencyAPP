@@ -88,6 +88,9 @@ describe('registry PDT vs header berkas nyata (sesi 43)', () => {
       // (TT-ADS-GMVMAX-KAMPANYE, `docs/DECISIONS.md`).
       'tt_product_analytics: Status daftar produk',
       'tt_shop_analytics: Pengembalian dana',
+      // TIDAK ada `shopee_video_ringkasan` di sini: sebelum 2026-11-13 berkas Video Overview
+      // asli selalu turun ke 'sebagian' karena whitelist menulis 'Penonton Efektif' sementara
+      // selnya 'Penonton Efektif (Menonton >3 detik)' (`modules.ts`, docs/decisions/2026-11-13-…).
     ]);
   });
 });

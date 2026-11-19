@@ -34,6 +34,8 @@ interface Body {
    * stray string can never switch tax on for a client who did not agree to it.
    */
   include_ppn?: boolean;
+  /** Link Kontrak SPK/MoU — WAJIB (Sales mengisi di Closing, keputusan 2026-11-12). */
+  contract_attachment?: string;
 }
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -60,6 +62,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       alasanOverride: b.alasan_override,
       targetGmvBulanan: b.target_gmv_bulanan,
       includePPN: b.include_ppn === true,
+      contractAttachment: b.contract_attachment ?? '',
     });
     return json({ client_id: result.clientId, transaction_id: result.transactionId }, 201);
   });
