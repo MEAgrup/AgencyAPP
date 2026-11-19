@@ -244,19 +244,20 @@ function formatDesimal(v: number | null, digit: number): string {
 }
 
 /**
- * Label sumber iklan untuk bagian "Iklan per Kampanye" — SAMA PERSIS dengan
- * yang dipakai `bangunIklanTiktok`/`bangunIklanShopee` di `@cdps/core`
- * (payload "iklan" membawa labelnya sendiri; payload "kampanye" hanya
- * membawa kode `sumber`, jadi label yang sama diulang di sini supaya dua
- * tabel bertetangga tidak menyebut sumber yang sama dengan dua nama).
+ * Cadangan label sumber iklan untuk bagian "Iklan per Kampanye" bila payload
+ * lama belum membawa `label` per kampanye. Payload baru membawa label kategori
+ * dari `@cdps/core` (Shopee: Shop GMV Max/Iklan Produk/Iklan Toko/Iklan Live —
+ * nama dasbor Shopee, `pilahIklanShopee`), jadi tabel kampanye dan bagian
+ * "iklan" menyebut kategori yang sama dengan nama yang sama.
  */
 const SUMBER_IKLAN_LABEL: Record<string, string> = {
   tt_ads_product: 'Iklan Produk',
   tt_ads_live: 'Iklan Live',
-  shopee_ads_cpc: 'Iklan Toko (CPC)',
-  shopee_ads_search: 'Iklan Pencarian',
+  shopee_ads_search: 'Iklan Toko',
   shopee_ads_live: 'Iklan Live',
 };
+
+const labelKampanye = (k: { label?: string | null; sumber: string }): string => k.label || SUMBER_IKLAN_LABEL[k.sumber] || k.sumber;
 
 /** Detik → "1j 30m" / "45m" / "20d". Durasi sesi LIVE dibaca sebagai lama siaran, bukan angka detik mentah. */
 function formatDurasi(detik: number | null): string {
@@ -1162,7 +1163,7 @@ export default function LaporanPdtPage() {
                   judul="Belanja iklan per kampanye"
                   baris={laporan.kampanye.top.map((k) => ({
                     label: k.kampanye_id,
-                    catatan: SUMBER_IKLAN_LABEL[k.sumber] ?? k.sumber,
+                    catatan: labelKampanye(k),
                     nilai: k.biaya,
                   }))}
                   format={formatIDR}
@@ -1186,7 +1187,7 @@ export default function LaporanPdtPage() {
                   {laporan.kampanye.top.map((k) => (
                     <tr key={`${k.sumber}-${k.kampanye_id}`}>
                       <td>{k.kampanye_id}</td>
-                      <td>{SUMBER_IKLAN_LABEL[k.sumber] ?? k.sumber}</td>
+                      <td>{labelKampanye(k)}</td>
                       <td style={{ textAlign: 'right' }}>{formatIDR(k.biaya)}</td>
                       <td style={{ textAlign: 'right' }}>{formatIDR(k.gmv)}</td>
                       <td style={{ textAlign: 'right' }}>{formatRoas(k.roas)}</td>

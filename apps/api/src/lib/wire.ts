@@ -9618,6 +9618,8 @@ export interface PdtLaporanSesiLiveWire {
 export interface PdtLaporanKampanyeItemWire {
   sumber: string;
   kampanye_id: string;
+  /** Kategori iklan berbahasa dasbor platform (Shopee: Shop GMV Max/Iklan Produk/Iklan Toko/Iklan Live). */
+  label: string;
   biaya: number;
   gmv: number | null;
   roas: number | null;
@@ -9904,7 +9906,7 @@ function pdtLaporanKampanyeToWire(k: pdtCore.PdtLaporanKampanye | null): PdtLapo
   if (k == null) return null;
   return {
     top: k.top.map((x) => ({
-      sumber: x.sumber, kampanye_id: x.kampanyeId, biaya: x.biaya, gmv: x.gmv, roas: x.roas,
+      sumber: x.sumber, kampanye_id: x.kampanyeId, label: x.label, biaya: x.biaya, gmv: x.gmv, roas: x.roas,
       tayangan: x.tayangan, klik: x.klik, pesanan: x.pesanan, ctr: x.ctr, cpc: x.cpc,
     })),
     total_kampanye: k.totalKampanye,

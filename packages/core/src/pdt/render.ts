@@ -226,7 +226,7 @@ function seksiIklan(p: Laporan, mode: RenderMode): string {
 function seksiKampanye(p: Laporan, mode: RenderMode): string {
   const k = p.kampanye;
   if (!k) return mode === 'internal' ? kosong('Belum ada rincian iklan per kampanye periode ini.') : '';
-  const rows = k.top.map((it) => `<tr class="border-b last:border-0">${td(esc(it.sumber))}${td(esc(it.kampanyeId))}${td(`<b>${rp(it.biaya)}</b>`, true)}${td(selCell(mode, it.gmv, it.gmv == null ? DASH : rp(it.gmv)), true)}${td(selCell(mode, it.roas, it.roas == null ? DASH : dec(it.roas, 2) + 'x'), true)}${td(selCell(mode, it.ctr, it.ctr == null ? DASH : pct(it.ctr, 2)), true)}</tr>`);
+  const rows = k.top.map((it) => `<tr class="border-b last:border-0">${td(esc(it.label || it.sumber))}${td(esc(it.kampanyeId))}${td(`<b>${rp(it.biaya)}</b>`, true)}${td(selCell(mode, it.gmv, it.gmv == null ? DASH : rp(it.gmv)), true)}${td(selCell(mode, it.roas, it.roas == null ? DASH : dec(it.roas, 2) + 'x'), true)}${td(selCell(mode, it.ctr, it.ctr == null ? DASH : pct(it.ctr, 2)), true)}</tr>`);
   const nihil = mode === 'internal' && k.tanpaHasil > 0
     ? `<div class="mt-4">${kartuInternal('Kampanye Tanpa Hasil', `${num(k.tanpaHasil)} dari ${num(k.totalKampanye)} kampanye membakar ${rp(k.biayaTanpaHasil)} tanpa GMV di periode ini.`, 'red', 'fa-fire-flame-curved')}</div>` : '';
   return `<div class="bg-white rounded-xl border border-slate-100 p-5">${tabel(['Sumber', 'Kampanye', 'Biaya', 'GMV', 'ROAS', 'CTR'], rows, ['l', 'l', 'r', 'r', 'r', 'r'])}</div>${nihil}`;
