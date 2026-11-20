@@ -23,18 +23,24 @@ export const KPI_COMPONENTS = [
   'sourcing_turnaround', // diagnostic only untuk KOL
   'kecepatan_review_am', // M16 §6.4 — bobot AWAL 0 (Rule 6 meredistribusi); DECISIONS.md LT-1
   'plan_periode_discipline', // X-12 (M16 §6.4): Disiplin Periode Plan (AM), carve 10% dari profil AM
+  // Sales (keputusan 2026-11-06 sales-kpi-m14-bobot-default): pencapaian OKR bulanan `sales_targets`.
+  'sales_omzet',
+  'sales_closing_ratio_qualified',
+  'sales_klien_min_kontrak',
+  'sales_scouting_closing',
 ] as const;
 
 // M16/M17 — AI Optimizer + Store Operation ditambahkan dengan bobot AWAL 0 di
 // setiap komponen (DECISIONS.md 2026-08-28 + LT-1); lead time-nya terukur sejak
 // hari pertama tapi belum menggerakkan skor sampai Director menetapkan angkanya.
-// 'Sales' (KS-4b, DECISIONS.md 2026-09-05) beda kelas: TIDAK ada baris
-// `perf_kpi_weights` yang di-seed dan TIDAK terhubung ke job snapshot bulanan —
-// section-nya muncul kosong ("Total: 0.0%") sampai Director menetapkan
-// komponen + bobot lewat API (form "Ubah Bobot" di bawah baru bisa MENGUBAH
-// baris yang sudah ada, belum bisa MENAMBAH baris baru).
+// 'Sales' (keputusan 2026-11-06 sales-kpi-m14-bobot-default): diskor dari
+// pencapaian OKR bulanan. Selama COO belum menetapkan bobot, server mengirim
+// 4 komponen dengan bobot DEFAULT SAMA RATA (25% masing-masing, `updated_by`
+// = SALES_DEFAULT_WEIGHT_MARKER). COO (lapisan OD) atau Director bisa
+// mengubahnya lewat form "Ubah Bobot" di halaman Konfigurasi.
+export const SALES_DEFAULT_WEIGHT_MARKER = 'DEFAULT';
 export const ROLE_TYPES = ['Creative', 'Ads', 'KOL', 'AM', 'AI Optimizer', 'Store Operation', 'Sales'] as const;
-export const DIVISIONS = ['Creative', 'Ads', 'KOL', 'Account', 'AI Optimizer', 'Store Operation'] as const; // Account = AM
+export const DIVISIONS = ['Creative', 'Ads', 'KOL', 'Account', 'AI Optimizer', 'Store Operation', 'Sales'] as const; // Account = AM
 
 // Individual component in snapshot
 export interface SnapshotComponent {
@@ -254,7 +260,8 @@ export function normalizeM14Division(roleDivision: string): string {
   if (lowerDiv === 'creative') return 'Creative';
   if (lowerDiv === 'ads') return 'Ads';
   if (lowerDiv === 'kol') return 'KOL';
-  // Other divisions not relevant to M14 (marketing, sales, finance, livestream)
+  if (lowerDiv === 'sales') return 'Sales';
+  // Other divisions not relevant to M14 (marketing, finance, livestream)
   return roleDivision;
 }
 
@@ -291,4 +298,8 @@ export const COMPONENT_LABELS: Record<string, string> = {
   note_compliance: 'Kepatuhan Catatan Mingguan', // D-14 (Creative/Ads/KOL)
   sourcing_turnaround: 'Sourcing Turnaround', // diagnostic
   plan_periode_discipline: 'Disiplin Periode Plan', // X-12 (AM)
+  sales_omzet: 'Pencapaian Omzet vs Target', // Sales — OKR omzet
+  sales_closing_ratio_qualified: 'Closing Ratio dari Qualified Lead', // Sales — OKR closing ratio
+  sales_klien_min_kontrak: 'Klien ≥ Minimal Kontrak', // Sales — OKR jumlah klien
+  sales_scouting_closing: 'Closing dari Scouting', // Sales — OKR scouting
 };

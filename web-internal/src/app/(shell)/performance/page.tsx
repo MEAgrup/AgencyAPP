@@ -29,9 +29,9 @@ export default function PerformancePage() {
   // Note: role.division is lowercase from HRIS ('creative', 'ads', 'kol', 'account')
   // but M14 API expects uppercase, so normalize
   const userDivision = role?.division ? normalizeM14Division(role.division) : '';
-  // Cakupan M14 = 4 role type (Creative/Ads/KOL/AM). Divisi lain (Marketing, Sales,
-  // Finance, Live Stream, HR) tidak punya konfigurasi KPI — endpoint teams/staff
-  // pasti 404 [data tidak ditemukan], jadi jangan ditembak.
+  // Cakupan M14 = DIVISIONS (Creative/Ads/KOL/AM/AI Optimizer/Store Operation/Sales).
+  // Divisi lain (Marketing, Finance, Live Stream, HR) tidak punya konfigurasi KPI —
+  // endpoint teams/staff pasti 404 [data tidak ditemukan], jadi jangan ditembak.
   const inM14Scope = (DIVISIONS as readonly string[]).includes(userDivision);
   const displayDivisions = useMemo(
     () =>
@@ -101,7 +101,7 @@ export default function PerformancePage() {
         </div>
         <section className="card">
           <div className="alert alertInfo" role="status">
-            Skor KPI M14 mencakup role type Creative, Ads, KOL, dan AM (Account). Divisi Anda
+            Skor KPI M14 mencakup divisi {DIVISIONS.join(', ')}. Divisi Anda
             ({role?.division || '—'}) berada di luar cakupan tersebut sehingga tidak memiliki
             skor performa di modul ini.
           </div>
@@ -268,8 +268,8 @@ export default function PerformancePage() {
         )}
       </section>
 
-      {/* Config links untuk Director */}
-      {isDirector && (
+      {/* Config links untuk Director, dan COO (lapisan OD) untuk bobot Sales — keputusan 2026-11-06 */}
+      {(isDirector || isOD) && (
         <section className="card">
           <h2>Konfigurasi</h2>
           <p className="muted">Kelola bobot KPI dan target periode untuk perhitungan skor.</p>

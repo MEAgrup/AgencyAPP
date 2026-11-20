@@ -6,7 +6,14 @@ import { errorMessage } from '@/lib/api';
 import { CatatanSkorAkhir, NamaKaryawan } from '@/components/PerformaTim';
 import { useAuth } from '@/lib/auth-context';
 import { formatPeriodLabel } from '@/lib/performance';
-import { PORTAL_TEAM_DIVISIONS, getTeamPortalFull, type TeamPortalFull } from '@/lib/portal';
+import StatusBadge from '@/components/StatusBadge';
+import {
+  PORTAL_TEAM_DIVISIONS,
+  getSalesServiceBoard,
+  getTeamPortalFull,
+  type SalesServiceBoard,
+  type TeamPortalFull,
+} from '@/lib/portal';
 
 function formatDateTime(value: string | null | undefined) {
   if (!value) return '—';
@@ -18,7 +25,7 @@ export default function TeamPortalPage() {
 
   // Cermin gate TeamPortalFor (portal.go): hanya lead divisi ybs. atau Director;
   // division kosong = 403 (Director wajib memilih). Audiens Rule 10 = divisi
-  // ber-skor M14 — lead divisi lain (Sales/Finance/Marketing) mendapat 404 dari
+  // ber-skor M14 (Sales ikut sejak 2026-11-06) — lead divisi lain (Finance/Marketing) mendapat 404 dari
   // rollup (edge terdokumentasi DECISIONS W3-M15-C1), jadi jangan ditembak.
   const isDirector = Boolean(role?.director);
   const isLead = role?.level === 'lead';
@@ -65,7 +72,7 @@ export default function TeamPortalPage() {
         </div>
         <div className="alert alertInfo" role="status">
           {leadOutOfScope
-            ? `Portal Tim menampilkan rollup skor KPI M14 — cakupannya divisi Creative, Ads, KOL, dan Account. Divisi Anda (${ownDivision || '—'}) berada di luar cakupan tersebut.`
+            ? `Portal Tim menampilkan rollup skor KPI M14 — cakupannya divisi ${PORTAL_TEAM_DIVISIONS.join(', ')}. Divisi Anda (${ownDivision || '—'}) berada di luar cakupan tersebut.`
             : 'Halaman ini khusus SPV/Lead divisi dan Direktur.'}
         </div>
       </div>
@@ -146,6 +153,10 @@ export default function TeamPortalPage() {
             {portal.performance_rollup.members.length > 0 && <CatatanSkorAkhir />}
           </section>
 
+          {portal.division === 'Sales' && <SalesServiceBoardSection />}
+
+          {portal.division !== 'Sales' && (
+          <>
           <section className="card">
             <div className="cardHeader">
               <h2>Klien Divisi</h2>
@@ -219,8 +230,104 @@ export default function TeamPortalPage() {
               </div>
             )}
           </section>
+          </>
+          )}
         </>
       )}
     </div>
+  );
+}
+
+// Board "Progres Layanan Klien" untuk Head Sales (keputusan 2026-11-06
+// `portal-tim-progres-layanan-sales`). Read-only: satu kartu = satu Service
+// dengan status APA ADANYA — data yang sama dengan seksi Services di Direktori
+// Klien. Aksi (Hold/Void/penutupan) tetap di Direktori Klien → Delivery.
+function SalesServiceBoardSection() {
+  const [board, setBoard] = useState<SalesServiceBoard | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    getSalesServiceBoard()
+      .then((b) => { if (alive) setBoard(b); })
+      .catch((err) => { if (alive) setError(errorMessage(err)); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, []);
+
+  const needle = q.trim().toLowerCase();
+  const cards = (board?.cards ?? []).filter((c) =>
+    needle === '' ||
+    c.client_name.toLowerCase().includes(needle) ||
+    c.client_id.toLowerCase().includes(needle) ||
+    c.service_name.toLowerCase().includes(needle) ||
+    c.sales_nama.toLowerCase().includes(needle),
+  );
+  const known = new Set(board?.statuses ?? []);
+  const lainnya = cards.filter((c) => !known.has(c.status));
+  const columns = [...(board?.statuses ?? []), ...(lainnya.length > 0 ? ['Lainnya'] : [])];
+
+  return (
+    <section className="card">
+      <div className="cardHeader">
+        <h2>
+          Progres Layanan Klien{' '}
+          <span className="muted" style={{ fontSize: 12 }} title="Status layanan dari Direktori Klien, tidak dapat diubah di sini">🔒 read-only</span>
+        </h2>
+      </div>
+      <p className="muted" style={{ fontSize: 12 }}>
+        Status setiap layanan klien, sama dengan bagian Services di Direktori Klien. Layanan yang di-void tidak ditampilkan.
+        Klik kartu untuk membuka Delivery Klien.
+      </p>
+      <div className="formRow">
+        <div className="field">
+          <label htmlFor="sales-board-q">Cari klien / layanan / sales</label>
+          <input id="sales-board-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ketik nama klien, layanan, atau sales" />
+        </div>
+      </div>
+      {loading && <p className="muted">Memuat...</p>}
+      {error && <div className="alert alertError" role="alert">{error}</div>}
+      {!loading && !error && cards.length === 0 && (
+        <div className="emptyState">{needle ? 'Tidak ada layanan yang cocok.' : 'Belum ada layanan klien.'}</div>
+      )}
+      {!loading && !error && cards.length > 0 && (
+        <div className="table-wrap" style={{ display: 'flex', gap: 12, padding: 12, alignItems: 'flex-start' }}>
+          {columns.map((col) => {
+            const colCards = col === 'Lainnya' ? lainnya : cards.filter((c) => c.status === col);
+            return (
+              <div key={col} style={{ flex: '0 0 240px', minWidth: 240 }}>
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                  {col === 'Lainnya' ? <strong style={{ fontSize: 13 }}>Lainnya</strong> : <StatusBadge status={col} />}
+                  <span className="muted" style={{ fontSize: 12 }}>{colCards.length}</span>
+                </div>
+                <div className="stack" style={{ gap: 8 }}>
+                  {colCards.length === 0 ? (
+                    <div className="muted" style={{ fontSize: 12 }}>&mdash;</div>
+                  ) : (
+                    colCards.map((c) => (
+                      <Link
+                        key={c.service_id}
+                        href={`/clients/${c.client_id}#delivery`}
+                        className="card"
+                        style={{ display: 'block', padding: 10, fontSize: 13 }}
+                      >
+                        <strong>{c.client_name}</strong>
+                        <div>{c.service_name}</div>
+                        <div className="muted" style={{ fontSize: 12 }}>
+                          {c.service_id} &middot; Sales: {c.sales_nama || '—'}
+                        </div>
+                        {col === 'Lainnya' && <div className="muted" style={{ fontSize: 12 }}>{c.status}</div>}
+                      </Link>
+                    ))
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }

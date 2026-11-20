@@ -1958,6 +1958,29 @@ function toTargetRow(r: TargetSourceRow, actual: string | null): TargetRow {
   };
 }
 
+/**
+ * okrAttainment — pencapaian OKR BULANAN satu sales (metricKey → achievedPct,
+ * UNCAPPED). Input skor M14 role `Sales` (keputusan 2026-11-06
+ * `sales-kpi-m14-bobot-default`). TANPA gerbang aktor: dipanggil dari
+ * `performance.ts` (job snapshot / preview) yang sudah menggerbang sendiri.
+ * Rumus actual + persen = PERSIS `listTargets` (reuse
+ * `computeMetricActualsBatch` + `toTargetRow`), jadi angka di Team Performance
+ * tidak bisa berbeda dari tab Target di /sales/kinerja. Metrik tanpa baris
+ * target TIDAK ada di map; metrik ber-target tapi pembagi nol → null.
+ */
+export async function okrAttainment(sql: Queryable, salespersonId: string, periodStart: string): Promise<Map<MetricKey, number | null>> {
+  const rows = await sql<TargetSourceRow[]>`
+    select salesperson_id, period_start, period_kind, metric_key, metric_param, target_value, updated_at, updated_by
+      from sales_targets
+     where salesperson_id = ${salespersonId} and period_start = ${periodStart}::date and period_kind = 'bulan'`;
+  const actuals = await computeMetricActualsBatch(sql, rows);
+  const out = new Map<MetricKey, number | null>();
+  for (const r of rows) {
+    out.set(r.metric_key, toTargetRow(r, actuals.get(targetRowKey(r.salesperson_id, r.metric_key)) ?? null).achievedPct);
+  }
+  return out;
+}
+
 /** listTargets: every target for one period bucket, gated the same as `scopeFor` (staff = own row, lead/SPV = division, OD/Director = all). */
 export async function listTargets(sql: Queryable, actor: Actor, periodStart: string): Promise<TargetRow[]> {
   const scope = scopeFor(actor);

@@ -2420,6 +2420,32 @@ export function teamPortalToWire(t: portal.TeamPortal): TeamPortalWire {
   };
 }
 
+/** portal.SalesServiceCard — satu Service (status apa adanya) di board Progres Layanan Head Sales. */
+export interface SalesServiceCardWire {
+  client_id: string;
+  client_name: string;
+  service_id: string;
+  service_name: string;
+  status: string;
+  sales_nama: string;
+}
+
+/** portal.SalesServiceBoard — board Progres Layanan Klien untuk Head Sales (keputusan 2026-11-06). */
+export interface SalesServiceBoardWire {
+  statuses: string[];
+  cards: SalesServiceCardWire[];
+}
+
+export function salesServiceBoardToWire(b: portal.SalesServiceBoard): SalesServiceBoardWire {
+  return {
+    statuses: [...b.statuses],
+    cards: b.cards.map((c) => ({
+      client_id: c.clientId, client_name: c.clientName, service_id: c.serviceId, service_name: c.serviceName,
+      status: c.status, sales_nama: c.salesNama,
+    })),
+  };
+}
+
 /** module15_portal.MgmtRow — one Client's latest health band + trend + dragging component. */
 export interface MgmtRowWire {
   client_id: string;

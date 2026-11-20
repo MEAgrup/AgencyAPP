@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import {
   COMPONENT_LABELS,
   ROLE_TYPES,
+  SALES_DEFAULT_WEIGHT_MARKER,
   TARGET_STAFF_ALL,
   divisionOfRole,
   getTargetsConfig,
@@ -23,6 +24,10 @@ import type { AssignableEmployee } from '@/lib/types';
 export default function PerformanceConfigPage() {
   const { role } = useAuth();
   const isDirector = role?.director;
+  // Bobot Sales boleh diubah COO (lapisan OD) atau Director — keputusan
+  // 2026-11-06 sales-kpi-m14-bobot-default; role lain tetap Director saja (cermin
+  // performance.canManageWeights di server).
+  const canEditWeights = (roleType: string) => Boolean(isDirector) || (Boolean(role?.od) && roleType === 'Sales');
 
   // Weights config
   const [weights, setWeights] = useState<KPIWeight[] | null>(null);
@@ -229,7 +234,13 @@ export default function PerformanceConfigPage() {
                           </tbody>
                         </table>
                       </div>
-                      {isDirector && (
+                      {roleType === 'Sales' && roleWeights.some((w) => w.updated_by === SALES_DEFAULT_WEIGHT_MARKER) && (
+                        <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+                          Bobot default sama rata &mdash; bobot resmi dari COO belum ditetapkan. COO atau Direktur dapat
+                          mengubahnya lewat tombol &ldquo;Ubah Bobot&rdquo;.
+                        </p>
+                      )}
+                      {canEditWeights(roleType) && (
                         <button
                           className="btn btnSecondary btnSm"
                           onClick={() => startEditWeights(roleType)}

@@ -33,6 +33,7 @@ import { loadTransitions, transitionsOf } from './transitions';
 import { computeBookingMetrics, BKG_QC_FAILED, BKG_ESCALATED } from './kol';
 import { parseRoasTarget } from './ads';
 import { realisasiBelumLengkapCountsByAm } from './plan';
+import * as salesperf from './salesperf';
 
 /** Authenticated employee + resolved role. */
 export type Actor = permission.Actor;
@@ -52,24 +53,15 @@ export const ROLE_AM = 'AM';
 // moves until `perf_kpi_weights` gets a non-zero row for these role_types.
 export const ROLE_AI_OPT = 'AI Optimizer';
 export const ROLE_STORE_OPS = 'Store Operation';
-// KS-4b (DECISIONS.md 2026-09-05, pemilik) — `Sales` DIDAFTARKAN sebagai
-// role_type M14, tapi HANYA di lapisan config (`validRoleTypes` di bawah):
-// Director bisa memanggil `setWeights`/`setTarget` untuk 'Sales' begitu
-// komponen + bobotnya disepakati. SENGAJA TIDAK diperlakukan seperti AI
-// Optimizer/Store Operation (LT-33): kedua role type itu punya candidate
-// provider nyata (`aiOptCandidates`/`storeOpsCandidates`, dari Brief) yang
-// membuat pendaftarannya ke `roleTypeOfDivision`/`runSnapshotJob` aman —
-// `profileOk` tetap bisa `false`, nol data dikarang. Sales beda: ia bukan
-// `division_registry` entry (lini bisnis sendiri — `sales.ts`/`salesperf.ts`,
-// bukan Brief/dispatch) DAN daftar komponen skornya belum disepakati (KS-4
-// menyingkap closing ratio belum pernah dihitung `salesperf.ts`). Mendaftarkan
-// ke `roleTypeOfDivision`/`runSnapshotJob` SEKARANG berarti setiap staff Sales
-// mulai mendapat snapshot bulanan IMMUTABLE (house rule 3 — tak bisa
-// dihapus/diperbaiki) berisi skor null tanpa provider apa pun, plus
-// notifikasi `PerformancePublished` kosong tiap bulan — melanggar persis
-// janji "nol skor siapa pun berubah" yang jadi alasan opsi bobot-0 dipilih.
-// Jadi: terdaftar di config, TIDAK terhubung ke job snapshot, sampai daftar
-// komponen nyata disepakati (lihat performance.test.ts).
+// KS-4b (2026-09-05) mendaftarkan `Sales` di lapisan config saja. Sejak
+// keputusan 2026-11-06 `sales-kpi-m14-bobot-default` (Yohan ACC, pelapor Cena)
+// Sales DISKOR penuh: provider `salesCandidates` membaca pencapaian OKR bulanan
+// di `sales_targets` (rumus yang sama dengan tab Target /sales/kinerja), divisi
+// `Sales` dipetakan di `roleTypeOfDivision` (snapshot bulanan + preview +
+// rollup tim), dan bobotnya DEFAULT SAMA RATA (`SALES_DEFAULT_WEIGHTS`) sampai
+// COO/Director menetapkan angkanya di halaman Konfigurasi Team Performance.
+// Tanpa target OKR → komponen dikecualikan (Rule 6); semua kosong → skor "—",
+// bukan 0.
 export const ROLE_SALES = 'Sales';
 
 export const CREATIVE_DIVISION = 'Creative';
@@ -81,6 +73,8 @@ export const ACCOUNT_DIVISION = 'Account';
 // for these two, same as Creative/Ads/KOL.
 export const AI_OPT_DIVISION = 'AI Optimizer';
 export const STORE_OPS_DIVISION = 'Store Operation';
+/** Sales — lini bisnis M0 (bukan `division_registry`); label divisi = `role_mappings.division`. */
+export const SALES_DIVISION = 'Sales';
 
 // ---------------------------------------------------------------------------
 // Component keys (§2 Rule 2). Stable string keys — persisted in perf_kpi_weights,
@@ -133,6 +127,38 @@ export const COMP_KECEPATAN_REVIEW_AM = 'kecepatan_review_am';
  * column was needed. A raw 0..100 percentage — carries NO period target.
  */
 export const COMP_PLAN_PERIODE_DISCIPLINE = 'plan_periode_discipline';
+
+/**
+ * Komponen Sales (keputusan 2026-11-06 `sales-kpi-m14-bobot-default`). Satu
+ * komponen per metric OKR `sales_targets` (`salesperf.METRIC_KEYS`) — nol KPI
+ * baru (Rule 1). Nilai mentah = achievedPct OKR bulan itu (actual ÷ target ×
+ * 100), dicap 100 oleh `scoreProfile`.
+ */
+export const COMP_SALES_OMZET = 'sales_omzet';
+export const COMP_SALES_CLOSING_RATIO = 'sales_closing_ratio_qualified';
+export const COMP_SALES_KLIEN_MIN_KONTRAK = 'sales_klien_min_kontrak';
+export const COMP_SALES_SCOUTING_CLOSING = 'sales_scouting_closing';
+
+/** component → metric OKR yang menjadi sumbernya. */
+const SALES_COMPONENT_METRIC: ReadonlyArray<readonly [string, salesperf.MetricKey]> = [
+  [COMP_SALES_OMZET, 'omzet'],
+  [COMP_SALES_CLOSING_RATIO, 'closing_ratio_qualified_pct'],
+  [COMP_SALES_KLIEN_MIN_KONTRAK, 'klien_count_min_kontrak'],
+  [COMP_SALES_SCOUTING_CLOSING, 'scouting_closing_count'],
+];
+
+/**
+ * SALES_DEFAULT_WEIGHTS — bobot SAMA RATA (25 × 4 = 100) yang berlaku selama
+ * belum ada satu pun baris `perf_kpi_weights` role `Sales` (bobot COO belum
+ * ada; keputusan 2026-11-06). Begitu COO/Director menyimpan bobot lewat
+ * `setWeights`, baris DB menggantikan default ini sepenuhnya. Tidak perlu
+ * migrasi — default hidup di kode.
+ */
+export const SALES_DEFAULT_WEIGHTS: Readonly<Record<string, number>> = Object.freeze(
+  Object.fromEntries(SALES_COMPONENT_METRIC.map(([c]) => [c, 100 / SALES_COMPONENT_METRIC.length])),
+);
+/** Penanda `updatedBy` untuk baris bobot Sales yang berasal dari default kode (bukan DB). */
+export const DEFAULT_WEIGHTS_MARKER = 'DEFAULT';
 
 /**
  * modifierComponent maps a role type to the Module 13 Health-Score sub-component
@@ -223,6 +249,21 @@ export function canRunScan(a: Actor): boolean {
 /** canManageConfig authorises editing KPI weights + period targets (Director only). */
 export function canManageConfig(a: Actor): boolean {
   return a.role.director;
+}
+
+/**
+ * canManageWeights — siapa boleh menyimpan bobot KPI satu role_type. Director:
+ * semua role. COO: CDPS tidak punya peran "COO" tersendiri — akun COO memakai
+ * lapisan OD (atau Director); karena itu OD diberi hak tulis bobot KHUSUS role
+ * `Sales` (keputusan 2026-11-06: bobot Sales "bisa diatur COO/Director"), sama
+ * seperti OD sudah mengelola OKR Sales (`salesperf.canManageTargets`). Role lain
+ * tetap Director saja; target periode tetap `canManageConfig`.
+ */
+export function canManageWeights(a: Actor, roleType: string): boolean {
+  if (a.role.director) {
+    return true;
+  }
+  return a.role.od && roleType === ROLE_SALES;
 }
 
 /** canViewTeam authorises a team rollup for a division (Rule 7): OD/Director any team; a lead only their own. */
@@ -519,6 +560,9 @@ export interface PeriodTarget {
 async function roleWeights(q: Queryable, roleType: string): Promise<Record<string, number>> {
   const rows = await q<{ component: string; weight: string }[]>`
     select component, weight from perf_kpi_weights where role_type = ${roleType}`;
+  if (rows.length === 0 && roleType === ROLE_SALES) {
+    return { ...SALES_DEFAULT_WEIGHTS }; // bobot COO belum ada → default sama rata (2026-11-06)
+  }
   const out: Record<string, number> = {};
   for (const r of rows) {
     out[r.component] = Number(r.weight);
@@ -534,9 +578,20 @@ export async function listWeights(sql: Queryable, actor: Actor): Promise<KPIWeig
   const rows = await sql<{ role_type: string; component: string; weight: string; updated_at: Date; updated_by: string }[]>`
     select role_type, component, weight, updated_at, updated_by
       from perf_kpi_weights order by role_type, component`;
-  return rows.map((r) => ({
+  const out: KPIWeight[] = rows.map((r) => ({
     roleType: r.role_type, component: r.component, weight: Number(r.weight), updatedAt: r.updated_at, updatedBy: r.updated_by,
   }));
+  // Sales tanpa baris DB → tampilkan default sama rata yang BENAR-BENAR dipakai
+  // skor (roleWeights), ditandai `updatedBy = DEFAULT`, supaya halaman config
+  // bisa langsung mengubahnya tanpa migrasi.
+  if (!rows.some((r) => r.role_type === ROLE_SALES)) {
+    const epoch = new Date(0);
+    for (const [component, weight] of Object.entries(SALES_DEFAULT_WEIGHTS)) {
+      out.push({ roleType: ROLE_SALES, component, weight, updatedAt: epoch, updatedBy: DEFAULT_WEIGHTS_MARKER });
+    }
+    out.sort((x, y) => (x.roleType === y.roleType ? x.component.localeCompare(y.component) : x.roleType.localeCompare(y.roleType)));
+  }
+  return out;
 }
 
 /**
@@ -548,10 +603,16 @@ export async function listWeights(sql: Queryable, actor: Actor): Promise<KPIWeig
  * it affects the next run.
  */
 export async function setWeights(sql: Sql, actor: Actor, roleType: string, weights: Record<string, number>): Promise<void> {
-  if (!canManageConfig(actor)) {
+  if (!validRoleTypes.has(roleType)) {
+    throw new ValidationError(MSG_BAD_ROLE_TYPE);
+  }
+  if (!canManageWeights(actor, roleType)) {
     throw new ForbiddenError(MSG_CONFIG_FORBIDDEN);
   }
-  if (!validRoleTypes.has(roleType)) {
+  // Sales: hanya komponen yang punya provider (SALES_COMPONENT_METRIC) — key
+  // lain akan tersimpan tapi tidak pernah terukur, lalu Rule 6 diam-diam
+  // membuang bobotnya.
+  if (roleType === ROLE_SALES && Object.keys(weights).some((c) => !(c in SALES_DEFAULT_WEIGHTS))) {
     throw new ValidationError(MSG_BAD_ROLE_TYPE);
   }
   let sum = 0;
@@ -890,6 +951,9 @@ async function gatherProfile(
     case ROLE_STORE_OPS:
       cands = await storeOpsCandidates(q, staffID, per, pt);
       break;
+    case ROLE_SALES:
+      cands = await salesCandidates(q, staffID, per);
+      break;
     default:
       return { cands: [], anyPlaceholder: false };
   }
@@ -1054,6 +1118,27 @@ async function adsCandidates(q: Queryable, staffID: string, per: Period, pt: Pla
 
 async function aiOptCandidates(q: Queryable, staffID: string, per: Period, pt: PlaceholderTracker): Promise<Candidate[]> {
   return briefDivisionCandidates(q, ROLE_AI_OPT, AI_OPT_DIVISION, staffID, per, pt);
+}
+
+/**
+ * salesCandidates — skor M14 Sales (keputusan 2026-11-06): satu kandidat per
+ * metric OKR bulanan di `sales_targets`. Raw = achievedPct (actual ÷ target ×
+ * 100, rumus `salesperf.okrAttainment` = tab Target /sales/kinerja). Metric
+ * tanpa target bulan itu, atau pembagi nol, DIKECUALIKAN (Rule 6) — tidak
+ * pernah dianggap 0.
+ */
+async function salesCandidates(q: Queryable, staffID: string, per: Period): Promise<Candidate[]> {
+  const okr = await salesperf.okrAttainment(q, staffID, per.startDate);
+  return SALES_COMPONENT_METRIC.map(([comp, metric]) => {
+    if (!okr.has(metric)) {
+      return cand({ name: comp, included: false, reason: 'target OKR bulan ini belum di-set OD — dikecualikan + bobot didistribusi ulang' });
+    }
+    const pct = okr.get(metric) ?? null;
+    if (pct === null) {
+      return cand({ name: comp, included: false, reason: 'pencapaian belum bisa dihitung (pembagi nol) — dikecualikan + bobot didistribusi ulang' });
+    }
+    return cand({ name: comp, included: true, raw: pct });
+  });
 }
 
 async function storeOpsCandidates(q: Queryable, staffID: string, per: Period, pt: PlaceholderTracker): Promise<Candidate[]> {
@@ -1981,6 +2066,8 @@ function roleTypeOfDivision(division: string): string | null {
       return ROLE_AI_OPT;
     case STORE_OPS_DIVISION:
       return ROLE_STORE_OPS;
+    case SALES_DIVISION:
+      return ROLE_SALES;
     default:
       return null;
   }

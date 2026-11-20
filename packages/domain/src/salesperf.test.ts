@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { permission } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import { voidService } from './client';
+import { previewCurrent } from './performance';
 import {
   bySalesperson,
   bySource,
@@ -28,6 +29,7 @@ import {
   salesReport,
   scopeFor,
   setTarget,
+  okrAttainment,
   ForbiddenError,
   ValidationError,
   type Actor,
@@ -1241,6 +1243,29 @@ describeDb('sales_targets (View 4 — Sales OKR)', () => {
     // working days remain in it, so the per-day/per-week run-rate is undefined.
     expect(r.sisaPerHari).toBeNull();
     expect(r.sisaPerMinggu).toBeNull();
+  });
+
+  // Keputusan 2026-11-06 `sales-kpi-m14-bobot-default`: skor M14 Sales membaca
+  // OKR yang SAMA — angka Team Performance tidak boleh berbeda dari tab Target.
+  it('okrAttainment = achievedPct listTargets per metric bulanan, dan menjadi raw komponen M14 Sales', async () => {
+    const okr = await okrAttainment(sql, SLS1, '2026-06-01');
+    const monthly = (await listTargets(sql, director('ZZSP-DIR'), '2026-06-01')).filter((t) => t.salespersonId === SLS1 && t.periodKind === 'bulan');
+    expect(monthly.length).toBeGreaterThan(0);
+    for (const t of monthly) {
+      expect(okr.get(t.metricKey)).toBe(t.achievedPct);
+    }
+    expect(okr.get('omzet')).toBe(125); // 10.000.000 / 8.000.000 (tes di atas)
+    expect(okr.has('scouting_closing_count')).toBe(false); // target scouting = kuartal, bukan bulan
+
+    const snap = await previewCurrent(sql, director('ZZSP-DIR'), SLS1, new Date('2026-06-20T05:00:00Z'));
+    expect(snap.roleType).toBe('Sales');
+    const omzet = snap.components.find((c) => c.name === 'sales_omzet')!;
+    expect(omzet.included).toBe(true);
+    expect(omzet.raw).toBe(125);
+    expect(omzet.capped).toBe(100);
+    const scouting = snap.components.find((c) => c.name === 'sales_scouting_closing')!;
+    expect(scouting.included).toBe(false); // tanpa target bulan itu → dikecualikan, bukan 0
+    expect(snap.modifier.present).toBe(false); // Sales tanpa modifier (seperti AM)
   });
 });
 

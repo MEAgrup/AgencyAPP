@@ -39,6 +39,14 @@ import {
   NotFoundError,
   ROLE_ADS,
   ROLE_SALES,
+  canManageWeights,
+  COMP_SALES_CLOSING_RATIO,
+  COMP_SALES_KLIEN_MIN_KONTRAK,
+  COMP_SALES_OMZET,
+  COMP_SALES_SCOUTING_CLOSING,
+  DEFAULT_WEIGHTS_MARKER,
+  listWeights,
+  SALES_DEFAULT_WEIGHTS,
   runScan,
   runSnapshotJob,
   scoreDisplay,
@@ -995,36 +1003,64 @@ describeDb('LT-33: AI Optimizer / Store Operation role types (registered at weig
 // that would mint a PERMANENT null-score snapshot + a hollow notification for
 // every real Sales employee, for a role type with zero components decided.
 // ---------------------------------------------------------------------------
-describeDb('KS-4b: Sales role type registered at weight 0 (config-only, not wired to snapshots)', () => {
-  it('Director can set/get weights for Sales (validRoleTypes), but the monthly job creates NO snapshot and sends NO notification for Sales staff', async () => {
+describeDb('Sales di KPI M14 (keputusan 2026-11-06 sales-kpi-m14-bobot-default)', () => {
+  const salesLead = (id: string): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+  const salesStaff = (id: string): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
+  const clearSalesWeights = async () => { await sql`delete from perf_kpi_weights where role_type = ${ROLE_SALES}`; };
+
+  it('tanpa baris DB, bobot Sales = default SAMA RATA (25 × 4) dan ditandai DEFAULT di listWeights', async () => {
+    await clearSalesWeights();
+    const sales = (await listWeights(sql, director())).filter((w) => w.roleType === ROLE_SALES);
+    expect(sales.map((w) => w.component).sort()).toEqual(Object.keys(SALES_DEFAULT_WEIGHTS).sort());
+    expect(sales.every((w) => w.weight === 25 && w.updatedBy === DEFAULT_WEIGHTS_MARKER)).toBe(true);
+    expect(Object.values(SALES_DEFAULT_WEIGHTS).reduce((a, b) => a + b, 0)).toBe(100);
+  });
+
+  it('COO (lapisan OD) dan Director boleh mengubah bobot Sales; OD tetap tidak boleh role lain; Sales sendiri tidak boleh; key asing ditolak', async () => {
+    await clearSalesWeights();
+    try {
+      const w = { [COMP_SALES_OMZET]: 40, [COMP_SALES_CLOSING_RATIO]: 30, [COMP_SALES_KLIEN_MIN_KONTRAK]: 20, [COMP_SALES_SCOUTING_CLOSING]: 10 };
+      expect(canManageWeights(odActor(), ROLE_SALES)).toBe(true);
+      expect(canManageWeights(odActor(), ROLE_ADS)).toBe(false);
+      await expect(setWeights(sql, odActor(), ROLE_SALES, w)).resolves.toBeUndefined();
+      const rows = await sql<{ component: string; weight: string; updated_by: string }[]>`
+        select component, weight, updated_by from perf_kpi_weights where role_type = ${ROLE_SALES} order by component`;
+      expect(rows.find((r) => r.component === COMP_SALES_OMZET)?.weight).toBe('40.000');
+      expect(rows.every((r) => r.updated_by === 'ZZ-OD')).toBe(true);
+      // Baris DB menggantikan default sepenuhnya.
+      const listed = (await listWeights(sql, director())).filter((x) => x.roleType === ROLE_SALES);
+      expect(listed.some((x) => x.updatedBy === DEFAULT_WEIGHTS_MARKER)).toBe(false);
+
+      await expect(setWeights(sql, director(), ROLE_SALES, w)).resolves.toBeUndefined();
+      await expect(setWeights(sql, odActor(), ROLE_ADS, { [COMP_SPEED_SCORE]: 100 })).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(setWeights(sql, salesLead('ZZ-SLEAD'), ROLE_SALES, w)).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(setWeights(sql, director(), ROLE_SALES, { closing_ratio: 100 })).rejects.toBeInstanceOf(ValidationError);
+      await expect(setWeights(sql, director(), ROLE_SALES, { [COMP_SALES_OMZET]: 90 })).rejects.toBeInstanceOf(ValidationError);
+    } finally {
+      await clearSalesWeights();
+    }
+  });
+
+  it('job bulanan kini menskor staff Sales: tanpa target OKR semua komponen dikecualikan → skor "—" (null), bukan 0; rollup Sales terbuka untuk Head Sales', async () => {
+    await clearSalesWeights();
     const staff = uid('EMP-SALESM14');
     await insEmployee(staff, 'Sales', 'ZZ-SALESM14-Jab');
     await insRoleMapping('Sales', 'ZZ-SALESM14-Jab', 'Sales', 'staff');
 
-    // Config layer: Director CAN register real weights for Sales once the
-    // component list is decided — this is what "didaftarkan" buys today.
-    await expect(setWeights(sql, director(), ROLE_SALES, { closing_ratio: 100 })).resolves.toBeUndefined();
-    const weights = await sql<{ role_type: string; component: string; weight: string }[]>`
-      select role_type, component, weight from perf_kpi_weights where role_type = ${ROLE_SALES}`;
-    expect(weights).toEqual([{ role_type: 'Sales', component: 'closing_ratio', weight: '100.000' }]);
-
-    // Scoring layer: gatherProfile has no ROLE_SALES case (default branch),
-    // and roleTypeOfDivision has no 'Sales' case (division→null), so
-    // runSnapshotJob's `roleTypeFor` returns null for this staff and `continue`s
-    // — the same "no KPI Profile for this division/level" path as any
-    // profile-less division today. Prove it stays that way.
     await runSnapshotJob(sql, nowJul);
-    await expect(getSnapshot(sql, director(), staff, JUNE)).rejects.toBeInstanceOf(NotFoundError);
-    const snapCount = Number(
-      (await sql<{ n: string }[]>`select count(*) as n from performance_snapshots where staff_id = ${staff}`)[0].n,
-    );
-    expect(snapCount).toBe(0);
-    const noteCount = Number(
-      (await sql<{ n: string }[]>`
-        select count(*) as n from notifications
-         where recipient_employee_id = ${staff} and event_type = 'm14.performance.published'`)[0].n,
-    );
-    expect(noteCount).toBe(0);
+    const snap = await getSnapshot(sql, director(), staff, JUNE);
+    expect(snap.roleType).toBe(ROLE_SALES);
+    expect(snap.finalScore).toBeNull();
+    expect(snap.scoreDisplay).toBe('—');
+    expect(snap.components.map((c) => c.name).sort()).toEqual(Object.keys(SALES_DEFAULT_WEIGHTS).sort());
+    expect(snap.components.every((c) => !c.included && c.excludedReason !== '')).toBe(true);
+
+    // Visibilitas (Rule 7): Head Sales melihat timnya, lead divisi lain tidak, staff Sales lain tidak.
+    const roll = await teamRollup(sql, salesLead('ZZ-SLEAD'), 'Sales', JUNE);
+    expect(roll.members.some((m) => m.staffId === staff)).toBe(true);
+    await expect(teamRollup(sql, adsLead(), 'Sales', JUNE)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(getSnapshot(sql, salesStaff('ZZ-SALES-LAIN'), staff, JUNE)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(getSnapshot(sql, salesStaff(staff), staff, JUNE)).resolves.toBeDefined();
   });
 });
 

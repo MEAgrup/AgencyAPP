@@ -20,6 +20,8 @@ import { ROLE_ADS } from './performance';
 import {
   ForbiddenError,
   managementDashboard,
+  salesServiceBoard,
+  SALES_BOARD_STATUSES,
   staffLanding,
   teamPortal,
   TREND_DOWN,
@@ -141,14 +143,25 @@ describeDb('staff landing (Rule 9)', () => {
     expect(await snapshotCount()).toBe(before); // running score never stored
   });
 
-  it('a staffer with no KPI Profile (Sales) still gets a landing — just a null score', async () => {
+  it('a staffer with no KPI Profile (Finance) still gets a landing — just a null score', async () => {
+    const fina = 'ZZ-FIN-FINA';
+    await insEmployee(fina, 'Finance', 'ZZ-Finance-Exec');
+    await insRoleMapping('Finance', 'ZZ-Finance-Exec', 'Finance', 'staff');
+    const fin: Actor = { employeeId: fina, divisi: 'Finance', role: permission.makeRole({ division: 'Finance', level: 'staff' }) };
+    const land = await staffLanding(sql, fin, nowJul);
+    expect(land.runningScore).toBeNull();
+    expect(land.trend).toEqual([]);
+  });
+
+  // Keputusan 2026-11-06 `sales-kpi-m14-bobot-default`: Sales kini ber-profil KPI.
+  it('a Sales staffer now gets a running Sales score (all OKR components excluded without targets → "—")', async () => {
     const sari = 'ZZ-SAL-SARI';
     await insEmployee(sari, 'Sales', 'ZZ-Sales-Exec');
     await insRoleMapping('Sales', 'ZZ-Sales-Exec', 'Sales', 'staff');
     const sales: Actor = { employeeId: sari, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'staff' }) };
     const land = await staffLanding(sql, sales, nowJul);
-    expect(land.runningScore).toBeNull();
-    expect(land.trend).toEqual([]);
+    expect(land.runningScore?.roleType).toBe('Sales');
+    expect(land.runningScore?.finalScore).toBeNull();
   });
 });
 
@@ -291,5 +304,36 @@ describeDb('management dashboard (Rule 11)', () => {
 
     await expect(managementDashboard(sql, adsStaff('ZZ-ADS'), '', '', '', '')).rejects.toBeInstanceOf(ForbiddenError);
     await expect(managementDashboard(sql, adsLead(), '', '', '', '')).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+// Keputusan 2026-11-06 `portal-tim-progres-layanan-sales` (Yohan ACC, pelapor Cena).
+describeDb('Progres Layanan Klien untuk Head Sales (Portal Tim)', () => {
+  const salesLead = (id = 'ZZ-SLEAD'): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+  const salesStaff = (id = 'ZZ-SSTAFF'): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
+
+  it('Head Sales & Director melihat services.status apa adanya (tanpa yang di-void); staff Sales, lead divisi lain, dan OD ditolak', async () => {
+    await insClient('ZZ-CLI-SB', 'ZZ-AM');
+    await insService('ZZ-SVC-SB1', 'ZZ-CLI-SB'); // [In Execution]
+    await insService('ZZ-SVC-SB2', 'ZZ-CLI-SB');
+    await sql`update services set status = '[Cancelled — Service Voided]' where id = 'ZZ-SVC-SB2'`;
+
+    const b = await salesServiceBoard(sql, salesLead());
+    expect(b.statuses).toEqual(SALES_BOARD_STATUSES);
+    const mine = b.cards.filter((c) => c.clientId === 'ZZ-CLI-SB');
+    expect(mine).toEqual([
+      { clientId: 'ZZ-CLI-SB', clientName: 'ZZ-CLI-SB', serviceId: 'ZZ-SVC-SB1', serviceName: 'Full Mgmt', status: '[In Execution]', salesNama: '' },
+    ]);
+    expect((await salesServiceBoard(sql, director())).cards.some((c) => c.serviceId === 'ZZ-SVC-SB1')).toBe(true);
+
+    await expect(salesServiceBoard(sql, salesStaff())).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(salesServiceBoard(sql, adsLead())).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(salesServiceBoard(sql, odActor())).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('teamPortal divisi Sales kini terbuka untuk Head Sales (rollup M14 Sales), tetap tertutup untuk lead divisi lain', async () => {
+    const tp = await teamPortal(sql, salesLead(), '', '');
+    expect(tp.division).toBe('Sales');
+    await expect(teamPortal(sql, adsLead(), 'Sales', '')).rejects.toBeInstanceOf(ForbiddenError);
   });
 });

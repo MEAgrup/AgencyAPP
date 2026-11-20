@@ -759,6 +759,8 @@ const WIRE_TO_FE: Record<string, string> = {
   StaffLandingWire: 'portal.ts::StaffLanding',
   ClientShortcutWire: 'portal.ts::ClientShortcut',
   TeamPortalWire: 'portal.ts::TeamPortalFull',
+  SalesServiceCardWire: 'portal.ts::SalesServiceCard',
+  SalesServiceBoardWire: 'portal.ts::SalesServiceBoard',
   MgmtRowWire: 'portal.ts::MgmtRow',
   ManagementDashboardWire: 'portal.ts::ManagementDashboard',
   // Cross-module surfaces
