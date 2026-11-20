@@ -1,5 +1,7 @@
 <!-- Open — M21 Tugas Grok Bot: autentikasi MCP server CDPS dari Grok Bot (B1, K-12, K-14, B9) -->
 
+> **Lanjutan 2026-11-10:** konektor Grok Bot tidak bisa mengirim header dari variable/secret (jalur 1/2 gagal di PoC). Opsi jalur 2b (header diketik saat pasang) dan jalur 3 (OAuth minimal, kode MATI bawaan) — lihat `docs/decisions/open/grokbot-oauth-konektor.md`.
+
 > ✅ **RESOLVED 2026-11-09 (urutan)** — K-12: jalur 1 → jalur 2; OAuth hanya dengan persetujuan pemilik. K-14: rule Auto Review sempit untuk 3 tool. Bukti B1 tetap menunggu PoC staging. Lihat `docs/decisions/2026-11-09-grokbot-jawaban-pemilik.md` no. 4, 6c, 6d.
 
 | # | Item | Needed from | Blocking? |
