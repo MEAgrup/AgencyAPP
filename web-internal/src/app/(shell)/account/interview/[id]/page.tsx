@@ -58,6 +58,7 @@ import {
   interviewAksi,
   formatDurasiMenit,
   getInterview,
+  getInterviewForm,
   getKelolaKlienTimeline,
   interviewStatusTone,
   isAnswerEditable,
@@ -84,6 +85,12 @@ import {
   toScoreWire,
   type InterviewDraft,
 } from '@/lib/interview-fields';
+import {
+  buildTemplateLayout,
+  draftFields,
+  jawabanDiLuarTemplate,
+  type TemplateLayout,
+} from '@/lib/interview-form-template';
 import { getRisetAwalBaseline, type RisetAwalBaseline } from '@/lib/riset-awal';
 import { getClient, type Client } from '@/lib/clients';
 import { computeDedup, DEDUP_FIELD_KEYS, type DedupResult } from '@/lib/interview-dedup';
@@ -112,6 +119,9 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
   const [detail, setDetail] = useState<InterviewDetail | null>(null);
   const [timeline, setTimeline] = useState<KelolaKlienTimeline | null>(null);
   const [draft, setDraft] = useState<InterviewDraft | null>(null);
+  // Template pertanyaan per jenis jasa (2026-11-19). `null` = klien tanpa layanan
+  // atau endpoint form gagal → tata letak katalog per section yang lama.
+  const [layout, setLayout] = useState<TemplateLayout | null>(null);
   // Riset awal baseline + the client's sales record — the two upstream sources
   // the Interview door reads so it never re-asks what is already known (RAB-08).
   const [baseline, setBaseline] = useState<RisetAwalBaseline | null>(null);
@@ -153,9 +163,13 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
     setLoading(true);
     setLoadError(null);
     try {
-      const d = await getInterview(id);
+      // Form template dimuat BERSAMA record. Gagal → null → tata letak katalog
+      // lama, supaya halaman kerja AM tidak pernah kosong karena template.
+      const [d, groups] = await Promise.all([getInterview(id), getInterviewForm(id).catch(() => null)]);
+      const lay = groups && groups.length > 0 ? buildTemplateLayout(groups) : null;
+      setLayout(lay);
       setDetail(d);
-      setDraft(draftFromDetail(d));
+      setDraft(draftFromDetail(d, draftFields(lay)));
       // The timeline is a second call on purpose (holiday-aware working days +
       // a strategy lookup). A failure there must not blank the page the AM came
       // to work in, so it degrades to "no timeline shown".
@@ -255,6 +269,7 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
   }, [printMode]);
 
   const editable = detail !== null && isAnswerEditable(detail.interview.status) && canWrite;
+  const fields = useMemo(() => draftFields(layout), [layout]);
   const preview = useMemo(() => (draft ? previewKualifikasi(draft) : null), [draft]);
 
   const saveAnswers = useCallback(async () => {
@@ -262,7 +277,7 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
     setSaving(true);
     setError(null);
     try {
-      const d = await saveInterviewAnswers(id, buildAnswersPayload(draft));
+      const d = await saveInterviewAnswers(id, buildAnswersPayload(draft, fields));
       setDetail(d);
       // Keep the AM's in-progress edits; only refresh what the server normalised
       // is unnecessary here (answers echo back what we sent), so we do NOT rebuild
@@ -275,7 +290,7 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
     } finally {
       setSaving(false);
     }
-  }, [draft, editable, id]);
+  }, [draft, editable, id, fields]);
 
   const { flush } = useAutosave({ dirty, enabled: editable, save: saveAnswers });
 
@@ -379,7 +394,8 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
   const transitions = interviewAksi(iv.status, canLead);
   const scheduleEditable =
     canWrite && ['Belum Dijadwalkan', 'Terjadwal', 'Dijadwalkan Ulang'].includes(iv.status);
-  const estimasiIssues = estimasiTanpaDasar(draft);
+  const estimasiIssues = estimasiTanpaDasar(draft, fields);
+  const arsip = layout ? jawabanDiLuarTemplate(detail.answers, layout) : [];
   const scoreReady = preview.ready;
 
   // RAB-08 — what the Interview door already knows from upstream (riset awal
@@ -637,6 +653,93 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
                 </div>
               )}
 
+              {layout && (
+                <div className="stack" style={{ gap: 8 }}>
+                  {layout.groups.length > 1 && (
+                    <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                      Klien ini punya {layout.groups.length} layanan — pertanyaan dikelompokkan per layanan. Pertanyaan
+                      yang sama cukup dijawab sekali (di layanan pertama yang menanyakannya).
+                    </p>
+                  )}
+                  {layout.groups.map((g) => {
+                    const key = `svc:${g.serviceId}`;
+                    const isOpen = !open.has(`tutup:${key}`);
+                    return (
+                      <div key={key} style={{ border: '1px solid var(--color-border)', borderRadius: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btnGhost"
+                          style={{ width: '100%', justifyContent: 'space-between' }}
+                          onClick={() => toggleSection(`tutup:${key}`)}
+                        >
+                          <span>
+                            {g.namaLayanan}
+                            {g.utama && <span className="muted" style={{ fontWeight: 400 }}> · layanan interview ini</span>}
+                            <span className="muted" style={{ fontWeight: 400 }}>
+                              {' '}
+                              ({g.fields.length} pertanyaan)
+                            </span>
+                          </span>
+                          <span className="muted">{isOpen ? '▾' : '▸'}</span>
+                        </button>
+                        {isOpen && (
+                          <div style={{ padding: 14, borderTop: '1px solid var(--color-border)' }}>
+                            {g.fields.length === 0 && g.rujukan.length === 0 && (
+                              <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+                                Belum ada pertanyaan aktif untuk jenis jasa ini.
+                              </p>
+                            )}
+                            <div className="grid2">
+                              {g.fields.map((f) => {
+                                const info = dedup.byField.get(f.fieldKey);
+                                return info ? (
+                                  <DedupField key={f.fieldKey} info={info} onCorrect={() => setTab('riset')} />
+                                ) : (
+                                  <FieldInput
+                                    key={f.fieldKey}
+                                    spec={f}
+                                    value={draft[f.fieldKey]}
+                                    onChange={(v) => patchField(f.fieldKey, v)}
+                                    disabled={!editable}
+                                  />
+                                );
+                              })}
+                            </div>
+                            {g.rujukan.length > 0 && (
+                              <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
+                                Juga ditanyakan untuk layanan ini (sudah dijawab di atas):{' '}
+                                {g.rujukan.map((r) => `${r.fieldKey} · ${r.label} (${r.namaLayanan})`).join('; ')}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {arsip.length > 0 && (
+                    <div style={{ border: '1px dashed var(--color-border)', borderRadius: 8, padding: 14 }}>
+                      <div style={{ fontWeight: 600, marginBottom: 4 }}>Jawaban tersimpan di luar template</div>
+                      <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
+                        Pertanyaannya sudah tidak ditanyakan untuk layanan klien ini (dinonaktifkan atau berasal dari versi
+                        form lama). Jawaban tetap disimpan dan hanya ditampilkan untuk dibaca.
+                      </p>
+                      <table className="table">
+                        <tbody>
+                          {arsip.map((a) => (
+                            <tr key={`${a.section}-${a.fieldKey}`}>
+                              <td style={{ whiteSpace: 'nowrap' }}>{a.fieldKey}</td>
+                              <td>{a.label}</td>
+                              <td style={{ whiteSpace: 'pre-wrap' }}>{a.nilai}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!layout && (
               <div className="stack" style={{ gap: 8 }}>
                 {INTERVIEW_SECTIONS.map((s) => {
                   const fields = fieldsOfSection(s.key);
@@ -692,6 +795,7 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
                   );
                 })}
               </div>
+              )}
             </section>
 
             {/* Lifecycle transitions */}

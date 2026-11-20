@@ -526,6 +526,15 @@ const ADMIN: NavNode[] = [
     label: 'Katalog PX',
     access: (role) => Boolean(role.director || role.od) || (role.level === 'lead' && role.division === 'Account'),
   },
+  // Template pertanyaan Interview per jenis jasa (2026-11-19). Tulis = Head of
+  // Account / Director (`interviewTemplate.canManageTemplate`); OD membaca.
+  // Server juga mengizinkan staf Account membaca (form interview butuh itu),
+  // tapi pintu ADMIN-nya hanya untuk yang mengelola + OD.
+  {
+    href: '/admin/interview-template',
+    label: 'Template Pertanyaan Interview',
+    access: (role) => Boolean(role.director || role.od) || (role.level === 'lead' && role.division === 'Account'),
+  },
   // Tindak lanjut LT-61: menyediakan login vendor sendiri. Otoritas yang sama
   // dengan vendor.canManageVendor (Account lead / Director) — yang mengelola
   // catatan vendor mengelola apakah ia bisa login — plus OD read-only.

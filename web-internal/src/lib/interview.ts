@@ -561,3 +561,79 @@ export function interviewAksi(status: string, canLead: boolean): InterviewAksi[]
     };
   });
 }
+
+// ===========================================================================
+// Template pertanyaan Interview per jenis jasa (2026-11-19)
+// ===========================================================================
+
+/** Satu pertanyaan template — cermin `InterviewPertanyaanWire` (apps/api). */
+export interface InterviewPertanyaan {
+  id: number;
+  master_service_id: string;
+  section: string;
+  field_key: string;
+  label: string;
+  tipe: string;
+  hint: string | null;
+  urutan: number;
+  aktif: boolean;
+  /** Field skor Blok C — tidak bisa dinonaktifkan. */
+  terkunci: boolean;
+  scored: boolean;
+  updated_at: string;
+  updated_by: string;
+}
+
+/** Pertanyaan aktif satu layanan klien — cermin `InterviewFormGroupWire`. */
+export interface InterviewFormGroup {
+  service_id: string;
+  master_service_id: string;
+  nama_layanan: string;
+  /** Layanan yang menjadi konteks interview ini. */
+  utama: boolean;
+  pertanyaan: InterviewPertanyaan[];
+}
+
+/** GET /interview/{id}/form — pertanyaan aktif per layanan klien. */
+export async function getInterviewForm(id: string): Promise<InterviewFormGroup[]> {
+  const res = await api.get<{ data: InterviewFormGroup[] }>(`/interview/${id}/form`);
+  return res.data;
+}
+
+/** GET /interview-template?master_service_id= — semua pertanyaan satu jenis jasa. */
+export async function listInterviewTemplate(masterServiceId: string): Promise<InterviewPertanyaan[]> {
+  const res = await api.get<{ data: InterviewPertanyaan[] }>(
+    `/interview-template?master_service_id=${encodeURIComponent(masterServiceId)}`,
+  );
+  return res.data;
+}
+
+export interface PertanyaanBaru {
+  master_service_id: string;
+  section: string;
+  label: string;
+  tipe: string;
+  hint: string | null;
+}
+
+/** POST /interview-template — tambah pertanyaan kustom. */
+export function createInterviewPertanyaan(body: PertanyaanBaru): Promise<InterviewPertanyaan> {
+  return api.post<InterviewPertanyaan>('/interview-template', body);
+}
+
+/** PUT /interview-template/{id} — ubah label/hint/aktif. */
+export function updateInterviewPertanyaan(
+  id: number,
+  body: { label?: string; hint?: string | null; aktif?: boolean },
+): Promise<InterviewPertanyaan> {
+  return api.put<InterviewPertanyaan>(`/interview-template/${id}`, body);
+}
+
+/** POST /interview-template/reorder — setel urutan seluruh pertanyaan satu jenis jasa. */
+export async function reorderInterviewTemplate(masterServiceId: string, ids: number[]): Promise<InterviewPertanyaan[]> {
+  const res = await api.post<{ data: InterviewPertanyaan[] }>('/interview-template/reorder', {
+    master_service_id: masterServiceId,
+    ids,
+  });
+  return res.data;
+}

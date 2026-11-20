@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -10693,5 +10693,63 @@ export function grokQueueStatusToWire(
     aktif: flags.aktif, webhook_dikonfigurasi: flags.webhook, mcp_dikonfigurasi: flags.mcp,
     antre: s.antre, inflight: s.inflight, gagal_kirim: s.gagalKirim, stuck_24j: s.stuck24j, gagal_24j: s.gagal24j,
     usia_run_tertua_detik: s.usiaRunTertuaDetik, tick_terakhir: isoOrNull(s.tickTerakhir),
+  };
+}
+
+// ===========================================================================
+// Template pertanyaan Interview per jenis jasa (2026-11-19) — interview-template.ts
+// ===========================================================================
+
+/** interviewTemplate.Pertanyaan as web-internal's `InterviewPertanyaan` expects it. */
+export interface InterviewPertanyaanWire {
+  id: number;
+  master_service_id: string;
+  section: string;
+  field_key: string;
+  label: string;
+  tipe: string;
+  hint: string | null;
+  urutan: number;
+  aktif: boolean;
+  terkunci: boolean;
+  scored: boolean;
+  updated_at: string;
+  updated_by: string;
+}
+
+export function interviewPertanyaanToWire(p: interviewTemplate.Pertanyaan): InterviewPertanyaanWire {
+  return {
+    id: p.id,
+    master_service_id: p.masterServiceId,
+    section: p.section,
+    field_key: p.fieldKey,
+    label: p.label,
+    tipe: p.tipe,
+    hint: p.hint ?? null,
+    urutan: p.urutan,
+    aktif: p.aktif,
+    terkunci: p.terkunci,
+    scored: p.scored,
+    updated_at: p.updatedAt,
+    updated_by: p.updatedBy,
+  };
+}
+
+/** interviewTemplate.FormGroup as web-internal's `InterviewFormGroup` expects it. */
+export interface InterviewFormGroupWire {
+  service_id: string;
+  master_service_id: string;
+  nama_layanan: string;
+  utama: boolean;
+  pertanyaan: InterviewPertanyaanWire[];
+}
+
+export function interviewFormGroupToWire(g: interviewTemplate.FormGroup): InterviewFormGroupWire {
+  return {
+    service_id: g.serviceId,
+    master_service_id: g.masterServiceId,
+    nama_layanan: g.namaLayanan,
+    utama: g.utama,
+    pertanyaan: g.pertanyaan.map(interviewPertanyaanToWire),
   };
 }
