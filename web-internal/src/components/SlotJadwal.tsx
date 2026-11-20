@@ -18,6 +18,8 @@ import { fmtPersen, fmtQty, ringkasCatatan, type SlotRow } from '@/lib/dailyops'
 import { groupOfSlotTask, TOTAL_GROUPS } from '@/lib/stage-groups';
 
 export const LABEL_CATATAN_LEADER = 'Catatan Leader';
+/** Instruksi per PIC dari Brief Creative aktif (M7, permintaan Creative 2026-11-19). */
+export const LABEL_INSTRUKSI_PIC = 'Instruksi Brief untuk PIC';
 
 /** Isi kartu yang bisa diklik. Tombol aksi (mis. "Tutup slot") dirender
  *  pemanggil DI LUAR tombol ini — tombol bersarang di dalam tombol tidak sah. */
@@ -60,6 +62,11 @@ export function SlotKartuIsi({ slot, bentrok }: { slot: SlotRow; bentrok: boolea
           <strong>{LABEL_CATATAN_LEADER}:</strong> {pratinjau}
         </div>
       )}
+      {slot.instruksi_pic.length > 0 && (
+        <div className="muted" style={{ fontSize: 12, marginTop: 4 }} data-testid="slot-instruksi-badge">
+          📋 {slot.instruksi_pic.length} instruksi brief untuk PIC
+        </div>
+      )}
       {bentrok && (
         <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
           bertumpang dengan slot lain di studio ini
@@ -93,6 +100,24 @@ export function SlotDetailIsi({ slot }: { slot: SlotRow }) {
           </p>
         )}
       </section>
+      {slot.instruksi_pic.length > 0 && (
+        <section data-testid="slot-instruksi-pic">
+          <h3 style={{ margin: '0 0 6px' }}>{LABEL_INSTRUKSI_PIC}</h3>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {slot.instruksi_pic.map((x) => (
+              <li key={x.brief_id} style={{ marginBottom: 6 }}>
+                <strong>{x.brief_title}</strong>{' '}
+                <span className="muted" style={{ fontSize: 12 }}>
+                  ({x.brief_id}) · due {x.due_date ?? '—'}{x.due_date ? (x.due_date_khusus_pic ? ' (khusus PIC)' : ' (Due Date Brief)') : ''}
+                </span>
+                {x.instruksi && (
+                  <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{x.instruksi}</div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <dl style={{ margin: 0 }}>
         <Baris label="Klien">{slot.client_name ? `${slot.client_name} (${slot.client_id})` : slot.client_id}</Baris>
         <Baris label="PIC">{slot.assigned_pic_nama ? `${slot.assigned_pic_nama} (${slot.assigned_pic})` : slot.assigned_pic}</Baris>

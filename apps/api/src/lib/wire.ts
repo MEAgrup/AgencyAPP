@@ -971,7 +971,11 @@ export interface MyAssetQueueItemWire {
   sequence_no: number;
   status: string;
   priority: string;
+  /** Due date EFEKTIF untuk PIC: due date khusus PIC bila ada, kalau tidak Due Date Brief. */
   due_date: string | null;
+  brief_due_date: string | null;
+  pic_due_date: string | null;
+  pic_instruksi: string | null;
   sla_target_hours: number | null;
   revision_sla_target_hours: number | null;
   created_at: string;
@@ -990,6 +994,9 @@ export function myAssetQueueItemToWire(a: creative.MyAssetQueueItem): MyAssetQue
     status: a.status,
     priority: a.priority,
     due_date: a.dueDate,
+    brief_due_date: a.briefDueDate,
+    pic_due_date: a.picDueDate,
+    pic_instruksi: a.picInstruksi,
     sla_target_hours: a.slaTargetHours,
     revision_sla_target_hours: a.revisionSlaHours,
     created_at: a.createdAt.toISOString(),
@@ -1060,6 +1067,10 @@ export function toAssetInput(b: { sequence_no?: number; assigned_pic?: string })
 export interface AssetAssignmentWire {
   assigned_pic?: string;
   quantity?: number;
+  /** Instruksi khusus PIC baris ini (opsional, Leader saja). */
+  instruksi?: string | null;
+  /** Due date khusus PIC baris ini, YYYY-MM-DD (opsional, Leader saja). */
+  due_date?: string | null;
 }
 
 /**
@@ -1068,7 +1079,55 @@ export interface AssetAssignmentWire {
  * having the shape silently degrade into a valid, differently-sized request.
  */
 export function toAssetAssignments(rows: AssetAssignmentWire[] | undefined): creative.AssetAssignment[] {
-  return (rows ?? []).map((r) => ({ assignedPic: r.assigned_pic ?? '', quantity: Number(r.quantity ?? NaN) }));
+  return (rows ?? []).map((r) => ({
+    assignedPic: r.assigned_pic ?? '',
+    quantity: Number(r.quantity ?? NaN),
+    // Absent keys stay `undefined` = "do not touch this PIC's existing note".
+    ...(r.instruksi !== undefined ? { instruksi: r.instruksi } : {}),
+    ...(r.due_date !== undefined ? { dueDate: r.due_date } : {}),
+  }));
+}
+
+/**
+ * Instruksi + due date per PIC (M7, permintaan Creative 2026-11-19) —
+ * GET/PUT /briefs/{id}/pic-instruksi. Setiap kunci SELALU dikirim (null
+ * eksplisit), aturan O43.
+ */
+export interface PicInstruksiWire {
+  brief_id: string;
+  pic_employee_id: string;
+  pic_nama: string;
+  instruksi: string | null;
+  pic_due_date: string | null;
+  brief_due_date: string | null;
+  due_date: string | null;
+  updated_by: string;
+  updated_at: string;
+}
+
+export function picInstruksiToWire(r: creative.PicInstruksi): PicInstruksiWire {
+  return {
+    brief_id: r.briefId,
+    pic_employee_id: r.picEmployeeId,
+    pic_nama: r.picNama,
+    instruksi: r.instruksi,
+    pic_due_date: r.picDueDate,
+    brief_due_date: r.briefDueDate,
+    due_date: r.dueDate,
+    updated_by: r.updatedBy,
+    updated_at: r.updatedAt.toISOString(),
+  };
+}
+
+/** Request body PUT /briefs/{id}/pic-instruksi. */
+export interface PicInstruksiBody {
+  pic_employee_id?: string;
+  instruksi?: string | null;
+  due_date?: string | null;
+}
+
+export function toPicInstruksiInput(b: PicInstruksiBody): creative.PicInstruksiInput {
+  return { picEmployeeId: b.pic_employee_id ?? '', instruksi: b.instruksi ?? null, dueDate: b.due_date ?? null };
 }
 
 // --- C2 (Revisi Sales/Creative/Performa) — bulk submit/start/review/approve. ---
@@ -8519,8 +8578,18 @@ export interface SlotWire {
   sisa_qty: number | null;
   penyelesaian_pct: number | null;
   notes: string | null;
+  /** Instruksi per PIC dari Brief Creative aktif klien ini untuk PIC slot ini (M7). */
+  instruksi_pic: SlotInstruksiPicWire[];
   created_by: string;
   created_at: string;
+}
+
+export interface SlotInstruksiPicWire {
+  brief_id: string;
+  brief_title: string;
+  instruksi: string | null;
+  due_date: string | null;
+  due_date_khusus_pic: boolean;
 }
 
 export function slotToWire(r: dailyops.SlotRow): SlotWire {
@@ -8546,6 +8615,13 @@ export function slotToWire(r: dailyops.SlotRow): SlotWire {
     sisa_qty: r.sisaQty,
     penyelesaian_pct: r.penyelesaianPct,
     notes: r.notes,
+    instruksi_pic: r.instruksiPic.map((x) => ({
+      brief_id: x.briefId,
+      brief_title: x.briefTitle,
+      instruksi: x.instruksi,
+      due_date: x.dueDate,
+      due_date_khusus_pic: x.dueDateKhususPic,
+    })),
     created_by: r.createdBy,
     created_at: r.createdAt.toISOString(),
   };

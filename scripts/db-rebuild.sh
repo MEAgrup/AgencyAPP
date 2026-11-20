@@ -183,7 +183,7 @@ check() { # nama · sql · harapan
   if [[ "$got" == "$3" ]]; then printf '   ✓ %-28s %s\n' "$1" "$got"
   else printf '   ✗ %-28s %s (harusnya %s)\n' "$1" "$got" "$3"; fail=1; fi
 }
-check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "197"
+check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "198"
 check "entity_prefix"    "select count(*) from entity_prefix"    "46"
 check "sm_machines"      "select count(*) from sm_machines"      "37"
 # --- BRIEF-KEMBALI-SIKLUS (20261213010000): +1 tabel brief_kirim_ulang (186→187),
@@ -197,6 +197,8 @@ check "sm_machines"      "select count(*) from sm_machines"      "37"
 #     GBT (45→46), +1 mesin #37 grok_task (36→37), +3 event katalog v24
 #     grok.pertanyaan/grok.hasil_siap/grok.gagal (85→88).
 # --- PDT VIDEO SHOPEE (20261226010000): +1 tabel pdt_fact_video_periode (196→197).
+#     Nol prefix/mesin/event baru — gate lain tetap.
+# --- M7 INSTRUKSI PER PIC (20261228050000): +1 tabel brief_pic_instruksi (197→198).
 #     Nol prefix/mesin/event baru — gate lain tetap.
 check "notif_events"     "select count(*) from notif_events"     "88"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------

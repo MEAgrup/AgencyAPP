@@ -84,6 +84,16 @@ export const MSG_REVIEW_START_FORBIDDEN =
 export const MSG_QC_REJECT_FORBIDDEN = '[hanya lead divisi pelaksana yang dapat menolak aset ini pada QC internal]';
 /** B-4 / K-1: handing units OUT to other PICs is the lead's job; self-claim is not. */
 export const MSG_BATCH_ASSIGN_FORBIDDEN = '[hanya lead divisi Creative yang dapat membagi aset ke PIC lain]';
+/**
+ * Instruksi + due date per PIC (permintaan Creative 2026-11-19, keputusan
+ * `docs/decisions/2026-11-19-instruksi-due-date-per-pic.md`): membagi
+ * instruksi dan tenggat ke orang lain adalah pekerjaan Leader, sama seperti
+ * membagi unitnya (B-4/K-1).
+ */
+export const MSG_PIC_INSTRUKSI_FORBIDDEN = '[hanya lead divisi Creative yang dapat mengatur instruksi dan due date per PIC]';
+/** Instruksi/due date per PIC tanpa PIC — tidak ada orang yang bisa membacanya. */
+export const MSG_PIC_INSTRUKSI_BUTUH_PIC = '[instruksi dan due date per PIC hanya dapat diisi bila PIC dipilih]';
+export const MSG_DUE_DATE_TIDAK_VALID = '[format due date tidak valid, gunakan YYYY-MM-DD]';
 export const MSG_REVISION_FEEDBACK_REQUIRED = '[feedback revisi wajib diisi]';
 export const MSG_HOURS_FORBIDDEN = '[anda tidak memiliki akses untuk mencatat Hours Logged aset ini]';
 export const MSG_INVALID_HOURS = '[jumlah Hours Logged harus lebih dari 0]';
@@ -142,6 +152,13 @@ export interface AssetInput {
 export interface AssetAssignment {
   assignedPic?: string;
   quantity: number;
+  /**
+   * Instruksi + due date KHUSUS PIC baris ini (opsional). Hanya Leader yang
+   * boleh mengisinya, dan hanya bila `assignedPic` diisi. `undefined` di
+   * keduanya ⇒ instruksi PIC yang sudah ada TIDAK disentuh.
+   */
+  instruksi?: string | null;
+  dueDate?: string | null;
 }
 
 /** One Asset record (AST-). */
@@ -377,6 +394,17 @@ export async function createAssetBatch(sql: Sql, actor: Actor, briefId: string, 
       throw new ValidationError(MSG_INVALID_QUANTITY);
     }
   }
+  const picNotes = lines.map((line) => normalizePicNote(line));
+  if (picNotes.some((n) => n !== null)) {
+    if (!canAssignAssetBatch(actor)) {
+      throw new ForbiddenError(MSG_PIC_INSTRUKSI_FORBIDDEN);
+    }
+    lines.forEach((line, i) => {
+      if (picNotes[i] !== null && (line.assignedPic ?? '').trim() === '') {
+        throw new ValidationError(MSG_PIC_INSTRUKSI_BUTUH_PIC);
+      }
+    });
+  }
   if (!canAssignAssetBatch(actor)) {
     // Checked AFTER the quantity validation on purpose: a malformed line is a
     // 400 for everybody, and turning it into a 403 for staff would hide the
@@ -408,12 +436,18 @@ export async function createAssetBatch(sql: Sql, actor: Actor, briefId: string, 
 
     const out: Asset[] = [];
     let next = 0;
-    for (const line of lines) {
+    for (const [idx, line] of lines.entries()) {
       // Validated once per line, not once per unit: same PIC, same answer.
       const picId = await resolveAssetPic(tx, actor, line.assignedPic);
       for (let i = 0; i < line.quantity; i += 1) {
         out.push(await insertAsset(tx, actor, briefId, brief.deliverableType, free[next], picId, now));
         next += 1;
+      }
+      const note = picNotes[idx];
+      if (note !== null) {
+        // Same transaction as the Assets: a batch that fails leaves no orphan
+        // instruction behind, and one that lands always carries its note.
+        await upsertPicInstruksi(tx, actor, briefId, picId, note);
       }
     }
     return out;
@@ -490,6 +524,198 @@ async function insertAsset(
     outputLink: '', status: STATUS_TODO, slaTargetHours: null, revisionSlaHours: null, hoursLogged: null,
     attributedGmv: null, revisionCount: 0, revisionFlagged: false, createdBy: actor.employeeId, createdAt: now,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Instruksi + due date PER PIC (permintaan Creative 2026-11-19).
+//
+// Satu baris `brief_pic_instruksi` per (Brief, PIC). Ditulis HANYA oleh Leader
+// Creative / Director — lewat baris assign (`createAssetBatch`) atau lewat
+// `setPicInstruksi` sesudahnya. Due date efektif seorang PIC =
+// `coalesce(due_date PIC, due_date Brief)`, dihitung saat baca (aturan rumah
+// #4): Brief lama tanpa baris di sini tetap memakai Due Date Brief.
+//
+// Tabelnya mutable; riwayatnya `audit_log` (entity `brief`, action
+// `pic_instruksi.set`, before→after) — aturan rumah #3.
+// ---------------------------------------------------------------------------
+
+/** Audit action untuk setiap tulisan instruksi per PIC. */
+export const AUDIT_PIC_INSTRUKSI_SET = 'pic_instruksi.set';
+
+const RE_YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Instruksi + due date satu PIC, sudah dinormalisasi ('' → null). */
+interface PicNote {
+  instruksi: string | null;
+  dueDate: string | null;
+}
+
+function isValidYmd(v: string): boolean {
+  if (!RE_YMD.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+/**
+ * normalizePicNote: `null` ⇒ baris ini tidak membawa instruksi PIC sama sekali
+ * (keduanya `undefined`), jadi instruksi yang sudah ada tidak disentuh. Teks
+ * kosong / spasi menjadi NULL. Due date yang tidak berbentuk tanggal ditolak
+ * di sini — sebelum transaksi, sebelum ID apa pun di-mint.
+ */
+function normalizePicNote(input: { instruksi?: string | null; dueDate?: string | null }): PicNote | null {
+  if (input.instruksi === undefined && input.dueDate === undefined) {
+    return null;
+  }
+  const instruksi = (input.instruksi ?? '').trim();
+  const dueDate = (input.dueDate ?? '').trim();
+  if (dueDate !== '' && !isValidYmd(dueDate)) {
+    throw new ValidationError(MSG_DUE_DATE_TIDAK_VALID);
+  }
+  return { instruksi: instruksi === '' ? null : instruksi, dueDate: dueDate === '' ? null : dueDate };
+}
+
+/**
+ * upsertPicInstruksi menulis satu baris (Brief, PIC) dan — hanya bila isinya
+ * berubah — satu baris audit before→after. Dipanggil di DALAM transaksi yang
+ * sudah memegang row lock Brief (`lockAssetableBrief`).
+ */
+async function upsertPicInstruksi(tx: Queryable, actor: Actor, briefId: string, picId: string, note: PicNote): Promise<void> {
+  const before = await tx<{ instruksi: string | null; due_date: string | null }[]>`
+    select instruksi, to_char(due_date, 'YYYY-MM-DD') as due_date
+      from brief_pic_instruksi
+     where brief_id = ${briefId} and pic_employee_id = ${picId}
+     for update`;
+  const prev = before[0] ?? null;
+  if (prev !== null && prev.instruksi === note.instruksi && prev.due_date === note.dueDate) {
+    return; // tidak ada yang berubah — tidak ada riwayat palsu
+  }
+  await tx`
+    insert into brief_pic_instruksi (brief_id, pic_employee_id, instruksi, due_date, created_by, updated_by)
+    values (${briefId}, ${picId}, ${note.instruksi}, ${note.dueDate}::date, ${actor.employeeId}, ${actor.employeeId})
+    on conflict (brief_id, pic_employee_id) do update
+       set instruksi = excluded.instruksi, due_date = excluded.due_date, updated_by = excluded.updated_by`;
+  await executors(tx).audit.insertAudit({
+    entityType: 'brief', entityId: briefId, actorEmployeeId: actor.employeeId, action: AUDIT_PIC_INSTRUKSI_SET,
+    beforeJson: prev === null ? null : { pic: picId, instruksi: prev.instruksi, due_date: prev.due_date },
+    afterJson: { pic: picId, instruksi: note.instruksi, due_date: note.dueDate },
+    createdBy: actor.employeeId,
+  });
+}
+
+/** Input `setPicInstruksi`: satu PIC, instruksinya, dan due date-nya (YYYY-MM-DD). */
+export interface PicInstruksiInput {
+  picEmployeeId: string;
+  instruksi: string | null;
+  dueDate: string | null;
+}
+
+/** Instruksi + due date satu PIC pada satu Brief, dengan fallback-nya. */
+export interface PicInstruksi {
+  briefId: string;
+  picEmployeeId: string;
+  picNama: string;
+  instruksi: string | null;
+  /** Due date khusus PIC; null ⇒ ikut Due Date Brief. */
+  picDueDate: string | null;
+  /** Due Date Brief (fallback). */
+  briefDueDate: string | null;
+  /** coalesce(picDueDate, briefDueDate) — turunan, tidak disimpan. */
+  dueDate: string | null;
+  updatedBy: string;
+  updatedAt: Date;
+}
+
+interface PicInstruksiRow {
+  brief_id: string;
+  pic_employee_id: string;
+  pic_nama: string | null;
+  instruksi: string | null;
+  pic_due_date: string | null;
+  brief_due_date: string | null;
+  updated_by: string;
+  updated_at: Date;
+}
+
+function rowToPicInstruksi(r: PicInstruksiRow): PicInstruksi {
+  return {
+    briefId: r.brief_id, picEmployeeId: r.pic_employee_id, picNama: r.pic_nama ?? '',
+    instruksi: r.instruksi, picDueDate: r.pic_due_date, briefDueDate: r.brief_due_date,
+    dueDate: r.pic_due_date ?? r.brief_due_date,
+    updatedBy: r.updated_by, updatedAt: r.updated_at,
+  };
+}
+
+/**
+ * Siapa melihat SEMUA baris sebuah Brief: OD/Director, lead (Leader Creative,
+ * Account lead), dan AM pemilik. Staff Creative hanya barisnya sendiri —
+ * instruksi rekan bukan urusannya. RLS menegakkan hal yang sama; filter TS ini
+ * lapisan kedua, dan yang membuat domain tetap benar di service-role.
+ */
+function seesAllPicInstruksi(actor: Actor, ownerAm: string, division: string): boolean {
+  return permission.canReadAll(actor)
+    || permission.isLead(actor, division) // Leader divisi pelaksana (Creative)
+    || permission.isLead(actor, ACCOUNT_DIVISION)
+    || actor.employeeId === ownerAm;
+}
+
+/**
+ * listPicInstruksi: seluruh instruksi per PIC sebuah Brief (Leader/AM/OD/
+ * Director), atau hanya milik caller (staff). Gerbang baca sama dengan
+ * `listBriefAssets`.
+ */
+export async function listPicInstruksi(sql: Queryable, actor: Actor, briefId: string): Promise<PicInstruksi[]> {
+  const owner = await sql<{ assigned_division: string; assigned_am_id: string | null }[]>`
+    select b.assigned_division, private.brief_owner_am(b.id) as assigned_am_id
+      from briefs b
+     where b.id = ${briefId}`;
+  if (owner.length === 0) {
+    throw new NotFoundError(MSG_BRIEF_NOT_FOUND);
+  }
+  const ownerAm = owner[0].assigned_am_id ?? '';
+  if (!canSeeAsset(actor, ownerAm, owner[0].assigned_division)) {
+    throw new ForbiddenError(MSG_ASSET_FORBIDDEN);
+  }
+  const onlyPic = seesAllPicInstruksi(actor, ownerAm, owner[0].assigned_division) ? null : actor.employeeId;
+  const rows = await sql<PicInstruksiRow[]>`
+    select i.brief_id, i.pic_employee_id,
+           private.employee_display_name(i.pic_employee_id) as pic_nama,
+           i.instruksi, to_char(i.due_date, 'YYYY-MM-DD') as pic_due_date,
+           to_char(b.due_date, 'YYYY-MM-DD') as brief_due_date,
+           i.updated_by, i.updated_at
+      from brief_pic_instruksi i
+      join briefs b on b.id = i.brief_id
+     where i.brief_id = ${briefId}
+       and (${onlyPic}::text is null or i.pic_employee_id = ${onlyPic}::text)
+     order by private.employee_display_name(i.pic_employee_id) asc, i.pic_employee_id asc`;
+  return rows.map(rowToPicInstruksi);
+}
+
+/**
+ * setPicInstruksi: Leader Creative / Director menulis (atau merevisi)
+ * instruksi + due date seorang PIC pada Brief ini. Mengosongkan keduanya sah —
+ * PIC kembali ke brief umum + Due Date Brief. PIC harus staff Creative aktif,
+ * Brief harus Brief Creative yang belum ditutup (gerbang `lockAssetableBrief`).
+ */
+export async function setPicInstruksi(sql: Sql, actor: Actor, briefId: string, input: PicInstruksiInput): Promise<PicInstruksi> {
+  const picId = (input.picEmployeeId ?? '').trim();
+  if (picId === '') {
+    throw new ValidationError(bi.INCOMPLETE_DATA);
+  }
+  const note = normalizePicNote({ instruksi: input.instruksi ?? null, dueDate: input.dueDate ?? null }) as PicNote;
+  if (!canAssignAssetBatch(actor)) {
+    throw new ForbiddenError(MSG_PIC_INSTRUKSI_FORBIDDEN);
+  }
+  await withTransaction(sql, async (tx) => {
+    await lockAssetableBrief(tx, actor, briefId);
+    await validateCreativeStaff(tx, picId);
+    await upsertPicInstruksi(tx, actor, briefId, picId, note);
+  });
+  const rows = await listPicInstruksi(sql, actor, briefId);
+  const row = rows.find((r) => r.picEmployeeId === picId);
+  if (!row) {
+    throw new NotFoundError(MSG_BRIEF_NOT_FOUND);
+  }
+  return row;
 }
 
 // --- AM-side review edges (§4 Flow 3 / §6) ---
@@ -865,7 +1091,17 @@ export interface MyAssetQueueItem {
   sequenceNo: number;
   status: string;
   priority: string; // Brief priority (High/Medium/Low, free-text per M6)
-  dueDate: string | null; // Brief Due Date (SLA), YYYY-MM-DD or null
+  /**
+   * Due date EFEKTIF untuk PIC ini: due date khusus PIC (instruksi per PIC)
+   * bila ada, kalau tidak Due Date Brief. YYYY-MM-DD or null.
+   */
+  dueDate: string | null;
+  /** Due Date Brief (SLA) — fallback; YYYY-MM-DD or null. */
+  briefDueDate: string | null;
+  /** Due date khusus PIC dari Leader; null ⇒ ikut Brief. */
+  picDueDate: string | null;
+  /** Instruksi khusus PIC dari Leader; null ⇒ tidak ada. */
+  picInstruksi: string | null;
   slaTargetHours: number | null;
   revisionSlaHours: number | null;
   createdAt: Date;
@@ -882,7 +1118,9 @@ interface MyAssetQueueRow {
   sequence_no: number;
   status: string;
   priority: string;
-  due_date: string | Date | null;
+  brief_due_date: string | null;
+  pic_due_date: string | null;
+  pic_instruksi: string | null;
   sla_target_hours: string | null;
   revision_sla_target_hours: string | null;
   created_at: Date;
@@ -890,7 +1128,8 @@ interface MyAssetQueueRow {
 
 /**
  * listMyAssets returns every Asset assigned to `actor`, across all Briefs/clients,
- * sorted by the Brief's Due Date (§3 Rule 2). No status filter — the PRD says "all
+ * sorted by the EFFECTIVE due date (§3 Rule 2): the PIC's own due date from the
+ * Leader when one is set, else the Brief's Due Date. No status filter — the PRD says "all
  * Assets assigned to them", so a done ([Approved]) Asset still appears (its status
  * badge tells the PIC it is finished). Due-date NULLs sort last; ties break by
  * creation order then Sequence #.
@@ -902,19 +1141,25 @@ interface MyAssetQueueRow {
 export async function listMyAssets(sql: Queryable, actor: Actor): Promise<MyAssetQueueItem[]> {
   const rows = await sql<MyAssetQueueRow[]>`
     select a.id, a.brief_id, b.title as brief_title, sv.id as service_id, sv.client_id,
-           c.toko as client_name, a.asset_type, a.sequence_no, a.status, b.priority, b.due_date,
+           c.toko as client_name, a.asset_type, a.sequence_no, a.status, b.priority,
+           to_char(b.due_date, 'YYYY-MM-DD') as brief_due_date,
+           to_char(i.due_date, 'YYYY-MM-DD') as pic_due_date,
+           i.instruksi as pic_instruksi,
            a.sla_target_hours, a.revision_sla_target_hours, a.created_at
       from assets a
       join briefs b on b.id = a.brief_id
       join services sv on sv.id = b.service_id
       join clients c on c.id = sv.client_id
+      left join brief_pic_instruksi i on i.brief_id = a.brief_id and i.pic_employee_id = a.assigned_pic
      where a.assigned_pic = ${actor.employeeId}
-     order by (b.due_date is null) asc, b.due_date asc, a.created_at asc, a.sequence_no asc`;
+     order by (coalesce(i.due_date, b.due_date) is null) asc, coalesce(i.due_date, b.due_date) asc,
+              a.created_at asc, a.sequence_no asc`;
   return rows.map((r) => ({
     id: r.id, briefId: r.brief_id, briefTitle: r.brief_title, serviceId: r.service_id,
     clientId: r.client_id, clientName: r.client_name, assetType: r.asset_type, sequenceNo: r.sequence_no,
     status: r.status, priority: r.priority,
-    dueDate: r.due_date === null ? null : (r.due_date instanceof Date ? r.due_date.toISOString().slice(0, 10) : String(r.due_date).slice(0, 10)),
+    dueDate: r.pic_due_date ?? r.brief_due_date,
+    briefDueDate: r.brief_due_date, picDueDate: r.pic_due_date, picInstruksi: r.pic_instruksi,
     slaTargetHours: numOrNull(r.sla_target_hours), revisionSlaHours: numOrNull(r.revision_sla_target_hours),
     createdAt: r.created_at,
   }));

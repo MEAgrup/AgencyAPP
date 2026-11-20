@@ -9,6 +9,8 @@ import { LEVEL_STAFF, useAssignableEmployees } from '@/lib/directory';
 import EmployeePicker from '@/components/EmployeePicker';
 import {
   approveAssetBatch,
+  assignRowPicNoteError,
+  assignRowToInput,
   ASSET_IN_REVIEW,
   ASSET_SUBMITTED,
   CREATIVE_DIVISION,
@@ -32,6 +34,7 @@ import StatusBadge from '@/components/StatusBadge';
 import { briefDisplayStatus } from '@/lib/brief';
 import StageTimelinePanel from '@/components/StageTimelinePanel';
 import RollupBlockerPanel from '@/components/RollupBlockerPanel';
+import PicInstruksiPanel from '@/components/PicInstruksiPanel';
 
 /**
  * "Assign Team untuk Creative Production" — the Brief breakdown of M7 §3 Rule 4 as
@@ -43,6 +46,10 @@ import RollupBlockerPanel from '@/components/RollupBlockerPanel';
  *
  * PIC per line stays a human choice by the Team Leader (owner 2026-08-14);
  * M7-OA-1's auto-assign by availability/workload is not built.
+ *
+ * Each line may also carry that PIC's OWN brief/instruksi and due date
+ * (permintaan Creative 2026-11-19) — stored per (Brief, PIC), falling back to
+ * the Brief's Instruksi/Due Date when left empty.
  */
 const ASSIGN_MAX_ROWS = 10;
 
@@ -50,10 +57,12 @@ interface AssignRow {
   key: number;
   assigned_pic: string;
   quantity: string; // integer string ("" => baris dilewati)
+  instruksi: string; // "" => tidak menyentuh instruksi PIC yang sudah ada
+  due_date: string; // YYYY-MM-DD, "" => ikut Due Date Brief
 }
 
 function emptyAssignRow(key: number): AssignRow {
-  return { key, assigned_pic: '', quantity: '' };
+  return { key, assigned_pic: '', quantity: '', instruksi: '', due_date: '' };
 }
 
 export default function CreativeBriefDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -72,6 +81,8 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
   const [createSubmitting, setCreateSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createMessage, setCreateMessage] = useState<string | null>(null);
+  /** Bumped after a batch so the per-PIC instruction panel reloads. */
+  const [picInstruksiKey, setPicInstruksiKey] = useState(0);
   /** Self-claim quantity (§4 Flow 1) — the staff-side door left open by K-1. */
   const [selfClaimQty, setSelfClaimQty] = useState('1');
 
@@ -159,7 +170,9 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
     setRowErrors({});
 
     // Baris yang benar-benar kosong dilewati tanpa error (pola batch M9).
-    const intended = assignRows.filter((r) => !(r.quantity.trim() === '' && r.assigned_pic === ''));
+    const intended = assignRows.filter(
+      (r) => !(r.quantity.trim() === '' && r.assigned_pic === '' && r.instruksi.trim() === '' && r.due_date === ''),
+    );
     if (intended.length === 0) {
       setCreateError('[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]');
       return;
@@ -169,6 +182,11 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
       const qty = Number(r.quantity);
       if (r.quantity.trim() === '' || !Number.isInteger(qty) || qty <= 0) {
         errors[r.key] = '[jumlah aset yang di-assign harus lebih dari 0]';
+        continue;
+      }
+      const noteError = assignRowPicNoteError(r);
+      if (noteError) {
+        errors[r.key] = noteError;
       }
     }
     if (Object.keys(errors).length > 0) {
@@ -181,18 +199,13 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
     try {
       // Satu POST untuk seluruh batch: Sequence # dialokasikan server-side dan
       // seluruh batch gagal bersama kalau melebihi sisa target Brief.
-      const res = await createAssetBatch(
-        id,
-        intended.map((r) => ({
-          assigned_pic: r.assigned_pic || undefined,
-          quantity: Number(r.quantity),
-        })),
-      );
+      const res = await createAssetBatch(id, intended.map(assignRowToInput));
       const created = res.data;
       setCreateMessage(
         `${created.length} Asset dibuat (${created[0]?.id ?? '—'}${created.length > 1 ? ` s/d ${created[created.length - 1].id}` : ''}).`,
       );
       setAssignRows([emptyAssignRow(rowKeyCounter.current++), emptyAssignRow(rowKeyCounter.current++)]);
+      setPicInstruksiKey((k) => k + 1);
       await load();
     } catch (err) {
       setCreateError(errorMessage(err));
@@ -475,6 +488,15 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
           </div>
         </div>
       </section>
+
+      <PicInstruksiPanel
+        briefId={brief.id}
+        canEdit={canAssignBatch}
+        picCandidates={picCandidates}
+        picLoading={picLoading}
+        picError={picError}
+        refreshKey={picInstruksiKey}
+      />
 
       <StageTimelinePanel
         briefId={brief.id}
@@ -858,7 +880,9 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
           <p className="muted" style={{ fontSize: 13 }}>
             Tentukan <strong>berapa unit</strong> yang dikerjakan tiap orang — mis. 10 video ke A, 10 ke
             B, atau seluruhnya ke satu orang. Nomor urut Asset ditetapkan otomatis dari slot yang masih
-            kosong (bukan diisi manual). Kosongkan PIC untuk melempar ke queue umum Creative. Sisa slot
+            kosong (bukan diisi manual). Kosongkan PIC untuk melempar ke queue umum Creative. Tiap PIC
+            boleh diberi <strong>brief/instruksi dan due date sendiri</strong>; kosong berarti ikut
+            Instruksi &amp; Due Date Brief. Sisa slot
             Brief: <strong>{remainingSlots}</strong> dari {brief.quantity_target}.
           </p>
           <form className="form" onSubmit={handleCreateAssets}>
@@ -913,6 +937,32 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
                           >
                             ✕
                           </button>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td></td>
+                        <td colSpan={3}>
+                          <div className="formRow" style={{ gap: 8, alignItems: 'flex-start' }}>
+                            <textarea
+                              aria-label={`Brief / instruksi untuk PIC baris ${idx + 1}`}
+                              rows={2}
+                              style={{ flex: 1, minWidth: 220 }}
+                              value={r.instruksi}
+                              onChange={(e) => updateRow(r.key, { instruksi: e.target.value })}
+                              placeholder="Brief / instruksi khusus PIC ini (opsional — kosong = ikut Instruksi Brief)"
+                            />
+                            <div className="field" style={{ maxWidth: 180, margin: 0 }}>
+                              <label htmlFor={`asset-due-${r.key}`} style={{ fontSize: 12 }}>
+                                Due Date PIC (opsional)
+                              </label>
+                              <input
+                                id={`asset-due-${r.key}`}
+                                type="date"
+                                value={r.due_date}
+                                onChange={(e) => updateRow(r.key, { due_date: e.target.value })}
+                              />
+                            </div>
+                          </div>
                         </td>
                       </tr>
                       {rowErrors[r.key] && (
