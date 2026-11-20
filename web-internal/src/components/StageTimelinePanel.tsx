@@ -29,6 +29,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { errorMessage } from '@/lib/api';
 import { advanceBriefStage, getBriefStage, reviewBriefStage, type StageOverview } from '@/lib/stage';
+import { groupOfOverview, groupOfStage, resolveGroupMove } from '@/lib/stage-groups';
+import { StageGroupBadge, StageGroupStepper } from '@/components/StageGroup';
 
 /** briefs.production_stage value the division parks a rejected Brief at (M16 LT-22). */
 const STAGE_RETURNED = 'Brief Dikembalikan ke AM';
@@ -71,6 +73,7 @@ export default function StageTimelinePanel({
   isAmOwner = false,
   refreshKey = 0,
   revisiHref,
+  tampilkanTahapInternal = true,
 }: {
   briefId: string;
   /** brief.assigned_division — picks the alasan_kode list for "Dikembalikan". */
@@ -98,6 +101,13 @@ export default function StageTimelinePanel({
   refreshKey?: number;
   /** Where the AM revises & resends a held Brief, when that form is NOT on this page. */
   revisiHref?: string;
+  /**
+   * Pipeline Creative saja (3 grup, permintaan Boy 2026-11-19): false = staff —
+   * header & tombol berbicara dalam grup, tabel 9 tahap internal dilipat.
+   * true (default) = Leader/QC/AM — tahap internal tetap tampil terbuka.
+   * Pipeline lain tidak terpengaruh prop ini sama sekali.
+   */
+  tampilkanTahapInternal?: boolean;
 }) {
   const [overview, setOverview] = useState<StageOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -208,14 +218,68 @@ export default function StageTimelinePanel({
   // LT-4: the only stage an AM drives out of. Everything else stays on the
   // division gate the caller passed.
   const mayAdvance = canAdvance || (isAmOwner && overview.production_stage === STAGE_RETURNED);
+  // 3 grup tampilan — null untuk pipeline selain Creative (render lama apa adanya).
+  const grup = groupOfOverview(overview);
+  const lipatTabel = grup !== null && !tampilkanTahapInternal;
+
+  // Tombol maju: tetap SATU edge `next_stages` (sm_edges) per tombol. Kalau
+  // tujuannya jatuh di grup lain, tombolnya berbunyi "Pindah ke <grup>" dan
+  // tujuannya dipilih `resolveGroupMove` — tidak ada lompatan tahap.
+  function labelMaju(ns: { stage_code: string; label: string }): string {
+    if (grup === null) return `Lanjutkan ke ${ns.label}`;
+    const tg = groupOfStage(ns.stage_code);
+    if (tg && tg.key !== grup.key) {
+      const mv = resolveGroupMove(overview!.production_stage, overview!.next_stages, tg.key);
+      if (mv.ok && mv.to === ns.stage_code) return `Pindah ke ${tg.label} (${ns.label})`;
+    }
+    return `Lanjutkan ke ${ns.label}`;
+  }
+
+  const tabelTahap = (
+    <div className="table-wrap">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Tahap</th>
+            <th>Masuk</th>
+            <th>Keluar</th>
+            <th>Hari Kerja</th>
+            <th>Target</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {overview.stages.map((s) => (
+            <tr key={s.stage_code} style={s.stage_code === overview.tahap_aktif ? { fontWeight: 600 } : undefined}>
+              <td>
+                {s.label}
+                {s.gate_pihak && <span className="muted" style={{ fontSize: 11 }}> ({s.gate_pihak === 'KLIEN' ? 'gate klien' : 'gate AM'})</span>}
+              </td>
+              <td>{s.masuk_pada ? new Date(s.masuk_pada).toLocaleDateString('id-ID') : '—'}</td>
+              <td>{s.keluar_pada ? new Date(s.keluar_pada).toLocaleDateString('id-ID') : '—'}</td>
+              <td>{fmtHari(s.hari_kerja)}</td>
+              <td>{s.target_hari_kerja === null ? 'N/A' : `${s.target_hari_kerja} hk`}</td>
+              <td><StatusPill status={s.status} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 
   return (
     <section className="card">
       <div className="cardHeader">
         <h2>Tahapan Produksi</h2>
-        {overview.production_stage && <span className="badge badge-blue">{overview.production_stage}</span>}
+        {grup !== null ? (
+          <StageGroupBadge group={grup} internal={tampilkanTahapInternal ? (overview.tahap_aktif ?? overview.production_stage) : null} />
+        ) : (
+          overview.production_stage && <span className="badge badge-blue">{overview.production_stage}</span>
+        )}
         {overview.stage_pipeline_code === null && <span className="muted">Divisi ini belum punya pipeline tahapan.</span>}
       </div>
+
+      {grup !== null && <StageGroupStepper current={grup} />}
 
       <div className="grid2">
         <div>
@@ -329,44 +393,19 @@ export default function StageTimelinePanel({
                 disabled={submitting}
                 onClick={() => handleAdvance(ns.stage_code)}
               >
-                {submitting ? 'Memproses...' : `Lanjutkan ke ${ns.label}`}
+                {submitting ? 'Memproses...' : labelMaju(ns)}
               </button>
             ))}
           </div>
         </div>
       )}
 
-      {overview.stages.length > 0 && (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Tahap</th>
-                <th>Masuk</th>
-                <th>Keluar</th>
-                <th>Hari Kerja</th>
-                <th>Target</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {overview.stages.map((s) => (
-                <tr key={s.stage_code} style={s.stage_code === overview.tahap_aktif ? { fontWeight: 600 } : undefined}>
-                  <td>
-                    {s.label}
-                    {s.gate_pihak && <span className="muted" style={{ fontSize: 11 }}> ({s.gate_pihak === 'KLIEN' ? 'gate klien' : 'gate AM'})</span>}
-                  </td>
-                  <td>{s.masuk_pada ? new Date(s.masuk_pada).toLocaleDateString('id-ID') : '—'}</td>
-                  <td>{s.keluar_pada ? new Date(s.keluar_pada).toLocaleDateString('id-ID') : '—'}</td>
-                  <td>{fmtHari(s.hari_kerja)}</td>
-                  <td>{s.target_hari_kerja === null ? 'N/A' : `${s.target_hari_kerja} hk`}</td>
-                  <td><StatusPill status={s.status} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {overview.stages.length > 0 && (lipatTabel ? (
+        <details>
+          <summary className="muted">Detail tahap internal ({overview.stages.length})</summary>
+          {tabelTahap}
+        </details>
+      ) : tabelTahap)}
     </section>
   );
 }

@@ -230,7 +230,13 @@ const KLIEN: NavNode[] = [
   // laporan. Sejak PDT-ADS-SEMUA-KLIEN (2026-10-19) untuk SELURUH klien, sama
   // dengan Lead Account (arm Ads `clients_select`); Terbitkan/Cabut tetap
   // AM/Lead Account.
-  { href: '/account/pdt/laporan', label: 'Laporan PDT', access: ownedBy(ACCOUNT, ADS) },
+  // PDT-SALES-BACA (permintaan Cena/Sales, disetujui pemilik 2026-11-19):
+  // Sales ikut melihat menu ini, READ-ONLY dan hanya untuk klien yang ia
+  // pegang sebagai Sales PIC. Gerbang barisnya `pdt.canBacaLaporanPdt` di
+  // server + arm RLS Sales PIC (migrasi 20261228010000); halaman menyembunyikan
+  // Kirim/Terbitkan/Edit Narasi/Upload untuk Sales. Menu Upload di bawah TETAP
+  // tertutup bagi Sales.
+  { href: '/account/pdt/laporan', label: 'Laporan PDT', access: ownedBy(ACCOUNT, ADS, SALES) },
   // G1-09 sub-langkah 3 — halaman upload batch PDT (Flow A langkah 2-6).
   // Gerbang baris sesungguhnya (`canUploadBatch`: AM pemilik toko, atau
   // lead/Director Account) ada di server; menu memakai `ownedBy(ACCOUNT)`,

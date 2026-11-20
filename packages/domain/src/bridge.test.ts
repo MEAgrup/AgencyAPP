@@ -88,6 +88,8 @@ interface PayloadOpts {
   lines?: Record<string, unknown>[];
   /** Baseline BD (field opsional, owner ACC 2026-11-06). Absen = payload lama. */
   baseline?: Record<string, unknown>;
+  /** Kunci top-level tambahan (mis. blok `merchant_target` MSDPS 0379). */
+  extra?: Record<string, unknown>;
 }
 
 function rawPayload(opts: PayloadOpts = {}): Record<string, unknown> {
@@ -116,6 +118,7 @@ function rawPayload(opts: PayloadOpts = {}): Record<string, unknown> {
       ...opts.attestation,
     },
     lines: opts.lines ?? [{ jenis: 'Account', qty: 1, catatan: null, alasan_non_roster: null, nilai_cross_charge: null }],
+    ...opts.extra,
   };
 }
 
@@ -280,6 +283,76 @@ describe('parsePayloadV1 — baseline BD opsional', () => {
   });
 });
 
+// MSDPS migrasi 0379 + flag BRIDGE_KIRIM_MERCHANT_TARGET=1. Dua bentuk yang
+// pernah ditulis MSDPS: (a) field di dalam `merchant` (builder MSDPS sekarang,
+// kontrak v1) dan (b) blok top-level `merchant_target` dengan `link_akun`
+// (bentuk awal PR #61). CDPS wajib menerima keduanya DAN payload tanpa
+// keduanya (flag mati) — order yang ditolak berakhir `dead` di outbox MSDPS.
+describe('parsePayloadV1 — blok merchant_target MSDPS (flag BRIDGE_KIRIM_MERCHANT_TARGET)', () => {
+  const sampleMerchantTarget = {
+    gmv_baseline: '12500000.00',
+    target_gmv: '50000000.00',
+    link_akun: 'https://shop.tiktok.com/kedai-uji',
+    kategori: 'F&B',
+  };
+
+  it('sampel DENGAN merchant_target: dipetakan ke baseline BD (link_akun → link_toko)', () => {
+    const p = bridge.parsePayloadV1(rawPayload({ extra: { merchant_target: sampleMerchantTarget } }));
+    expect(p.merchant.gmvBaseline).toBe('12500000.00');
+    expect(p.merchant.targetGmv).toBe('50000000.00');
+    expect(p.merchant.linkToko).toBe('https://shop.tiktok.com/kedai-uji');
+    expect(p.merchant.kategori).toBe('F&B');
+    expect(bridge.baselineFromPayload(p.merchant).kosong).toEqual([]);
+  });
+
+  it('sampel TANPA merchant_target (flag mati / payload lama): tetap lolos, semua null', () => {
+    for (const extra of [{}, { merchant_target: null }]) {
+      const p = bridge.parsePayloadV1(rawPayload({ extra }));
+      expect(p.merchant.gmvBaseline).toBeNull();
+      expect(p.merchant.targetGmv).toBeNull();
+      expect(p.merchant.linkToko).toBeNull();
+      expect(p.merchant.kategori).toBeNull();
+      expect(p.lines).toHaveLength(1);
+    }
+  });
+
+  it('merchant_target parsial (deal lama: target null) — sisanya tetap terbaca', () => {
+    const p = bridge.parsePayloadV1(rawPayload({
+      extra: { merchant_target: { gmv_baseline: '1000000.00', target_gmv: null, link_akun: null, kategori: 'F&B' } },
+    }));
+    expect(p.merchant.gmvBaseline).toBe('1000000.00');
+    expect(p.merchant.targetGmv).toBeNull();
+    expect(p.merchant.linkToko).toBeNull();
+    expect(p.merchant.kategori).toBe('F&B');
+  });
+
+  it('field di dalam merchant menang per field; merchant_target hanya mengisi yang kosong', () => {
+    const p = bridge.parsePayloadV1(rawPayload({
+      baseline: { gmv_baseline: '9000000.00', target_gmv: null },
+      extra: { merchant_target: sampleMerchantTarget },
+    }));
+    expect(p.merchant.gmvBaseline).toBe('9000000.00');
+    expect(p.merchant.targetGmv).toBe('50000000.00');
+    expect(p.merchant.linkToko).toBe('https://shop.tiktok.com/kedai-uji');
+  });
+
+  it('builder MSDPS sekarang (field di dalam merchant, flag nyala) tetap terbaca seperti sebelumnya', () => {
+    const p = bridge.parsePayloadV1(rawPayload({
+      baseline: { gmv_baseline: '12500000.00', target_gmv: '50000000.00', link_toko: 'https://shop.tiktok.com/x', kategori: null },
+    }));
+    expect([p.merchant.gmvBaseline, p.merchant.targetGmv, p.merchant.linkToko, p.merchant.kategori])
+      .toEqual(['12500000.00', '50000000.00', 'https://shop.tiktok.com/x', null]);
+  });
+
+  it('merchant_target rusak ditolak, bukan ditebak', () => {
+    expect(() => bridge.parsePayloadV1(rawPayload({ extra: { merchant_target: 'x' } }))).toThrow(ValidationError);
+    expect(() => bridge.parsePayloadV1(rawPayload({ extra: { merchant_target: [] } }))).toThrow(ValidationError);
+    expect(() => bridge.parsePayloadV1(rawPayload({
+      extra: { merchant_target: { ...sampleMerchantTarget, target_gmv: 'Rp 50.000.000' } },
+    }))).toThrow(ValidationError);
+  });
+});
+
 describeDb('bridge.accept — baseline dari MSDPS (membalik D7)', () => {
   it('Head menerima TANPA mengetik baseline; CLI- baru memakai nilai BD dari payload', async () => {
     await insEmployees();
@@ -294,6 +367,30 @@ describeDb('bridge.accept — baseline dari MSDPS (membalik D7)', () => {
     const cli = await sql<{ gmv_baseline: string; target_gmv: string; link_toko: string; kategori: string }[]>`
       select gmv_baseline::text, target_gmv::text, link_toko, kategori from clients where id = ${result.clientId}`;
     expect(cli[0]).toEqual({ gmv_baseline: '25000000.00', target_gmv: '40000000.00', link_toko: 'https://shop.example/bd', kategori: 'Kuliner' });
+  });
+
+  it('blok merchant_target (flag MSDPS nyala): klien MEAGO baru mendapat baseline BD, bukan 0', async () => {
+    await insEmployees();
+    const msv = await seedMasterService('Paket Account Uji Merchant Target');
+    await insServiceMap('Account', msv);
+    const { ordCode } = await bridge.intake(
+      sql,
+      rawPayload({
+        extra: {
+          merchant_target: { gmv_baseline: '12500000.00', target_gmv: '50000000.00', link_akun: 'https://shop.tiktok.com/kedai-uji', kategori: 'F&B' },
+        },
+      }),
+      `ZBR-DEAL-${uniq()}:1`,
+    );
+    const shown = await bridge.getOrder(sql, ordCode);
+    expect(shown.payload.merchant.gmvBaseline).toBe('12500000.00');
+    const result = await bridge.accept(sql, leadAccount(), ordCode, acceptInput());
+    const cli = await sql<{ gmv_baseline: string; target_gmv: string; link_toko: string; kategori: string }[]>`
+      select gmv_baseline::text, target_gmv::text, link_toko, kategori from clients where id = ${result.clientId}`;
+    expect(cli[0]).toEqual({ gmv_baseline: '12500000.00', target_gmv: '50000000.00', link_toko: 'https://shop.tiktok.com/kedai-uji', kategori: 'F&B' });
+    const aud = await sql<{ after_json: { baseline_kosong?: string[] } }[]>`
+      select after_json from audit_log where entity_type = 'client' and entity_id = ${result.clientId} and action = 'create'`;
+    expect(aud[0].after_json.baseline_kosong).toEqual([]);
   });
 
   it('baseline kosong di MSDPS TIDAK memunculkan "data tidak lengkap" — order tetap diterima, kekosongan diaudit', async () => {

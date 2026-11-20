@@ -491,28 +491,140 @@ export function bangunIklanTiktok(input: PdtLaporanIklanInputTiktok | null): Pdt
   };
 }
 
-/** Agregat `pdt_fact_ads` sumber `shopee_ads_cpc`/`search`/`live` untuk satu periode. `null` per sumber = nol baris sumber itu (tidak diketahui, BUKAN nol). */
-export interface PdtLaporanIklanInputShopee {
-  cpc: { biaya: number; gmv: number | null } | null;
-  search: { biaya: number; gmv: number | null } | null;
-  live: { biaya: number; gmv: number | null } | null;
+/**
+ * Kategori iklan Shopee, memakai NAMA SHOPEE SENDIRI (bug Ibnu 2026-11-16,
+ * `docs/decisions/2026-11-19-pdt-kategori-iklan-shopee.md`).
+ *
+ * Tiga berkas iklan Shopee BUKAN tiga kategori dasbor:
+ *  - `shopee_ads_cpc` = "Data Keseluruhan Iklan" (konvensi tim `[ads]-Produk`)
+ *    memuat DUA kategori sekaligus: baris "Shop GMV Max" (iklan tingkat toko,
+ *    `Kode Produk` "-") dan baris Iklan Produk (individu + grup). Sebelumnya
+ *    seluruh berkas ini dilabeli "Iklan Toko (CPC)" — salah dua kali.
+ *  - `shopee_ads_search` = "Search Ads Overall Data" (konvensi tim
+ *    `[ads]-Toko`) = **Iklan Toko** di dasbor Shopee (sebelumnya dilabeli
+ *    "Iklan Pencarian").
+ *  - `shopee_ads_live` = Iklan Live.
+ * Pemisahan Shop GMV Max vs Iklan Produk mengikuti mesin laporan lama yang
+ * sudah dipakai tim (`report/shopee/render.ts`, `isSGM`: nama iklan memuat
+ * "shop gmv max"), ditambah `Mode Bidding` "… (Shop)" yang tercatat di ekspor
+ * klien lain (`fakta.ts` `bacaTipeKampanyeSumber`).
+ */
+export type PdtKategoriIklanShopee = 'shopee_shop_gmv_max' | 'shopee_iklan_produk' | 'shopee_iklan_toko' | 'shopee_iklan_live';
+
+/** Urutan tampil = urutan kartu di dasbor Iklan Shopee. */
+export const KATEGORI_IKLAN_SHOPEE: readonly PdtKategoriIklanShopee[] = [
+  'shopee_shop_gmv_max', 'shopee_iklan_produk', 'shopee_iklan_toko', 'shopee_iklan_live',
+];
+
+export const LABEL_KATEGORI_IKLAN_SHOPEE: Readonly<Record<PdtKategoriIklanShopee, string>> = {
+  shopee_shop_gmv_max: 'Shop GMV Max',
+  shopee_iklan_produk: 'Iklan Produk',
+  shopee_iklan_toko: 'Iklan Toko',
+  shopee_iklan_live: 'Iklan Live',
+};
+
+/** Label per `sumber` untuk platform yang sumbernya = kategorinya (TikTok). Shopee TIDAK — lihat `pilahIklanShopee`. */
+export const LABEL_SUMBER_IKLAN: Readonly<Record<string, string>> = {
+  tt_ads_product: 'Iklan Produk',
+  tt_ads_live: 'Iklan Live',
+};
+
+/** Identitas minimum satu baris (per kampanye) `pdt_fact_ads` Shopee untuk dipilah. */
+export interface PdtIklanShopeeBarisDasar {
+  sumber: string;
+  kampanyeId: string;
+  /** `pdt_fact_ads.tipe_kampanye_sumber` (`Mode Bidding`/`Tujuan` mentah). */
+  tipeKampanyeSumber?: string | null;
 }
 
-/** Rakit "iklan" Shopee — SELALU `lengkap: false` (`ads_banner` tidak pernah punya modul PDT, lihat docblock tipe di atas). `null` (whole object) bila ketiga sumber nol baris. */
+const SUMBER_IKLAN_SHOPEE: readonly string[] = ['shopee_ads_cpc', 'shopee_ads_search', 'shopee_ads_live'];
+
+const normNamaIklan = (v: string): string => v.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/**
+ * Pilah baris `pdt_fact_ads` Shopee ke kategori dasbor Shopee DAN buang baris
+ * yang akan terhitung dua kali.
+ *
+ * **Anti dobel hitung.** Pada ekspor asli, berkas Keseluruhan dan Search Ads
+ * TIDAK beririsan (diverifikasi mesin lama: Σ biaya kedua berkas = total
+ * mesin, `report/shopee/detect.ts`), begitu pula data CLI-202610-0007
+ * Sep/Okt 2026. Tetapi bila berkas Keseluruhan suatu saat ikut memuat iklan
+ * yang juga ada di berkas per-jenis, berkas PER-JENIS yang dipakai (lebih
+ * rinci) dan baris Keseluruhan-nya dibuang:
+ *  - baris `shopee_ads_cpc` yang `nama iklan`-nya sama dengan `Nama Iklan`
+ *    sebuah baris `shopee_ads_search` (bagian sebelum ` :: `) ⇒ iklan toko
+ *    yang sama ⇒ dibuang;
+ *  - baris `shopee_ads_cpc` ber-`Mode Bidding` "Live …" ⇒ Iklan Live; dibuang
+ *    bila berkas `shopee_ads_live` ada di periode itu, dipertahankan (sebagai
+ *    Iklan Live) bila tidak — supaya tidak hilang.
+ * Sumber selain tiga sumber Shopee (mis. `meta_ads`) dikeluarkan.
+ */
+export function pilahIklanShopee<T extends PdtIklanShopeeBarisDasar>(
+  rows: readonly T[],
+): Array<T & { kategori: PdtKategoriIklanShopee }> {
+  const namaToko = new Set(
+    rows.filter((r) => r.sumber === 'shopee_ads_search').map((r) => normNamaIklan(r.kampanyeId.split(' :: ')[0] ?? '')),
+  );
+  const adaLive = rows.some((r) => r.sumber === 'shopee_ads_live');
+  const hasil: Array<T & { kategori: PdtKategoriIklanShopee }> = [];
+  for (const r of rows) {
+    if (!SUMBER_IKLAN_SHOPEE.includes(r.sumber)) continue;
+    let kategori: PdtKategoriIklanShopee;
+    if (r.sumber === 'shopee_ads_search') kategori = 'shopee_iklan_toko';
+    else if (r.sumber === 'shopee_ads_live') kategori = 'shopee_iklan_live';
+    else {
+      const tipe = (r.tipeKampanyeSumber ?? '').trim().toLowerCase();
+      if (namaToko.has(normNamaIklan(r.kampanyeId))) continue; // sudah dihitung dari berkas Iklan Toko
+      if (tipe.startsWith('live')) {
+        if (adaLive) continue; // sudah dihitung dari berkas Iklan Live
+        kategori = 'shopee_iklan_live';
+      } else if (normNamaIklan(r.kampanyeId).includes('shop gmv max') || tipe.includes('(shop)')) {
+        kategori = 'shopee_shop_gmv_max';
+      } else {
+        kategori = 'shopee_iklan_produk';
+      }
+    }
+    hasil.push({ ...r, kategori });
+  }
+  return hasil;
+}
+
+/** Satu baris agregat per (sumber, kampanye) `pdt_fact_ads` Shopee untuk satu periode. `gmv` `null` = tidak diketahui (BUKAN nol). */
+export interface PdtLaporanIklanShopeeBaris extends PdtIklanShopeeBarisDasar {
+  biaya: number;
+  gmv: number | null;
+}
+
+/** Baris per kampanye `pdt_fact_ads` sumber `shopee_ads_cpc`/`search`/`live`; `null`/kosong = nol baris (tidak diketahui, BUKAN nol). */
+export type PdtLaporanIklanInputShopee = readonly PdtLaporanIklanShopeeBaris[];
+
+/**
+ * Rakit "iklan" Shopee — empat kategori dasbor Shopee (`KATEGORI_IKLAN_SHOPEE`),
+ * SELALU `lengkap: false` (`ads_banner` legacy tidak punya modul PDT). Total =
+ * Σ baris SETELAH `pilahIklanShopee` (tanpa dobel hitung); ROAS per kategori
+ * dan total = Σgmv ÷ Σbiaya. Kategori tanpa baris ⇒ item ber-angka `null`.
+ */
 export function bangunIklanShopee(input: PdtLaporanIklanInputShopee | null): PdtLaporanIklan | null {
-  if (input == null || (input.cpc == null && input.search == null && input.live == null)) return null;
-  const biayaTotal = (input.cpc?.biaya ?? 0) + (input.search?.biaya ?? 0) + (input.live?.biaya ?? 0);
-  const gmvDiketahui = input.cpc?.gmv != null || input.search?.gmv != null || input.live?.gmv != null;
-  const gmvTotal = gmvDiketahui ? (input.cpc?.gmv ?? 0) + (input.search?.gmv ?? 0) + (input.live?.gmv ?? 0) : null;
+  if (input == null) return null;
+  const baris = pilahIklanShopee(input);
+  if (baris.length === 0) return null;
+  const agregat = (k: PdtKategoriIklanShopee): { biaya: number | null; gmv: number | null } => {
+    const b = baris.filter((r) => r.kategori === k);
+    if (b.length === 0) return { biaya: null, gmv: null };
+    const gmvAda = b.filter((r) => r.gmv != null);
+    return { biaya: b.reduce((a, r) => a + r.biaya, 0), gmv: gmvAda.length === 0 ? null : gmvAda.reduce((a, r) => a + (r.gmv as number), 0) };
+  };
+  const biayaTotal = baris.reduce((a, r) => a + r.biaya, 0);
+  const gmvAda = baris.filter((r) => r.gmv != null);
+  const gmvTotal = gmvAda.length === 0 ? null : gmvAda.reduce((a, r) => a + (r.gmv as number), 0);
   return {
     biaya: bulat(biayaTotal),
     gmv: gmvTotal == null ? null : bulat(gmvTotal),
     roas: gmvTotal == null || biayaTotal === 0 ? null : desimal2(gmvTotal / biayaTotal),
-    items: [
-      iklanItem('shopee_ads_cpc', 'Iklan Toko (CPC)', input.cpc?.biaya ?? null, input.cpc?.gmv ?? null),
-      iklanItem('shopee_ads_search', 'Iklan Pencarian', input.search?.biaya ?? null, input.search?.gmv ?? null),
-      iklanItem('shopee_ads_live', 'Iklan Live', input.live?.biaya ?? null, input.live?.gmv ?? null),
-    ],
+    items: KATEGORI_IKLAN_SHOPEE.map((k) => {
+      const a = agregat(k);
+      return iklanItem(k, LABEL_KATEGORI_IKLAN_SHOPEE[k], a.biaya, a.gmv);
+    }),
     lengkap: false,
   };
 }
@@ -2134,6 +2246,10 @@ const TOP_KAMPANYE_N = 15;
 export interface PdtLaporanKampanyeInputBaris {
   sumber: string;
   kampanyeId: string;
+  /** `pdt_fact_ads.tipe_kampanye_sumber` — dipakai `pilahIklanShopee` untuk kategori Shopee. */
+  tipeKampanyeSumber?: string | null;
+  /** Label kategori iklan; absen ⇒ `LABEL_SUMBER_IKLAN[sumber]` (atau kode `sumber` itu sendiri). */
+  label?: string;
   biaya: number;
   gmv: number | null;
   tayangan: number | null;
@@ -2146,6 +2262,8 @@ export type PdtLaporanKampanyeInput = readonly PdtLaporanKampanyeInputBaris[] | 
 export interface PdtLaporanKampanyeItem {
   sumber: string;
   kampanyeId: string;
+  /** Kategori iklan berbahasa dasbor platform (Shopee: "Shop GMV Max"/"Iklan Produk"/"Iklan Toko"/"Iklan Live"). */
+  label: string;
   biaya: number;
   gmv: number | null;
   /** `gmv ÷ biaya` — `null` bila `gmv` `null` ATAU `biaya` 0. DITURUNKAN, bukan dibaca kolom `roas` (aturan rumah #4). */
@@ -2169,6 +2287,16 @@ export interface PdtLaporanKampanye {
   biayaTanpaHasil: number | null;
 }
 
+/**
+ * Kampanye Shopee: dipilah `pilahIklanShopee` (label kategori Shopee + buang
+ * baris berkas Keseluruhan yang juga ada di berkas per-jenis), supaya tabel
+ * kampanye dan total kampanye konsisten dengan bagian "iklan".
+ */
+export function kampanyeShopee(input: PdtLaporanKampanyeInput): PdtLaporanKampanyeInput {
+  if (input == null) return null;
+  return pilahIklanShopee(input).map(({ kategori, ...r }) => ({ ...r, label: LABEL_KATEGORI_IKLAN_SHOPEE[kategori] }));
+}
+
 /** Rakit "kampanye". `null` (whole object) bila `input` `null` ATAU nol baris. */
 export function bangunLaporanKampanye(input: PdtLaporanKampanyeInput): PdtLaporanKampanye | null {
   if (input == null || input.length === 0) return null;
@@ -2181,6 +2309,7 @@ export function bangunLaporanKampanye(input: PdtLaporanKampanyeInput): PdtLapora
       return {
         sumber: b.sumber,
         kampanyeId: b.kampanyeId,
+        label: b.label ?? LABEL_SUMBER_IKLAN[b.sumber] ?? b.sumber,
         biaya: bulat(b.biaya) as number,
         gmv,
         roas: gmv == null || b.biaya === 0 ? null : desimal2(gmv / b.biaya),
@@ -2651,7 +2780,7 @@ export function bangunLaporanShopee(opts: PdtLaporanShopeeOptions): PdtLaporanSh
     afiliasi,
     kreator: bangunLaporanKreator(opts.kreator),
     sesiLive: bangunLaporanSesiLive(opts.sesiLive),
-    kampanye: bangunLaporanKampanye(opts.kampanye),
+    kampanye: bangunLaporanKampanye(kampanyeShopee(opts.kampanye)),
     promo: bangunLaporanPromo(opts.promo, kpi.gmv),
     layanan: bangunLaporanLayanan(opts.layanan),
     videoShopee,

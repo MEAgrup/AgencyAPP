@@ -60,6 +60,9 @@ afterAll(() => {
 const owner = sign({ employeeId: 'ZZ-PDTHTM-AM', division: 'Account', level: 'staff', od: false, director: false });
 const otherAm = sign({ employeeId: 'ZZ-PDTHTM-LAIN', division: 'Account', level: 'staff', od: false, director: false });
 const odUser = sign({ employeeId: 'ZZ-PDTHTM-OD', division: 'Account', level: 'staff', od: true, director: false });
+// PDT-SALES-BACA — fixture `insertClient` menulis sales_pic_id = 'ZZ-BUDI'.
+const salesPic = sign({ employeeId: 'ZZ-BUDI', division: 'Sales', level: 'staff', od: false, director: false });
+const salesLain = sign({ employeeId: 'ZZ-PDTHTM-SALES-LAIN', division: 'Sales', level: 'staff', od: false, director: false });
 
 describe('GET /pdt/laporan/kiriman/{id}/html — gagal sebelum DB tersentuh', () => {
   it('id bukan integer positif ⇒ 400', async () => {
@@ -165,6 +168,27 @@ describeDb('GET /pdt/laporan/kiriman/{id}/html — real DB', () => {
 
     const res = await GET(reqGet(odUser, bodyKirim.id, 'mode=internal'), ctx(bodyKirim.id));
     expect(res.status).toBe(200);
+  });
+
+  it('PDT-SALES-BACA: Sales PIC klien ⇒ 200; Sales lain ⇒ 403 walau id kiriman diganti manual', async () => {
+    const clientId = nextClientId();
+    await insertClient(clientId, 'ZZ-PDTHTM-AM');
+    const cpId = await insertClientPlatform(clientId, 'TikTok Shop');
+    const resKirim = await KIRIM(reqKirim(owner, { client_platform_id: cpId, periode: '2026-07-01' }));
+    const bodyKirim = await resKirim.json();
+
+    const ok = await GET(reqGet(salesPic, bodyKirim.id, 'mode=klien'), ctx(bodyKirim.id));
+    expect(ok.status).toBe(200);
+    const ditolak = await GET(reqGet(salesLain, bodyKirim.id, 'mode=klien'), ctx(bodyKirim.id));
+    expect(ditolak.status).toBe(403);
+  });
+
+  it('PDT-SALES-BACA: Sales PIC TIDAK boleh Kirim ke Klien (403)', async () => {
+    const clientId = nextClientId();
+    await insertClient(clientId, 'ZZ-PDTHTM-AM');
+    const cpId = await insertClientPlatform(clientId, 'Shopee');
+    const res = await KIRIM(reqKirim(salesPic, { client_platform_id: cpId, periode: '2026-07-01' }));
+    expect(res.status).toBe(403);
   });
 
   it('mode klien ⇒ 200 text/html, nol jejak blok internal', async () => {

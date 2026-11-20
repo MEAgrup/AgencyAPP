@@ -24,6 +24,14 @@ import * as pdtVerdict from './pdt-verdict';
  */
 export interface PdtLingkupKlien {
   ownerAm: string | null;
+  /**
+   * PDT-SALES-BACA (permintaan Cena/Sales, disetujui pemilik 2026-11-19):
+   * Sales PIC klien (`clients.sales_pic_id`). Hanya dipakai gerbang BACA
+   * (`canBacaLaporanPdt`) — tidak pernah membuka unggah/sunting/kirim/terbit.
+   * Opsional supaya pemanggil lama yang hanya membawa `ownerAm` tetap sah
+   * (absen = tidak ada Sales PIC = arm Sales tertutup).
+   */
+  salesPic?: string | null;
 }
 
 /**
@@ -73,6 +81,30 @@ export function canKelolaBenchmark(actor: Actor): boolean {
  */
 export function canKirimLaporan(actor: Actor, lingkup: PdtLingkupKlien): boolean {
   return canUploadBatch(actor, lingkup);
+}
+
+/** Divisi Sales — literal yang sama `sales.SALES_DIVISION` (tidak diimpor supaya PDT tetap berdiri sendiri, PX-M2a). */
+const SALES_DIVISION_PDT = 'Sales';
+
+/**
+ * canBacaLaporanPdt — siapa yang boleh MEMBACA laporan PDT (render langsung,
+ * riwayat kiriman, render HTML snapshot, narasi + status publikasi) TANPA hak
+ * mengubah apa pun. Semua yang lolos `canKirimLaporan`, DITAMBAH staf divisi
+ * Sales yang tercatat sebagai Sales PIC klien itu (PDT-SALES-BACA, keputusan
+ * pemilik 2026-11-19 atas permintaan Cena). Sales TIDAK pernah lolos
+ * `canUploadBatch`/`canKirimLaporan`/`canTerbitkanLaporan` — unggah, sunting
+ * narasi, kirim, terbitkan dan cabut tetap tertutup bagi Sales.
+ *
+ * Cermin arm RLS `jwt_is_sales_pic_client_platform` (migrasi 20261228010000)
+ * di `pdt_laporan_kiriman_sel`/`pdt_laporan_insight_sel`/`pdt_laporan_publikasi_sel`.
+ */
+export function canBacaLaporanPdt(actor: Actor, lingkup: PdtLingkupKlien): boolean {
+  if (canKirimLaporan(actor, lingkup)) return true;
+  return (
+    actor.role.division === SALES_DIVISION_PDT
+    && lingkup.salesPic != null
+    && lingkup.salesPic === actor.employeeId
+  );
 }
 
 /**
@@ -469,10 +501,11 @@ interface ClientPlatformRow {
   shop_id: string | null;
   akun_konten_toko: string[] | null;
   assigned_am_id: string | null;
+  sales_pic_id: string | null;
 }
 
 function lingkupDari(row: ClientPlatformRow): PdtLingkupKlien {
-  return { ownerAm: row.assigned_am_id };
+  return { ownerAm: row.assigned_am_id, salesPic: row.sales_pic_id };
 }
 
 /**
@@ -483,7 +516,7 @@ function lingkupDari(row: ClientPlatformRow): PdtLingkupKlien {
  */
 async function loadClientPlatformUntukPdt(sql: Queryable, clientPlatformId: number): Promise<ClientPlatformRow> {
   const rows = await sql<ClientPlatformRow[]>`
-    select cp.id, cp.client_id, cp.platform, cp.shop_id, cp.akun_konten_toko, c.assigned_am_id
+    select cp.id, cp.client_id, cp.platform, cp.shop_id, cp.akun_konten_toko, c.assigned_am_id, c.sales_pic_id
       from client_platforms cp
       join clients c on c.id = cp.client_id
      where cp.id = ${clientPlatformId}`;
@@ -3762,6 +3795,11 @@ export async function tambahVersiBenchmark(sql: Sql, actor: Actor, input: PdtBen
 //    `detect.ts` baris "search-ads" → `ads_produk`).
 //  - `shopee_ads_live` ↔ `ads_live` lama (docblock modul `shopee_ads_live`,
 //    `pdt/modules.ts`, sudah menyatakan ini eksplisit).
+//  - ⚠️ 2026-11-19 (bug Ibnu): nama slot lama di atas BUKAN kategori dasbor.
+//    Untuk TAMPILAN dan total, baris dipilah `pdt.pilahIklanShopee` ke Shop
+//    GMV Max / Iklan Produk (berkas Keseluruhan) / Iklan Toko (Search Ads) /
+//    Iklan Live, dengan pagar anti dobel hitung — lihat
+//    `docs/decisions/2026-11-19-pdt-kategori-iklan-shopee.md`.
 //  - `ads_banner` lama TIDAK punya padanan modul PDT sama sekali — bukan gap
 //    baru, catatan `detect.ts` sendiri sudah bilang trio `ads_toko`/
 //    `ads_produk`/`ads_banner` "diparse SATU parser dan DIJUMLAH bersama
@@ -3832,21 +3870,18 @@ export async function rakitInputSkorShopee(
 ): Promise<pdt.PdtSkorInputShopee> {
   validasiPeriodeAwalBulan(periodeAwalBulan);
 
-  const [adsRow] = await sql<{ n: number; spend: string; omzet: string | null; klik: string | null; tayangan: string | null }[]>`
-    select count(*)::int as n,
-           coalesce(sum(biaya), 0) as spend,
-           sum(gmv) as omzet,
-           sum(case when sumber <> 'shopee_ads_live' then klik end) as klik,
-           sum(case when sumber <> 'shopee_ads_live' then tayangan end) as tayangan
-      from pdt_fact_ads
-     where client_platform_id = ${clientPlatformId}
-       and periode = ${periodeAwalBulan}::date
-       and sumber in ('shopee_ads_cpc', 'shopee_ads_search', 'shopee_ads_live')`;
-  const klik = adsRow.klik == null ? null : Number(adsRow.klik);
-  const tayangan = adsRow.tayangan == null ? null : Number(adsRow.tayangan);
-  const ads: pdt.PdtSkorInputAdsShopee | null = adsRow.n === 0 ? null : {
-    spend: Number(adsRow.spend),
-    omzet: adsRow.omzet == null ? null : Number(adsRow.omzet),
+  // Bug Ibnu 2026-11-16 — dibaca per kampanye lalu dipilah `pilahIklanShopee`
+  // (anti dobel hitung berkas Keseluruhan vs per-jenis), bukan SUM tiga sumber
+  // mentah. CTR tetap tanpa baris berkas `shopee_ads_live` (aturan lama).
+  const adsBaris = pdt.pilahIklanShopee(await bacaBarisIklanShopee(sql, clientPlatformId, periodeAwalBulan));
+  const jumlahDiketahui = (vals: (number | null)[]): number | null =>
+    vals.some((v) => v != null) ? vals.reduce<number>((a, v) => a + (v ?? 0), 0) : null;
+  const adsNonLive = adsBaris.filter((r) => r.sumber !== 'shopee_ads_live');
+  const klik = jumlahDiketahui(adsNonLive.map((r) => r.klik));
+  const tayangan = jumlahDiketahui(adsNonLive.map((r) => r.tayangan));
+  const ads: pdt.PdtSkorInputAdsShopee | null = adsBaris.length === 0 ? null : {
+    spend: adsBaris.reduce((a, r) => a + r.biaya, 0),
+    omzet: jumlahDiketahui(adsBaris.map((r) => r.gmv)),
     ctr: klik == null || tayangan == null || tayangan <= 0 ? null : klik / tayangan,
   };
 
@@ -4137,12 +4172,9 @@ async function bacaKanalShopee(sql: Queryable, clientPlatformId: number, periode
        and tanggal < (${periodeAwalBulan}::date + interval '1 month')`;
   if (shopRow.n === 0) return null;
 
-  const [adsRow] = await sql<{ n: number; gmv: string }[]>`
-    select count(*)::int as n, coalesce(sum(gmv), 0) as gmv
-      from pdt_fact_ads
-     where client_platform_id = ${clientPlatformId}
-       and periode = ${periodeAwalBulan}::date
-       and sumber in ('shopee_ads_cpc', 'shopee_ads_search', 'shopee_ads_live')`;
+  // Bug Ibnu 2026-11-16 — pemilahan anti dobel hitung yang sama dengan bagian "iklan".
+  const adsBaris = pdt.pilahIklanShopee(await bacaBarisIklanShopee(sql, clientPlatformId, periodeAwalBulan));
+  const adsRow = { n: adsBaris.length, gmv: adsBaris.reduce((a, r) => a + (r.gmv ?? 0), 0) };
   const [affRow] = await sql<{ n: number; gmv: string }[]>`
     select count(*)::int as n, coalesce(sum(gmv), 0) as gmv
       from pdt_fact_creator_period
@@ -4289,23 +4321,46 @@ async function bacaIklanTiktok(sql: Queryable, clientPlatformId: number, periode
  * `rakitInputSkorShopee`'s dimensi `ads` yang menjumlah ketiganya.
  */
 async function bacaIklanShopee(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<pdt.PdtLaporanIklanInputShopee | null> {
-  const rows = await sql<{ sumber: string; n: number; biaya: string; gmv_n: number; gmv: string }[]>`
-    select sumber, count(*)::int as n,
+  const rows = await bacaBarisIklanShopee(sql, clientPlatformId, periodeAwalBulan);
+  return rows.length === 0 ? null : rows;
+}
+
+/** Satu baris per (sumber, kampanye) `pdt_fact_ads` Shopee — bahan `pdt.pilahIklanShopee`. `null` per kolom = nol nilai diketahui. */
+interface BarisIklanShopee extends pdt.PdtLaporanIklanShopeeBaris {
+  klik: number | null;
+  tayangan: number | null;
+}
+
+/**
+ * Baris iklan Shopee per (sumber, kampanye) untuk satu periode — SATU
+ * pembaca untuk semua agregat iklan Shopee (bagian "iklan", skor dimensi
+ * `ads`, kanal "Shopee Ads"), supaya ketiganya memakai pemilahan anti dobel
+ * hitung yang sama (`pdt.pilahIklanShopee`, bug Ibnu 2026-11-16).
+ */
+async function bacaBarisIklanShopee(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<BarisIklanShopee[]> {
+  const rows = await sql<{
+    sumber: string; kampanye_id: string; tipe: string | null; biaya: string;
+    gmv_n: number; gmv: string; klik_n: number; klik: string; tayangan_n: number; tayangan: string;
+  }[]>`
+    select sumber, kampanye_id, max(tipe_kampanye_sumber) as tipe,
            coalesce(sum(biaya), 0) as biaya,
-           count(gmv)::int as gmv_n, coalesce(sum(gmv), 0) as gmv
+           count(gmv)::int as gmv_n, coalesce(sum(gmv), 0) as gmv,
+           count(klik)::int as klik_n, coalesce(sum(klik), 0) as klik,
+           count(tayangan)::int as tayangan_n, coalesce(sum(tayangan), 0) as tayangan
       from pdt_fact_ads
      where client_platform_id = ${clientPlatformId}
        and periode = ${periodeAwalBulan}::date
        and sumber in ('shopee_ads_cpc', 'shopee_ads_search', 'shopee_ads_live')
-     group by sumber`;
-  if (rows.length === 0) return null;
-  const bySumber = new Map(rows.map((r) => [r.sumber, r]));
-  const pick = (sumber: string): { biaya: number; gmv: number | null } | null => {
-    const r = bySumber.get(sumber);
-    if (!r || r.n === 0) return null;
-    return { biaya: Number(r.biaya), gmv: r.gmv_n === 0 ? null : Number(r.gmv) };
-  };
-  return { cpc: pick('shopee_ads_cpc'), search: pick('shopee_ads_search'), live: pick('shopee_ads_live') };
+     group by sumber, kampanye_id`;
+  return rows.map((r) => ({
+    sumber: r.sumber,
+    kampanyeId: r.kampanye_id,
+    tipeKampanyeSumber: r.tipe,
+    biaya: Number(r.biaya),
+    gmv: r.gmv_n === 0 ? null : Number(r.gmv),
+    klik: r.klik_n === 0 ? null : Number(r.klik),
+    tayangan: r.tayangan_n === 0 ? null : Number(r.tayangan),
+  }));
 }
 
 /**
@@ -4716,13 +4771,13 @@ async function bacaSesiLive(sql: Queryable, clientPlatformId: number, periodeAwa
  */
 async function bacaKampanye(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<pdt.PdtLaporanKampanyeInput> {
   const rows = await sql<{
-    sumber: string; kampanye_id: string; biaya: string;
+    sumber: string; kampanye_id: string; tipe: string | null; biaya: string;
     gmv_n: number; gmv: string;
     tayangan_n: number; tayangan: string;
     klik_n: number; klik: string;
     pesanan_n: number; pesanan: string;
   }[]>`
-    select sumber, kampanye_id, coalesce(sum(biaya), 0) as biaya,
+    select sumber, kampanye_id, max(tipe_kampanye_sumber) as tipe, coalesce(sum(biaya), 0) as biaya,
            count(gmv)::int as gmv_n, coalesce(sum(gmv), 0) as gmv,
            count(tayangan)::int as tayangan_n, coalesce(sum(tayangan), 0) as tayangan,
            count(klik)::int as klik_n, coalesce(sum(klik), 0) as klik,
@@ -4736,6 +4791,7 @@ async function bacaKampanye(sql: Queryable, clientPlatformId: number, periodeAwa
   return rows.map((r) => ({
     sumber: r.sumber,
     kampanyeId: r.kampanye_id,
+    tipeKampanyeSumber: r.tipe,
     biaya: Number(r.biaya),
     gmv: r.gmv_n === 0 ? null : Number(r.gmv),
     tayangan: r.tayangan_n === 0 ? null : Number(r.tayangan),
@@ -5045,7 +5101,8 @@ export async function bacaLaporanPdt(
   jenis: PdtJenisPeriode = 'bulanan',
 ): Promise<pdt.PdtLaporanTiktok | pdt.PdtLaporanShopee> {
   const row = await loadClientPlatformUntukPdt(sql, clientPlatformId);
-  if (!canKirimLaporan(actor, lingkupDari(row))) throw new ForbiddenError();
+  // PDT-SALES-BACA — membaca terbuka juga untuk Sales PIC klien (read-only).
+  if (!canBacaLaporanPdt(actor, lingkupDari(row))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
 
   const platform = platformKeVokabPdt(row.platform);
   if (!platform) {
@@ -5198,6 +5255,11 @@ export async function kirimLaporanPdt(
   insightDraft?: pdt.PdtInsightDraft,
   jenis: PdtJenisPeriode = 'bulanan',
 ): Promise<PdtLaporanKirimanHasil> {
+  // Gerbang TULIS eksplisit — `bacaLaporanPdt` di bawah hanya menegakkan
+  // gerbang BACA (`canBacaLaporanPdt`), yang sejak PDT-SALES-BACA juga
+  // meloloskan Sales PIC. Kirim (membekukan snapshot) tetap `canKirimLaporan`.
+  const cpGerbang = await loadClientPlatformUntukPdt(sql, clientPlatformId);
+  if (!canKirimLaporan(actor, lingkupDari(cpGerbang))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
   const laporan = await bacaLaporanPdt(sql, actor, clientPlatformId, periodeAwalBulan, now, jenis);
   const rentang = rentangLaporan(jenis, periodeAwalBulan);
   await requireBatchTerverifikasiUntukKirim(sql, clientPlatformId, rentang);
@@ -5347,7 +5409,7 @@ export type PdtKirimanRingkas = Omit<PdtLaporanKirimanHasil, 'laporan'>;
  */
 export async function riwayatKirimanPdt(sql: Sql, actor: Actor, clientPlatformId: number): Promise<PdtKirimanRingkas[]> {
   const row = await loadClientPlatformUntukPdt(sql, clientPlatformId);
-  if (!canKirimLaporan(actor, lingkupDari(row))) throw new ForbiddenError();
+  if (!canBacaLaporanPdt(actor, lingkupDari(row))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
 
   const rows = await sql<{
     id: number;
@@ -5417,7 +5479,7 @@ export async function bacaKirimanLaporanPdt(sql: Sql, actor: Actor, kirimanId: n
   if (!row) throw new NotFoundError(MSG_KIRIMAN_NOT_FOUND);
 
   const cp = await loadClientPlatformUntukPdt(sql, row.client_platform_id);
-  if (!canKirimLaporan(actor, lingkupDari(cp)) && !actor.role.od) {
+  if (!canBacaLaporanPdt(actor, lingkupDari(cp)) && !actor.role.od) {
     throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
   }
 
@@ -5619,7 +5681,7 @@ export interface PdtInsightState {
  */
 export async function bacaInsightKiriman(sql: Sql, actor: Actor, kirimanId: number): Promise<PdtInsightState> {
   const { lingkup } = await loadKirimanScope(sql, kirimanId);
-  if (!canKirimLaporan(actor, lingkup) && !actor.role.od) throw new ForbiddenError(MSG_FORBIDDEN);
+  if (!canBacaLaporanPdt(actor, lingkup) && !actor.role.od) throw new ForbiddenError(MSG_FORBIDDEN);
   const bolehTerbitkan = canTerbitkanLaporan(actor, lingkup.ownerAm);
 
   return withTransaction(sql, async (tx) => {

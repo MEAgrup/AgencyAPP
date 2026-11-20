@@ -167,6 +167,21 @@ export function bolehKoreksiAkunKonten(role: Role | null): boolean {
   return Boolean(role?.director) || (role?.division === 'Account' && role?.level === 'lead');
 }
 
+/**
+ * PDT-SALES-BACA (permintaan Cena/Sales, disetujui pemilik 2026-11-19) —
+ * halaman Laporan PDT dibuka untuk Sales HANYA-BACA: tombol Kirim ke Klien,
+ * editor narasi pra-kirim, Publikasi (Terbitkan/Cabut), Edit Narasi dan
+ * tautan Upload disembunyikan. Director/OD yang kebetulan terpetakan ke
+ * divisi Sales TIDAK dikunci (hak mereka dari peran berlapis). Ini cuma
+ * tampilan — server (`pdt.canBacaLaporanPdt` vs `canKirimLaporan`) + RLS
+ * tetap otoritasnya.
+ */
+export function laporanPdtHanyaBaca(role: Role | null): boolean {
+  if (!role) return true;
+  if (role.director || role.od) return false;
+  return (role.division ?? '').toLowerCase() === 'sales';
+}
+
 export function konfirmasiIdentitasBatchPdt(
   batchId: number,
   koreksi?: { mode: 'tambah' | 'ganti'; alasan: string },
@@ -660,6 +675,8 @@ export interface PdtLaporanSesiLive {
 export interface PdtLaporanKampanyeItem {
   sumber: string;
   kampanye_id: string;
+  /** Kategori iklan berbahasa dasbor platform (Shopee: Shop GMV Max/Iklan Produk/Iklan Toko/Iklan Live). */
+  label: string;
   biaya: number;
   gmv: number | null;
   roas: number | null;
