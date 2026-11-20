@@ -18,6 +18,8 @@ import { bridgeOrderSummaryToWire } from '@/lib/wire';
 
 interface Body {
   existing_client_id?: string | null;
+  /** BRIDGE-LIVESTREAM (2026-11-05): link Google Drive daftar kerja baris Live Stream, opsional. */
+  link_drive_live_stream?: string | null;
 }
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -28,6 +30,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const result = await bridge.accept(db(), actor, id, {
       existingClientId: body.existing_client_id ?? null,
       bridgeEmployeeId: process.env.MEAGO_BRIDGE_EMPLOYEE_ID ?? '',
+      linkDriveLiveStream: body.link_drive_live_stream ?? null,
     });
     return json(bridgeOrderSummaryToWire(result));
   });
