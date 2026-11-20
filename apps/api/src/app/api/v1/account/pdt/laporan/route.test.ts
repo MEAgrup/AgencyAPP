@@ -48,6 +48,9 @@ afterAll(() => {
 
 const owner = sign({ employeeId: 'ZZ-PDTLAP-AM', division: 'Account', level: 'staff', od: false, director: false });
 const otherAm = sign({ employeeId: 'ZZ-PDTLAP-LAIN', division: 'Account', level: 'staff', od: false, director: false });
+// PDT-SALES-BACA — fixture `insertClient` menulis sales_pic_id = 'ZZ-BUDI'.
+const salesPic = sign({ employeeId: 'ZZ-BUDI', division: 'Sales', level: 'staff', od: false, director: false });
+const salesLain = sign({ employeeId: 'ZZ-PDTLAP-SALES-LAIN', division: 'Sales', level: 'staff', od: false, director: false });
 
 describe('GET /pdt/laporan — gagal sebelum DB tersentuh', () => {
   it('client_platform_id hilang ⇒ 400', async () => {
@@ -129,6 +132,16 @@ describeDb('GET /pdt/laporan — real DB', () => {
     const cpId = await insertClientPlatform(clientId, 'Shopee');
     const res = await GET(req(otherAm, { client_platform_id: String(cpId), periode: '2026-07-01' }));
     expect(res.status).toBe(403);
+  });
+
+  it('PDT-SALES-BACA: Sales PIC klien ⇒ 200 (read-only); Sales lain ⇒ 403 walau client_platform_id diganti manual', async () => {
+    const clientId = nextClientId();
+    await insertClient(clientId, 'ZZ-PDTLAP-AM');
+    const cpId = await insertClientPlatform(clientId, 'Shopee');
+    const ok = await GET(req(salesPic, { client_platform_id: String(cpId), periode: '2026-07-01' }));
+    expect(ok.status).toBe(200);
+    const ditolak = await GET(req(salesLain, { client_platform_id: String(cpId), periode: '2026-07-01' }));
+    expect(ditolak.status).toBe(403);
   });
 
   it('periode tidak valid ⇒ 400 BI (dari rakitLaporanTiktok/Shopee, bukan 500 mentah)', async () => {

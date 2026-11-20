@@ -201,9 +201,11 @@ import {
   type PdtLaporanKiriman,
   type PdtLaporanRekomendasi,
   type PdtTahapSatuan,
+  laporanPdtHanyaBaca,
   pdtLaporanHtmlUrl,
   riwayatKirimanPdt,
 } from '@/lib/pdt';
+import { useAuth } from '@/lib/auth-context';
 import { formatIDR } from '@/lib/money';
 import { pdtUploadHref } from '@/lib/pdt-deeplink';
 import { GrafikBatang, GrafikDonat, GrafikGaris, GrafikGelembung,
@@ -500,6 +502,10 @@ function CatatanKelengkapan({ laporan, bagian }: { laporan: PdtLaporan; bagian: 
 }
 
 export default function LaporanPdtPage() {
+  // PDT-SALES-BACA — Sales PIC membaca laporan kliennya, tanpa aksi tulis.
+  const { role } = useAuth();
+  const hanyaBaca = laporanPdtHanyaBaca(role);
+
   const [clients, setClients] = useState<Client[]>([]);
   const [clientsLoading, setClientsLoading] = useState(true);
   const [clientsErr, setClientsErr] = useState<string | null>(null);
@@ -669,7 +675,9 @@ export default function LaporanPdtPage() {
   }, [loadRiwayat]);
 
   useEffect(() => {
-    if (platformId === '') {
+    // PDT-SALES-BACA — riwayat batch adalah gerbang unggah (`canUploadBatch`),
+    // pasti 403 untuk Sales; peringatan batch-belum-siap pun hanya untuk Kirim.
+    if (platformId === '' || hanyaBaca) {
       setBatches([]);
       return;
     }
@@ -680,7 +688,7 @@ export default function LaporanPdtPage() {
       // tetap menolak kirim bila batch belum Terverifikasi.
       .catch(() => { if (!batal) setBatches([]); });
     return () => { batal = true; };
-  }, [platformId]);
+  }, [platformId, hanyaBaca]);
 
   const periodeIni = jenis === 'mingguan' ? minggu : monthToPeriode(month);
   const rentangIni = rentangPeriodeLaporan(jenis, periodeIni);
@@ -862,9 +870,13 @@ export default function LaporanPdtPage() {
                   {labelPeriode(laporan.jenis_periode, laporan.periode_awal_bulan, laporan.periode_selesai)}
                 </p>
               </div>
-              <button type="button" className="btn btnPrimary btnSm" disabled={kirimLoading || batchBelumSiap} onClick={() => void handleKirim()}>
-                {kirimLoading ? 'Mengirim...' : kirimanTerakhirUntukPeriodeIni ? 'Kirim Ulang' : 'Kirim ke Klien'}
-              </button>
+              {hanyaBaca ? (
+                <span className="badge">Hanya baca</span>
+              ) : (
+                <button type="button" className="btn btnPrimary btnSm" disabled={kirimLoading || batchBelumSiap} onClick={() => void handleKirim()}>
+                  {kirimLoading ? 'Mengirim...' : kirimanTerakhirUntukPeriodeIni ? 'Kirim Ulang' : 'Kirim ke Klien'}
+                </button>
+              )}
             </div>
             {kirimanTerakhirUntukPeriodeIni && !kirimHasil && (
               <p className="muted" style={{ fontSize: 12, marginBottom: 16 }}>
@@ -872,7 +884,7 @@ export default function LaporanPdtPage() {
                 oleh {kirimanTerakhirUntukPeriodeIni.dikirim_oleh}.
               </p>
             )}
-            {batchBelumSiap && batchPenentu && (
+            {!hanyaBaca && batchBelumSiap && batchPenentu && (
               <div className="alert alertError" role="alert" style={{ marginBottom: 16 }}>
                 Laporan belum bisa dikirim: batch #{batchPenentu.id} periode ini berstatus{' '}
                 <b>{PDT_BATCH_STATUS_LABEL[batchPenentu.status] ?? batchPenentu.status}</b>
@@ -912,7 +924,7 @@ export default function LaporanPdtPage() {
              * jadi id di sini SELALU kiriman TERBARU periode yang sedang
              * dipilih — sama definisi dengan baris paling atas tabel Riwayat.
              */}
-            {kirimanTerakhirUntukPeriodeIni && (
+            {!hanyaBaca && kirimanTerakhirUntukPeriodeIni && (
               <div className="card" style={{ marginBottom: 16, background: 'var(--color-bg)' }}>
                 <h3 style={{ marginTop: 0 }}>Publikasi ke Klien</h3>
                 <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
@@ -2007,45 +2019,52 @@ export default function LaporanPdtPage() {
           {insightDraft && (
             <section className="card">
               <h2>Insight & Rekomendasi</h2>
+              {hanyaBaca ? (
+              <p className="muted" style={{ fontSize: 11, marginTop: -4, marginBottom: 8 }}>
+                Narasi mesin untuk periode ini — hanya baca. Narasi yang benar-benar terkirim ke klien ada di
+                &quot;Lihat Klien&quot; pada Riwayat Pengiriman di bawah.
+              </p>
+              ) : (
               <p className="muted" style={{ fontSize: 11, marginTop: -4, marginBottom: 8 }}>
                 Draf mesin, bisa disunting di sini sebelum dikirim (G2-01-INSIGHT-EDIT) — angka laporan (GMV, ROAS,
                 skor, tabel funnel) TIDAK bisa diubah, hanya teks di bawah ini. Ganti toko/periode akan
                 menghapus suntingan yang belum dikirim.
               </p>
+              )}
 
               <div className="field">
                 <label>Ringkasan Eksekutif</label>
-                <textarea rows={3} value={insightDraft.ringkasan} disabled={kirimLoading} style={{ fontSize: 13 }}
+                <textarea rows={3} value={insightDraft.ringkasan} disabled={kirimLoading || hanyaBaca} style={{ fontSize: 13 }}
                   onChange={(e) => setInsightDraft({ ...insightDraft, ringkasan: e.target.value })} />
               </div>
 
               <div className="field">
                 <label>Key Insights</label>
-                <PoinEditor value={insightDraft.poin} disabled={kirimLoading}
+                <PoinEditor value={insightDraft.poin} disabled={kirimLoading || hanyaBaca}
                   onChange={(poin) => setInsightDraft({ ...insightDraft, poin })} />
               </div>
 
               <div className="field">
                 <label>Rekomendasi — Prioritas Tinggi</label>
-                <RekEditor value={insightDraft.rekomendasi_tinggi} disabled={kirimLoading}
+                <RekEditor value={insightDraft.rekomendasi_tinggi} disabled={kirimLoading || hanyaBaca}
                   onChange={(v) => setInsightDraft({ ...insightDraft, rekomendasi_tinggi: v })} />
               </div>
 
               <div className="field">
                 <label>Rekomendasi — Prioritas Sedang</label>
-                <RekEditor value={insightDraft.rekomendasi_sedang} disabled={kirimLoading}
+                <RekEditor value={insightDraft.rekomendasi_sedang} disabled={kirimLoading || hanyaBaca}
                   onChange={(v) => setInsightDraft({ ...insightDraft, rekomendasi_sedang: v })} />
               </div>
 
               <div className="field">
                 <label>Outlook Periode Berikutnya</label>
-                <textarea rows={3} value={insightDraft.outlook} disabled={kirimLoading} style={{ fontSize: 13 }}
+                <textarea rows={3} value={insightDraft.outlook} disabled={kirimLoading || hanyaBaca} style={{ fontSize: 13 }}
                   onChange={(e) => setInsightDraft({ ...insightDraft, outlook: e.target.value })} />
               </div>
 
               <div className="field">
                 <label>Indikator</label>
-                <IndEditor value={insightDraft.indikator} disabled={kirimLoading}
+                <IndEditor value={insightDraft.indikator} disabled={kirimLoading || hanyaBaca}
                   onChange={(v) => setInsightDraft({ ...insightDraft, indikator: v })} />
               </div>
             </section>
@@ -2167,7 +2186,8 @@ export default function LaporanPdtPage() {
                           <a className="btn btnGhost btnSm" href={pdtLaporanHtmlUrl(k.id, 'klien', true)}>Unduh Klien</a>{' '}
                           <a className="btn btnGhost btnSm" href={pdtLaporanHtmlUrl(k.id, 'internal')} target="_blank" rel="noreferrer">Lihat Internal</a>{' '}
                           <a className="btn btnGhost btnSm" href={pdtLaporanHtmlUrl(k.id, 'internal', true)}>Unduh Internal</a>{' '}
-                          {/* M20 C-04 — narasi + publikasi kiriman ini (draf/terbit/cabut). */}
+                          {/* M20 C-04 — narasi + publikasi kiriman ini (draf/terbit/cabut). Tidak untuk Sales (PDT-SALES-BACA). */}
+                          {!hanyaBaca && (
                           <button
                             type="button"
                             className="btn btnGhost btnSm"
@@ -2175,9 +2195,10 @@ export default function LaporanPdtPage() {
                           >
                             {openInsight === k.id ? 'Tutup Narasi' : 'Edit Narasi'}
                           </button>
+                          )}
                         </td>
                       </tr>
-                      {openInsight === k.id && (
+                      {!hanyaBaca && openInsight === k.id && (
                         <tr>
                           <td colSpan={5} style={{ background: 'var(--color-bg)' }}>
                             <PdtInsightEditor kirimanId={k.id} />

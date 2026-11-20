@@ -24,6 +24,14 @@ import * as pdtVerdict from './pdt-verdict';
  */
 export interface PdtLingkupKlien {
   ownerAm: string | null;
+  /**
+   * PDT-SALES-BACA (permintaan Cena/Sales, disetujui pemilik 2026-11-19):
+   * Sales PIC klien (`clients.sales_pic_id`). Hanya dipakai gerbang BACA
+   * (`canBacaLaporanPdt`) — tidak pernah membuka unggah/sunting/kirim/terbit.
+   * Opsional supaya pemanggil lama yang hanya membawa `ownerAm` tetap sah
+   * (absen = tidak ada Sales PIC = arm Sales tertutup).
+   */
+  salesPic?: string | null;
 }
 
 /**
@@ -73,6 +81,30 @@ export function canKelolaBenchmark(actor: Actor): boolean {
  */
 export function canKirimLaporan(actor: Actor, lingkup: PdtLingkupKlien): boolean {
   return canUploadBatch(actor, lingkup);
+}
+
+/** Divisi Sales — literal yang sama `sales.SALES_DIVISION` (tidak diimpor supaya PDT tetap berdiri sendiri, PX-M2a). */
+const SALES_DIVISION_PDT = 'Sales';
+
+/**
+ * canBacaLaporanPdt — siapa yang boleh MEMBACA laporan PDT (render langsung,
+ * riwayat kiriman, render HTML snapshot, narasi + status publikasi) TANPA hak
+ * mengubah apa pun. Semua yang lolos `canKirimLaporan`, DITAMBAH staf divisi
+ * Sales yang tercatat sebagai Sales PIC klien itu (PDT-SALES-BACA, keputusan
+ * pemilik 2026-11-19 atas permintaan Cena). Sales TIDAK pernah lolos
+ * `canUploadBatch`/`canKirimLaporan`/`canTerbitkanLaporan` — unggah, sunting
+ * narasi, kirim, terbitkan dan cabut tetap tertutup bagi Sales.
+ *
+ * Cermin arm RLS `jwt_is_sales_pic_client_platform` (migrasi 20261228010000)
+ * di `pdt_laporan_kiriman_sel`/`pdt_laporan_insight_sel`/`pdt_laporan_publikasi_sel`.
+ */
+export function canBacaLaporanPdt(actor: Actor, lingkup: PdtLingkupKlien): boolean {
+  if (canKirimLaporan(actor, lingkup)) return true;
+  return (
+    actor.role.division === SALES_DIVISION_PDT
+    && lingkup.salesPic != null
+    && lingkup.salesPic === actor.employeeId
+  );
 }
 
 /**
@@ -469,10 +501,11 @@ interface ClientPlatformRow {
   shop_id: string | null;
   akun_konten_toko: string[] | null;
   assigned_am_id: string | null;
+  sales_pic_id: string | null;
 }
 
 function lingkupDari(row: ClientPlatformRow): PdtLingkupKlien {
-  return { ownerAm: row.assigned_am_id };
+  return { ownerAm: row.assigned_am_id, salesPic: row.sales_pic_id };
 }
 
 /**
@@ -483,7 +516,7 @@ function lingkupDari(row: ClientPlatformRow): PdtLingkupKlien {
  */
 async function loadClientPlatformUntukPdt(sql: Queryable, clientPlatformId: number): Promise<ClientPlatformRow> {
   const rows = await sql<ClientPlatformRow[]>`
-    select cp.id, cp.client_id, cp.platform, cp.shop_id, cp.akun_konten_toko, c.assigned_am_id
+    select cp.id, cp.client_id, cp.platform, cp.shop_id, cp.akun_konten_toko, c.assigned_am_id, c.sales_pic_id
       from client_platforms cp
       join clients c on c.id = cp.client_id
      where cp.id = ${clientPlatformId}`;
@@ -5068,7 +5101,8 @@ export async function bacaLaporanPdt(
   jenis: PdtJenisPeriode = 'bulanan',
 ): Promise<pdt.PdtLaporanTiktok | pdt.PdtLaporanShopee> {
   const row = await loadClientPlatformUntukPdt(sql, clientPlatformId);
-  if (!canKirimLaporan(actor, lingkupDari(row))) throw new ForbiddenError();
+  // PDT-SALES-BACA — membaca terbuka juga untuk Sales PIC klien (read-only).
+  if (!canBacaLaporanPdt(actor, lingkupDari(row))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
 
   const platform = platformKeVokabPdt(row.platform);
   if (!platform) {
@@ -5221,6 +5255,11 @@ export async function kirimLaporanPdt(
   insightDraft?: pdt.PdtInsightDraft,
   jenis: PdtJenisPeriode = 'bulanan',
 ): Promise<PdtLaporanKirimanHasil> {
+  // Gerbang TULIS eksplisit — `bacaLaporanPdt` di bawah hanya menegakkan
+  // gerbang BACA (`canBacaLaporanPdt`), yang sejak PDT-SALES-BACA juga
+  // meloloskan Sales PIC. Kirim (membekukan snapshot) tetap `canKirimLaporan`.
+  const cpGerbang = await loadClientPlatformUntukPdt(sql, clientPlatformId);
+  if (!canKirimLaporan(actor, lingkupDari(cpGerbang))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
   const laporan = await bacaLaporanPdt(sql, actor, clientPlatformId, periodeAwalBulan, now, jenis);
   const rentang = rentangLaporan(jenis, periodeAwalBulan);
   await requireBatchTerverifikasiUntukKirim(sql, clientPlatformId, rentang);
@@ -5370,7 +5409,7 @@ export type PdtKirimanRingkas = Omit<PdtLaporanKirimanHasil, 'laporan'>;
  */
 export async function riwayatKirimanPdt(sql: Sql, actor: Actor, clientPlatformId: number): Promise<PdtKirimanRingkas[]> {
   const row = await loadClientPlatformUntukPdt(sql, clientPlatformId);
-  if (!canKirimLaporan(actor, lingkupDari(row))) throw new ForbiddenError();
+  if (!canBacaLaporanPdt(actor, lingkupDari(row))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
 
   const rows = await sql<{
     id: number;
@@ -5440,7 +5479,7 @@ export async function bacaKirimanLaporanPdt(sql: Sql, actor: Actor, kirimanId: n
   if (!row) throw new NotFoundError(MSG_KIRIMAN_NOT_FOUND);
 
   const cp = await loadClientPlatformUntukPdt(sql, row.client_platform_id);
-  if (!canKirimLaporan(actor, lingkupDari(cp)) && !actor.role.od) {
+  if (!canBacaLaporanPdt(actor, lingkupDari(cp)) && !actor.role.od) {
     throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
   }
 
@@ -5642,7 +5681,7 @@ export interface PdtInsightState {
  */
 export async function bacaInsightKiriman(sql: Sql, actor: Actor, kirimanId: number): Promise<PdtInsightState> {
   const { lingkup } = await loadKirimanScope(sql, kirimanId);
-  if (!canKirimLaporan(actor, lingkup) && !actor.role.od) throw new ForbiddenError(MSG_FORBIDDEN);
+  if (!canBacaLaporanPdt(actor, lingkup) && !actor.role.od) throw new ForbiddenError(MSG_FORBIDDEN);
   const bolehTerbitkan = canTerbitkanLaporan(actor, lingkup.ownerAm);
 
   return withTransaction(sql, async (tx) => {

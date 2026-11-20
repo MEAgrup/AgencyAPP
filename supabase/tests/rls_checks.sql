@@ -1403,6 +1403,9 @@ DECLARE
     -- membawa kiriman_id, bukan client_platform_id langsung; menumpang
     -- jwt_owns_client_platform_am, pola sama jwt_owns_pdt_batch_am.
     'jwt_owns_pdt_kiriman_am',
+    -- PDT-SALES-BACA (20261228010000) — arm Sales PIC read-only di
+    -- pdt_laporan_kiriman_sel/pdt_laporan_insight_sel/pdt_laporan_publikasi_sel.
+    'jwt_is_sales_pic_client_platform', 'jwt_is_sales_pic_pdt_kiriman',
     -- KATEGORI KEDUA (ditambahkan 2026-09-04) — bukan predikat policy, tapi
     -- HELPER HITUNG SEMPIT yang dipanggil route di bawah `readAsActor`.
     -- Dibedakan di komentar, bukan di array terpisah, karena ketiga assert di
@@ -2008,6 +2011,108 @@ SELECT set_config('request.jwt.claims',
 DO $$ BEGIN
   IF (SELECT count(*) FROM grok_tasks WHERE id='GBT-RLS-0001') <> 1
   THEN RAISE EXCEPTION 'RLS grok_tasks: Director must read all'; END IF;
+END $$;
+
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- 51. PDT-SALES-BACA (migrasi 20261228010000, permintaan Cena/Sales disetujui
+--     pemilik 2026-11-19) — Sales PIC klien MEMBACA laporan PDT kliennya
+--     sendiri (kiriman + narasi + status publikasi), read-only. Sales yang
+--     bukan PIC klien itu, Sales PIC dengan klaim divisi lain, lead Sales
+--     tanpa ikatan PIC, dan klaim kosong melihat NOL baris. Tabel fakta
+--     mentah tetap tertutup bagi Sales (kontrol: pdt_fact_shop_daily).
+-- ---------------------------------------------------------------------------
+INSERT INTO clients (id, nama_pic, toko, kota, link_toko, kategori, gmv_baseline, target_gmv,
+                      sales_pic_id, commission_payment_pic_id, assigned_am_id, created_by)
+VALUES ('ZPDT-RLS-SLS1', 'PIC Sales 1', 'Toko Sales 1', 'Bandung', 'https://example.test/sls1',
+        'Fashion', 0, 0, 'EMP-0001', 'EMP-0001', 'EMP-0002', 'SYSTEM'),
+       ('ZPDT-RLS-SLS2', 'PIC Sales 2', 'Toko Sales 2', 'Bandung', 'https://example.test/sls2',
+        'Fashion', 0, 0, 'EMP-0003', 'EMP-0003', 'EMP-0002', 'SYSTEM');
+
+INSERT INTO client_platforms (client_id, platform, active, created_by)
+VALUES ('ZPDT-RLS-SLS1', 'Shopee', true, 'SYSTEM'),
+       ('ZPDT-RLS-SLS2', 'Shopee', true, 'SYSTEM');
+
+INSERT INTO pdt_laporan_kiriman (client_platform_id, periode_mulai, periode_selesai, payload, parser_versi, dikirim_oleh)
+SELECT cp.id, '2026-07-01', '2026-07-31', '{"schema":"zpdt-rls-sales"}'::jsonb, 1, 'EMP-0002'
+  FROM client_platforms cp WHERE cp.client_id IN ('ZPDT-RLS-SLS1', 'ZPDT-RLS-SLS2');
+
+INSERT INTO pdt_laporan_insight (kiriman_id, revisi, sumber, ringkasan, poin, rekomendasi_tinggi,
+                                 rekomendasi_sedang, outlook, indikator, tahap_narasi, ditulis_oleh)
+SELECT k.id, 0, 'mesin', 'ringkasan', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'outlook', '[]'::jsonb, NULL, 'EMP-0002'
+  FROM pdt_laporan_kiriman k JOIN client_platforms cp ON cp.id = k.client_platform_id
+ WHERE cp.client_id IN ('ZPDT-RLS-SLS1', 'ZPDT-RLS-SLS2');
+
+INSERT INTO pdt_laporan_publikasi (kiriman_id, status, insight_revisi)
+SELECT k.id, '[Draf]', 0
+  FROM pdt_laporan_kiriman k JOIN client_platforms cp ON cp.id = k.client_platform_id
+ WHERE cp.client_id IN ('ZPDT-RLS-SLS1', 'ZPDT-RLS-SLS2');
+
+SET LOCAL ROLE authenticated;
+
+-- (a) Sales PIC (EMP-0001) melihat laporan klien MILIKNYA saja — bukan klien Sales lain.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-0001","division":"Sales","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman k JOIN client_platforms cp ON cp.id = k.client_platform_id
+       WHERE cp.client_id = 'ZPDT-RLS-SLS1') <> 1
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA pdt_laporan_kiriman: Sales PIC harus melihat laporan kliennya sendiri'; END IF;
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 1
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA pdt_laporan_kiriman: Sales PIC TIDAK boleh melihat laporan klien Sales lain'; END IF;
+  IF (SELECT count(*) FROM pdt_laporan_insight i JOIN pdt_laporan_kiriman k ON k.id = i.kiriman_id
+       WHERE k.payload->>'schema' = 'zpdt-rls-sales') <> 1
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA pdt_laporan_insight: Sales PIC harus melihat narasi kliennya saja (tepat 1)'; END IF;
+  IF (SELECT count(*) FROM pdt_laporan_publikasi p JOIN pdt_laporan_kiriman k ON k.id = p.kiriman_id
+       WHERE k.payload->>'schema' = 'zpdt-rls-sales') <> 1
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA pdt_laporan_publikasi: Sales PIC harus melihat status kliennya saja (tepat 1)'; END IF;
+  -- Fakta mentah TETAP tertutup bagi Sales (laporan dirakit di server sesudah gerbang domain).
+  IF (SELECT count(*) FROM pdt_fact_shop_daily) <> 0
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA: Sales tidak boleh membaca fakta mentah pdt_fact_shop_daily'; END IF;
+END $$;
+
+-- (b) Sales PIC klien KEDUA (EMP-0003 berklaim Sales) hanya melihat klien kedua.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-0003","division":"Sales","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman k JOIN client_platforms cp ON cp.id = k.client_platform_id
+       WHERE cp.client_id = 'ZPDT-RLS-SLS2') <> 1
+     OR (SELECT count(*) FROM pdt_laporan_kiriman k JOIN client_platforms cp ON cp.id = k.client_platform_id
+       WHERE cp.client_id = 'ZPDT-RLS-SLS1') <> 0
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA: isolasi antar Sales PIC bocor'; END IF;
+END $$;
+
+-- (c) Kontrol negatif: Sales yang bukan PIC, employee_id PIC tapi klaim divisi lain,
+--     lead Sales tanpa ikatan PIC.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SLS-LAIN","division":"Sales","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 0
+     OR (SELECT count(*) FROM pdt_laporan_insight) <> 0
+     OR (SELECT count(*) FROM pdt_laporan_publikasi) <> 0
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA: Sales yang BUKAN Sales PIC harus melihat nol laporan'; END IF;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-0001","division":"Creative","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 0
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA: arm Sales PIC hanya berlaku untuk klaim divisi Sales'; END IF;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"lead"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 0
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA: lead Sales tanpa ikatan PIC tidak mendapat arm divisi-wide'; END IF;
+END $$;
+
+-- (d) AM pemilik tetap melihat keduanya (regresi arm lama), klaim kosong nol.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-0002","division":"Account","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 2
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA: arm AM pemilik pdt_laporan_kiriman_sel tidak boleh hilang'; END IF;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 0
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA: klaim kosong harus melihat nol laporan'; END IF;
 END $$;
 
 RESET ROLE;

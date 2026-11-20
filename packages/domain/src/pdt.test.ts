@@ -26,6 +26,7 @@ import {
   ValidationError,
   bacaBenchmarkAktifTiktok,
   canKelolaBenchmark,
+  canBacaLaporanPdt,
   canKirimLaporan,
   canTerbitkanLaporan,
   canUploadBatch,
@@ -179,6 +180,44 @@ describe('canKirimLaporan — lingkup sama seperti canUploadBatch', () => {
   it('lead Account dan Director boleh', () => {
     expect(canKirimLaporan(accountLead(), lk(OWNER))).toBe(true);
     expect(canKirimLaporan(director(), lk(OWNER))).toBe(true);
+  });
+});
+
+// PDT-SALES-BACA (permintaan Cena/Sales, disetujui pemilik 2026-11-19) — Sales
+// PIC klien MEMBACA laporan PDT kliennya sendiri; tidak pernah unggah/kirim/terbit.
+describe('canBacaLaporanPdt — PDT-SALES-BACA: Sales PIC read-only untuk kliennya sendiri', () => {
+  const SALES_PIC = 'ZPDT-SALES';
+  const lkSales = (ownerAm: string | null, salesPic: string | null) => ({ ownerAm, salesPic });
+
+  it('Sales PIC klien boleh MEMBACA laporan kliennya', () => {
+    expect(canBacaLaporanPdt(sales(), lkSales(OWNER, SALES_PIC))).toBe(true);
+  });
+
+  it('Sales yang BUKAN Sales PIC klien itu ditolak', () => {
+    expect(canBacaLaporanPdt(sales(), lkSales(OWNER, 'ZPDT-SALES-LAIN'))).toBe(false);
+    expect(canBacaLaporanPdt(sales(), lkSales(OWNER, null))).toBe(false);
+    expect(canBacaLaporanPdt(sales(), lk(OWNER))).toBe(false); // lingkup tanpa salesPic = arm Sales tertutup
+  });
+
+  it('employee_id cocok tapi divisinya BUKAN Sales ⇒ arm Sales tidak berlaku', () => {
+    const creativeYangSalesPic = { employeeId: SALES_PIC, role: permission.makeRole({ division: 'Creative', level: 'staff' }) };
+    expect(canBacaLaporanPdt(creativeYangSalesPic, lkSales(OWNER, SALES_PIC))).toBe(false);
+  });
+
+  it('Sales PIC TETAP tidak boleh unggah, kirim/sunting, atau terbitkan', () => {
+    const lingkup = lkSales(OWNER, SALES_PIC);
+    expect(canUploadBatch(sales(), lingkup)).toBe(false);
+    expect(canKirimLaporan(sales(), lingkup)).toBe(false);
+    expect(canTerbitkanLaporan(sales(), OWNER)).toBe(false);
+  });
+
+  it('semua yang lolos canKirimLaporan tetap boleh membaca (AM pemilik, lead Account, Director, Ads)', () => {
+    const lingkup = lkSales(OWNER, SALES_PIC);
+    for (const a of [am(OWNER), accountLead(), director(), adsStaff()]) {
+      expect(canBacaLaporanPdt(a, lingkup)).toBe(true);
+    }
+    expect(canBacaLaporanPdt(am('ZPDT-LAIN'), lingkup)).toBe(false);
+    expect(canBacaLaporanPdt(creative(), lingkup)).toBe(false);
   });
 });
 
@@ -8772,5 +8811,56 @@ describeDb('commitUploadBatch + rakitLaporanShopee (2026-11-12) — Meta CPAS, V
     const laporan = await rakitLaporanShopee(sql, cpId, '2026-07-01');
     expect(laporan.afiliasi).toMatchObject({ gmv: 3_000_000, komisi: 250_000, roiKomisi: 12 });
     expect(laporan.kreator?.top[0]).toMatchObject({ handle: 'kreator_a', komisi: 200_000, roiKomisi: 10 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PDT-SALES-BACA (permintaan Cena/Sales, disetujui pemilik 2026-11-19) — Sales
+// PIC klien membaca Laporan PDT kliennya sendiri, READ-ONLY. Fixture
+// `insertClient` menulis `sales_pic_id = 'ZZ-BUDI'`, jadi aktor Sales ber-id
+// itu adalah Sales PIC; Sales lain (ZZ-SALES-LAIN) bukan.
+// ---------------------------------------------------------------------------
+describeDb('PDT-SALES-BACA — Sales PIC membaca laporan kliennya sendiri, read-only', () => {
+  const salesPic = () => ({ employeeId: 'ZZ-BUDI', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
+  const salesLain = () => ({ employeeId: 'ZZ-SALES-LAIN', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
+
+  async function fixture(platform: 'TikTok Shop' | 'Shopee' = 'TikTok Shop'): Promise<{ cpId: number; kirimanId: number }> {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    const cpId = await insertClientPlatform(clientId, platform);
+    const dikirim = await kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-01');
+    return { cpId, kirimanId: dikirim.id };
+  }
+
+  it('Sales PIC membaca laporan langsung, riwayat kiriman, snapshot, render, dan narasi kliennya', async () => {
+    const { cpId, kirimanId } = await fixture();
+    await expect(bacaLaporanPdt(sql, salesPic(), cpId, '2026-07-01')).resolves.toHaveProperty('platform', 'tiktok');
+    const riwayat = await riwayatKirimanPdt(sql, salesPic(), cpId);
+    expect(riwayat.map((r) => r.id)).toEqual([kirimanId]);
+    await expect(bacaKirimanLaporanPdt(sql, salesPic(), kirimanId)).resolves.toHaveProperty('id', kirimanId);
+    await expect(laporanUntukRenderPdt(sql, salesPic(), kirimanId, 'klien')).resolves.toHaveProperty('id', kirimanId);
+    const state = await bacaInsightKiriman(sql, salesPic(), kirimanId);
+    expect(state.bolehTerbitkan).toBe(false);
+  });
+
+  it('Sales yang BUKAN Sales PIC klien itu ditolak di setiap jalur baca (ganti URL tidak membuka data klien lain)', async () => {
+    const { cpId, kirimanId } = await fixture('Shopee');
+    await expect(bacaLaporanPdt(sql, salesLain(), cpId, '2026-07-01')).rejects.toThrow(ForbiddenError);
+    await expect(riwayatKirimanPdt(sql, salesLain(), cpId)).rejects.toThrow(ForbiddenError);
+    await expect(bacaKirimanLaporanPdt(sql, salesLain(), kirimanId)).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+    await expect(laporanUntukRenderPdt(sql, salesLain(), kirimanId, 'internal')).rejects.toThrow(ForbiddenError);
+    await expect(bacaInsightKiriman(sql, salesLain(), kirimanId)).rejects.toThrow(ForbiddenError);
+  });
+
+  it('Sales PIC TIDAK boleh kirim, menyunting narasi, menerbitkan, mencabut, atau membaca riwayat unggahan', async () => {
+    const { cpId, kirimanId } = await fixture();
+    await expect(kirimLaporanPdt(sql, salesPic(), cpId, '2026-07-01')).rejects.toThrow(ForbiddenError);
+    await expect(simpanInsightKiriman(sql, salesPic(), kirimanId, {
+      ringkasan: 'x', poin: ['p'], rekomendasi_tinggi: [], rekomendasi_sedang: [], outlook: 'o', indikator: [],
+    })).rejects.toThrow(ForbiddenError);
+    await expect(resetInsightKiriman(sql, salesPic(), kirimanId)).rejects.toThrow(ForbiddenError);
+    await expect(terbitkanKiriman(sql, salesPic(), kirimanId)).rejects.toThrow(ForbiddenError);
+    await expect(cabutKiriman(sql, salesPic(), kirimanId, 'alasan')).rejects.toThrow(ForbiddenError);
+    await expect(listRiwayatBatchPdt(sql, salesPic(), cpId)).rejects.toThrow(ForbiddenError);
   });
 });
