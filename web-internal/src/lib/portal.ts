@@ -65,7 +65,30 @@ export interface ManagementDashboard {
 
 // Divisi ber-skor M14 — /portal/team menolak (404 rollup) divisi di luar ini
 // (edge terdokumentasi DECISIONS W3-M15-C1: audiens Rule 10 = divisi ber-skor).
-export const PORTAL_TEAM_DIVISIONS = ['Creative', 'Ads', 'KOL', 'Account'] as const;
+// Sales masuk sejak keputusan 2026-11-06 `sales-kpi-m14-bobot-default`.
+export const PORTAL_TEAM_DIVISIONS = ['Creative', 'Ads', 'KOL', 'Account', 'Sales'] as const;
+
+// Board "Progres Layanan Klien" Head Sales (keputusan 2026-11-06
+// `portal-tim-progres-layanan-sales`) — satu kartu = satu Service dengan
+// status apa adanya (sama dengan seksi Services di Direktori Klien).
+export interface SalesServiceCard {
+  client_id: string;
+  client_name: string;
+  service_id: string;
+  service_name: string;
+  status: string;
+  sales_nama: string; // '' bila belum ada alokasi sales
+}
+
+export interface SalesServiceBoard {
+  statuses: string[]; // urutan kolom (mesin Service, tanpa yang di-void)
+  cards: SalesServiceCard[];
+}
+
+// GET /portal/team/layanan — gate server: lead divisi Sales atau Director.
+export function getSalesServiceBoard(): Promise<SalesServiceBoard> {
+  return api.get<SalesServiceBoard>('/portal/team/layanan');
+}
 
 // Band M13 utk filter Management Dashboard (module13_health).
 export const MGMT_BANDS = ['Healthy', 'Watch', 'At Risk'] as const;

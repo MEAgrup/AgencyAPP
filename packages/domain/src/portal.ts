@@ -30,6 +30,10 @@
 import { permission } from '@cdps/core';
 import { type Queryable } from '@cdps/db';
 import * as board from './board';
+import {
+  SERVICE_CLOSURE_REQUESTED, SERVICE_DONE, SERVICE_HOLD_REQUESTED, SERVICE_IN_EXECUTION, SERVICE_ON_HOLD,
+  SERVICE_VOID_REQUESTED, SERVICE_VOIDED,
+} from './client';
 import * as health from './health';
 import * as performance from './performance';
 import * as task from './task';
@@ -210,6 +214,75 @@ async function teamClients(sql: Queryable, division: string): Promise<ClientShor
     assignedAmNama: r.assigned_am_nama,
     boardRef: `/api/v1/board?client=${r.id}`,
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Progres Layanan Klien untuk Head Sales (keputusan 2026-11-06
+// `portal-tim-progres-layanan-sales`, Yohan ACC, pelapor Cena).
+//
+// BUKAN engine progres baru: satu baris = satu baris `services` dengan
+// `status`-nya APA ADANYA — data yang sama persis dengan seksi "Services — yang
+// dibeli klien" di Direktori Klien (`sales.getClient`). Tidak membaca `briefs`
+// (Sales tidak punya arm RLS di sana dan tidak dibuka di sini) dan tidak
+// menghidupkan kembali Progres Layanan portal klien (2026-10-20). Dibaca lewat
+// `readAsActor`, jadi RLS existing (`services_select` arm Sales-lead,
+// `clients_select`) tetap jadi pembatas sebenarnya.
+// ---------------------------------------------------------------------------
+
+/** Divisi Sales — cermin `role_mappings.division`. */
+export const SALES_DIVISION = 'Sales';
+
+/**
+ * Urutan kolom board = urutan mesin Service (STATE_MACHINES §6). Service yang
+ * di-void tidak ditampilkan; status di luar daftar ini (tidak terduga) tetap
+ * dikirim dan dikelompokkan FE ke kolom "Lainnya", bukan dibuang diam-diam.
+ */
+export const SALES_BOARD_STATUSES: readonly string[] = [
+  '[Awaiting Onboarding]', '[Strategy Approved]', '[Briefed]', SERVICE_IN_EXECUTION,
+  SERVICE_HOLD_REQUESTED, SERVICE_ON_HOLD, SERVICE_VOID_REQUESTED, SERVICE_CLOSURE_REQUESTED, SERVICE_DONE,
+];
+
+/** Satu kartu board: satu Service milik satu Client. */
+export interface SalesServiceCard {
+  clientId: string;
+  clientName: string;
+  serviceId: string;
+  serviceName: string;
+  status: string;
+  /** Nama sales pemilik alokasi klien, dipisah koma; "" bila belum ada alokasi. */
+  salesNama: string;
+}
+
+/** Board progres layanan lintas klien untuk Head Sales. */
+export interface SalesServiceBoard {
+  statuses: readonly string[];
+  cards: SalesServiceCard[];
+}
+
+/** canViewSalesServiceBoard: Head Sales (lead divisi Sales) atau Director — gerbang yang sama dengan `teamPortal`. */
+export function canViewSalesServiceBoard(actor: Actor): boolean {
+  return permission.isLead(actor, SALES_DIVISION);
+}
+
+export async function salesServiceBoard(sql: Queryable, actor: Actor): Promise<SalesServiceBoard> {
+  if (!canViewSalesServiceBoard(actor)) {
+    throw new ForbiddenError();
+  }
+  const rows = await sql<{ client_id: string; toko: string; service_id: string; service_name: string; status: string; sales_nama: string | null }[]>`
+    select c.id as client_id, c.toko, s.id as service_id, s.name as service_name, s.status,
+           (select string_agg(private.employee_display_name(csa.salesperson_id), ', ' order by csa.id)
+              from client_sales_allocations csa where csa.client_id = c.id) as sales_nama
+      from services s
+      join clients c on c.id = s.client_id
+     where s.status <> ${SERVICE_VOIDED}
+     order by c.toko, c.id, s.id`;
+  return {
+    statuses: SALES_BOARD_STATUSES,
+    cards: rows.map((r) => ({
+      clientId: r.client_id, clientName: r.toko, serviceId: r.service_id, serviceName: r.service_name,
+      status: r.status, salesNama: r.sales_nama ?? '',
+    })),
+  };
 }
 
 // ---------------------------------------------------------------------------
