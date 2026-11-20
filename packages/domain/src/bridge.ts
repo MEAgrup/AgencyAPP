@@ -202,6 +202,37 @@ function optMoney(v: unknown): string | null {
 }
 
 /**
+ * readMerchantTargetBlock — blok top-level OPSIONAL `merchant_target`
+ * (bentuk awal MSDPS PR #61, migrasi MSDPS 0379):
+ *   { gmv_baseline, target_gmv, link_akun, kategori }
+ * MSDPS kini mengirim keempat nilai di dalam `merchant` (kontrak v1), tapi
+ * CDPS tetap menerima blok ini supaya pengiriman dengan bentuk mana pun di
+ * balik flag `BRIDGE_KIRIM_MERCHANT_TARGET=1` tidak pernah menghasilkan order
+ * yang ditolak/`dead`. Absen/null ⇒ semua null (payload lama tetap lolos).
+ * Bukan objek, atau uang rusak ⇒ ditolak, bukan ditebak (sama seperti `merchant`).
+ */
+function readMerchantTargetBlock(v: unknown): {
+  gmvBaseline: string | null;
+  targetGmv: string | null;
+  linkToko: string | null;
+  kategori: string | null;
+} {
+  if (v === null || v === undefined) {
+    return { gmvBaseline: null, targetGmv: null, linkToko: null, kategori: null };
+  }
+  if (typeof v !== 'object' || Array.isArray(v)) throw new ValidationError(MSG_INCOMPLETE);
+  const t = v as Record<string, unknown>;
+  return {
+    gmvBaseline: optMoney(t.gmv_baseline),
+    targetGmv: optMoney(t.target_gmv),
+    // `link_akun` adalah nama kunci MSDPS (brand_deals.link_akun_merchant);
+    // `link_toko` diterima juga bila MSDPS menyelaraskan nama kuncinya.
+    linkToko: str(t.link_akun) ?? str(t.link_toko),
+    kategori: str(t.kategori),
+  };
+}
+
+/**
  * parsePayloadV1 validates the raw JSON MSDPS sends against the contract
  * (docs/BRIDGE_MSDPS_CONTRACT.md v1). Unknown/missing `payload_versi` is
  * rejected explicitly rather than guessed (rencana bridging §4.5).
@@ -218,7 +249,8 @@ export function parsePayloadV1(raw: unknown): BridgeOrderPayloadV1 {
   const bdIdentitas = requireStr(p.bd_identitas);
 
   const m = p.merchant as Record<string, unknown> | undefined;
-  if (m === undefined || typeof m !== 'object') throw new ValidationError(MSG_INCOMPLETE);
+  if (m === undefined || m === null || typeof m !== 'object') throw new ValidationError(MSG_INCOMPLETE);
+  const t = readMerchantTargetBlock(p.merchant_target);
   const merchant: BridgeMerchant = {
     externalId: requireStr(m.external_id),
     nama: requireStr(m.nama),
@@ -228,10 +260,12 @@ export function parsePayloadV1(raw: unknown): BridgeOrderPayloadV1 {
     picWhatsapp: str(m.pic_whatsapp),
     tanggalMulaiKontrak: requireStr(m.tanggal_mulai_kontrak),
     tanggalAkhirKontrak: requireStr(m.tanggal_akhir_kontrak),
-    gmvBaseline: optMoney(m.gmv_baseline),
-    targetGmv: optMoney(m.target_gmv),
-    linkToko: str(m.link_toko),
-    kategori: str(m.kategori),
+    // `merchant.*` (bentuk kontrak yang berlaku) menang per field; blok
+    // `merchant_target` (bentuk awal MSDPS PR #61) hanya mengisi yang kosong.
+    gmvBaseline: optMoney(m.gmv_baseline) ?? t.gmvBaseline,
+    targetGmv: optMoney(m.target_gmv) ?? t.targetGmv,
+    linkToko: str(m.link_toko) ?? t.linkToko,
+    kategori: str(m.kategori) ?? t.kategori,
   };
 
   const a = p.attestation as Record<string, unknown> | undefined;

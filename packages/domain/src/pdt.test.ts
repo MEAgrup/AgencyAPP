@@ -26,6 +26,7 @@ import {
   ValidationError,
   bacaBenchmarkAktifTiktok,
   canKelolaBenchmark,
+  canBacaLaporanPdt,
   canKirimLaporan,
   canTerbitkanLaporan,
   canUploadBatch,
@@ -179,6 +180,44 @@ describe('canKirimLaporan — lingkup sama seperti canUploadBatch', () => {
   it('lead Account dan Director boleh', () => {
     expect(canKirimLaporan(accountLead(), lk(OWNER))).toBe(true);
     expect(canKirimLaporan(director(), lk(OWNER))).toBe(true);
+  });
+});
+
+// PDT-SALES-BACA (permintaan Cena/Sales, disetujui pemilik 2026-11-19) — Sales
+// PIC klien MEMBACA laporan PDT kliennya sendiri; tidak pernah unggah/kirim/terbit.
+describe('canBacaLaporanPdt — PDT-SALES-BACA: Sales PIC read-only untuk kliennya sendiri', () => {
+  const SALES_PIC = 'ZPDT-SALES';
+  const lkSales = (ownerAm: string | null, salesPic: string | null) => ({ ownerAm, salesPic });
+
+  it('Sales PIC klien boleh MEMBACA laporan kliennya', () => {
+    expect(canBacaLaporanPdt(sales(), lkSales(OWNER, SALES_PIC))).toBe(true);
+  });
+
+  it('Sales yang BUKAN Sales PIC klien itu ditolak', () => {
+    expect(canBacaLaporanPdt(sales(), lkSales(OWNER, 'ZPDT-SALES-LAIN'))).toBe(false);
+    expect(canBacaLaporanPdt(sales(), lkSales(OWNER, null))).toBe(false);
+    expect(canBacaLaporanPdt(sales(), lk(OWNER))).toBe(false); // lingkup tanpa salesPic = arm Sales tertutup
+  });
+
+  it('employee_id cocok tapi divisinya BUKAN Sales ⇒ arm Sales tidak berlaku', () => {
+    const creativeYangSalesPic = { employeeId: SALES_PIC, role: permission.makeRole({ division: 'Creative', level: 'staff' }) };
+    expect(canBacaLaporanPdt(creativeYangSalesPic, lkSales(OWNER, SALES_PIC))).toBe(false);
+  });
+
+  it('Sales PIC TETAP tidak boleh unggah, kirim/sunting, atau terbitkan', () => {
+    const lingkup = lkSales(OWNER, SALES_PIC);
+    expect(canUploadBatch(sales(), lingkup)).toBe(false);
+    expect(canKirimLaporan(sales(), lingkup)).toBe(false);
+    expect(canTerbitkanLaporan(sales(), OWNER)).toBe(false);
+  });
+
+  it('semua yang lolos canKirimLaporan tetap boleh membaca (AM pemilik, lead Account, Director, Ads)', () => {
+    const lingkup = lkSales(OWNER, SALES_PIC);
+    for (const a of [am(OWNER), accountLead(), director(), adsStaff()]) {
+      expect(canBacaLaporanPdt(a, lingkup)).toBe(true);
+    }
+    expect(canBacaLaporanPdt(am('ZPDT-LAIN'), lingkup)).toBe(false);
+    expect(canBacaLaporanPdt(creative(), lingkup)).toBe(false);
   });
 });
 
@@ -6242,7 +6281,7 @@ describeDb('rakitLaporanTiktok/Shopee — bagian "iklan" (2026-09-16)', () => {
     expect(hasil.iklan).toBeNull();
   });
 
-  it('Shopee: cpc+search+live terisi ⇒ tiga item, total dijumlah, SELALU lengkap:false', async () => {
+  it('Shopee: cpc+search+live terisi ⇒ empat kategori dasbor Shopee, total dijumlah, SELALU lengkap:false', async () => {
     const { cpId, batchId } = await fixtureShopee();
     await sql`
       insert into pdt_fact_ads (client_platform_id, sumber, kampanye_id, periode, batch_id, parser_versi, biaya, gmv, tujuan)
@@ -6254,7 +6293,47 @@ describeDb('rakitLaporanTiktok/Shopee — bagian "iklan" (2026-09-16)', () => {
     expect(hasil.iklan?.lengkap).toBe(false);
     expect(hasil.iklan?.biaya).toBe(350_000);
     expect(hasil.iklan?.gmv).toBe(1_400_000);
-    expect(hasil.iklan?.items.map((i) => i.kode)).toEqual(['shopee_ads_cpc', 'shopee_ads_search', 'shopee_ads_live']);
+    expect(hasil.iklan?.items.map((i) => [i.kode, i.label, i.biaya])).toEqual([
+      ['shopee_shop_gmv_max', 'Shop GMV Max', null],
+      ['shopee_iklan_produk', 'Iklan Produk', 100_000],
+      ['shopee_iklan_toko', 'Iklan Toko', 50_000],
+      ['shopee_iklan_live', 'Iklan Live', 200_000],
+    ]);
+  });
+
+  it('Shopee (bug Ibnu 2026-11-16): berkas Keseluruhan + per-jenis ⇒ Shop GMV Max/Iklan Produk terpisah, TANPA dobel hitung di iklan, kampanye, dan skor', async () => {
+    const { cpId, batchId } = await fixtureShopee();
+    const v = pdtCore.PDT_PARSER_VERSI;
+    await sql`
+      insert into pdt_fact_ads (client_platform_id, sumber, kampanye_id, periode, batch_id, parser_versi, biaya, gmv, klik, tayangan, tipe_kampanye_sumber, tujuan)
+      values (${cpId}, 'shopee_ads_cpc', 'Shop GMV Max', '2026-07-01'::date, ${batchId}, ${v}, 20_000, 140_000, 200, 6_000, 'Iklan Produk Otomatis', 'lower'),
+             (${cpId}, 'shopee_ads_cpc', 'Grup 1', '2026-07-01'::date, ${batchId}, ${v}, 100_000, 800_000, 1_000, 30_000, 'GMV Max ROAS', 'lower'),
+             (${cpId}, 'shopee_ads_cpc', 'Iklan Toko Merek', '2026-07-01'::date, ${batchId}, ${v}, 2_000, 18_000, 40, 1_500, 'Bidding Manual', 'lower'),
+             (${cpId}, 'shopee_ads_cpc', 'Live Toko', '2026-07-01'::date, ${batchId}, ${v}, 1_500, 4_500, null, null, 'Live GMV Max ROAS', 'lower'),
+             (${cpId}, 'shopee_ads_search', 'Iklan Toko Merek :: Semua', '2026-07-01'::date, ${batchId}, ${v}, 2_000, 18_000, 40, 1_500, 'Bidding Manual', 'lower'),
+             (${cpId}, 'shopee_ads_live', '462861820', '2026-07-01'::date, ${batchId}, ${v}, 1_500, 4_500, null, 600, 'Tingkatkan Jumlah Penonton', 'lower')`;
+
+    const hasil = await rakitLaporanShopee(sql, cpId, '2026-07-01');
+    // Duplikat "Iklan Toko Merek" & "Live Toko" di berkas Keseluruhan tidak ikut dijumlah.
+    expect(hasil.iklan?.biaya).toBe(20_000 + 100_000 + 2_000 + 1_500);
+    expect(hasil.iklan?.gmv).toBe(140_000 + 800_000 + 18_000 + 4_500);
+    expect(hasil.iklan?.items.map((i) => [i.label, i.biaya, i.gmv, i.roas])).toEqual([
+      ['Shop GMV Max', 20_000, 140_000, 7],
+      ['Iklan Produk', 100_000, 800_000, 8],
+      ['Iklan Toko', 2_000, 18_000, 9],
+      ['Iklan Live', 1_500, 4_500, 3],
+    ]);
+    expect(hasil.kampanye?.totalKampanye).toBe(4);
+    expect(hasil.kampanye?.top.map((k) => [k.kampanyeId, k.label])).toEqual([
+      ['Grup 1', 'Iklan Produk'],
+      ['Shop GMV Max', 'Shop GMV Max'],
+      ['Iklan Toko Merek :: Semua', 'Iklan Toko'],
+      ['462861820', 'Iklan Live'],
+    ]);
+    const skorInput = await rakitInputSkorShopee(sql, cpId, '2026-07-01');
+    expect(skorInput.ads?.spend).toBe(123_500);
+    expect(skorInput.ads?.omzet).toBe(962_500);
+    expect(skorInput.ads?.ctr).toBeCloseTo((200 + 1_000 + 40) / (6_000 + 30_000 + 1_500), 10);
   });
 
   it('Shopee: nol baris pdt_fact_ads sumber shopee_ads_* ⇒ iklan null', async () => {
@@ -8732,5 +8811,56 @@ describeDb('commitUploadBatch + rakitLaporanShopee (2026-11-12) — Meta CPAS, V
     const laporan = await rakitLaporanShopee(sql, cpId, '2026-07-01');
     expect(laporan.afiliasi).toMatchObject({ gmv: 3_000_000, komisi: 250_000, roiKomisi: 12 });
     expect(laporan.kreator?.top[0]).toMatchObject({ handle: 'kreator_a', komisi: 200_000, roiKomisi: 10 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PDT-SALES-BACA (permintaan Cena/Sales, disetujui pemilik 2026-11-19) — Sales
+// PIC klien membaca Laporan PDT kliennya sendiri, READ-ONLY. Fixture
+// `insertClient` menulis `sales_pic_id = 'ZZ-BUDI'`, jadi aktor Sales ber-id
+// itu adalah Sales PIC; Sales lain (ZZ-SALES-LAIN) bukan.
+// ---------------------------------------------------------------------------
+describeDb('PDT-SALES-BACA — Sales PIC membaca laporan kliennya sendiri, read-only', () => {
+  const salesPic = () => ({ employeeId: 'ZZ-BUDI', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
+  const salesLain = () => ({ employeeId: 'ZZ-SALES-LAIN', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
+
+  async function fixture(platform: 'TikTok Shop' | 'Shopee' = 'TikTok Shop'): Promise<{ cpId: number; kirimanId: number }> {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    const cpId = await insertClientPlatform(clientId, platform);
+    const dikirim = await kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-01');
+    return { cpId, kirimanId: dikirim.id };
+  }
+
+  it('Sales PIC membaca laporan langsung, riwayat kiriman, snapshot, render, dan narasi kliennya', async () => {
+    const { cpId, kirimanId } = await fixture();
+    await expect(bacaLaporanPdt(sql, salesPic(), cpId, '2026-07-01')).resolves.toHaveProperty('platform', 'tiktok');
+    const riwayat = await riwayatKirimanPdt(sql, salesPic(), cpId);
+    expect(riwayat.map((r) => r.id)).toEqual([kirimanId]);
+    await expect(bacaKirimanLaporanPdt(sql, salesPic(), kirimanId)).resolves.toHaveProperty('id', kirimanId);
+    await expect(laporanUntukRenderPdt(sql, salesPic(), kirimanId, 'klien')).resolves.toHaveProperty('id', kirimanId);
+    const state = await bacaInsightKiriman(sql, salesPic(), kirimanId);
+    expect(state.bolehTerbitkan).toBe(false);
+  });
+
+  it('Sales yang BUKAN Sales PIC klien itu ditolak di setiap jalur baca (ganti URL tidak membuka data klien lain)', async () => {
+    const { cpId, kirimanId } = await fixture('Shopee');
+    await expect(bacaLaporanPdt(sql, salesLain(), cpId, '2026-07-01')).rejects.toThrow(ForbiddenError);
+    await expect(riwayatKirimanPdt(sql, salesLain(), cpId)).rejects.toThrow(ForbiddenError);
+    await expect(bacaKirimanLaporanPdt(sql, salesLain(), kirimanId)).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+    await expect(laporanUntukRenderPdt(sql, salesLain(), kirimanId, 'internal')).rejects.toThrow(ForbiddenError);
+    await expect(bacaInsightKiriman(sql, salesLain(), kirimanId)).rejects.toThrow(ForbiddenError);
+  });
+
+  it('Sales PIC TIDAK boleh kirim, menyunting narasi, menerbitkan, mencabut, atau membaca riwayat unggahan', async () => {
+    const { cpId, kirimanId } = await fixture();
+    await expect(kirimLaporanPdt(sql, salesPic(), cpId, '2026-07-01')).rejects.toThrow(ForbiddenError);
+    await expect(simpanInsightKiriman(sql, salesPic(), kirimanId, {
+      ringkasan: 'x', poin: ['p'], rekomendasi_tinggi: [], rekomendasi_sedang: [], outlook: 'o', indikator: [],
+    })).rejects.toThrow(ForbiddenError);
+    await expect(resetInsightKiriman(sql, salesPic(), kirimanId)).rejects.toThrow(ForbiddenError);
+    await expect(terbitkanKiriman(sql, salesPic(), kirimanId)).rejects.toThrow(ForbiddenError);
+    await expect(cabutKiriman(sql, salesPic(), kirimanId, 'alasan')).rejects.toThrow(ForbiddenError);
+    await expect(listRiwayatBatchPdt(sql, salesPic(), cpId)).rejects.toThrow(ForbiddenError);
   });
 });

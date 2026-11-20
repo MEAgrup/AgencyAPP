@@ -56,6 +56,18 @@ Response: `{ "ord_code": "ORD-202609-0001", "status": "[Masuk]" }`.
     "link_toko": "https://…" | null,
     "kategori": "…" | null                  // kategori toko (≠ kategori_poi)
   },
+  // ── merchant_target (OPSIONAL, top-level, alias toleran — 2026-11-19) ──
+  // Bentuk awal MSDPS PR #61 (migrasi MSDPS 0379). Builder MSDPS sekarang
+  // mengirim keempat nilai di dalam `merchant` (di atas); CDPS TETAP menerima
+  // blok ini supaya flag BRIDGE_KIRIM_MERCHANT_TARGET=1 aman dengan bentuk mana
+  // pun. `merchant.*` menang per field; blok ini hanya mengisi yang kosong.
+  // Absen/null = diabaikan. Bukan objek / uang rusak = ditolak.
+  "merchant_target": {
+    "gmv_baseline": "12500000.00" | null,
+    "target_gmv": "50000000.00" | null,
+    "link_akun": "https://…" | null,      // → link_toko (link_toko juga diterima)
+    "kategori": "…" | null
+  } | null,
   "attestation": {                  // MANDATORY block — CDPS refuses an order
                                      // without it, for ANY actor, Director
                                      // included (D4+D13 guarantee on the CDPS side)
