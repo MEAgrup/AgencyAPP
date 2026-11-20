@@ -7,7 +7,9 @@ import { errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
   isCreativeDivision,
+  isCreativeLead,
   isDirector,
+  isODOnly,
   listCreativeBriefQueue,
   listMyAssets,
   scanAssetReminders,
@@ -17,11 +19,17 @@ import {
 } from '@/lib/creative';
 import StatusBadge from '@/components/StatusBadge';
 import { briefDisplayStatus } from '@/lib/brief';
+import { StageGroupBadge } from '@/components/StageGroup';
+import { CREATIVE_STAGE_GROUPS, groupOfBrief, type StageGroupKey } from '@/lib/stage-groups';
 
 export default function CreativeWorkspacePage() {
   const { role } = useAuth();
   const router = useRouter();
   const canScanReminders = isCreativeDivision(role) || isDirector(role);
+  // Permintaan Boy (2026-11-19): staff melihat 3 grup; Leader/QC (Lead,
+  // Director, OD) tetap melihat tahap internal di bawah badge grup.
+  const lihatTahapInternal = isCreativeLead(role) || isDirector(role) || isODOnly(role);
+  const [grupFilter, setGrupFilter] = useState<StageGroupKey | 'semua'>('semua');
 
   const [briefs, setBriefs] = useState<Brief[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -173,6 +181,7 @@ export default function CreativeWorkspacePage() {
                   <th>Klien</th>
                   <th>Brief</th>
                   <th>Prioritas</th>
+                  <th>Tahap</th>
                   <th>Status</th>
                   <th>Jatuh Tempo</th>
                 </tr>
@@ -242,6 +251,25 @@ export default function CreativeWorkspacePage() {
           <div className="emptyState">Tidak ada Brief di antrean divisi Creative.</div>
         )}
         {!loading && !error && briefs && briefs.length > 0 && (
+          <div className="row" role="tablist" aria-label="Filter grup tahapan" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+            {([['semua', 'Semua'] as const, ...CREATIVE_STAGE_GROUPS.map((g) => [g.key, g.label] as const)]).map(([k, label]) => {
+              const n = k === 'semua' ? briefs.length : briefs.filter((b) => groupOfBrief(b)?.key === k).length;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  role="tab"
+                  aria-selected={grupFilter === k}
+                  className={`btn btnSm ${grupFilter === k ? 'btnPrimary' : 'btnSecondary'}`}
+                  onClick={() => setGrupFilter(k)}
+                >
+                  {label} ({n})
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {!loading && !error && briefs && briefs.length > 0 && (
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -262,7 +290,7 @@ export default function CreativeWorkspacePage() {
                 </tr>
               </thead>
               <tbody>
-                {briefs.map((b) => (
+                {briefs.filter((b) => grupFilter === 'semua' || groupOfBrief(b)?.key === grupFilter).map((b) => (
                   <tr key={b.id}>
                     <td><Link href={`/creative/briefs/${b.id}`}>{b.id}</Link></td>
                     <td>
@@ -281,6 +309,12 @@ export default function CreativeWorkspacePage() {
                       )}
                     </td>
                     <td>{b.priority}</td>
+                    <td>
+                      <StageGroupBadge
+                        group={groupOfBrief(b)}
+                        internal={lihatTahapInternal ? b.production_stage : null}
+                      />
+                    </td>
                     <td><StatusBadge status={briefDisplayStatus(b)} /></td>
                     <td>{b.due_date || '—'}</td>
                   </tr>

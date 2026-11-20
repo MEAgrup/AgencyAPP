@@ -480,6 +480,9 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
         briefId={brief.id}
         assignedDivision={brief.assigned_division}
         canReview={!isODOnly(role) && (isCreativeDivision(role) || isDirector(role))}
+        // 3 grup (Boy, 2026-11-19): staff Creative melihat grup; Leader/QC
+        // (Lead, Director, OD, Account) tetap melihat 9 tahap internal.
+        tampilkanTahapInternal={isCreativeLead(role) || isDirector(role) || isODOnly(role) || isAccountRole(role)}
       />
 
       <section className="card">
