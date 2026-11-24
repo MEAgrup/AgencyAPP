@@ -20,6 +20,9 @@ import { canUseSkuScreener } from './skuscreener';
 import { canUseAdsScanner } from './adsscanner';
 import { canUseGrokBot } from './grokbot';
 
+// PR-B (OD 20 Nov 2026): menu kerja per peran Creative di sub-grup Papan Divisi.
+const CREATIVE_PERAN = ['Content Strategist', 'Videographer / Content Creator', 'Social Media Officer'];
+
 function role(division: string, level: string, extra: Partial<Role> = {}): Role {
   return { division, level, od: false, director: false, ...extra };
 }
@@ -801,11 +804,12 @@ describe('Sidebar IA v3 — struktur 9 grup', () => {
       return delivery.items.find((n) => isSubGroup(n) && n.label === 'Papan Divisi');
     };
 
-    it('ada di Delivery dan memuat tujuh papan divisi', () => {
+    it('ada di Delivery dan memuat tujuh papan divisi + menu peran Creative', () => {
       const g = papan();
       expect(g, 'sub-grup Papan Divisi harus ada di Delivery').toBeDefined();
       expect(isSubGroup(g!) && g!.items.map((i) => i.label)).toEqual([
-        'Account & Service', 'AI Optimizer', 'Ads', 'Creative', 'KOL', 'Live Stream', 'Store Operation',
+        'Account & Service', 'AI Optimizer', 'Ads', 'Creative', ...CREATIVE_PERAN, 'Leader Overview Dashboard',
+        'KOL', 'Live Stream', 'Store Operation',
       ]);
     });
 
@@ -824,19 +828,21 @@ describe('Sidebar IA v3 — struktur 9 grup', () => {
         const g = delivery?.items.find((n) => isSubGroup(n));
         return g && isSubGroup(g) ? g.items.map((i) => i.label) : [];
       };
-      expect(papanOf(role('Creative', 'staff'))).toEqual(['Creative']);
+      expect(papanOf(role('Creative', 'staff'))).toEqual(['Creative', ...CREATIVE_PERAN]);
+      // Leader Creative juga melihat Leader Overview Dashboard (PR-B).
+      expect(papanOf(role('Creative', 'lead'))).toEqual(['Creative', ...CREATIVE_PERAN, 'Leader Overview Dashboard']);
       expect(papanOf(role('KOL', 'staff'))).toEqual(['KOL']);
       expect(papanOf(role('Live Stream', 'lead'))).toEqual(['Live Stream']);
     });
 
-    it('auto-scope (§5.6): Direktur/OD melihat ketujuhnya', () => {
+    it('auto-scope (§5.6): Direktur/OD melihat ketujuhnya + 4 menu peran Creative (PR-B)', () => {
       const papanOf = (r: Role) => {
         const delivery = visibleNav(r).find((s) => s.title === 'Delivery');
         const g = delivery?.items.find((n) => isSubGroup(n));
         return g && isSubGroup(g) ? g.items.length : 0;
       };
-      expect(papanOf(role('Management', 'staff', { director: true }))).toBe(7);
-      expect(papanOf(role('Management', 'staff', { od: true }))).toBe(7);
+      expect(papanOf(role('Management', 'staff', { director: true }))).toBe(11);
+      expect(papanOf(role('Management', 'staff', { od: true }))).toBe(11);
     });
 
     it('sub-grup yang jadi kosong ikut hilang, tidak menyisakan judul menggantung', () => {
@@ -923,7 +929,8 @@ describe('perilaku rail (Sidebar IA v3 §5)', () => {
     it('mencari ke DALAM sub-grup, dan judul sub-grup yang cocok membawa seluruh papannya', () => {
       expect(labels('creative')).toContain('Creative');
       expect(labels('papan')).toEqual([
-        'Account & Service', 'AI Optimizer', 'Ads', 'Creative', 'KOL', 'Live Stream', 'Store Operation',
+        'Account & Service', 'AI Optimizer', 'Ads', 'Creative', ...CREATIVE_PERAN, 'Leader Overview Dashboard',
+        'KOL', 'Live Stream', 'Store Operation',
       ]);
     });
 

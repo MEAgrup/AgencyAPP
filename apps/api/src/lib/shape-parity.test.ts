@@ -192,7 +192,7 @@ const FE_FILES = [
   // itu hidup empat kali (account/tasks/creative/kol) dengan hanya SATU yang
   // di-anchor di sini; lihat `ONE_BRIEF` di bawah, yang menjaga agar tidak
   // lahir yang kelima.
-  'account.ts', 'adopsi.ts', 'ads.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'creative-qc.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
+  'account.ts', 'adopsi.ts', 'ads.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'creative-qc.ts', 'creative-tahap.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
   'finance.ts', 'health.ts', 'interview.ts', 'kol.ts', 'leads.ts', 'marketing.ts', 'milestone.ts',
   'livestream.ts', 'penugasan.ts', 'grokbot.ts', 'permintaan.ts', 'plan.ts',
   'pdt.ts', 'performance.ts', 'portal.ts', 'px.ts', 'recap.ts', 'renewal.ts', 'riset-awal.ts', 'sales.ts', 'salesperf.ts', 'showcase.ts', 'skuscreener.ts', 'adsscanner.ts', 'stage.ts', 'storeops.ts', 'strategi.ts', 'tasks.ts', 'tutupbuku.ts', 'types.ts',
@@ -709,6 +709,19 @@ const WIRE_TO_FE: Record<string, string> = {
   QcLangkahItemWire: 'creative-qc.ts::QcLangkahItem',
   AssetQcStatusWire: 'creative-qc.ts::AssetQcStatus',
   PeranPicRowWire: 'creative-qc.ts::PeranPicRow',
+  // PR-B — tugas tahap Creative.
+  TahapTugasWire: 'creative-tahap.ts::TahapTugas',
+  AssignTahapBody: 'creative-tahap.ts::AssignTahapBody',
+  TahapAksiBarisWire: 'creative-tahap.ts::TahapAksiBaris',
+  TahapAksiRowResultWire: 'creative-tahap.ts::TahapAksiRowResult',
+  TahapAksiReportWire: 'creative-tahap.ts::TahapAksiReport',
+  TahapHandoverItemWire: 'creative-tahap.ts::TahapHandoverItem',
+  HandoverQueuesWire: 'creative-tahap.ts::HandoverQueues',
+  HitungStatusWire: 'creative-tahap.ts::HitungStatus',
+  WorkloadPicWire: 'creative-tahap.ts::WorkloadPic',
+  OverviewPerPeranWire: 'creative-tahap.ts::OverviewPerPeran',
+  OverviewBottleneckWire: 'creative-tahap.ts::OverviewBottleneck',
+  CreativeOverviewWire: 'creative-tahap.ts::CreativeOverview',
   OutputEntryWire: 'creative.ts::DailyOutputEntry',
   DailyOutputDayWire: 'creative.ts::DailyOutputDay',
   ScanHoursReminderResultWire: 'creative.ts::ReminderScanResult',

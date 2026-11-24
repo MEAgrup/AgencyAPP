@@ -109,6 +109,7 @@ export * as showcase from './showcase';
 export * as task from './task';
 export * as creative from './creative';
 export * as creativeQc from './creative-qc';
+export * as creativeTahap from './creative-tahap';
 export * as ads from './ads';
 export * as kol from './kol';
 export * as performance from './performance';

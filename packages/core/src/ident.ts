@@ -187,6 +187,10 @@ export const PREFIXES = {
   // 2026-11-09). Penghubung task + chat ke Grok Bot MEA; machine #37
   // `grok_task`, registered by 20261224010000_m21_tugas_grok_bot.sql.
   GBT: { entity: 'Tugas Grok Bot (grok task)', module: 'M21' },
+  // PR-B "Penugasan per Tahap" (OD 20 Nov 2026, keputusan 2026-11-24): tugas
+  // tahap produksi Creative per output/Brief; machine #38
+  // `creative_tahap_tugas`, registered by 20261230040000_creative_tahap_tugas.sql.
+  CTT: { entity: 'Tugas tahap produksi Creative (per output/Brief)', module: 'M7' },
 } as const satisfies Record<string, PrefixInfo>;
 
 /** A registered prefix string (e.g. 'CLI', 'TRX'). */
