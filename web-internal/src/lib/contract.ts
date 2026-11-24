@@ -7,6 +7,7 @@
 // Sales 2026-09-08 #5) — sebelumnya nol halaman memakainya, dan itulah kenapa
 // jendela kontrak tidak pernah terlihat di Client Record sama sekali.
 import { api } from './api';
+import type { Role } from './types';
 
 export interface Contract {
   id: string;
@@ -34,6 +35,20 @@ export interface ContractBody {
   tanggal_mulai: string;
   tanggal_akhir: string;
   catatan?: string | null;
+}
+
+/**
+ * Cermin UI `contract.canManageContractWindow` (packages/domain): siapa yang
+ * melihat tombol Tambah/Ubah kontrak di Client Record. Director, Account lead,
+ * atau layered `sales_admin` (DECISIONS 2026-11-24). AM pemilik klien juga
+ * diizinkan server, tetapi Client Record belum membawa `assigned_am_id`, jadi
+ * tombolnya tidak ditampilkan untuk jalur itu — server tetap dindingnya.
+ */
+export function canManageContractWindow(role: Role | null | undefined): boolean {
+  if (!role) return false;
+  if (role.director) return true;
+  if (role.division === 'Account' && role.level === 'lead') return true;
+  return role.sales_admin === true;
 }
 
 export function listContracts(clientId: string): Promise<Contract[]> {

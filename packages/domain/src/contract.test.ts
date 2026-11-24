@@ -35,6 +35,7 @@ import {
   MSG_WINDOW_LOCKED,
   MSG_WINDOW_MISMATCH,
   attachService,
+  canManageContractWindow,
   canReadContract,
   canWriteContract,
   type ClientOwnership,
@@ -170,6 +171,68 @@ describe('permission predicates', () => {
       role: permission.makeRole({ division: SALES_DIVISION, level: 'lead' }),
     };
     expect(canReadContract(leadDariSumberAsli, 'ZZ-AM', owners())).toBe(true);
+  });
+});
+
+/**
+ * Layered `sales_admin` (feedback Sales Admin 2026-11-18, DECISIONS 2026-11-24).
+ * Kapabilitas per-orang yang SEMPIT: baca kontrak seluruh klien + buat/ubah
+ * jendela kontrak klien mana pun. Bukan level, bukan lead.
+ */
+const salesAdmin = () => ({
+  employeeId: 'ZZ-SALESADMIN',
+  role: permission.makeRole({ division: 'Sales', level: 'staff', salesAdmin: true }),
+});
+const salesStaffBiasa = () => ({
+  employeeId: 'ZZ-SALES-BIASA',
+  role: permission.makeRole({ division: 'Sales', level: 'staff' }),
+});
+const salesLeadTanpaFlag = () => ({
+  employeeId: 'ZZ-SALESLEAD',
+  role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+});
+
+describe('sales_admin (DECISIONS 2026-11-24)', () => {
+  const asing: ClientOwnership = {
+    assignedAmId: 'ZZ-AM',
+    salesPicId: 'ZZ-SALES-LAIN',
+    commissionPaymentPicId: 'ZZ-SALES-LAIN',
+    createdBy: 'ZZ-SALES-LAIN',
+  };
+
+  it('membaca kontrak klien yang BUKAN miliknya, dan boleh membuat/mengubah jendelanya', () => {
+    expect(canReadContract(salesAdmin(), 'ZZ-AM', asing)).toBe(true);
+    expect(canReadContract(salesAdmin(), null)).toBe(true);
+    expect(canManageContractWindow(salesAdmin(), 'ZZ-AM')).toBe(true);
+    expect(canManageContractWindow(salesAdmin(), null)).toBe(true);
+  });
+
+  it('TIDAK melebar ke attach/detach Service (canWriteContract tetap AM/Account lead/Director)', () => {
+    expect(canWriteContract(salesAdmin(), 'ZZ-AM')).toBe(false);
+  });
+
+  it('Sales staff biasa dan Sales lead TANPA flag tidak berubah', () => {
+    expect(canReadContract(salesStaffBiasa(), 'ZZ-AM', asing)).toBe(false);
+    expect(canManageContractWindow(salesStaffBiasa(), 'ZZ-AM')).toBe(false);
+    // Sales lead tetap MEMBACA (FS-5) tapi tetap TIDAK menulis.
+    expect(canReadContract(salesLeadTanpaFlag(), 'ZZ-AM', asing)).toBe(true);
+    expect(canManageContractWindow(salesLeadTanpaFlag(), 'ZZ-AM')).toBe(false);
+  });
+
+  it('jalur lama canManageContractWindow ⊇ canWriteContract (AM pemilik, Account lead, Director)', () => {
+    expect(canManageContractWindow(am(), 'ZZ-AM')).toBe(true);
+    expect(canManageContractWindow(spv(), 'ZZ-AM')).toBe(true);
+    expect(canManageContractWindow(director(), 'ZZ-AM')).toBe(true);
+    expect(canManageContractWindow(otherAm(), 'ZZ-AM')).toBe(false);
+    expect(canManageContractWindow(od(), 'ZZ-AM')).toBe(false);
+  });
+
+  it('bukan lead dan bukan read-all: gerbang lain tidak ikut melebar', () => {
+    const a = salesAdmin();
+    expect(permission.isLead(a, SALES_DIVISION)).toBe(false);
+    expect(permission.canReadAll(a)).toBe(false);
+    expect(permission.canReadDivision(a, SALES_DIVISION)).toBe(false);
+    expect(permission.canManageAdmin(a)).toBe(false);
   });
 });
 
@@ -455,5 +518,34 @@ describeDb('the window has one home', () => {
     await attachService(sql, am(), serviceId, c.id);
     await detachService(sql, am(), serviceId);
     expect(await listServicesOfContract(sql, c.id)).toEqual([]);
+  });
+});
+
+describeDb('sales_admin menulis jendela kontrak klien mana pun (DECISIONS 2026-11-24)', () => {
+  it('membuat + mengubah kontrak klien orang lain, dengan baris audit; attach Service tetap ditolak', async () => {
+    const clientId = await seedClient('ZZ-AM');
+    const svc = await seedService(clientId);
+
+    // Sales staff biasa (bukan pemilik) tetap ditolak — kontrol negatif.
+    await expect(createContract(sql, salesStaffBiasa(), clientId, WINDOW)).rejects.toThrow(
+      new ForbiddenError(MSG_CONTRACT_FORBIDDEN),
+    );
+
+    const c = await createContract(sql, salesAdmin(), clientId, WINDOW);
+    expect(c.createdBy).toBe('ZZ-SALESADMIN');
+    const saved = await updateContract(sql, salesAdmin(), c.id, { ...WINDOW, catatan: 'SPK revisi' });
+    expect(saved.catatan).toBe('SPK revisi');
+    expect(await listContractsForClient(sql, salesAdmin(), clientId)).toHaveLength(1);
+    expect((await getContract(sql, salesAdmin(), c.id)).id).toBe(c.id);
+
+    const audit = await sql<{ action: string; actor_employee_id: string }[]>`
+      select action, actor_employee_id from audit_log
+       where entity_type = 'contract' and entity_id = ${c.id} order by id`;
+    expect(audit.map((r) => r.action)).toEqual(['create', 'update']);
+    expect(audit.every((r) => r.actor_employee_id === 'ZZ-SALESADMIN')).toBe(true);
+
+    await expect(attachService(sql, salesAdmin(), svc, c.id)).rejects.toThrow(
+      new ForbiddenError(MSG_CONTRACT_FORBIDDEN),
+    );
   });
 });

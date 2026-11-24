@@ -10,13 +10,14 @@ import { auth } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { readAsActor } from '@/lib/db';
 import { handle, json, UnauthorizedError } from '@/lib/http';
+import { meToWire } from '@/lib/wire';
 
 export async function GET(request: Request): Promise<Response> {
   return handle(async () => {
     const actor = requireActor(request);
     try {
       const me = await readAsActor(actor, (sql) => auth.getMe(sql, actor));
-      return json(me);
+      return json(meToWire(me));
     } catch (err) {
       if (err instanceof auth.NotFoundError) {
         throw new UnauthorizedError('[sesi tidak valid, silahkan login kembali]');

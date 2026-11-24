@@ -27,6 +27,13 @@ export interface Role {
   level: string; // staff | lead
   od: boolean; // layered read-only-everywhere role
   director: boolean; // layered full-access role
+  /**
+   * Layered `sales_admin` (feedback Sales Admin 2026-11-18, DECISIONS
+   * 2026-11-24). Per-ORANG, CDPS-lokal (`employee_layered_roles`), kebal sinkron
+   * HRIS. Sengaja SEMPIT — lihat `isSalesAdmin`. Opsional: hanya hadir (true)
+   * pada akun yang memegangnya, supaya bentuk Role semua akun lain tidak berubah.
+   */
+  salesAdmin?: boolean;
 }
 
 /**
@@ -84,7 +91,27 @@ export function makeRole(partial: Partial<Role>): Role {
     level: partial.level ?? '',
     od: partial.od ?? false,
     director: partial.director ?? false,
+    ...(partial.salesAdmin ? { salesAdmin: true } : {}),
   };
+}
+
+/**
+ * isSalesAdmin — layered `sales_admin` (DECISIONS 2026-11-24, feedback Sales
+ * Admin 2026-11-18). Kapabilitas SEMPIT, BUKAN level:
+ *
+ *   - BACA seluruh `clients`, `client_platforms`, `contracts` (cermin arm RLS
+ *     `jwt_is_sales_admin()` di ketiga policy SELECT itu);
+ *   - TULIS jendela kontrak (`contract.createContract`/`updateContract`) untuk
+ *     klien mana pun.
+ *
+ * TIDAK memberi: approval negosiasi, reassign PIC, edit profil/baseline/target
+ * klien, verifikasi Finance, Kinerja Sales, attach/detach Service ke kontrak,
+ * data divisi lain, atau apa pun milik OD/Director. Karena itu ia sengaja TIDAK
+ * dibaca oleh `isLead`/`canReadAll`/`canReadDivision` — setiap gerbang yang
+ * menghormatinya harus memanggil fungsi ini secara eksplisit.
+ */
+export function isSalesAdmin(a: Actor): boolean {
+  return a.role.salesAdmin === true;
 }
 
 /**
@@ -181,6 +208,8 @@ export interface AppMetadataClaims {
   level?: string;
   od?: boolean;
   director?: boolean;
+  /** Layered `sales_admin` (migrasi 20261230010000). */
+  sales_admin?: boolean;
 }
 
 /**
@@ -213,6 +242,7 @@ export function actorFromClaims(claims: unknown): Actor {
       level,
       od: m.od === true,
       director: m.director === true,
+      ...(m.sales_admin === true ? { salesAdmin: true } : {}),
     },
   };
 }

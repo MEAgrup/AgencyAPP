@@ -113,6 +113,31 @@
 > tidak hanya pernah menguji cabang Director. Sampai Director membuat pemetaan riilnya lewat
 > `/admin/role-mappings`, mutasi & resign praktis Director-only.
 
+### Layered `sales_admin` — kapabilitas SEMPIT per-orang (2026-11-24)
+
+> Feedback Sales Admin 2026-11-18; keputusan `docs/decisions/2026-11-24-sales-admin-capability.md`.
+> Baris `employee_layered_roles (role = 'sales_admin')`, dirambatkan ke klaim JWT
+> `app_metadata.sales_admin` (migrasi `20261230010000`). **Bukan level** — tidak dibaca
+> `isLead` / `canReadAll` / `canReadDivision`; setiap gerbang yang menghormatinya memanggil
+> `permission.isSalesAdmin` secara eksplisit.
+
+| Capability | Sales staff | Sales lead/SPV | **Sales staff + `sales_admin`** |
+|---|---|---|---|
+| Baca `clients` (Direktori Klien) | own (PIC/pembuat) | seluruh divisi | **SELURUH klien** (RLS `clients_select`) |
+| Baca `client_platforms` (toko) | own | seluruh | **SELURUH** (cermin §45) |
+| Baca `contracts` (CTR-) | own (`jwt_owns_client`) | seluruh | **SELURUH** (RLS + `canReadContract`) |
+| Tambah / ubah jendela kontrak (`POST /clients/{id}/contracts`, `PUT /contracts/{id}`) | ✗ | ✗ | **✓ klien mana pun** (`canManageContractWindow`; kunci `MSG_WINDOW_LOCKED` setelah Strategi tetap berlaku; audit `create`/`update` tetap ditulis) |
+| Attach/detach Service ke kontrak | ✗ | ✗ | ✗ (`canWriteContract` tidak berubah) |
+| Approval negosiasi | ✗ | ✓ | ✗ |
+| Reassign Sales / Commission PIC | ✗ | ✓ | ✗ |
+| Edit profil / baseline / target klien | — | — | ✗ (tidak berubah) |
+| Kinerja Sales / target | own | divisi | own (tidak berubah) |
+| `services` / `transactions` / `installments` / alokasi | own | divisi | own (tidak berubah) — bagian itu tampil kosong pada Client Record klien orang lain |
+| Verifikasi Finance, data divisi lain, OD/Director | ✗ | ✗ | ✗ |
+
+**Menambah klien** TIDAK termasuk: klien hanya lahir dari `sales.close` (closing attempt) dan
+bridge MEAGO — lihat `docs/decisions/open/sales-admin-tambah-klien.md`.
+
 ## Per-module specifics (exceptions & named rights)
 | Module | Rule |
 |---|---|

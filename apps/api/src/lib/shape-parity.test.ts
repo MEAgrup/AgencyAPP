@@ -552,6 +552,11 @@ const WIRE_TO_FE: Record<string, string> = {
   // type is a converter this guard cannot check.
   // O57 — the Contract (CTR-) the Strategi hangs off.
   ContractWire: 'contract.ts::Contract',
+  // GET /me + POST /auth/login (cabang karyawan) — sejak layered sales_admin
+  // (DECISIONS 2026-11-24) role diterjemahkan eksplisit.
+  MeWire: 'types.ts::MeResponse',
+  MeEmployeeWire: 'types.ts::Employee',
+  MeRoleWire: 'types.ts::Role',
   VendorWire: 'strategi.ts::Vendor',
   VendorDocumentWire: 'strategi.ts::VendorDocument',
   StrategiWire: 'strategi.ts::Strategi',

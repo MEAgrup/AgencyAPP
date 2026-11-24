@@ -14,6 +14,11 @@ export interface Role {
   level: string;
   od: boolean;
   director: boolean;
+  /**
+   * Layered `sales_admin` (DECISIONS 2026-11-24). Dikirim `/me` sejak
+   * 2026-11-24; opsional di sini supaya sesi/fixture lama tetap valid.
+   */
+  sales_admin?: boolean;
 }
 
 export interface MeResponse {

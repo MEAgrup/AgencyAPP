@@ -77,6 +77,10 @@ export function actorClaims(actor: permission.Actor): string {
       level: actor.role.level,
       od: actor.role.od,
       director: actor.role.director,
+      // Layered `sales_admin` (DECISIONS 2026-11-24) — dibaca
+      // `jwt_is_sales_admin()`. Hanya dikirim bila true, sama seperti
+      // `employee_claims` yang tidak memberi siapa pun arti lain dari absen.
+      ...(permission.isSalesAdmin(actor) ? { sales_admin: true } : {}),
     },
   });
 }

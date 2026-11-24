@@ -2157,6 +2157,69 @@ END $$;
 
 RESET ROLE;
 
+-- ---------------------------------------------------------------------------
+-- 53. SALES-ADMIN (migrasi 20261230010000, DECISIONS 2026-11-24) — layered
+--     `sales_admin` membaca SELURUH clients / client_platforms / contracts,
+--     dan TIDAK lebih. Kontrol negatif: Sales staff biasa & Sales lead tanpa
+--     flag tidak berubah; flag tidak menular ke transactions/services.
+-- ---------------------------------------------------------------------------
+INSERT INTO clients (id, nama_pic, toko, kota, link_toko, kategori, gmv_baseline,
+                     target_gmv, sales_pic_id, commission_payment_pic_id, created_by)
+VALUES ('CLI-RLS-SA', 'PIC SA', 'Toko SA', 'Bandung', 'http://x/sa', 'Fashion', 0, 0,
+        'EMP-RLS-OWNER', 'EMP-RLS-OWNER', 'EMP-RLS-OWNER');
+INSERT INTO client_platforms (client_id, platform, active, created_by)
+VALUES ('CLI-RLS-SA', 'Shopee', true, 'EMP-RLS-OWNER');
+INSERT INTO contracts (id, client_id, durasi_bulan, tanggal_mulai, tanggal_akhir, created_by)
+VALUES ('CTR-RLS-SA', 'CLI-RLS-SA', 6, '2026-11-01', '2027-04-30', 'EMP-RLS-OWNER');
+INSERT INTO services (id, client_id, master_service_id, master_version_no, name,
+                      standard_price, commission_rule, status, created_by)
+VALUES ('SVC-RLS-SA', 'CLI-RLS-SA', 'MS-RLS', 1, 'Jasa SA', 0, 'none', '[In Execution]', 'EMP-RLS-OWNER');
+
+SET LOCAL ROLE authenticated;
+
+SELECT set_config('request.jwt.claims',
+  '{"app_metadata":{"employee_id":"EMP-RLS-SADM","division":"Sales","level":"staff","sales_admin":true}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM clients WHERE id = 'CLI-RLS-SA') <> 1
+  THEN RAISE EXCEPTION 'SALES-ADMIN clients_select: sales_admin harus melihat klien yang bukan miliknya'; END IF;
+  IF (SELECT count(*) FROM client_platforms WHERE client_id = 'CLI-RLS-SA') <> 1
+  THEN RAISE EXCEPTION 'SALES-ADMIN client_platforms_select: toko harus terlihat bila kliennya terlihat (§45)'; END IF;
+  IF (SELECT count(*) FROM contracts WHERE id = 'CTR-RLS-SA') <> 1
+  THEN RAISE EXCEPTION 'SALES-ADMIN contracts_select: sales_admin harus melihat kontrak klien mana pun'; END IF;
+  -- Flag TIDAK menular ke tabel lain.
+  IF (SELECT count(*) FROM services WHERE id = 'SVC-RLS-SA') <> 0
+  THEN RAISE EXCEPTION 'SALES-ADMIN: flag tidak boleh membuka services (di luar cakupan keputusan)'; END IF;
+END $$;
+
+-- sales_admin:false eksplisit (bentuk yang dikeluarkan employee_claims bagi
+-- semua orang lain) dan absen — keduanya Sales staff biasa: NOL.
+DO $$
+DECLARE klaim text;
+BEGIN
+  FOREACH klaim IN ARRAY ARRAY[
+    '{"app_metadata":{"employee_id":"EMP-RLS-SBIASA","division":"Sales","level":"staff","sales_admin":false}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-SBIASA","division":"Sales","level":"staff"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-CRE","division":"Creative","level":"staff","sales_admin":false}}'
+  ] LOOP
+    PERFORM set_config('request.jwt.claims', klaim, true);
+    IF (SELECT count(*) FROM clients WHERE id = 'CLI-RLS-SA') <> 0
+       OR (SELECT count(*) FROM client_platforms WHERE client_id = 'CLI-RLS-SA') <> 0
+       OR (SELECT count(*) FROM contracts WHERE id = 'CTR-RLS-SA') <> 0
+    THEN RAISE EXCEPTION 'SALES-ADMIN: tanpa flag tidak boleh ada yang berubah — klaim %', klaim; END IF;
+  END LOOP;
+END $$;
+
+-- Sales lead TANPA flag: tetap melihat (S-01/FS-5), tidak berubah.
+SELECT set_config('request.jwt.claims',
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLSL","division":"Sales","level":"lead","sales_admin":false}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM clients WHERE id = 'CLI-RLS-SA') <> 1
+     OR (SELECT count(*) FROM contracts WHERE id = 'CTR-RLS-SA') <> 1
+  THEN RAISE EXCEPTION 'SALES-ADMIN: arm Sales lead (S-01/FS-5) tidak boleh hilang'; END IF;
+END $$;
+
+RESET ROLE;
+
 ROLLBACK;
 
 \echo 'rls_checks: PASS'
