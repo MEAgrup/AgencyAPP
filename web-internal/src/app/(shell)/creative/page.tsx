@@ -19,6 +19,9 @@ import {
   type ReminderScanResult,
 } from '@/lib/creative';
 import StatusBadge from '@/components/StatusBadge';
+import SmoQcQueuePanel from '@/components/SmoQcQueuePanel';
+import RevisiQueuePanel from '@/components/RevisiQueuePanel';
+import { canQcInternal, getPeranSaya } from '@/lib/creative-qc';
 import { briefDisplayStatus } from '@/lib/brief';
 import { StageGroupBadge } from '@/components/StageGroup';
 import { CREATIVE_STAGE_GROUPS, groupOfBrief, type StageGroupKey } from '@/lib/stage-groups';
@@ -45,6 +48,10 @@ export default function CreativeWorkspacePage() {
   const [scanResult, setScanResult] = useState<ReminderScanResult | null>(null);
 
   const [briefJump, setBriefJump] = useState('');
+  const [peran, setPeran] = useState<string[]>([]);
+  useEffect(() => {
+    getPeranSaya().then((r) => setPeran(r.peran)).catch(() => setPeran([]));
+  }, []);
   const [assetJump, setAssetJump] = useState('');
 
   const load = useCallback(async () => {
@@ -137,6 +144,9 @@ export default function CreativeWorkspacePage() {
           <Link href="/creative/scs" className="btn btnSecondary">
             Antrean SMO &amp; Content Strategist
           </Link>
+          <Link href="/creative/peran" className="btn btnSecondary">
+            Peran Tim Creative
+          </Link>
         </div>
       </div>
 
@@ -158,6 +168,12 @@ export default function CreativeWorkspacePage() {
             {scanning ? 'Memindai...' : 'Scan Sekarang'}
           </button>
         </section>
+      )}
+
+      {/* PR-A rantai QC: antrean QC SMO lintas Brief + antrean revisi Leader. */}
+      {(canQcInternal(role, peran) || isODOnly(role)) && <SmoQcQueuePanel />}
+      {(isCreativeLead(role) || isDirector(role) || isODOnly(role)) && (
+        <RevisiQueuePanel canAssign={!isODOnly(role) && (isCreativeLead(role) || isDirector(role))} />
       )}
 
       <section className="card">

@@ -8,11 +8,8 @@ import { isHttpUrl } from '@/lib/url';
 import { LEVEL_STAFF, useAssignableEmployees } from '@/lib/directory';
 import EmployeePicker from '@/components/EmployeePicker';
 import {
-  approveAssetBatch,
   assignRowPicNoteError,
   assignRowToInput,
-  ASSET_IN_REVIEW,
-  ASSET_SUBMITTED,
   CREATIVE_DIVISION,
   createAssetBatch,
   distributeLinks,
@@ -23,7 +20,6 @@ import {
   isDirector,
   isODOnly,
   listBriefAssets,
-  reviewAssetBatch,
   startAssetBatch,
   submitAssetBatch,
   type Asset,
@@ -35,6 +31,8 @@ import { briefDisplayStatus } from '@/lib/brief';
 import StageTimelinePanel from '@/components/StageTimelinePanel';
 import RollupBlockerPanel from '@/components/RollupBlockerPanel';
 import PicInstruksiPanel from '@/components/PicInstruksiPanel';
+import QcMassalPanel from '@/components/QcMassalPanel';
+import { getPeranSaya, hanyaPeranNonProduksi } from '@/lib/creative-qc';
 
 /**
  * "Assign Team untuk Creative Production" — the Brief breakdown of M7 §3 Rule 4 as
@@ -97,17 +95,12 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
   const [startSubmitting, setStartSubmitting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
 
-  // Review & Approve Massal (C4, Revisi Sales/Creative/Performa): AM checks
-  // off many [Submitted]/[In Review] Assets in one screen, two SEPARATE doors
-  // (§4 Flow 3 — review and approve are distinct actions, never collapsed).
-  const [reviewChecked, setReviewChecked] = useState<Record<string, boolean>>({});
-  const [reviewSubmitting, setReviewSubmitting] = useState(false);
-  const [reviewError, setReviewError] = useState<string | null>(null);
-  const [reviewReport, setReviewReport] = useState<AssetExecBatchReport | null>(null);
-  const [approveChecked, setApproveChecked] = useState<Record<string, boolean>>({});
-  const [approveSubmitting, setApproveSubmitting] = useState(false);
-  const [approveError, setApproveError] = useState<string | null>(null);
-  const [approveReport, setApproveReport] = useState<AssetExecBatchReport | null>(null);
+  // PR-A: peran Creative caller (SMO / Content Strategist / Content Creator)
+  // — menyalakan QC internal SMO dan menyembunyikan Self-Claim bagi SMO/CS.
+  const [peran, setPeran] = useState<string[]>([]);
+  useEffect(() => {
+    getPeranSaya().then((r) => setPeran(r.peran)).catch(() => setPeran([]));
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -134,7 +127,10 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
   // multi-PIC distribution table (the server refuses a foreign PIC with
   // `[hanya lead divisi Creative yang dapat membagi aset ke PIC lain]`).
   const canAssignBatch = !isODOnly(role) && (isDirector(role) || isCreativeLead(role));
-  const canSelfClaim = canCreateAsset && !canAssignBatch;
+  // Boy #4 (PR-A): SMO / Content Strategist yang bukan Content Creator tidak
+  // mengklaim unit produksi — tombolnya disembunyikan (server tetap menjaga).
+  const nonProduksi = hanyaPeranNonProduksi(role, peran);
+  const canSelfClaim = canCreateAsset && !canAssignBatch && !nonProduksi;
 
   // Asset PIC candidates = active Creative STAFF (`creative.validateCreativeStaff`).
   // Declared above the loading early-return: hooks must run on every render.
@@ -253,20 +249,6 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
     .sort((a, b) => a.sequence_no - b.sequence_no);
   const pastedLinkCount = pasteText.split(/\r?\n/).map((s) => s.trim()).filter((s) => s.length > 0).length;
 
-  // Review & Approve Massal (C4), split by door since B-4/K-1 — the two batches
-  // are not the same permission any more:
-  //   Review batch  [Submitted]->[In Review]  QC internal: lead divisi / AM / Director
-  //   Approve batch [In Review]->[Approved]   putusan klien: AM / Director SAJA
-  // Server decides ownership per row; this only decides whether to show the card.
-  const canQcMassal = !isODOnly(role) && (isDirector(role) || isAccountRole(role) || isCreativeLead(role));
-  const canApproveMassal = !isODOnly(role) && (isDirector(role) || isAccountRole(role));
-  const reviewableAssets = (assets ?? [])
-    .filter((a) => a.status === ASSET_SUBMITTED)
-    .sort((a, b) => a.sequence_no - b.sequence_no);
-  const approvableAssets = (assets ?? [])
-    .filter((a) => a.status === ASSET_IN_REVIEW)
-    .sort((a, b) => a.sequence_no - b.sequence_no);
-
   function handleDistribute() {
     const result = distributeLinks(pasteText, submittableAssets.length);
     const next: Record<string, string> = { ...linkInputs };
@@ -324,56 +306,6 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
       setStartError(errorMessage(err));
     } finally {
       setStartSubmitting(false);
-    }
-  }
-
-  function toggleAll(setChecked: typeof setReviewChecked, rows: Asset[], checked: boolean) {
-    setChecked(Object.fromEntries(rows.map((a) => [a.id, checked])));
-  }
-
-  async function handleReviewMassal() {
-    setReviewError(null);
-    setReviewReport(null);
-    const ids = reviewableAssets.filter((a) => reviewChecked[a.id]).map((a) => a.id);
-    if (ids.length === 0) {
-      setReviewError('[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]');
-      return;
-    }
-    setReviewSubmitting(true);
-    try {
-      const report = await reviewAssetBatch(id, ids);
-      setReviewReport(report);
-      if (report.rejected === 0) {
-        setReviewChecked({});
-        await load();
-      }
-    } catch (err) {
-      setReviewError(errorMessage(err));
-    } finally {
-      setReviewSubmitting(false);
-    }
-  }
-
-  async function handleApproveMassal() {
-    setApproveError(null);
-    setApproveReport(null);
-    const ids = approvableAssets.filter((a) => approveChecked[a.id]).map((a) => a.id);
-    if (ids.length === 0) {
-      setApproveError('[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]');
-      return;
-    }
-    setApproveSubmitting(true);
-    try {
-      const report = await approveAssetBatch(id, ids);
-      setApproveReport(report);
-      if (report.rejected === 0) {
-        setApproveChecked({});
-        await load();
-      }
-    } catch (err) {
-      setApproveError(errorMessage(err));
-    } finally {
-      setApproveSubmitting(false);
     }
   }
 
@@ -501,7 +433,7 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
       <StageTimelinePanel
         briefId={brief.id}
         assignedDivision={brief.assigned_division}
-        canReview={!isODOnly(role) && (isCreativeDivision(role) || isDirector(role))}
+        canReview={!isODOnly(role) && !nonProduksi && (isCreativeDivision(role) || isDirector(role))}
         // 3 grup (Boy, 2026-11-19): staff Creative melihat grup; Leader/QC
         // (Lead, Director, OD, Account) tetap melihat 9 tahap internal.
         tampilkanTahapInternal={isCreativeLead(role) || isDirector(role) || isODOnly(role) || isAccountRole(role)}
@@ -661,175 +593,7 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
         </section>
       )}
 
-      {((canQcMassal && reviewableAssets.length > 0) || (canApproveMassal && approvableAssets.length > 0)) && (
-        <section className="card">
-          <div className="cardHeader">
-            <h2>QC Internal &amp; Approve Massal</h2>
-          </div>
-          <p className="muted" style={{ fontSize: 13 }}>
-            Centang Asset yang ingin diproses lalu klik tombol — dua tombol terpisah karena keduanya
-            langkah yang berbeda milik peran yang berbeda: <strong>QC internal</strong> ([Submitted] &rarr;
-            [In Review]) boleh dijalankan <strong>Lead divisi</strong> maupun AM, sedangkan{' '}
-            <strong>Approve</strong> ([In Review] &rarr; [Approved]) hanya AM pemilik klien. Server menolak
-            jika langkahnya dilompat. Menolak hasil QC dilakukan per-Asset (feedback wajib menyebut Asset
-            yang mana) &mdash; buka halaman Asset-nya.
-          </p>
-
-          {canQcMassal && reviewableAssets.length > 0 && (
-            <div className="stack" style={{ marginBottom: 20 }}>
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0, fontSize: 14 }}>Perlu QC Internal ({reviewableAssets.length})</h3>
-                <div className="row" style={{ gap: 8 }}>
-                  <button type="button" className="btn btnSecondary btnSm" onClick={() => toggleAll(setReviewChecked, reviewableAssets, true)}>
-                    Pilih semua
-                  </button>
-                  <button type="button" className="btn btnSecondary btnSm" onClick={() => toggleAll(setReviewChecked, reviewableAssets, false)}>
-                    Kosongkan
-                  </button>
-                </div>
-              </div>
-
-              {reviewError && <div className="alert alertError" role="alert">{reviewError}</div>}
-              {reviewReport && reviewReport.rejected > 0 && (
-                <div className="alert alertError" role="alert">
-                  <div>{reviewReport.rejected} baris ditolak — tidak ada yang tersimpan, perbaiki lalu coba lagi:</div>
-                  <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                    {reviewReport.rejections.map((r) => (
-                      <li key={r.asset_id}>Baris {r.row_number} ({r.asset_id}): {r.reason}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {reviewReport && reviewReport.rejected === 0 && (
-                <div className="alert alertSuccess" role="status">{reviewReport.applied} Asset mulai direview.</div>
-              )}
-
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: '4%' }}></th>
-                      <th>Urutan</th>
-                      <th>ID</th>
-                      <th>PIC</th>
-                      <th>Link Output</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {reviewableAssets.map((a) => (
-                      <tr key={a.id}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            aria-label={`Pilih ${a.id} untuk review`}
-                            checked={!!reviewChecked[a.id]}
-                            onChange={(e) => setReviewChecked((prev) => ({ ...prev, [a.id]: e.target.checked }))}
-                          />
-                        </td>
-                        <td>{a.sequence_no}</td>
-                        <td><Link href={`/creative/assets/${a.id}`}>{a.id}</Link></td>
-                        <td>{a.assigned_pic || '—'}</td>
-                        <td>
-                          {a.output_link && isHttpUrl(a.output_link) ? (
-                            <a href={a.output_link} target="_blank" rel="noreferrer">Lihat</a>
-                          ) : (
-                            a.output_link || '—'
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="row" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
-                <button type="button" className="btn btnPrimary" disabled={reviewSubmitting} onClick={handleReviewMassal}>
-                  {reviewSubmitting
-                    ? 'Memproses...'
-                    : `Loloskan QC \u2192 Review AM (${reviewableAssets.filter((a) => reviewChecked[a.id]).length} dipilih)`}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {canApproveMassal && approvableAssets.length > 0 && (
-            <div className="stack">
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0, fontSize: 14 }}>Perlu Approve AM ({approvableAssets.length})</h3>
-                <div className="row" style={{ gap: 8 }}>
-                  <button type="button" className="btn btnSecondary btnSm" onClick={() => toggleAll(setApproveChecked, approvableAssets, true)}>
-                    Pilih semua
-                  </button>
-                  <button type="button" className="btn btnSecondary btnSm" onClick={() => toggleAll(setApproveChecked, approvableAssets, false)}>
-                    Kosongkan
-                  </button>
-                </div>
-              </div>
-
-              {approveError && <div className="alert alertError" role="alert">{approveError}</div>}
-              {approveReport && approveReport.rejected > 0 && (
-                <div className="alert alertError" role="alert">
-                  <div>{approveReport.rejected} baris ditolak — tidak ada yang tersimpan, perbaiki lalu coba lagi:</div>
-                  <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                    {approveReport.rejections.map((r) => (
-                      <li key={r.asset_id}>Baris {r.row_number} ({r.asset_id}): {r.reason}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {approveReport && approveReport.rejected === 0 && (
-                <div className="alert alertSuccess" role="status">{approveReport.applied} Asset disetujui.</div>
-              )}
-
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: '4%' }}></th>
-                      <th>Urutan</th>
-                      <th>ID</th>
-                      <th>PIC</th>
-                      <th>Link Output</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {approvableAssets.map((a) => (
-                      <tr key={a.id}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            aria-label={`Pilih ${a.id} untuk approve`}
-                            checked={!!approveChecked[a.id]}
-                            onChange={(e) => setApproveChecked((prev) => ({ ...prev, [a.id]: e.target.checked }))}
-                          />
-                        </td>
-                        <td>{a.sequence_no}</td>
-                        <td><Link href={`/creative/assets/${a.id}`}>{a.id}</Link></td>
-                        <td>{a.assigned_pic || '—'}</td>
-                        <td>
-                          {a.output_link && isHttpUrl(a.output_link) ? (
-                            <a href={a.output_link} target="_blank" rel="noreferrer">Lihat</a>
-                          ) : (
-                            a.output_link || '—'
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="row" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
-                <button type="button" className="btn btnPrimary" disabled={approveSubmitting} onClick={handleApproveMassal}>
-                  {approveSubmitting
-                    ? 'Memproses...'
-                    : `Approve (${approvableAssets.filter((a) => approveChecked[a.id]).length} dipilih)`}
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
+      <QcMassalPanel briefId={brief.id} assets={assets ?? []} role={role} peran={peran} onChanged={load} />
 
       {canSelfClaim && (
         <section className="card">

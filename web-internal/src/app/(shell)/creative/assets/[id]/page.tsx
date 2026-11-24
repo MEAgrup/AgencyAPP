@@ -42,6 +42,7 @@ import {
   type PendingAssetBlockRequest,
 } from '@/lib/creative';
 import StatusBadge from '@/components/StatusBadge';
+import { getPeranSaya } from '@/lib/creative-qc';
 import { transitionLabel, type TransitionResult } from '@/lib/transition';
 
 function formatDateTime(value: string | null | undefined) {
@@ -64,6 +65,11 @@ export default function CreativeAssetDetailPage({ params }: { params: Promise<{ 
   const { role, employee } = useAuth();
 
   const [asset, setAsset] = useState<Asset | null>(null);
+  // PR-A: peran Creative caller — SMO memegang QC internal.
+  const [peran, setPeran] = useState<string[]>([]);
+  useEffect(() => {
+    getPeranSaya().then((r) => setPeran(r.peran)).catch(() => setPeran([]));
+  }, []);
   const [brief, setBrief] = useState<Brief | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -192,9 +198,13 @@ export default function CreativeAssetDetailPage({ params }: { params: Promise<{ 
   //   QC internal lolos  [Submitted] -> [In Review]          lead divisi / AM / Director
   //   QC internal tolak  [Submitted] -> [Revision Requested] lead divisi / Director
   //   putusan klien      [In Review] -> [Approved]/[Revision Requested]  AM / Director
+  // PR-A (2026-11-24): QC internal pindah ke SMO (Leader tetap cadangan) dan
+  // AM tidak lagi meloloskan QC (Q2). Keputusan Store Ops & "Teruskan" ada di
+  // panel massal Brief / antrean /store-ops — server menolak AM selama aset di QC Store Ops.
   const leadOfThisBrief = leadCreative && isCreativeBrief;
-  const canStartReview = !odOnly && (director || isAM || leadOfThisBrief);
-  const canQcReject = !odOnly && (director || leadOfThisBrief);
+  const smoOfThisBrief = inCreativeDivision && isCreativeBrief && peran.includes('smo');
+  const canStartReview = !odOnly && (director || leadOfThisBrief || smoOfThisBrief);
+  const canQcReject = !odOnly && (director || leadOfThisBrief || smoOfThisBrief);
   const canAmVerdict = !odOnly && (director || isAM);
   // Hours Logged: PIC yang di-assign (diri sendiri), lead Creative, atau Director.
   const canLogHours = !odOnly && (director || leadCreative || isSelfPic);
@@ -636,9 +646,10 @@ export default function CreativeAssetDetailPage({ params }: { params: Promise<{ 
           <h2>QC Internal &amp; Review</h2>
         </div>
         <p className="muted" style={{ fontSize: 13 }}>
-          Dua tahap, bukan satu: <strong>Lead divisi</strong> meloloskan atau menolak hasil PIC lebih
-          dulu (QC internal), lalu <strong>AM pemilik klien</strong> yang memberi persetujuan akhir.
-          Tolakan QC internal tidak dihitung sebagai revisi klien.
+          Dua tahap, bukan satu: <strong>Social Media Officer (SMO)</strong> &mdash; atau Leader Video sebagai
+          cadangan &mdash; meloloskan atau mengembalikan hasil PIC lebih dulu (QC internal), lalu{' '}
+          <strong>AM pemilik klien</strong> yang memberi persetujuan akhir (AM bisa meneruskan ke Store Ops
+          untuk QC lewat panel massal di halaman Brief). Pengembalian QC internal tidak dihitung sebagai revisi klien.
         </p>
         {reviewError && <div className="alert alertError" role="alert">{reviewError}</div>}
         {reviewMessage && <div className="alert alertSuccess" role="status">{reviewMessage}</div>}
@@ -656,7 +667,7 @@ export default function CreativeAssetDetailPage({ params }: { params: Promise<{ 
                 disabled={reviewSubmitting}
                 onClick={() => handleRequestRevision(true)}
               >
-                {reviewSubmitting ? 'Memproses...' : 'Tolak QC \u2192 Balik ke PIC'}
+                {reviewSubmitting ? 'Memproses...' : 'Revisi \u2192 Kembalikan Aset ke Content Creator'}
               </button>
             )}
             {showApproveOrRevision && (
