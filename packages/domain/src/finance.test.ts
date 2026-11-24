@@ -32,6 +32,7 @@ import {
   flagBermasalah,
   ForbiddenError,
   getPaymentStatus,
+  spkLinkOfClient,
   IncompleteError,
   loadTransactionAggregate,
   INST_TERVERIFIKASI,
@@ -70,6 +71,11 @@ const accountLead = (): Actor => ({
 const budi = (): Actor => ({
   employeeId: 'ZZ-BUDI', divisi: 'Sales',
   role: permission.makeRole({ division: 'Sales', level: 'staff' }),
+});
+/** Layered sales_admin (DECISIONS 2026-11-24) — bukan PIC, bukan anggota alokasi. */
+const salesAdmin = (): Actor => ({
+  employeeId: 'ZZ-SADM', divisi: 'Sales',
+  role: permission.makeRole({ division: 'Sales', level: 'staff', salesAdmin: true }),
 });
 const otherSales = (): Actor => ({
   employeeId: 'ZZ-SITI', divisi: 'Sales',
@@ -133,6 +139,14 @@ describe('canAttachContract (Sales input since 2026-11-12)', () => {
     expect(canAttachContract(financeStaff(), 'ZZ-BUDI', false)).toBe(false);
     expect(canAttachContract(financeLead(), 'ZZ-BUDI', false)).toBe(false);
     expect(canAttachContract(accountLead(), 'ZZ-BUDI', true)).toBe(false);
+  });
+
+  it('layered sales_admin boleh untuk klien MANA PUN (DECISIONS 2026-11-24, SPK = link transaksi)', () => {
+    expect(canAttachContract(salesAdmin(), 'ZZ-BUDI', false)).toBe(true);
+    // Kontrol: Sales staff yang sama persis tanpa flag tetap ditolak.
+    expect(canAttachContract(otherSales(), 'ZZ-BUDI', false)).toBe(false);
+    // Flag ini TIDAK membuka verifikasi Finance.
+    expect(canVerifyPayment(salesAdmin())).toBe(false);
   });
 });
 
@@ -944,5 +958,28 @@ describeDb('scheme change: file → Director ACC (M5-OA-7)', () => {
     expect(seen).toContain('scheme_change_requested');
     expect(seen).toContain('scheme_change_approved');
     expect(seen).toContain('scheme_changed');
+  });
+});
+
+describeDb('sales_admin — link SPK transaksi (DECISIONS 2026-11-24)', () => {
+  it('membaca dan mengganti link SPK klien orang lain, dengan audit; Sales staff biasa tetap ditolak', async () => {
+    const { transactionId, clientId } = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
+
+    // Bacaan sempit: hanya id + link, dan hanya untuk sales_admin/Director.
+    const spk = await spkLinkOfClient(sql, salesAdmin(), clientId);
+    expect(spk).toEqual({ transactionId, contractAttachment: 'https://drive/spk-test.pdf', belumSpk: false });
+    await expect(spkLinkOfClient(sql, otherSales(), clientId)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(spkLinkOfClient(sql, financeStaff(), clientId)).rejects.toBeInstanceOf(ForbiddenError);
+
+    await expect(attachContract(sql, otherSales(), transactionId, 'https://drive/x.pdf'))
+      .rejects.toBeInstanceOf(ForbiddenError);
+    await attachContract(sql, salesAdmin(), transactionId, 'https://drive/spk-admin.pdf');
+    const after = await spkLinkOfClient(sql, salesAdmin(), clientId);
+    expect(after?.contractAttachment).toBe('https://drive/spk-admin.pdf');
+
+    const audits = await sql<{ actor_employee_id: string }[]>`
+      select actor_employee_id from audit_log
+       where entity_type = 'transaction' and entity_id = ${transactionId} and action = 'contract_attached'`;
+    expect(audits.map((a) => a.actor_employee_id)).toEqual(['ZZ-SADM']);
   });
 });

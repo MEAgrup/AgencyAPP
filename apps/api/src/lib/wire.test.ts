@@ -994,6 +994,18 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     expect(none.belum_spk).toBe(false);
   });
 
+  it('sales_admin: link SPK dari finance.spkLinkOfClient bila transaksi tak terbaca RLS — tanpa nominal/status', () => {
+    const wire = clientDetailToWire(detail, {
+      transactionId: 'TRX-202607-0001', contractAttachment: 'https://drive/spk.pdf', belumSpk: false,
+    });
+    expect(wire.contract_attachment).toBe('https://drive/spk.pdf');
+    expect(wire.belum_spk).toBe(false);
+    expect(wire.payment_status).toBe('');
+    const belum = clientDetailToWire(detail, { transactionId: 'TRX-1', contractAttachment: null, belumSpk: true });
+    expect(belum.contract_attachment).toBeNull();
+    expect(belum.belum_spk).toBe(true);
+  });
+
   it('nullable money stays null; a null origin campaign / intent becomes an empty string', () => {
     const wire = clientDetailToWire({
       ...detail, marketingBudget: null, paymentIntent: null, transactionId: null, releasedToAccountAt: new Date('2026-07-05T09:30:00.000Z'),

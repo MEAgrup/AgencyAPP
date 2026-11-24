@@ -11,7 +11,8 @@
  * Ports Go's handleEditClient. Incomplete → 400, Forbidden → 403,
  * NotFound → 404, LockedField → 409 (shared error mapper).
  */
-import { client, sales } from '@cdps/domain';
+import { client, finance, sales } from '@cdps/domain';
+import { permission } from '@cdps/core';
 import { requireActor } from '@/lib/auth';
 import { db, readAsActor } from '@/lib/db';
 import { handle, json, readJson } from '@/lib/http';
@@ -22,7 +23,12 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     const actor = requireActor(request);
     const { id } = await ctx.params;
     const record = await readAsActor(actor, (sql) => sales.getClient(sql, id));
-    return json({ client: clientDetailToWire(record) });
+    // Layered sales_admin (DECISIONS 2026-11-24): klien sudah terbukti terlihat
+    // lewat RLS di atas; transaksinya tidak, jadi link SPK dibaca sempit.
+    const spk = record.transaction === null && permission.isSalesAdmin(actor)
+      ? await finance.spkLinkOfClient(db(), actor, id)
+      : null;
+    return json({ client: clientDetailToWire(record, spk) });
   });
 }
 

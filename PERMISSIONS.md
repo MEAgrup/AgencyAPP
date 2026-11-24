@@ -127,6 +127,8 @@
 | Baca `client_platforms` (toko) | own | seluruh | **SELURUH** (cermin §45) |
 | Baca `contracts` (CTR-) | own (`jwt_owns_client`) | seluruh | **SELURUH** (RLS + `canReadContract`) |
 | Tambah / ubah jendela kontrak (`POST /clients/{id}/contracts`, `PUT /contracts/{id}`) | ✗ | ✗ | **✓ klien mana pun** (`canManageContractWindow`; kunci `MSG_WINDOW_LOCKED` setelah Strategi tetap berlaku; audit `create`/`update` tetap ditulis) |
+| Isi / ganti **link SPK** transaksi (`POST /transactions/{id}/contract`) — keputusan pemilik: "SPK" = link dokumen transaksi | PIC / anggota alokasi | ✓ | **✓ klien mana pun** (`canAttachContract`; audit `contract_attached`) |
+| Baca link SPK klien orang lain | — | via RLS | **✓ hanya link + id transaksi** (`finance.spkLinkOfClient`), bukan nominal/status |
 | Attach/detach Service ke kontrak | ✗ | ✗ | ✗ (`canWriteContract` tidak berubah) |
 | Approval negosiasi | ✗ | ✓ | ✗ |
 | Reassign Sales / Commission PIC | ✗ | ✓ | ✗ |
@@ -135,8 +137,9 @@
 | `services` / `transactions` / `installments` / alokasi | own | divisi | own (tidak berubah) — bagian itu tampil kosong pada Client Record klien orang lain |
 | Verifikasi Finance, data divisi lain, OD/Director | ✗ | ✗ | ✗ |
 
-**Menambah klien** TIDAK termasuk: klien hanya lahir dari `sales.close` (closing attempt) dan
-bridge MEAGO — lihat `docs/decisions/open/sales-admin-tambah-klien.md`.
+**Menambah klien:** lewat jalur closing yang sudah ada (lead → attempt → closing atas nama
+sendiri) — keputusan pemilik 2026-11-24 opsi (a), `docs/decisions/open/sales-admin-tambah-klien.md`.
+Tidak ada jalur bypass `clients`.
 
 ## Per-module specifics (exceptions & named rights)
 | Module | Rule |

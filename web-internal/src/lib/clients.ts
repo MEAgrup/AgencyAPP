@@ -211,6 +211,8 @@ export function salesPicLabel(c: Pick<Client, 'sales_pic_id' | 'sales_pic_nama'>
 export function canAttachContract(role: Role | null | undefined, employeeId: string | null | undefined, client: Client): boolean {
   if (!role) return false;
   if (role.director) return true;
+  // Layered sales_admin (DECISIONS 2026-11-24): link SPK klien mana pun.
+  if (role.sales_admin === true) return true;
   if (role.division !== 'Sales') return false;
   if (role.level === 'lead') return true;
   if (role.level !== 'staff' || !employeeId) return false;
