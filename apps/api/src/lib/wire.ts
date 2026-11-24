@@ -2998,7 +2998,12 @@ function idr(decimal: string): string {
  * itself once verification has started, mirroring
  * `client.setPaymentIntent`'s own IntentLockedError check server-side.
  */
-export function clientDetailToWire(c: sales.ClientDetail): ClientDetailWire {
+export function clientDetailToWire(c: sales.ClientDetail, spk: finance.SpkLink | null = null): ClientDetailWire {
+  // Layered sales_admin (DECISIONS 2026-11-24): transaksi klien orang lain tidak
+  // terbaca di bawah RLS, jadi link SPK-nya datang dari `finance.spkLinkOfClient`
+  // — hanya dua kunci ini, nominal/status tetap kosong.
+  const spkAttachment = c.transaction ? c.transaction.contractAttachment : (spk?.contractAttachment ?? null);
+  const spkBelum = c.transaction ? c.transaction.belumSpk : (spk?.belumSpk ?? false);
   return {
     id: c.id,
     nama_pic: c.namaPic,
@@ -3018,8 +3023,8 @@ export function clientDetailToWire(c: sales.ClientDetail): ClientDetailWire {
     transaction_id: c.transactionId ?? '',
     payment_intent: c.paymentIntent ?? '',
     payment_status: c.transaction?.paymentStatus ?? '',
-    contract_attachment: c.transaction?.contractAttachment ?? null,
-    belum_spk: c.transaction?.belumSpk ?? false,
+    contract_attachment: spkAttachment,
+    belum_spk: spkBelum,
     released_to_account_at: c.releasedToAccountAt ? c.releasedToAccountAt.toISOString() : null,
     platforms: c.platforms.map((p) => ({
       client_platform_id: p.clientPlatformId,
@@ -10878,5 +10883,54 @@ export function interviewFormGroupToWire(g: interviewTemplate.FormGroup): Interv
     nama_layanan: g.namaLayanan,
     utama: g.utama,
     pertanyaan: g.pertanyaan.map(interviewPertanyaanToWire),
+  };
+}
+
+/**
+ * Bentuk wire `GET /me` / `POST /auth/login` (cabang karyawan).
+ *
+ * Empat kunci role lama sudah satu kata sehingga `auth.getMe` dulu dikirim apa
+ * adanya. Layered `sales_admin` (DECISIONS 2026-11-24) adalah kunci DUA kata,
+ * jadi mulai di sini role diterjemahkan eksplisit — dan `sales_admin` SELALU
+ * dikirim (false bila tidak dipegang), bukan dihilangkan (CLAUDE.md: kunci
+ * yang hilang lebih berbahaya daripada null).
+ */
+export interface MeEmployeeWire {
+  employee_id: string;
+  nama: string;
+  email: string;
+  divisi: string;
+  jabatan: string;
+}
+
+export interface MeRoleWire {
+  division: string;
+  level: string;
+  od: boolean;
+  director: boolean;
+  sales_admin: boolean;
+}
+
+export interface MeWire {
+  employee: MeEmployeeWire;
+  role: MeRoleWire;
+}
+
+export function meToWire(me: auth.Me): MeWire {
+  return {
+    employee: {
+      employee_id: me.employee.employee_id,
+      nama: me.employee.nama,
+      email: me.employee.email,
+      divisi: me.employee.divisi,
+      jabatan: me.employee.jabatan,
+    },
+    role: {
+      division: me.role.division,
+      level: me.role.level,
+      od: me.role.od,
+      director: me.role.director,
+      sales_admin: me.role.salesAdmin === true,
+    },
   };
 }

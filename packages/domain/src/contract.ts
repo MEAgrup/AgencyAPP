@@ -28,7 +28,9 @@
  * forbids — a status that is not in `docs/STATE_MACHINES.md` does not exist.
  *
  * **Who may write.** The owning AM of the client, an Account lead / Head of
- * Account, or a Director. Reads are wider than writes and follow the client's
+ * Account, or a Director. Membuat/mengubah JENDELA kontrak juga terbuka bagi
+ * layered `sales_admin` (`canManageContractWindow`, DECISIONS 2026-11-24);
+ * attach/detach Service tetap `canWriteContract`. Reads are wider than writes and follow the client's
  * own scope (RLS `contracts_select`): Sales closed the agreement and Finance
  * bills its instalments, so both need to see the window. The narrow gate is on
  * the Strategi that hangs off it, not on the agreement itself.
@@ -183,6 +185,21 @@ export function canWriteContract(actor: Actor, ownerAm: string | null): boolean 
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
+/**
+ * canManageContractWindow — siapa boleh MEMBUAT kontrak baru dan MENGUBAH
+ * jendelanya (`createContract` / `updateContract`): semua yang lolos
+ * `canWriteContract`, PLUS layered `sales_admin` untuk klien mana pun
+ * (feedback Sales Admin 2026-11-18, DECISIONS 2026-11-24).
+ *
+ * Sengaja fungsi TERPISAH, bukan pelebaran `canWriteContract`: yang terakhir
+ * juga menjaga `attachService`/`detachService`, yang menggeser cakupan Service
+ * di bawah Strategi — pekerjaan AM, bukan administrasi SPK. Kunci jendela
+ * setelah Strategi lahir (`MSG_WINDOW_LOCKED`) tetap berlaku untuk sales_admin.
+ */
+export function canManageContractWindow(actor: Actor, ownerAm: string | null): boolean {
+  return canWriteContract(actor, ownerAm) || permission.isSalesAdmin(actor);
+}
+
 /** Kolom kepemilikan klien yang menentukan siapa boleh MEMBACA kontraknya. */
 export interface ClientOwnership {
   assignedAmId: string | null;
@@ -228,6 +245,9 @@ export function canReadContract(
 ): boolean {
   if (canWriteContract(actor, ownerAm) || permission.canReadAll(actor)) return true;
   if (permission.isLead(actor, SALES_DIVISION)) return true;
+  // Cermin arm `jwt_is_sales_admin()` di `contracts_select` (migrasi
+  // 20261230010000): Sales Admin membaca kontrak seluruh klien.
+  if (permission.isSalesAdmin(actor)) return true;
   if (owners === undefined) return false;
   return [
     owners.assignedAmId,
@@ -390,7 +410,7 @@ export async function createContract(
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const ownerAm = await ownerAmOfClient(tx, clientId);
-    if (!canWriteContract(actor, ownerAm)) {
+    if (!canManageContractWindow(actor, ownerAm)) {
       throw new ForbiddenError(MSG_CONTRACT_FORBIDDEN);
     }
     const id = await ident.nextId(ex.ident, 'CTR', now);
@@ -437,7 +457,7 @@ export async function updateContract(
     const ex = executors(tx);
     const before = await loadContractRow(tx, id, true);
     const ownerAm = await ownerAmOfClient(tx, before.clientId);
-    if (!canWriteContract(actor, ownerAm)) {
+    if (!canManageContractWindow(actor, ownerAm)) {
       throw new ForbiddenError(MSG_CONTRACT_FORBIDDEN);
     }
     const windowChanged =

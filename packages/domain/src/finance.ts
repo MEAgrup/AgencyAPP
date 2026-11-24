@@ -580,6 +580,12 @@ export function canAttachContract(actor: Actor, salesPicId: string, allocationMe
   if (actor.role.director) {
     return true;
   }
+  // Layered `sales_admin` (keputusan pemilik 2026-11-24: "SPK" = link dokumen
+  // di transaksi) mengisi/mengganti link SPK untuk klien MANA PUN. Hanya kolom
+  // `contract_attachment` — tidak ada jalur tulis transaksi lain yang ikut.
+  if (permission.isSalesAdmin(actor)) {
+    return true;
+  }
   if (actor.role.division !== SALES_DIVISION) {
     return false;
   }
@@ -594,7 +600,7 @@ export function canAttachContract(actor: Actor, salesPicId: string, allocationMe
  * previous one and is audited (§7 Rule 4).
  */
 export async function attachContract(sql: Sql, actor: Actor, transactionId: string, link: string): Promise<void> {
-  if (!actor.role.director && actor.role.division !== SALES_DIVISION) {
+  if (!actor.role.director && actor.role.division !== SALES_DIVISION && !permission.isSalesAdmin(actor)) {
     throw new ForbiddenError();
   }
   const trimmed = (link ?? '').trim();
@@ -619,6 +625,40 @@ export async function attachContract(sql: Sql, actor: Actor, transactionId: stri
       afterJson: { contract_attachment: trimmed }, createdBy: actor.employeeId,
     });
   });
+}
+
+/** Link SPK transaksi terbaru sebuah klien — SATU kolom, tanpa nominal/status. */
+export interface SpkLink {
+  transactionId: string;
+  contractAttachment: string | null;
+  belumSpk: boolean;
+}
+
+/**
+ * spkLinkOfClient — bacaan SEMPIT untuk layered `sales_admin` (DECISIONS
+ * 2026-11-24, "SPK" = link dokumen transaksi). Client Record membaca
+ * `transactions` di bawah RLS, dan `transactions_select` sengaja TIDAK diberi
+ * arm sales_admin (nominal, skema, status bayar tetap tertutup). Tanpa bacaan
+ * ini, klien orang lain selalu tampil "Belum SPK" walau link-nya ada, dan
+ * Sales Admin akan menimpa link yang sah tanpa melihatnya.
+ *
+ * Jalan lewat koneksi privileged, jadi gerbang TS ini SATU-SATUNYA dinding:
+ * hanya sales_admin (dan Director). Transaksi yang dipilih sama dengan
+ * `sales.getClient` (terbaru). `null` = klien belum punya transaksi.
+ */
+export async function spkLinkOfClient(sql: Queryable, actor: Actor, clientId: string): Promise<SpkLink | null> {
+  if (!actor.role.director && !permission.isSalesAdmin(actor)) {
+    throw new ForbiddenError();
+  }
+  const rows = await sql<{ id: string; contract_attachment: string | null }[]>`
+    select id, contract_attachment from transactions
+     where client_id = ${clientId} order by created_at desc, id desc limit 1`;
+  if (rows.length === 0) return null;
+  return {
+    transactionId: rows[0].id,
+    contractAttachment: rows[0].contract_attachment,
+    belumSpk: (rows[0].contract_attachment ?? '').trim() === '',
+  };
 }
 
 // ---------------------------------------------------------------------------

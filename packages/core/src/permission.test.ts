@@ -11,6 +11,7 @@ import {
   canWrite,
   isClientContactActor,
   isLead,
+  isSalesAdmin,
   isVendorActor,
   makeRole,
 } from './permission';
@@ -72,6 +73,30 @@ describe('layered OD never writes from OD scope', () => {
 
 // actorFromClaims must mirror employee_claims (SQL) and ResolveActor (Go): the
 // same five app_metadata keys mapped identically. These cases pin that parity.
+describe('layered sales_admin (DECISIONS 2026-11-24)', () => {
+  it('actorFromClaims membaca sales_admin=true jadi role.salesAdmin', () => {
+    const a = actorFromClaims({ employee_id: 'EMP-SA', division: 'Sales', level: 'staff', sales_admin: true });
+    expect(a.role).toEqual({ division: 'Sales', level: 'staff', od: false, director: false, salesAdmin: true });
+    expect(isSalesAdmin(a)).toBe(true);
+  });
+
+  it('absen / false / string → TIDAK ada kunci salesAdmin (bentuk Role akun lain tidak berubah)', () => {
+    for (const v of [undefined, false, 'true', 1]) {
+      const a = actorFromClaims({ employee_id: 'EMP-X', division: 'Sales', level: 'staff', sales_admin: v });
+      expect(a.role).toEqual({ division: 'Sales', level: 'staff', od: false, director: false });
+      expect(isSalesAdmin(a)).toBe(false);
+    }
+  });
+
+  it('bukan level dan bukan read-all: isLead/canReadAll/canReadDivision/canManageAdmin tetap false', () => {
+    const a = actorFromClaims({ employee_id: 'EMP-SA', division: 'Sales', level: 'staff', sales_admin: true });
+    expect(isLead(a, 'Sales')).toBe(false);
+    expect(canReadAll(a)).toBe(false);
+    expect(canReadDivision(a, 'Sales')).toBe(false);
+    expect(canManageAdmin(a)).toBe(false);
+  });
+});
+
 describe('actorFromClaims (JWT app_metadata → Actor)', () => {
   it('maps a mapped staff', () => {
     const a = actorFromClaims({ employee_id: 'EMP-1', division: 'Creative', level: 'staff', od: false, director: false });

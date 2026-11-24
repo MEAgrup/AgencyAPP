@@ -122,4 +122,40 @@ BEGIN
   DELETE FROM public.role_mappings        WHERE divisi = 'ZZ-DEPT' AND jabatan = 'ZZ-JABATAN';
 END $$;
 
+-- 4. Layered `sales_admin` (migrasi 20261230010000, DECISIONS 2026-11-24):
+--    per-ORANG, rekan sejabatan TIDAK ikut, level/division tidak bergeser, dan
+--    kunci `sales_admin` SELALU ada (false) supaya hook menimpa nilai basi.
+DO $$
+DECLARE c jsonb;
+BEGIN
+  INSERT INTO public.role_mappings (divisi, jabatan, division, level, created_by)
+  VALUES ('ZZ-SDEPT', 'ZZ-SJAB', 'Sales', 'staff', 'AUTH-CHECK');
+  INSERT INTO public.employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by) VALUES
+    ('ZZ-SA-A', 'auth check sa a', 'zz.saa@example.test', 'ZZ-SDEPT', 'ZZ-SJAB', true, 'AUTH-CHECK'),
+    ('ZZ-SA-B', 'auth check sa b', 'zz.sab@example.test', 'ZZ-SDEPT', 'ZZ-SJAB', true, 'AUTH-CHECK');
+
+  ASSERT (public.employee_claims('ZZ-SA-A') -> 'sales_admin') = 'false'::jsonb,
+    'sales_admin harus dikeluarkan sebagai false bagi yang tidak memegangnya';
+
+  INSERT INTO public.employee_layered_roles (employee_id, role, created_by)
+  VALUES ('ZZ-SA-A', 'sales_admin', 'AUTH-CHECK');
+
+  c := public.employee_claims('ZZ-SA-A');
+  ASSERT (c ->> 'sales_admin')::boolean = true, 'layered sales_admin harus muncul di klaim';
+  ASSERT c ->> 'level' = 'staff' AND c ->> 'division' = 'Sales'
+     AND (c ->> 'od')::boolean = false AND (c ->> 'director')::boolean = false,
+    format('sales_admin tidak boleh menggeser level/division/od/director (dapat %s)', c);
+  ASSERT (public.employee_claims('ZZ-SA-B') ->> 'sales_admin')::boolean = false,
+    'rekan SEJABATAN tidak boleh ikut menjadi sales_admin';
+
+  UPDATE public.employee_layered_roles SET enabled = false
+   WHERE employee_id = 'ZZ-SA-A' AND role = 'sales_admin';
+  ASSERT (public.employee_claims('ZZ-SA-A') ->> 'sales_admin')::boolean = false,
+    'sales_admin enabled=false harus mencabut klaimnya';
+
+  DELETE FROM public.employee_layered_roles WHERE employee_id IN ('ZZ-SA-A','ZZ-SA-B');
+  DELETE FROM public.employees            WHERE employee_id IN ('ZZ-SA-A','ZZ-SA-B');
+  DELETE FROM public.role_mappings        WHERE divisi = 'ZZ-SDEPT' AND jabatan = 'ZZ-SJAB';
+END $$;
+
 \echo 'auth_claims_checks: PASS'

@@ -50,6 +50,7 @@ import {
 import { passwordGrant } from '@/lib/gotrue';
 import { db, readAsActor } from '@/lib/db';
 import { BadRequestError, clientIp, handle, json, readJson, UnauthorizedError } from '@/lib/http';
+import { meToWire } from '@/lib/wire';
 
 export async function POST(request: Request): Promise<Response> {
   return handle(async () => {
@@ -85,7 +86,7 @@ export async function POST(request: Request): Promise<Response> {
       } else if (permission.isVendorActor(actor)) {
         profile = { vendor: await readAsActor(actor, (sql) => auth.getVendorMe(sql, actor)) };
       } else {
-        profile = await readAsActor(actor, (sql) => auth.getMe(sql, actor));
+        profile = meToWire(await readAsActor(actor, (sql) => auth.getMe(sql, actor)));
       }
     } catch (err) {
       // account.NotFoundError is what getClientContactMe throws (M15-C2) —

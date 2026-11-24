@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AMBANG_SEGERA_HARI,
+  canManageContractWindow,
   contractWindow,
   hariIniWIB,
   labelJenisKontrak,
@@ -91,5 +92,23 @@ describe('labelJenisKontrak', () => {
     // Jenis baru bisa lahir di DB sebelum FE tahu namanya; melabelinya salah
     // lebih buruk daripada menampilkan nilai apa adanya.
     expect(labelJenisKontrak('bayar_komisi')).toBe('bayar_komisi');
+  });
+});
+
+describe('canManageContractWindow (cermin UI, DECISIONS 2026-11-24)', () => {
+  const r = (o: Partial<{ division: string; level: string; od: boolean; director: boolean; sales_admin: boolean }>) => ({
+    division: '', level: '', od: false, director: false, ...o,
+  });
+  it('sales_admin, Director, dan Account lead melihat tombol tambah/ubah', () => {
+    expect(canManageContractWindow(r({ division: 'Sales', level: 'staff', sales_admin: true }))).toBe(true);
+    expect(canManageContractWindow(r({ director: true }))).toBe(true);
+    expect(canManageContractWindow(r({ division: 'Account', level: 'lead' }))).toBe(true);
+  });
+  it('Sales staff biasa, Sales lead tanpa flag, OD, dan sesi kosong TIDAK', () => {
+    expect(canManageContractWindow(r({ division: 'Sales', level: 'staff' }))).toBe(false);
+    expect(canManageContractWindow(r({ division: 'Sales', level: 'lead' }))).toBe(false);
+    expect(canManageContractWindow(r({ division: 'Sales', level: 'lead', sales_admin: false }))).toBe(false);
+    expect(canManageContractWindow(r({ od: true }))).toBe(false);
+    expect(canManageContractWindow(null)).toBe(false);
   });
 });

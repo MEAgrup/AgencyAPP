@@ -88,3 +88,17 @@ describe('actorClaims', () => {
     expect(back).toEqual(original);
   });
 });
+
+describe('actorClaims — layered sales_admin (DECISIONS 2026-11-24)', () => {
+  it('emits sales_admin:true (JSON boolean) only for a sales_admin actor, and round-trips', () => {
+    const sa = actor({ division: 'Sales', level: 'staff', salesAdmin: true }, 'EMP-SA');
+    const m = appMetadata(sa);
+    expect(m.sales_admin).toBe(true);
+    expect(permission.actorFromClaims(m)).toEqual(sa);
+  });
+
+  it('omits the key for everyone else, so the five-key envelope is unchanged', () => {
+    const m = appMetadata(actor({ division: 'Sales', level: 'lead' }));
+    expect('sales_admin' in m).toBe(false);
+  });
+});

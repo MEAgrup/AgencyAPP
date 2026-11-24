@@ -63,6 +63,7 @@ import BoardCard from '../../board/BoardCard';
 import RenewalPanel from '@/components/clients/RenewalPanel';
 import { attachContract } from '@/lib/finance';
 import ContractSection from '@/components/clients/ContractSection';
+import { canManageContractWindow } from '@/lib/contract';
 import ClientActivityLogPanel from '@/components/ClientActivityLogPanel';
 
 const VOIDED_STATUS = '[Cancelled — Service Voided]';
@@ -1223,7 +1224,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
         )}
       </section>
 
-      <ContractSection clientId={id} />
+      <ContractSection clientId={id} canManage={canManageContractWindow(role)} />
 
       <RenewalPanel
         clientId={id}
