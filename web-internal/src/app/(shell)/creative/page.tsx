@@ -1,5 +1,6 @@
 'use client';
 
+import { canSeeOverview } from '@/lib/creative-tahap';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -147,6 +148,10 @@ export default function CreativeWorkspacePage() {
           <Link href="/creative/peran" className="btn btnSecondary">
             Peran Tim Creative
           </Link>
+          <Link href="/creative/content-strategist" className="btn btnSecondary">Content Strategist</Link>
+          <Link href="/creative/videographer" className="btn btnSecondary">Videographer / Content Creator</Link>
+          <Link href="/creative/smo" className="btn btnSecondary">Social Media Officer</Link>
+          {canSeeOverview(role) && <Link href="/creative/overview" className="btn btnSecondary">Leader Overview Dashboard</Link>}
         </div>
       </div>
 

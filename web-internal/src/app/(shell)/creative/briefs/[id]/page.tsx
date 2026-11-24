@@ -32,6 +32,7 @@ import StageTimelinePanel from '@/components/StageTimelinePanel';
 import RollupBlockerPanel from '@/components/RollupBlockerPanel';
 import PicInstruksiPanel from '@/components/PicInstruksiPanel';
 import QcMassalPanel from '@/components/QcMassalPanel';
+import TahapMatrixPanel from '@/components/TahapMatrixPanel';
 import { getPeranSaya, hanyaPeranNonProduksi } from '@/lib/creative-qc';
 
 /**
@@ -594,6 +595,7 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
       )}
 
       <QcMassalPanel briefId={brief.id} assets={assets ?? []} role={role} peran={peran} onChanged={load} />
+      <TahapMatrixPanel briefId={brief.id} assets={assets ?? []} role={role} />
 
       {canSelfClaim && (
         <section className="card">

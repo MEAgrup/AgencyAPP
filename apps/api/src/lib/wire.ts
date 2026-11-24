@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -1351,6 +1351,220 @@ export interface PeranPicRowWire {
 
 export function peranPicRowToWire(r: creativeQc.PeranPicRow): PeranPicRowWire {
   return { employee_id: r.employeeId, nama: r.nama, jabatan: r.jabatan, level: r.level, peran: [...r.peran], sumber: r.sumber };
+}
+
+// --- PR-B (2026-11-24) — tugas tahap Creative per output. ---
+
+/** Satu tugas tahap (CTT-). Semua kunci selalu dikirim, null eksplisit (O43). */
+export interface TahapTugasWire {
+  id: string;
+  brief_id: string;
+  brief_title: string;
+  brief_referensi: string;
+  client_id: string;
+  client_nama: string;
+  asset_id: string | null;
+  asset_sequence_no: number | null;
+  asset_status: string | null;
+  asset_output_link: string | null;
+  tahap: string;
+  pic_employee_id: string | null;
+  pic_nama: string;
+  due_date: string | null;
+  due_efektif: string | null;
+  overdue: boolean;
+  instruksi: string | null;
+  output_link: string | null;
+  referensi_tugas_id: string | null;
+  referensi_link: string | null;
+  status: string;
+  status_efektif: string;
+  catatan_terakhir: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function tahapTugasToWire(t: creativeTahap.TahapTugas): TahapTugasWire {
+  return {
+    id: t.id, brief_id: t.briefId, brief_title: t.briefTitle, brief_referensi: t.briefReferensi,
+    client_id: t.clientId, client_nama: t.clientNama, asset_id: t.assetId, asset_sequence_no: t.assetSequenceNo,
+    asset_status: t.assetStatus, asset_output_link: t.assetOutputLink, tahap: t.tahap,
+    pic_employee_id: t.picEmployeeId, pic_nama: t.picNama, due_date: t.dueDate, due_efektif: t.dueEfektif,
+    overdue: t.overdue, instruksi: t.instruksi, output_link: t.outputLink, referensi_tugas_id: t.referensiTugasId,
+    referensi_link: t.referensiLink, status: t.status, status_efektif: t.statusEfektif,
+    catatan_terakhir: t.catatanTerakhir, created_by: t.createdBy, created_at: t.createdAt.toISOString(),
+    updated_at: t.updatedAt.toISOString(),
+  };
+}
+
+/** Request body POST /briefs/{id}/tahap-tugas. Kunci yang tidak dikirim = tidak disentuh saat reassign. */
+export interface AssignTahapBody {
+  tahap?: string;
+  asset_ids?: string[];
+  pic_employee_id?: string;
+  due_date?: string | null;
+  instruksi?: string | null;
+  referensi_tugas_id?: string | null;
+}
+
+export function toAssignTahapInput(b: AssignTahapBody): creativeTahap.AssignTahapInput {
+  return {
+    tahap: b.tahap ?? '',
+    assetIds: Array.isArray(b.asset_ids) ? b.asset_ids : [],
+    picEmployeeId: b.pic_employee_id ?? '',
+    ...(b.due_date !== undefined ? { dueDate: b.due_date } : {}),
+    ...(b.instruksi !== undefined ? { instruksi: b.instruksi } : {}),
+    ...(b.referensi_tugas_id !== undefined ? { referensiTugasId: b.referensi_tugas_id } : {}),
+  };
+}
+
+/** Satu baris aksi massal tugas tahap. */
+export interface TahapAksiBarisWire {
+  tugas_id?: string;
+  catatan?: string;
+  output_link?: string;
+}
+
+export function toTahapAksiBaris(rows: TahapAksiBarisWire[] | undefined): creativeTahap.TahapAksiBaris[] {
+  return (rows ?? []).map((r) => ({ tugasId: r.tugas_id ?? '', catatan: r.catatan ?? '', outputLink: r.output_link ?? '' }));
+}
+
+export interface TahapAksiRowResultWire {
+  row_number: number;
+  tugas_id: string;
+  applied: boolean;
+  from_status: string;
+  to_status: string;
+  reason: string;
+}
+
+export interface TahapAksiReportWire {
+  applied: number;
+  rejected: number;
+  rows: TahapAksiRowResultWire[];
+  rejections: TahapAksiRowResultWire[];
+}
+
+function tahapAksiRowToWire(r: creativeTahap.TahapAksiRowResult): TahapAksiRowResultWire {
+  return { row_number: r.rowNumber, tugas_id: r.tugasId, applied: r.applied, from_status: r.fromStatus, to_status: r.toStatus, reason: r.reason };
+}
+
+export function tahapAksiReportToWire(r: creativeTahap.TahapAksiReport): TahapAksiReportWire {
+  return { applied: r.applied, rejected: r.rejected, rows: r.rows.map(tahapAksiRowToWire), rejections: r.rejections.map(tahapAksiRowToWire) };
+}
+
+export interface TahapHandoverItemWire {
+  brief_id: string;
+  brief_title: string;
+  client_nama: string;
+  asset_id: string | null;
+  asset_sequence_no: number | null;
+  link_referensi: string | null;
+  due_brief: string | null;
+}
+
+function tahapHandoverItemToWire(h: creativeTahap.HandoverItem): TahapHandoverItemWire {
+  return {
+    brief_id: h.briefId, brief_title: h.briefTitle, client_nama: h.clientNama, asset_id: h.assetId,
+    asset_sequence_no: h.assetSequenceNo, link_referensi: h.linkReferensi, due_brief: h.dueBrief,
+  };
+}
+
+export interface HandoverQueuesWire {
+  perlu_guideline: TahapHandoverItemWire[];
+  perlu_idea: TahapHandoverItemWire[];
+  perlu_script: TahapHandoverItemWire[];
+  perlu_shooting: TahapHandoverItemWire[];
+  perlu_editing: TahapHandoverItemWire[];
+  perlu_posting: TahapHandoverItemWire[];
+}
+
+export function handoverQueuesToWire(q: creativeTahap.HandoverQueues): HandoverQueuesWire {
+  return {
+    perlu_guideline: q.perluGuideline.map(tahapHandoverItemToWire), perlu_idea: q.perluIdea.map(tahapHandoverItemToWire),
+    perlu_script: q.perluScript.map(tahapHandoverItemToWire), perlu_shooting: q.perluShooting.map(tahapHandoverItemToWire),
+    perlu_editing: q.perluEditing.map(tahapHandoverItemToWire), perlu_posting: q.perluPosting.map(tahapHandoverItemToWire),
+  };
+}
+
+export interface HitungStatusWire {
+  total: number;
+  belum: number;
+  berjalan: number;
+  menunggu_qc: number;
+  menunggu_approval: number;
+  revisi: number;
+  selesai: number;
+  overdue: number;
+}
+
+function hitungStatusToWire(h: creativeTahap.HitungStatus): HitungStatusWire {
+  return {
+    total: h.total, belum: h.belum, berjalan: h.berjalan, menunggu_qc: h.menungguQc,
+    menunggu_approval: h.menungguApproval, revisi: h.revisi, selesai: h.selesai, overdue: h.overdue,
+  };
+}
+
+export interface WorkloadPicWire {
+  pic_employee_id: string;
+  pic_nama: string;
+  aktif: number;
+  selesai: number;
+  belum: number;
+  menunggu_qc: number;
+  overdue: number;
+}
+
+export interface OverviewPerPeranWire {
+  content_strategist: HitungStatusWire;
+  content_creator: HitungStatusWire;
+  smo: HitungStatusWire;
+}
+
+export interface OverviewBottleneckWire {
+  guideline: number;
+  script: number;
+  qc_script: number;
+  approval_script: number;
+  shooting: number;
+  editing: number;
+  qc_aset_smo: number;
+  approval_am_aset: number;
+  qc_store_ops: number;
+  posting: number;
+}
+
+export interface CreativeOverviewWire {
+  brief_diproses: number;
+  ringkasan: HitungStatusWire;
+  per_peran: OverviewPerPeranWire;
+  workload: WorkloadPicWire[];
+  bottleneck: OverviewBottleneckWire;
+  hari_ini: string;
+}
+
+export function creativeOverviewToWire(o: creativeTahap.CreativeOverview): CreativeOverviewWire {
+  return {
+    brief_diproses: o.briefDiproses,
+    ringkasan: hitungStatusToWire(o.ringkasan),
+    per_peran: {
+      content_strategist: hitungStatusToWire(o.perPeran.contentStrategist),
+      content_creator: hitungStatusToWire(o.perPeran.contentCreator),
+      smo: hitungStatusToWire(o.perPeran.smo),
+    },
+    workload: o.workload.map((w) => ({
+      pic_employee_id: w.picEmployeeId, pic_nama: w.picNama, aktif: w.aktif, selesai: w.selesai,
+      belum: w.belum, menunggu_qc: w.menungguQc, overdue: w.overdue,
+    })),
+    bottleneck: {
+      guideline: o.bottleneck.guideline, script: o.bottleneck.script, qc_script: o.bottleneck.qcScript,
+      approval_script: o.bottleneck.approvalScript, shooting: o.bottleneck.shooting, editing: o.bottleneck.editing,
+      qc_aset_smo: o.bottleneck.qcAsetSmo, approval_am_aset: o.bottleneck.approvalAmAset,
+      qc_store_ops: o.bottleneck.qcStoreOps, posting: o.bottleneck.posting,
+    },
+    hari_ini: o.hariIni,
+  };
 }
 
 // --- M8 Ads ---

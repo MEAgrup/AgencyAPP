@@ -590,3 +590,24 @@ Jenis: `Top-up Saldo` (Ads → **Finance**, LT-11), `Contract Creator` (KOL → 
 - Edge SISTEM (1, 2, 3, 5, 8) digerbang di domain (aktor `SISTEM` via service-role), **bukan** `require_lead`. Edge user (4, 6, 7, 9, 10) digerbang domain per PRD §6.1; nol `require_lead` pada mesin ini karena "pembuat" bukan role.
 - Stuck **bukan** status tugas: run `stuck` dicoba ulang (run baru) sementara tugas tetap `[Diproses]`; riwayat run menampilkannya.
 - Prefix `GBT-YYYYMM-NNNN` (`entity_prefix` 45→46). Notifikasi katalog **v24** (+3, `notif_events` 85→88).
+
+## 27. Tugas Tahap Creative `creative_tahap_tugas` (`CTT-`, M7 PR-B) — mesin #38 (`sm_machines` 37→38)
+`[Belum Dikerjakan]` → `[Sedang Dikerjakan]` → `[Menunggu QC]` → `[Menunggu Approval AM]` → `[Selesai]`; QC/approval → `[Revisi]` → `[Sedang Dikerjakan]`. Terminal `[Selesai]`. Keputusan `docs/decisions/2026-11-24-creative-tahap-tugas.md` (OD 20 Nov 2026). Migrasi `20261230040000_creative_tahap_tugas.sql` (9 baris `sm_edges`, semua `require_lead=false` — gerbang peran ada di domain `creativeTahap.canTahapAksi`, pola `brief_task`).
+
+| # | From | To | Aksi | Tahap | Who |
+|---|---|---|---|---|---|
+| 1 | `[Belum Dikerjakan]` | `[Sedang Dikerjakan]` | Mulai Kerjakan | semua kecuali editing | PIC tugas · Leader Creative · Director |
+| 2 | `[Sedang Dikerjakan]` | `[Menunggu QC]` | Submit Hasil (link wajib) | script, content_guideline | idem |
+| 3 | `[Sedang Dikerjakan]` | `[Selesai]` | Submit Hasil (link wajib; posting = link publikasi) | shooting, content_idea, posting | idem |
+| 4 | `[Menunggu QC]` | `[Menunggu Approval AM]` | Loloskan QC | script | Content Strategist **bukan** PIC script · Leader · Director |
+| 5 | `[Menunggu QC]` | `[Selesai]` | Loloskan QC (= approval Leader) | content_guideline | Leader Creative · Director |
+| 6 | `[Menunggu QC]` | `[Revisi]` | Revisi (catatan wajib) | script, content_guideline | seperti #4 / #5 |
+| 7 | `[Menunggu Approval AM]` | `[Selesai]` | Approve | script | AM pemilik klien · Director |
+| 8 | `[Menunggu Approval AM]` | `[Revisi]` | Revisi AM (catatan wajib) | script | AM pemilik klien · Director |
+| 9 | `[Revisi]` | `[Sedang Dikerjakan]` | Kerjakan Ulang | semua kecuali editing | PIC tugas · Leader · Director |
+
+- **Editing tidak punya tombol di mesin ini**: dikerjakan & di-QC lewat aset (rantai PR-A SMO → AM → Store Ops, §7). Status efektif tugas editing = turunan status aset (`v_creative_tahap_tugas`): `[In Progress]`/`[Blocked]`→`[Sedang Dikerjakan]`, `[Submitted]`→`[Menunggu QC]`, `[In Review]`→`[Menunggu Approval AM]`, `[Revision Requested]`→`[Revisi]`, `[Approved]`→`[Selesai]`, selain itu `[Belum Dikerjakan]`.
+- OD: nol tombol. Semua aksi massal (all-or-nothing, laporan per baris).
+- PIC ditetapkan/dialihkan HANYA oleh Leader Creative/Director (bukan transisi status; riwayat `audit_log` `tahap_tugas.reassign`). Tugas `[Selesai]` tidak dapat dialihkan.
+- Prefix `CTT-YYYYMM-NNNN` (`entity_prefix` 46→47). Notifikasi katalog **v26** (+5, `notif_events` 93→98).
+

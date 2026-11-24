@@ -282,6 +282,15 @@ const PAPAN_DIVISI: NavSubGroup[] = [
       // Lima papan antrean Brief yang punya halaman sendiri — lihat divisionQueue().
       { href: '/ads', label: 'Ads', access: divisionQueue(ADS) },
       { href: '/creative', label: 'Creative', access: divisionQueue(CREATIVE) },
+      // PR-B (OD 20 Nov 2026) — menu kerja per peran Creative. Peran (SMO /
+      // Content Strategist / Content Creator) adalah data runtime
+      // (`creative_peran_pic`), bukan role JWT, jadi menu dibuka untuk seluruh
+      // papan Creative; isi tiap halaman di-scope server (listTahapTugas).
+      { href: '/creative/content-strategist', label: 'Content Strategist', access: divisionQueue(CREATIVE) },
+      { href: '/creative/videographer', label: 'Videographer / Content Creator', access: divisionQueue(CREATIVE) },
+      { href: '/creative/smo', label: 'Social Media Officer', access: divisionQueue(CREATIVE) },
+      // Cermin `creativeTahap.canSeeOverview`: OD/Director, Leader Creative, Account lead.
+      { href: '/creative/overview', label: 'Leader Overview Dashboard', access: (role) => canReadAll(role) || isLead(role, CREATIVE) || isLead(role, ACCOUNT) },
       { href: '/kol', label: 'KOL', access: divisionQueue(KOL) },
       { href: '/livestream', label: 'Live Stream', access: divisionQueue(LIVE_STREAM) },
       // M18 — Store Operation dapat papannya sendiri: unit kerjanya adalah baris

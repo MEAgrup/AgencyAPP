@@ -264,6 +264,14 @@ export const EVENTS = {
   AsetDiteruskanStoreOps: 'm7.aset.diteruskan_store_ops', // -> Store Operation
   AsetLolosQcStoreOps: 'm7.aset.lolos_qc_store_ops', // -> AM pemilik klien
 
+  // ----- catalog v26 (Tugas tahap Creative, PR-B) — 5 event -----
+  // Emitter: packages/domain/src/creative-tahap.ts. Satu emisi per batch.
+  TahapDitugaskan: 'm7.tahap.ditugaskan', // -> PIC
+  TahapMenungguQc: 'm7.tahap.menunggu_qc', // -> Content Strategist (script) / Leader (guideline)
+  TahapMenungguApprovalAm: 'm7.tahap.menunggu_approval_am', // -> AM pemilik
+  TahapRevisi: 'm7.tahap.revisi', // -> PIC + Leader Creative
+  TahapSelesai: 'm7.tahap.selesai', // -> Leader Creative (handover)
+
 } as const;
 
 /** A cataloged event type. */
@@ -457,6 +465,13 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
       'QC Creative rantai SMO → AM → Store Ops — 5 event (m7.aset.masuk_qc_smo, m7.aset.lolos_qc_smo, m7.aset.revisi_qc, m7.aset.diteruskan_store_ops, m7.aset.lolos_qc_store_ops).',
     eventCount: 5,
     decisionRef: 'docs/DECISIONS.md 2026-11-24 (QC Creative rantai SMO/Store Ops — docs/decisions/2026-11-24-qc-creative-rantai-smo-storeops.md, disetujui Yohan)',
+  },
+  {
+    version: 26,
+    description:
+      'Tugas tahap Creative — 5 event (m7.tahap.ditugaskan, m7.tahap.menunggu_qc, m7.tahap.menunggu_approval_am, m7.tahap.revisi, m7.tahap.selesai).',
+    eventCount: 5,
+    decisionRef: 'docs/DECISIONS.md 2026-11-24 (Tugas tahap Creative — docs/decisions/2026-11-24-creative-tahap-tugas.md, disetujui Yohan)',
   },
 ] as const;
 
@@ -755,6 +770,34 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Aset lolos QC Store Operation, siap Approve — ke AM pemilik klien',
     resolver: 'explicit',
     version: 25,
+  },
+
+  // --- v26 (Tugas tahap Creative). WAJIB sama persis dengan seed migrasi
+  // 20261230040000_creative_tahap_tugas.sql. ---
+  [EVENTS.TahapDitugaskan]: {
+    description: 'Tugas tahap Creative ditugaskan / dialihkan — ke PIC',
+    resolver: 'explicit',
+    version: 26,
+  },
+  [EVENTS.TahapMenungguQc]: {
+    description: 'Tugas tahap menunggu QC (script → Content Strategist, guideline → Leader)',
+    resolver: 'explicitOrLeads',
+    version: 26,
+  },
+  [EVENTS.TahapMenungguApprovalAm]: {
+    description: 'Script lolos QC dan menunggu approval — ke AM pemilik klien',
+    resolver: 'explicit',
+    version: 26,
+  },
+  [EVENTS.TahapRevisi]: {
+    description: 'Tugas tahap dikembalikan untuk revisi — ke PIC + Leader Creative',
+    resolver: 'explicitOrLeads',
+    version: 26,
+  },
+  [EVENTS.TahapSelesai]: {
+    description: 'Tugas tahap selesai, tahap berikutnya siap ditugaskan — ke Leader Creative',
+    resolver: 'leadsOfDivision',
+    version: 26,
   },
 };
 
