@@ -76,6 +76,12 @@ export default function StoreOpsBoardPage() {
         </p>
       </header>
 
+      {/* PR-A (OD 22 Nov): aset Creative yang diteruskan AM untuk QC Store Ops. */}
+      <div className="alert alertInfo" role="status">
+        <strong>Antrean QC Creative:</strong> aset/konten Creative yang diteruskan AM/CRO untuk QC ada di{' '}
+        <Link href="/store-ops/qc-creative">Antrean QC Creative &rarr;</Link>
+      </div>
+
       {/* Divisi ini belum punya pipeline tahapan (LT-2 menunggu pemilik). Dikatakan
           di sini, bukan didiamkan: panel Tahapan Produksi di halaman Brief akan
           terlihat kosong, dan orang berhak tahu itu keadaan yang diketahui. */}

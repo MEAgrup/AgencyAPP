@@ -35,6 +35,7 @@
 
 import { bi, notification, permission, statemachine, storeops, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import * as qcNotify from './creative-qc-notify';
 import { onBriefLeavesToDo } from './account';
 import { validateBriefSubmit } from './ads';
 import { ConflictError as BoardConflictError, onBriefReachedTerminal, validateBriefApproval } from './board';
@@ -386,6 +387,11 @@ async function execEdgeTx(
   }
   if (opts?.propagate ?? true) {
     await propagate(tx, actor, src, r);
+    // PR-A: aset Creative disubmit → antrean QC SMO (pintu tunggal; batch
+    // memancarkan sekali di execAssetBatch).
+    if (to === STATUS_SUBMITTED && src.table === 'assets' && r.division === 'Creative') {
+      await qcNotify.notifyMasukQcSmo(tx, actor, r.parentBriefId);
+    }
   }
   return res;
 }
@@ -615,6 +621,12 @@ async function execAssetBatch(
       await execEdgeTx(tx, actor, SOURCE_ASSET, line.assetId, requireFrom, to, line.outputLink ?? '', { propagate: false });
     }
     await recomputeBriefRollup(tx, actor, briefId);
+    if (to === STATUS_SUBMITTED) {
+      const div = await tx<{ d: string }[]>`select assigned_division as d from briefs where id = ${briefId}`;
+      if (div[0]?.d === 'Creative') {
+        await qcNotify.notifyMasukQcSmo(tx, actor, briefId); // PR-A: satu emisi per batch
+      }
+    }
     const after = await tx<{ status: string }[]>`select status from briefs where id = ${briefId}`;
     return { applied: rows.length, rejected: 0, briefId, briefStatus: after[0].status, rows, rejections: [] };
   });

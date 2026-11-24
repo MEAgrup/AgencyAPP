@@ -121,7 +121,7 @@ describe('creative predicates', () => {
     expect(canSeeDailyOutput(accountLead(), 'ZZ-RIAN')).toBe(false);
   });
   // ---- B-4 / K-1: the leader is the internal-QC gate, the AM still approves ----
-  it('canDriveReviewEdge: the QC pass is lead-OR-AM, the QC reject is lead-only, approval is AM-only', () => {
+  it('canDriveReviewEdge: QC pass/reject is SMO-OR-lead (PR-A), approval is AM-only', () => {
     const SUBMITTED = '[Submitted]';
     const IN_REVIEW = '[In Review]';
     // The whole ruling as one table: actor · from · to · may?  Written out so a
@@ -129,7 +129,8 @@ describe('creative predicates', () => {
     const cases: [string, Actor, string, string, boolean][] = [
       // [Submitted] -> [In Review] : "lolos QC internal, teruskan ke AM"
       ['lead QC-passes', creativeLead(), SUBMITTED, IN_REVIEW, true],
-      ['owning AM still starts review', am(), SUBMITTED, IN_REVIEW, true],
+      // PR-A Q2: QC internal milik Creative — AM tidak lagi meloloskan QC.
+      ['owning AM no longer QC-passes (PR-A Q2)', am(), SUBMITTED, IN_REVIEW, false],
       ['Director', director(), SUBMITTED, IN_REVIEW, true],
       ['plain Creative staff', creativeStaff(), SUBMITTED, IN_REVIEW, false],
       ['a FOREIGN AM', am('ZZ-OTHER'), SUBMITTED, IN_REVIEW, false],
@@ -389,12 +390,12 @@ describeDb('Asset lifecycle drives the Brief roll-up (M7 §2)', () => {
     expect(await briefStatus(briefId)).toBe('[Submitted]');
 
     // AM reviews the first → Brief [In Review]; approving one keeps it [In Review].
-    await reviewAsset(sql, am(), a1.id);
+    await reviewAsset(sql, creativeLead(), a1.id);
     expect(await briefStatus(briefId)).toBe('[In Review]');
     await approveAsset(sql, am(), a1.id);
     expect(await briefStatus(briefId)).toBe('[In Review]'); // a2 still not approved
     // Approve the last Asset → Brief rolls up to [Approved].
-    await reviewAsset(sql, am(), a2.id);
+    await reviewAsset(sql, creativeLead(), a2.id);
     await approveAsset(sql, am(), a2.id);
     expect(await assetStatus(a2.id)).toBe('[Approved]');
     expect(await briefStatus(briefId)).toBe('[Approved]');
@@ -415,7 +416,7 @@ describeDb('Asset review + revision loop (§6)', () => {
     await toSubmitted();
     // A non-owner AM cannot review.
     await expect(reviewAsset(sql, am('ZZ-OTHER'), a.id)).rejects.toBeInstanceOf(ForbiddenError);
-    await reviewAsset(sql, am(), a.id);
+    await reviewAsset(sql, creativeLead(), a.id);
     await expect(requestAssetRevision(sql, am(), a.id, '  ')).rejects.toBeInstanceOf(ValidationError);
     await requestAssetRevision(sql, am(), a.id, 'perbaiki warna');
     expect(await assetStatus(a.id)).toBe('[Revision Requested]');
@@ -424,7 +425,7 @@ describeDb('Asset review + revision loop (§6)', () => {
     for (let i = 0; i < 2; i++) {
       await reworkAsset(sql, staff, a.id);
       await submitAsset(sql, staff, a.id, 'https://drive/x');
-      await reviewAsset(sql, am(), a.id);
+      await reviewAsset(sql, creativeLead(), a.id);
       await requestAssetRevision(sql, am(), a.id, `revisi ${i + 2}`);
     }
     const got = await getAsset(sql, am(), a.id);
@@ -575,7 +576,7 @@ describeDb('B-5 / K-3 — Ads menemukan aset lewat daftar, bukan hafalan', () =>
       const a = await createAsset(sql, staff, briefId, { sequenceNo: i + 1 });
       await startAsset(sql, staff, a.id);
       await submitAsset(sql, staff, a.id, `https://drive/${a.id}`);
-      await reviewAsset(sql, am(), a.id);
+      await reviewAsset(sql, creativeLead(), a.id);
       await approveAsset(sql, am(), a.id);
       approved.push(a.id);
     }
@@ -621,7 +622,7 @@ describeDb('B-5 / K-3 — Ads menemukan aset lewat daftar, bukan hafalan', () =>
     const other = await createAsset(sql, staff, brief2, { sequenceNo: 1 });
     await startAsset(sql, staff, other.id);
     await submitAsset(sql, staff, other.id, 'https://drive/other');
-    await reviewAsset(sql, am(), other.id);
+    await reviewAsset(sql, creativeLead(), other.id);
     await approveAsset(sql, am(), other.id);
 
     // Narrowed: only the named Brief's Assets.
@@ -679,7 +680,9 @@ describeDb('B-4 / K-1 — Leader Creative jadi gerbang QC internal', () => {
       select require_lead from sm_edges
        where machine='brief_task' and from_state='[Submitted]' and to_state='[Revision Requested]'`;
     expect(edge).toHaveLength(1);
-    expect(edge[0].require_lead).toBe(true); // staff cannot reach it even via service-role
+    // PR-A (2026-11-24): SMO is STAFF, so the coarse DB gate was lifted; the fine
+    // gate (SMO / Leader / Director) lives in canDriveReviewEdge.
+    expect(edge[0].require_lead).toBe(false);
     // House rule 2: nol mesin baru, nol state baru. Every brief_task edge must
     // still land on a state the machine already had before B-4.
     const states = new Set((await sql<{ s: string }[]>`
@@ -736,7 +739,7 @@ describeDb('B-4 / K-1 — Leader Creative jadi gerbang QC internal', () => {
         await reworkAsset(sql, staff, assetId);
         await submitAsset(sql, staff, assetId, 'https://drive/x');
       }
-      await reviewAsset(sql, am(), assetId);
+      await reviewAsset(sql, creativeLead(), assetId);
       await requestAssetRevision(sql, am(), assetId, `revisi ${i + 1}`);
     }
     const flagCount = async (): Promise<number> => Number((await sql<{ n: string }[]>`
@@ -844,7 +847,7 @@ describeDb('reviewAssetBatch / approveAssetBatch (C4, Revisi Sales/Creative/Perf
     const stillInProgress = await createAsset(sql, staff, briefId, { sequenceNo: 4 });
     await startAsset(sql, staff, stillInProgress.id);
 
-    const report = await reviewAssetBatch(sql, am(), briefId, [...submitted, stillInProgress.id]);
+    const report = await reviewAssetBatch(sql, creativeLead(), briefId, [...submitted, stillInProgress.id]);
     expect(report.applied).toBe(0);
     expect(report.rejected).toBe(1);
     expect(report.rejections[0].assetId).toBe(stillInProgress.id);
@@ -870,7 +873,7 @@ describeDb('reviewAssetBatch / approveAssetBatch (C4, Revisi Sales/Creative/Perf
     const other = await creativeBrief(1);
     await registerStaff('ZZ-C2', 'Creative', 'staff');
     const [foreignAsset] = await submittedAssets(other.briefId, creativeStaff('ZZ-C2'), 1);
-    const notFound = await reviewAssetBatch(sql, am(), briefId, [foreignAsset]);
+    const notFound = await reviewAssetBatch(sql, creativeLead(), briefId, [foreignAsset]);
     expect(notFound.rejections[0].reason).toBe(MSG_ASSET_NOT_FOUND);
 
     // Forbidden — a different AM does not own this client.
@@ -900,7 +903,7 @@ describeDb('reviewAssetBatch / approveAssetBatch (C4, Revisi Sales/Creative/Perf
     await registerStaff('ZZ-C', 'Creative', 'staff');
     const ids = await submittedAssets(briefId, creativeStaff('ZZ-C'), 3);
 
-    const reviewReport = await reviewAssetBatch(sql, am(), briefId, ids);
+    const reviewReport = await reviewAssetBatch(sql, creativeLead(), briefId, ids);
     expect(reviewReport.applied).toBe(3);
     expect(reviewReport.rejected).toBe(0);
     for (const id of ids) {
@@ -927,8 +930,8 @@ describeDb('reviewAssetBatch / approveAssetBatch (C4, Revisi Sales/Creative/Perf
 
   it('rejects an empty batch and an unknown Brief without touching anything', async () => {
     const { briefId } = await creativeBrief(1);
-    await expect(reviewAssetBatch(sql, am(), briefId, [])).rejects.toBeInstanceOf(ValidationError);
-    await expect(reviewAssetBatch(sql, am(), 'BRF-GHOST-0', ['AST-GHOST-0'])).rejects.toBeInstanceOf(NotFoundError);
+    await expect(reviewAssetBatch(sql, creativeLead(), briefId, [])).rejects.toBeInstanceOf(ValidationError);
+    await expect(reviewAssetBatch(sql, creativeLead(), 'BRF-GHOST-0', ['AST-GHOST-0'])).rejects.toBeInstanceOf(NotFoundError);
   });
 });
 
@@ -1212,7 +1215,7 @@ describeDb('Hours Logged reminder sweep (M7-OA-2 / O29)', () => {
     const aApp = await createAsset(sql, app, bApp.briefId, { sequenceNo: 1 });
     await startAsset(sql, app, aApp.id);
     await submitAsset(sql, app, aApp.id, 'https://drive/x');
-    await reviewAsset(sql, am(), aApp.id);
+    await reviewAsset(sql, creativeLead(), aApp.id);
     await approveAsset(sql, am(), aApp.id);
     expect(await assetStatus(aApp.id)).toBe('[Approved]');
 

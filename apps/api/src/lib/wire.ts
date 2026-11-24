@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -1190,6 +1190,167 @@ export function assetExecBatchReportToWire(r: task.AssetExecBatchReport): AssetE
     rows: r.rows.map(assetExecRowResultToWire),
     rejections: r.rejections.map(assetExecRowResultToWire),
   };
+}
+
+// --- PR-A (2026-11-24) — rantai QC Creative SMO → AM → Store Ops. ---
+
+/** Satu baris permintaan QC massal: aset + catatan (opsional; wajib saat revisi). */
+export interface QcBarisWire {
+  asset_id?: string;
+  catatan?: string;
+}
+
+/** Request body → QcBarisInput[]. asset_id kosong dibawa apa adanya supaya domain menjawab MSG_ASSET_NOT_FOUND. */
+export function toQcBaris(rows: QcBarisWire[] | undefined): creative.QcBarisInput[] {
+  return (rows ?? []).map((r) => ({ assetId: r.asset_id ?? '', catatan: r.catatan ?? '' }));
+}
+
+/** GET /creative/qc-queue — satu baris antrean QC SMO. Semua kunci selalu dikirim (O43). */
+export interface SmoQcItemWire {
+  asset_id: string;
+  brief_id: string;
+  brief_title: string;
+  client_id: string;
+  client_nama: string;
+  asset_type: string;
+  sequence_no: number;
+  assigned_pic: string;
+  pic_nama: string;
+  output_link: string;
+  submitted_at: string | null;
+  pernah_dikembalikan: number;
+}
+
+export function smoQcItemToWire(r: creativeQc.SmoQcItem): SmoQcItemWire {
+  return {
+    asset_id: r.assetId, brief_id: r.briefId, brief_title: r.briefTitle, client_id: r.clientId,
+    client_nama: r.clientNama, asset_type: r.assetType, sequence_no: r.sequenceNo, assigned_pic: r.assignedPic,
+    pic_nama: r.picNama, output_link: r.outputLink,
+    submitted_at: r.submittedAt === null ? null : r.submittedAt.toISOString(),
+    pernah_dikembalikan: r.pernahDikembalikan,
+  };
+}
+
+export interface SmoQcQueueWire {
+  data: SmoQcItemWire[];
+  menunggu: number;
+  lolos_hari_ini: number;
+  revisi_hari_ini: number;
+}
+
+export function smoQcQueueToWire(q: creativeQc.SmoQcQueue): SmoQcQueueWire {
+  return { data: q.items.map(smoQcItemToWire), menunggu: q.menunggu, lolos_hari_ini: q.lolosHariIni, revisi_hari_ini: q.revisiHariIni };
+}
+
+/** GET /store-ops/qc-queue — satu aset yang menunggu QC Store Operation. */
+export interface StoreOpsQcItemWire {
+  asset_id: string;
+  sequence_no: number;
+  asset_type: string;
+  output_link: string;
+  status: string;
+  brief_id: string;
+  brief_title: string;
+  deliverable_type: string;
+  quantity_target: number;
+  brief_instruksi: string;
+  brief_referensi: string;
+  brief_due_date: string | null;
+  client_id: string;
+  client_nama: string;
+  diteruskan_at: string;
+  am_id: string;
+  am_nama: string;
+  catatan_am: string | null;
+  ditugaskan_ke: string | null;
+  ditugaskan_nama: string | null;
+}
+
+export function storeOpsQcItemToWire(r: creativeQc.StoreOpsQcItem): StoreOpsQcItemWire {
+  return {
+    asset_id: r.assetId, sequence_no: r.sequenceNo, asset_type: r.assetType, output_link: r.outputLink,
+    status: r.status, brief_id: r.briefId, brief_title: r.briefTitle, deliverable_type: r.deliverableType,
+    quantity_target: r.quantityTarget, brief_instruksi: r.briefInstruksi, brief_referensi: r.briefReferensi,
+    brief_due_date: r.briefDueDate, client_id: r.clientId, client_nama: r.clientNama,
+    diteruskan_at: r.diteruskanAt.toISOString(), am_id: r.amId, am_nama: r.amNama, catatan_am: r.catatanAm,
+    ditugaskan_ke: r.ditugaskanKe, ditugaskan_nama: r.ditugaskanNama,
+  };
+}
+
+/** GET /creative/revisi-queue — antrean Leader "Revisi — tentukan PIC". */
+export interface RevisiItemWire {
+  asset_id: string;
+  sequence_no: number;
+  asset_type: string;
+  brief_id: string;
+  brief_title: string;
+  client_id: string;
+  client_nama: string;
+  assigned_pic: string;
+  pic_nama: string;
+  asal: string;
+  catatan: string | null;
+  output_link_sebelumnya: string | null;
+  dikembalikan_oleh: string;
+  dikembalikan_oleh_nama: string;
+  dikembalikan_at: string | null;
+}
+
+export function revisiItemToWire(r: creativeQc.RevisiItem): RevisiItemWire {
+  return {
+    asset_id: r.assetId, sequence_no: r.sequenceNo, asset_type: r.assetType, brief_id: r.briefId,
+    brief_title: r.briefTitle, client_id: r.clientId, client_nama: r.clientNama, assigned_pic: r.assignedPic,
+    pic_nama: r.picNama, asal: r.asal, catatan: r.catatan, output_link_sebelumnya: r.outputLinkSebelumnya,
+    dikembalikan_oleh: r.dikembalikanOleh, dikembalikan_oleh_nama: r.dikembalikanOlehNama,
+    dikembalikan_at: r.dikembalikanAt === null ? null : r.dikembalikanAt.toISOString(),
+  };
+}
+
+/** Satu langkah riwayat QC aset. */
+export interface QcLangkahItemWire {
+  id: number;
+  langkah: string;
+  keputusan: string;
+  catatan: string | null;
+  output_link_snapshot: string | null;
+  ditugaskan_ke: string | null;
+  actor_id: string;
+  actor_nama: string;
+  created_at: string;
+}
+
+export function qcLangkahItemToWire(r: creativeQc.QcLangkahItem): QcLangkahItemWire {
+  return {
+    id: r.id, langkah: r.langkah, keputusan: r.keputusan, catatan: r.catatan,
+    output_link_snapshot: r.outputLinkSnapshot, ditugaskan_ke: r.ditugaskanKe, actor_id: r.actorId,
+    actor_nama: r.actorNama, created_at: r.createdAt.toISOString(),
+  };
+}
+
+/** GET /briefs/{id}/assets/qc-status — posisi QC + riwayat per aset. */
+export interface AssetQcStatusWire {
+  asset_id: string;
+  status: string;
+  posisi: string | null;
+  riwayat: QcLangkahItemWire[];
+}
+
+export function assetQcStatusToWire(r: creativeQc.AssetQcStatus): AssetQcStatusWire {
+  return { asset_id: r.assetId, status: r.status, posisi: r.posisi, riwayat: r.riwayat.map(qcLangkahItemToWire) };
+}
+
+/** GET/PUT /creative/peran-pic — peran Tim Creative per anggota. */
+export interface PeranPicRowWire {
+  employee_id: string;
+  nama: string;
+  jabatan: string;
+  level: string;
+  peran: string[];
+  sumber: string;
+}
+
+export function peranPicRowToWire(r: creativeQc.PeranPicRow): PeranPicRowWire {
+  return { employee_id: r.employeeId, nama: r.nama, jabatan: r.jabatan, level: r.level, peran: [...r.peran], sumber: r.sumber };
 }
 
 // --- M8 Ads ---

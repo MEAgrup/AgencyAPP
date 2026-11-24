@@ -255,6 +255,15 @@ export const EVENTS = {
   GrokHasilSiap: 'grok.hasil_siap', // -> pembuat + kolaborator
   GrokGagal: 'grok.gagal', // -> pembuat + kolaborator
 
+  // ----- catalog v25 (QC Creative rantai SMO → AM → Store Ops) — 5 event -----
+  // Emitter: packages/domain/src/creative-qc-notify.ts (dipanggil task.ts saat
+  // submit aset dan creative.ts di tiap keputusan QC). Satu emisi per batch.
+  AsetMasukQcSmo: 'm7.aset.masuk_qc_smo', // -> SMO (peran aktif)
+  AsetLolosQcSmo: 'm7.aset.lolos_qc_smo', // -> AM pemilik klien
+  AsetRevisiQc: 'm7.aset.revisi_qc', // -> PIC + Leader Creative (+ AM bila dari Store Ops)
+  AsetDiteruskanStoreOps: 'm7.aset.diteruskan_store_ops', // -> Store Operation
+  AsetLolosQcStoreOps: 'm7.aset.lolos_qc_store_ops', // -> AM pemilik klien
+
 } as const;
 
 /** A cataloged event type. */
@@ -441,6 +450,13 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
       'M21 Tugas Grok Bot — 3 event (grok.pertanyaan, grok.hasil_siap, grok.gagal): Bot bertanya/melapor kendala, hasil siap ditinjau, atau tugas gagal — ke pembuat + kolaborator tugas.',
     eventCount: 3,
     decisionRef: 'docs/DECISIONS.md 2026-11-09 (M21 Tugas Grok Bot — docs/decisions/2026-11-09-tugas-grok-bot.md, disetujui Yohan)',
+  },
+  {
+    version: 25,
+    description:
+      'QC Creative rantai SMO → AM → Store Ops — 5 event (m7.aset.masuk_qc_smo, m7.aset.lolos_qc_smo, m7.aset.revisi_qc, m7.aset.diteruskan_store_ops, m7.aset.lolos_qc_store_ops).',
+    eventCount: 5,
+    decisionRef: 'docs/DECISIONS.md 2026-11-24 (QC Creative rantai SMO/Store Ops — docs/decisions/2026-11-24-qc-creative-rantai-smo-storeops.md, disetujui Yohan)',
   },
 ] as const;
 
@@ -711,6 +727,34 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Tugas Grok Bot gagal — ke pembuat + kolaborator',
     resolver: 'explicit',
     version: 24,
+  },
+
+  // --- v25 (QC Creative rantai SMO/Store Ops). Description/resolver WAJIB sama
+  // persis dengan seed migrasi 20261230030000_creative_qc_rantai_smo_storeops.sql. ---
+  [EVENTS.AsetMasukQcSmo]: {
+    description: 'Aset disubmit dan masuk antrean QC SMO — ke SMO',
+    resolver: 'explicit',
+    version: 25,
+  },
+  [EVENTS.AsetLolosQcSmo]: {
+    description: 'Aset lolos QC SMO dan menunggu review AM — ke AM pemilik klien',
+    resolver: 'explicit',
+    version: 25,
+  },
+  [EVENTS.AsetRevisiQc]: {
+    description: 'Aset dikembalikan untuk revisi (QC SMO / AM / Store Ops) — ke PIC + Leader Creative',
+    resolver: 'explicitOrLeads',
+    version: 25,
+  },
+  [EVENTS.AsetDiteruskanStoreOps]: {
+    description: 'Aset diteruskan AM ke QC Store Operation — ke Store Operation',
+    resolver: 'explicit',
+    version: 25,
+  },
+  [EVENTS.AsetLolosQcStoreOps]: {
+    description: 'Aset lolos QC Store Operation, siap Approve — ke AM pemilik klien',
+    resolver: 'explicit',
+    version: 25,
   },
 };
 

@@ -27,6 +27,7 @@
 import { bi, notification, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import { recomputeBriefRollup, STATUS_SUBMITTED, type AssetExecBatchReport, type AssetExecRowResult } from './task';
+import * as qcNotify from './creative-qc-notify';
 
 /** Authenticated employee + resolved role. */
 export type Actor = permission.Actor;
@@ -40,6 +41,8 @@ export const ACCOUNT_DIVISION = 'Account';
  * Creative module depend on the Ads module for a permission constant.
  */
 export const ADS_DIVISION = 'Ads';
+/** PR-A: Store Operation memutus QC aset yang diteruskan AM ("Administrative Assistant"). */
+export const STORE_OPS_DIVISION = 'Store Operation';
 
 // Asset status labels — the canonical brief_task machine (STATE_MACHINES §7), per-row.
 const STATUS_TODO = '[To Do]';
@@ -79,9 +82,22 @@ export const MSG_REVIEW_FORBIDDEN = '[hanya Account Manager pemilik klien yang d
  * would tell a Creative lead that only an AM can do what they just did.
  */
 export const MSG_REVIEW_START_FORBIDDEN =
-  '[hanya lead divisi pelaksana atau Account Manager pemilik klien yang dapat memulai review aset ini]';
-/** B-4 / K-1: `[Submitted]` → `[Revision Requested]` is the lead's internal-QC reject. */
-export const MSG_QC_REJECT_FORBIDDEN = '[hanya lead divisi pelaksana yang dapat menolak aset ini pada QC internal]';
+  '[hanya SMO atau Leader divisi Creative yang dapat meloloskan QC aset ini]';
+/** PR-A: `[Submitted]` → `[Revision Requested]` = QC internal SMO/Leader mengembalikan aset. */
+export const MSG_QC_REJECT_FORBIDDEN = '[hanya SMO atau Leader divisi Creative yang dapat mengembalikan aset ini pada QC internal]';
+/** PR-A: setiap pengembalian wajib bercatatan (M7 §6 Rule 1, OD 20 Nov §8). */
+export const MSG_CATATAN_REVISI_WAJIB = '[catatan revisi wajib diisi untuk setiap Asset yang dikembalikan]';
+/** PR-A: AM tidak bisa approve/revisi selama aset menunggu QC Store Ops. */
+export const MSG_MENUNGGU_STORE_OPS = '[Asset masih menunggu QC Store Operation]';
+/** PR-A: keputusan Store Ops hanya untuk aset yang sedang diteruskan kepadanya. */
+export const MSG_BUKAN_POSISI_STORE_OPS = '[Asset ini tidak sedang menunggu QC Store Operation]';
+/** PR-A: meneruskan ke Store Ops hanya dari posisi Menunggu Review AM. */
+export const MSG_TERUSKAN_HANYA_DARI_REVIEW_AM = '[Asset hanya dapat diteruskan ke Store Operation dari posisi Menunggu Review AM]';
+export const MSG_TERUSKAN_STORE_OPS_FORBIDDEN =
+  '[hanya Account Manager pemilik klien yang dapat meneruskan Asset ini ke Store Operation]';
+export const MSG_STORE_OPS_QC_FORBIDDEN = '[hanya Store Operation yang dapat memutus QC Asset ini]';
+export const MSG_PIC_STORE_OPS_TIDAK_VALID = '[PIC Store Operation tidak valid: harus karyawan Store Operation yang aktif]';
+export const MSG_AKSI_QC_TIDAK_VALID = '[aksi QC tidak valid]';
 /** B-4 / K-1: handing units OUT to other PICs is the lead's job; self-claim is not. */
 export const MSG_BATCH_ASSIGN_FORBIDDEN = '[hanya lead divisi Creative yang dapat membagi aset ke PIC lain]';
 /**
@@ -206,50 +222,190 @@ export function canAssignAssetBatch(actor: Actor): boolean {
   return permission.isLead(actor, CREATIVE_DIVISION);
 }
 
+// ---------------------------------------------------------------------------
+// Rantai QC aset (PR-A, keputusan 2026-11-24-qc-creative-rantai-smo-storeops).
+//
+//   [Submitted]  --smo_lolos-->           [In Review]  (posisi am_review)
+//   [Submitted]  --smo_revisi-->          [Revision Requested]
+//   [In Review]  --am_approve-->          [Approved]            (posisi am_review | am_final)
+//   [In Review]  --am_revisi-->           [Revision Requested]  (posisi am_review | am_final)
+//   [In Review]  --teruskan_store_ops-->  [In Review]  (posisi store_ops_qc; dari am_review saja)
+//   [In Review]  --store_ops_lolos-->     [In Review]  (posisi am_final)
+//   [In Review]  --store_ops_revisi-->    [Revision Requested]  (posisi store_ops_qc)
+//
+// Posisi QC tidak disimpan: diturunkan dari baris terakhir `asset_qc_langkah`
+// (view `v_asset_qc_posisi`). Semua status tetap mesin `brief_task` — nol state
+// baru (aturan rumah #2). Satu predikat (`canQcAksi`) untuk pintu tunggal DAN
+// batch, supaya UI dan server tidak pernah berbeda pendapat.
+// ---------------------------------------------------------------------------
+
+/** Posisi QC aset di dalam [In Review]. */
+export type QcPosisi = 'am_review' | 'store_ops_qc' | 'am_final';
+
+/** Setiap keputusan QC yang bisa diambil pada satu aset. */
+export type QcAksi =
+  | 'smo_lolos' | 'smo_revisi'
+  | 'am_approve' | 'am_revisi' | 'teruskan_store_ops'
+  | 'store_ops_lolos' | 'store_ops_revisi';
+
+export const QC_AKSI: readonly QcAksi[] = [
+  'smo_lolos', 'smo_revisi', 'am_approve', 'am_revisi', 'teruskan_store_ops', 'store_ops_lolos', 'store_ops_revisi',
+];
+
+/** Langkah rantai tempat keputusan dicatat (`asset_qc_langkah.langkah`). */
+export type QcLangkah = 'smo_qc' | 'am_review' | 'store_ops_qc';
+/** Keputusan yang dicatat (`asset_qc_langkah.keputusan`). */
+export type QcKeputusan = 'lolos' | 'revisi' | 'teruskan_store_ops' | 'approve';
+
+interface QcAksiDef {
+  from: string;
+  /** Status tujuan; `null` = tanpa transisi (hanya posisi QC yang berpindah). */
+  to: string | null;
+  langkah: QcLangkah;
+  keputusan: QcKeputusan;
+  /** Posisi QC yang sah (hanya untuk aksi dari [In Review]). */
+  posisi: readonly QcPosisi[] | null;
+}
+
+const QC_AKSI_DEF: Record<QcAksi, QcAksiDef> = {
+  smo_lolos: { from: STATUS_SUBMITTED, to: STATUS_IN_REVIEW, langkah: 'smo_qc', keputusan: 'lolos', posisi: null },
+  smo_revisi: { from: STATUS_SUBMITTED, to: STATUS_REVISION_REQ, langkah: 'smo_qc', keputusan: 'revisi', posisi: null },
+  am_approve: { from: STATUS_IN_REVIEW, to: STATUS_APPROVED, langkah: 'am_review', keputusan: 'approve', posisi: ['am_review', 'am_final'] },
+  am_revisi: { from: STATUS_IN_REVIEW, to: STATUS_REVISION_REQ, langkah: 'am_review', keputusan: 'revisi', posisi: ['am_review', 'am_final'] },
+  teruskan_store_ops: { from: STATUS_IN_REVIEW, to: null, langkah: 'am_review', keputusan: 'teruskan_store_ops', posisi: ['am_review'] },
+  store_ops_lolos: { from: STATUS_IN_REVIEW, to: null, langkah: 'store_ops_qc', keputusan: 'lolos', posisi: ['store_ops_qc'] },
+  store_ops_revisi: { from: STATUS_IN_REVIEW, to: STATUS_REVISION_REQ, langkah: 'store_ops_qc', keputusan: 'revisi', posisi: ['store_ops_qc'] },
+};
+
+export function isQcAksi(v: string): v is QcAksi {
+  return (QC_AKSI as readonly string[]).includes(v);
+}
+
+/** Apakah aksi ini mengembalikan aset (catatan wajib, M7 §6 Rule 1)? */
+export function isQcRevisi(aksi: QcAksi): boolean {
+  return QC_AKSI_DEF[aksi].keputusan === 'revisi';
+}
+
+/** Konteks baris yang dibutuhkan gerbang QC selain aktor. */
+export interface QcKonteks {
+  /** AM pemilik klien Brief. */
+  ownerAm: string;
+  /** `briefs.assigned_division`. */
+  division: string;
+  /** Aktor berperan SMO aktif (`private.creative_peran_efektif`). */
+  isSmo: boolean;
+}
+
 /**
- * canDriveReviewEdge is the per-edge review gate (M7 §4 Flow 3 / §6, widened by
- * B-4 / K-1). Pure so the three doors can be asserted without a database — the
- * bug this shape prevents is a UI that shows a button the server then refuses.
+ * canQcAksi — SIAPA boleh mengambil keputusan QC ini (tanpa melihat posisi;
+ * posisi dijaga `qcPosisiError`). Pure, supaya tabel izin bisa diuji tanpa DB.
  *
- *   [Submitted]  → [In Review]           internal QC PASS  · division lead OR owning AM
- *   [Submitted]  → [Revision Requested]  internal QC FAIL  · division lead ONLY
- *   [In Review]  → [Approved]            client verdict    · owning AM ONLY
- *   [In Review]  → [Revision Requested]  client verdict    · owning AM ONLY
- *
- * `[In Review] → [Approved]` deliberately does NOT widen: the AM is the client's
- * proxy, and K-1 says so in as many words ("AM tetap pemegang approval akhir").
- * A leader who could approve would be signing off on their own division's work.
- *
- * `division` is the Brief's `assigned_division`, not a literal 'Creative': the
- * same three edges carry every division's Assets, so the leader who may QC is
- * whichever division is actually executing the Brief.
+ *   smo_*        SMO (peran aktif, Brief Creative) · Leader divisi (cadangan) · Director
+ *                — AM TIDAK lagi (Q2: QC internal milik Creative)
+ *   am_*, teruskan_store_ops   AM pemilik klien · Director (K-1: AM approver akhir)
+ *   store_ops_*  divisi Store Operation (staff/lead) · Director
+ *   OD           nol tombol (read-only everywhere)
  */
-export function canDriveReviewEdge(
-  actor: Actor, from: string, to: string, ownerAm: string, division: string,
-): boolean {
+export function canQcAksi(actor: Actor, aksi: QcAksi, ctx: QcKonteks): boolean {
   if (actor.role.director) {
     return true;
   }
-  const isOwningAm = ownerAm !== '' && actor.employeeId === ownerAm;
-  const isDivisionLead = permission.isLead(actor, division);
-  if (to === STATUS_IN_REVIEW) {
-    return isOwningAm || isDivisionLead;
+  switch (aksi) {
+    case 'smo_lolos':
+    case 'smo_revisi':
+      return permission.isLead(actor, ctx.division)
+        || (ctx.isSmo && ctx.division === CREATIVE_DIVISION && actor.role.division === CREATIVE_DIVISION);
+    case 'am_approve':
+    case 'am_revisi':
+    case 'teruskan_store_ops':
+      return ctx.ownerAm !== '' && actor.employeeId === ctx.ownerAm;
+    case 'store_ops_lolos':
+    case 'store_ops_revisi':
+      return isDivisionStaffOrLead(actor, STORE_OPS_DIVISION);
   }
-  if (to === STATUS_REVISION_REQ && from === STATUS_SUBMITTED) {
-    return isDivisionLead;
+}
+
+/** Pesan BI untuk aksi yang ditolak `canQcAksi`. */
+export function qcAksiForbiddenMessage(aksi: QcAksi): string {
+  switch (aksi) {
+    case 'smo_lolos':
+      return MSG_REVIEW_START_FORBIDDEN;
+    case 'smo_revisi':
+      return MSG_QC_REJECT_FORBIDDEN;
+    case 'teruskan_store_ops':
+      return MSG_TERUSKAN_STORE_OPS_FORBIDDEN;
+    case 'store_ops_lolos':
+    case 'store_ops_revisi':
+      return MSG_STORE_OPS_QC_FORBIDDEN;
+    default:
+      return MSG_REVIEW_FORBIDDEN;
   }
-  return isOwningAm;
+}
+
+/**
+ * qcPosisiError — apakah posisi QC aset [In Review] mengizinkan aksi ini?
+ * `null` = boleh. Posisi `null` pada aset [In Review] dibaca `am_review`
+ * (aset lama sebelum rantai ini).
+ */
+export function qcPosisiError(aksi: QcAksi, posisi: QcPosisi | null): string | null {
+  const def = QC_AKSI_DEF[aksi];
+  if (def.posisi === null) {
+    return null;
+  }
+  const p: QcPosisi = posisi ?? 'am_review';
+  if (def.posisi.includes(p)) {
+    return null;
+  }
+  if (p === 'store_ops_qc') {
+    return MSG_MENUNGGU_STORE_OPS; // AM tidak bisa approve/revisi/teruskan ulang selama di Store Ops
+  }
+  if (aksi === 'teruskan_store_ops') {
+    return MSG_TERUSKAN_HANYA_DARI_REVIEW_AM; // sudah lolos Store Ops — tinggal Approve/Revisi
+  }
+  return MSG_BUKAN_POSISI_STORE_OPS; // aksi Store Ops pada aset yang tidak diteruskan
+}
+
+/** Aksi QC mana yang dijalankan sebuah edge `brief_task` (pintu tunggal lama). */
+function aksiForEdge(from: string, to: string, posisi: QcPosisi | null): QcAksi | null {
+  if (from === STATUS_SUBMITTED && to === STATUS_IN_REVIEW) return 'smo_lolos';
+  if (from === STATUS_SUBMITTED && to === STATUS_REVISION_REQ) return 'smo_revisi';
+  if (from === STATUS_IN_REVIEW && to === STATUS_APPROVED) return 'am_approve';
+  if (from === STATUS_IN_REVIEW && to === STATUS_REVISION_REQ) {
+    return posisi === 'store_ops_qc' ? 'store_ops_revisi' : 'am_revisi';
+  }
+  return null;
+}
+
+/**
+ * canDriveReviewEdge is the per-edge review gate (M7 §4 Flow 3 / §6), sejak
+ * PR-A diturunkan dari `canQcAksi` + `qcPosisiError` — SATU predikat untuk
+ * pintu tunggal (`/assets/{id}/review|approve|request-revision`) dan batch.
+ *
+ *   [Submitted]  → [In Review]           QC internal LOLOS  · SMO · Leader divisi · Director
+ *   [Submitted]  → [Revision Requested]  QC internal REVISI · SMO · Leader divisi · Director
+ *   [In Review]  → [Approved]            putusan klien      · AM pemilik · Director (bukan selama di Store Ops)
+ *   [In Review]  → [Revision Requested]  posisi store_ops_qc · Store Operation · Director
+ *                                        posisi lain         · AM pemilik · Director
+ *
+ * `[In Review] → [Approved]` tetap TIDAK dilebarkan ke Leader: AM adalah wakil
+ * klien (K-1, "AM tetap pemegang approval akhir").
+ */
+export function canDriveReviewEdge(
+  actor: Actor, from: string, to: string, ownerAm: string, division: string,
+  ctx: { isSmo?: boolean; posisi?: QcPosisi | null } = {},
+): boolean {
+  const aksi = aksiForEdge(from, to, ctx.posisi ?? null);
+  if (aksi === null) {
+    return actor.role.director;
+  }
+  return canQcAksi(actor, aksi, { ownerAm, division, isSmo: ctx.isSmo ?? false })
+    && qcPosisiError(aksi, ctx.posisi ?? null) === null;
 }
 
 /** The exact BI refusal for the edge `canDriveReviewEdge` just denied. */
-export function reviewEdgeForbiddenMessage(from: string, to: string): string {
-  if (to === STATUS_IN_REVIEW) {
-    return MSG_REVIEW_START_FORBIDDEN;
-  }
-  if (to === STATUS_REVISION_REQ && from === STATUS_SUBMITTED) {
-    return MSG_QC_REJECT_FORBIDDEN;
-  }
-  return MSG_REVIEW_FORBIDDEN;
+export function reviewEdgeForbiddenMessage(from: string, to: string, posisi: QcPosisi | null = null): string {
+  const aksi = aksiForEdge(from, to, posisi);
+  return aksi === null ? MSG_REVIEW_FORBIDDEN : qcAksiForbiddenMessage(aksi);
 }
 
 /**
@@ -718,36 +874,28 @@ export async function setPicInstruksi(sql: Sql, actor: Actor, briefId: string, i
   return row;
 }
 
-// --- AM-side review edges (§4 Flow 3 / §6) ---
+// --- Review edges: rantai QC aset (§4 Flow 3 / §6, PR-A) ---
 
 /**
- * reviewAsset pulls a [Submitted] Asset into [In Review] (§4 Flow 3) — the
- * internal-QC PASS since B-4/K-1. Executing division's lead, owning AM, or
- * Director.
+ * reviewAsset pulls a [Submitted] Asset into [In Review] — QC internal LOLOS
+ * (SMO / Leader divisi / Director). `catatan` opsional.
  */
-export function reviewAsset(sql: Sql, actor: Actor, assetId: string): Promise<statemachine.TransitionResult> {
-  return driveReviewEdge(sql, actor, assetId, STATUS_IN_REVIEW, '');
+export function reviewAsset(sql: Sql, actor: Actor, assetId: string, catatan = ''): Promise<statemachine.TransitionResult> {
+  return driveReviewEdge(sql, actor, assetId, STATUS_IN_REVIEW, catatan);
 }
 
 /** approveAsset approves an Asset under review ([In Review] → [Approved], §4 Flow 3). Owning AM or Director. */
-export function approveAsset(sql: Sql, actor: Actor, assetId: string): Promise<statemachine.TransitionResult> {
-  return driveReviewEdge(sql, actor, assetId, STATUS_APPROVED, '');
+export function approveAsset(sql: Sql, actor: Actor, assetId: string, catatan = ''): Promise<statemachine.TransitionResult> {
+  return driveReviewEdge(sql, actor, assetId, STATUS_APPROVED, catatan);
 }
 
 /**
- * requestAssetRevision sends an Asset back to the PIC with mandatory feedback
- * (§6 Rule 1). ONE function, TWO doors since B-4/K-1 — the source state decides
- * whose call it is:
+ * requestAssetRevision sends an Asset back with mandatory feedback (§6 Rule 1).
+ * ONE function, THREE doors — the source state + posisi QC decide whose call it is:
  *
- *   from [In Review]  the AM's client-side verdict (owning AM / Director), and
- *                     the only one that counts toward Revision Count + the §6
- *                     Rule 4 flag on the exact 3rd revision;
- *   from [Submitted]  the executing division lead's internal-QC reject, which
- *                     never reaches the AM and therefore never counts as a
- *                     client revision.
- *
- * Feedback is mandatory on both — a reject with no reason is the silent failure
- * house rule 5 exists to prevent.
+ *   from [Submitted]                       QC internal SMO/Leader (tidak dihitung Revision Count)
+ *   from [In Review], posisi store_ops_qc  QC Store Operation (dihitung — Q6)
+ *   from [In Review], posisi lain          putusan AM (dihitung + flag §6 Rule 4)
  */
 export async function requestAssetRevision(sql: Sql, actor: Actor, assetId: string, feedback: string): Promise<statemachine.TransitionResult> {
   const why = (feedback ?? '').trim();
@@ -757,114 +905,190 @@ export async function requestAssetRevision(sql: Sql, actor: Actor, assetId: stri
   return driveReviewEdge(sql, actor, assetId, STATUS_REVISION_REQ, why);
 }
 
+/** Baris aset terkunci + konteks QC-nya. */
+interface LockedQcAsset {
+  briefId: string;
+  division: string;
+  from: string;
+  ownerAm: string;
+  assignedPic: string;
+  outputLink: string;
+  posisi: QcPosisi | null;
+}
+
+/** Peran SMO efektif aktor — data DB, bukan klaim JWT. */
+async function actorIsSmo(tx: Queryable, actor: Actor): Promise<boolean> {
+  if (actor.employeeId === '') return false;
+  const r = await tx<{ p: string[] | null }[]>`select private.creative_peran_efektif(${actor.employeeId}) as p`;
+  return (r[0]?.p ?? []).includes('smo');
+}
+
 /**
- * reviewEdgeTx is the shared owner-gated engine driver BODY for the AM review
- * edges — locks the Asset, enforces the owning-AM gate, drives the edge, records
- * the mandatory feedback (revision only), fires the §6 Rule 4 flag on the 3rd
- * revision, and (unless `opts.propagate` is `false`) recomputes the parent
- * Brief's roll-up. Split from its transaction wrapper the same way C1 split
- * `task.execEdgeTx` from `driveExecEdge` — C4's batch review/approve drive many
- * edges inside ONE transaction and recompute the roll-up once at the end.
+ * insertQcLangkah menulis SATU baris log keputusan QC (append-only, aturan
+ * rumah #3) di transaksi yang sama dengan transisinya.
+ */
+async function insertQcLangkah(
+  tx: Queryable, actor: Actor, assetId: string, aksi: QcAksi, catatan: string, outputLink: string, ditugaskanKe: string,
+): Promise<void> {
+  const def = QC_AKSI_DEF[aksi];
+  const c = (catatan ?? '').trim();
+  await tx`
+    insert into asset_qc_langkah (asset_id, langkah, keputusan, catatan, output_link_snapshot, ditugaskan_ke, actor_id)
+    values (${assetId}, ${def.langkah}, ${def.keputusan}, ${c === '' ? null : c},
+            ${outputLink === '' ? null : outputLink}, ${ditugaskanKe === '' ? null : ditugaskanKe}, ${actor.employeeId})`;
+}
+
+/**
+ * reviewEdgeTx is the shared engine driver BODY for the review edges — locks the
+ * Asset, enforces the QC gate (`canDriveReviewEdge` with the row's posisi QC +
+ * the actor's peran), drives the edge, records the QC step + mandatory feedback
+ * (revision only), fires the §6 Rule 4 flag on the 3rd counted revision, and
+ * (unless `opts.propagate` is `false`) recomputes the parent Brief's roll-up and
+ * emits the single-door notification.
  */
 async function reviewEdgeTx(
-  tx: Queryable, actor: Actor, assetId: string, to: string, feedback: string,
+  tx: Queryable, actor: Actor, assetId: string, to: string, catatan: string,
   opts?: { propagate?: boolean },
-): Promise<statemachine.TransitionResult> {
+): Promise<{ res: statemachine.TransitionResult; asset: LockedQcAsset; aksi: QcAksi }> {
   const ex = executors(tx);
-  const { briefId, division, from } = await lockAssetOwner(tx, actor, assetId, to);
+  const asset = await lockAssetOwner(tx, actor, assetId, to);
+  const aksi = aksiForEdge(asset.from, to, asset.posisi);
+  if (aksi === null) {
+    throw new ConflictError(bi.TRANSITION_NOT_ALLOWED);
+  }
   const res = await statemachine.transition(ex.sm, {
     machine: MACHINE_BRIEF_TASK, entityType: 'asset', table: 'assets', entityId: assetId, to, actor,
   });
   if (!res.ok) {
     throw res.code === 'role_denied' ? new ForbiddenError(res.message) : new ConflictError(res.message);
   }
+  await insertQcLangkah(tx, actor, assetId, aksi, catatan, asset.outputLink, '');
   if (to === STATUS_REVISION_REQ) {
     // §6 Rule 1: mandatory feedback recorded immutably in the audit log. Written
-    // for BOTH doors — the PIC needs to read the leader's QC note as much as the
+    // for EVERY door — the PIC reads the SMO's / Store Ops' note as much as the
     // AM's, and the FE's latestRevisionFeedback() finds it by this one action.
     await ex.audit.insertAudit({
       entityType: 'asset', entityId: assetId, actorEmployeeId: actor.employeeId, action: 'revision_feedback',
-      beforeJson: null, afterJson: { feedback }, createdBy: actor.employeeId,
+      beforeJson: null, afterJson: { feedback: catatan, langkah: QC_AKSI_DEF[aksi].langkah }, createdBy: actor.employeeId,
     });
     // §6 Rule 4: fire the per-Asset Quality flag on the exact 3rd revision (once).
-    //
-    // ONLY on the AM door. Revision Count derives from
-    // `transition:[In Review]->[Revision Requested]` alone, so the leader's
-    // internal QC reject leaves the count untouched — running this check after
-    // one would re-fire the flag every time a QC reject happened at count 3,
-    // breaking the "once" that Rule 4 is built on.
-    if (from === STATUS_IN_REVIEW && await deriveAssetRevisionCount(tx, assetId) === ASSET_REVISION_FLAG_THRESHOLD) {
+    // ONLY on [In Review] doors (AM / Store Ops — Q6): Revision Count derives from
+    // `transition:[In Review]->[Revision Requested]` alone, so the SMO's internal
+    // QC return leaves the count untouched.
+    if (asset.from === STATUS_IN_REVIEW && await deriveAssetRevisionCount(tx, assetId) === ASSET_REVISION_FLAG_THRESHOLD) {
       await notification.emit(ex.notify, {
         event: notification.EVENTS.RevisionCountFlag, entityType: 'asset', entityId: assetId,
-        actor: actor.employeeId, division,
+        actor: actor.employeeId, division: asset.division,
       });
     }
   }
-  // M7 §2: recompute the parent Brief's roll-up after every Asset status change.
-  //
-  // The roll-up is ALSO where the AM gets told (B-1b `notifyAmOnRollupEdge`):
-  // a lead's QC pass on the LAST outstanding Asset moves the Brief to
-  // [In Review], and that edge is what fires `BriefSiapReviewAm`. Deliberately
-  // not emitted per-Asset here — twelve QC passes on one Brief is one handoff to
-  // the AM, not twelve notifications.
+  // M7 §2: recompute the parent Brief's roll-up after every Asset status change
+  // (the roll-up is also where BriefSiapReviewAm / BriefSelesai fire).
   if (opts?.propagate ?? true) {
-    await recomputeBriefRollup(tx, actor, briefId);
+    await recomputeBriefRollup(tx, actor, asset.briefId);
+    await notifyQcAksi(tx, actor, asset.briefId, aksi, [asset], []);
   }
-  return res;
+  return { res, asset, aksi };
 }
 
-/** driveReviewEdge opens its own transaction around reviewEdgeTx — reviewAsset/approveAsset/requestAssetRevision are unchanged. */
-function driveReviewEdge(sql: Sql, actor: Actor, assetId: string, to: string, feedback: string): Promise<statemachine.TransitionResult> {
-  return withTransaction(sql, (tx) => reviewEdgeTx(tx, actor, assetId, to, feedback));
+/** driveReviewEdge opens its own transaction around reviewEdgeTx. */
+async function driveReviewEdge(sql: Sql, actor: Actor, assetId: string, to: string, catatan: string): Promise<statemachine.TransitionResult> {
+  const out = await withTransaction(sql, (tx) => reviewEdgeTx(tx, actor, assetId, to, catatan));
+  return out.res;
 }
 
 /**
- * lockAssetOwner row-locks an Asset and returns its (parent Brief id, executing
- * division, current status), enforcing the §4 Flow 3 / B-4 review gate for the
- * requested target state via `canDriveReviewEdge`.
- *
- * It reads `a.status` because the gate is not the same on both doors into
- * `[Revision Requested]`: from `[Submitted]` it is the lead's internal QC
- * reject, from `[In Review]` it is the AM's client-side verdict. The engine
- * re-reads and re-locks the row itself, so this status is used for the GATE
- * only — never to decide whether the transition is legal (that stays
- * `sm_edges`' job, house rule 2).
+ * lockAssetOwner row-locks an Asset and returns its context, enforcing the
+ * review gate for the requested target state via `canDriveReviewEdge` — with
+ * the row's posisi QC and the actor's peran, so the single door and the batch
+ * judge identically. The engine re-reads and re-locks the row itself; the
+ * status read here is used for the GATE only (legality stays `sm_edges`' job).
  */
-async function lockAssetOwner(
-  tx: Queryable, actor: Actor, assetId: string, to: string,
-): Promise<{ briefId: string; division: string; from: string }> {
-  const rows = await tx<{ brief_id: string; status: string; assigned_division: string; assigned_am_id: string | null }[]>`
-    select a.brief_id, a.status, b.assigned_division, c.assigned_am_id
+async function lockAssetOwner(tx: Queryable, actor: Actor, assetId: string, to: string): Promise<LockedQcAsset> {
+  const rows = await tx<{
+    brief_id: string; status: string; assigned_division: string; assigned_am_id: string | null;
+    assigned_pic: string | null; output_link: string | null;
+  }[]>`
+    select a.brief_id, a.status, b.assigned_division, private.brief_owner_am(a.brief_id) as assigned_am_id,
+           a.assigned_pic, a.output_link
       from assets a
       join briefs b on b.id = a.brief_id
-      join services sv on sv.id = b.service_id
-      join clients c on c.id = sv.client_id
-     where a.id = ${assetId} for update`;
+     where a.id = ${assetId} for update of a`;
   if (rows.length === 0) {
     throw new NotFoundError(MSG_ASSET_NOT_FOUND);
   }
   const r = rows[0];
-  if (!canDriveReviewEdge(actor, r.status, to, r.assigned_am_id ?? '', r.assigned_division)) {
-    throw new ForbiddenError(reviewEdgeForbiddenMessage(r.status, to));
+  const posisi = await readQcPosisi(tx, assetId);
+  const isSmo = await actorIsSmo(tx, actor);
+  const ownerAm = r.assigned_am_id ?? '';
+  if (!canDriveReviewEdge(actor, r.status, to, ownerAm, r.assigned_division, { isSmo, posisi })) {
+    const aksi = aksiForEdge(r.status, to, posisi);
+    // Peran benar tapi posisi salah → sebutkan posisinya, bukan "tidak berhak".
+    const qctx = { ownerAm, division: r.assigned_division, isSmo };
+    if (aksi !== null && canQcAksi(actor, aksi, qctx)) {
+      throw new ConflictError(qcPosisiError(aksi, posisi) ?? bi.TRANSITION_NOT_ALLOWED);
+    }
+    // AM pemilik meminta revisi selagi aset di Store Ops: bukan soal hak, soal giliran.
+    if (aksi === 'store_ops_revisi' && canQcAksi(actor, 'am_revisi', qctx)) {
+      throw new ConflictError(MSG_MENUNGGU_STORE_OPS);
+    }
+    throw new ForbiddenError(reviewEdgeForbiddenMessage(r.status, to, posisi));
   }
-  return { briefId: r.brief_id, division: r.assigned_division, from: r.status };
+  return {
+    briefId: r.brief_id, division: r.assigned_division, from: r.status, ownerAm,
+    assignedPic: r.assigned_pic ?? '', outputLink: r.output_link ?? '', posisi,
+  };
+}
+
+/** Posisi QC satu aset (null bila tidak [In Review]). */
+async function readQcPosisi(tx: Queryable, assetId: string): Promise<QcPosisi | null> {
+  const r = await tx<{ posisi: QcPosisi | null }[]>`select posisi from v_asset_qc_posisi where asset_id = ${assetId}`;
+  return r[0]?.posisi ?? null;
+}
+
+/** Notifikasi satu keputusan QC (satu emisi per Brief per panggilan). */
+async function notifyQcAksi(
+  tx: Queryable, actor: Actor, briefId: string, aksi: QcAksi,
+  assets: readonly { assignedPic: string }[], ditugaskanKe: readonly string[],
+): Promise<void> {
+  switch (aksi) {
+    case 'smo_lolos':
+      return qcNotify.notifyLolosQcSmo(tx, actor, briefId);
+    case 'smo_revisi':
+    case 'am_revisi':
+    case 'store_ops_revisi':
+      return qcNotify.notifyRevisiQc(tx, actor, briefId, assets.map((a) => a.assignedPic), aksi === 'store_ops_revisi');
+    case 'teruskan_store_ops':
+      return qcNotify.notifyDiteruskanStoreOps(tx, actor, briefId, ditugaskanKe);
+    case 'store_ops_lolos':
+      return qcNotify.notifyLolosQcStoreOps(tx, actor, briefId);
+    case 'am_approve':
+      return; // BriefSelesai sudah dipancarkan roll-up
+  }
 }
 
 // ---------------------------------------------------------------------------
-// AM review batch (C4, Revisi Sales/Creative/Performa) — "cek, hitung & acc":
-// review/approve many Assets of one Brief at once. Two SEPARATE doors, not one
-// click to [Approved] — [Submitted]->[In Review]->[Approved] are two engine
-// edges, and M16 §6 / LT-30 derive waktuAmBelumBukaHours/waktuAmReviewHours
-// from those two timestamps; collapsing them would grind both to ~0 forever.
-// No bulk request-revision: M7 §6 Rule 1 requires feedback tied to one
-// specific Asset, so that edge stays single-Asset (requestAssetRevision) — and
-// B-4's internal-QC reject is the SAME edge, so it stays single-Asset too.
+// QC massal (C4 → PR-A): SATU mesin untuk tujuh keputusan QC atas banyak aset
+// satu Brief. All-or-nothing: setiap baris dinilai dulu di bawah lock (peran,
+// status, posisi QC, catatan revisi); satu baris gagal ⇒ nol tersimpan, laporan
+// per baris. Semua bersih ⇒ setiap edge dijalankan dengan propagate:false, langkah
+// QC dicatat, roll-up dihitung SEKALI, notifikasi SEKALI.
 //
-// B-4/K-1: the first door ([Submitted]->[In Review]) is now the internal QC
-// pass, so the executing division's lead may drive the BATCH as well as the
-// single Asset — the gate is one shared predicate (`canDriveReviewEdge`), never
-// two copies. The second door ([In Review]->[Approved]) stays the AM's alone.
+// Dua pintu tetap terpisah ([Submitted]→[In Review]→[Approved]) — M16 §6 / LT-30
+// menurunkan waktuAmBelumBuka/waktuAmReview dari dua timestamp itu.
 // ---------------------------------------------------------------------------
+
+/** Satu baris permintaan QC massal: aset + catatannya. */
+export interface QcBarisInput {
+  assetId: string;
+  catatan?: string;
+}
+
+/** Opsi tambahan QC massal. */
+export interface QcBatchOpts {
+  /** `teruskan_store_ops` saja: PIC Store Ops tertentu (opsional). */
+  ditugaskanKe?: string;
+}
 
 /** One locked Asset row, as read for the batch verdict + execution. */
 interface BatchReviewAssetRow {
@@ -872,14 +1096,15 @@ interface BatchReviewAssetRow {
   sequenceNo: number;
   status: string;
   ownerAm: string;
-  /** The Brief's `assigned_division` — the lead who may QC (B-4) is ITS lead. */
   division: string;
+  assignedPic: string;
+  outputLink: string;
+  posisi: QcPosisi | null;
 }
 
 /**
- * lockBriefAssetsForReviewBatch locks the Brief first (`for update` — same
- * first-lock as the exec batch in task.ts, and as `lockAssetableBrief`), then
- * the requested Assets in `sequence_no` order — the one lock order every batch
+ * lockBriefAssetsForReviewBatch locks the Brief first (`for update`), then the
+ * requested Assets in `sequence_no` order — the one lock order every batch
  * primitive in the system uses.
  */
 async function lockBriefAssetsForReviewBatch(
@@ -893,69 +1118,103 @@ async function lockBriefAssetsForReviewBatch(
   }
   const rows = await tx<{
     id: string; sequence_no: number; status: string; assigned_division: string; assigned_am_id: string | null;
+    assigned_pic: string | null; output_link: string | null;
   }[]>`
-    select a.id, a.sequence_no, a.status, b.assigned_division, c.assigned_am_id
+    select a.id, a.sequence_no, a.status, b.assigned_division, private.brief_owner_am(a.brief_id) as assigned_am_id,
+           a.assigned_pic, a.output_link
       from assets a
       join briefs b on b.id = a.brief_id
-      join services sv on sv.id = b.service_id
-      join clients c on c.id = sv.client_id
-     where a.brief_id = ${briefId} and a.id = any(${assetIds})
+     where a.brief_id = ${briefId} and a.id = any(${assetIds as string[]})
      order by a.sequence_no asc
-     for update`;
+     for update of a`;
+  const pos = rows.length === 0 ? [] : await tx<{ asset_id: string; posisi: QcPosisi | null }[]>`
+    select asset_id, posisi from v_asset_qc_posisi where asset_id = any(${rows.map((r) => r.id)})`;
+  const posMap = new Map(pos.map((p) => [p.asset_id, p.posisi]));
   const assets = new Map<string, BatchReviewAssetRow>();
   for (const r of rows) {
     assets.set(r.id, {
       assetId: r.id, sequenceNo: Number(r.sequence_no), status: r.status,
       ownerAm: r.assigned_am_id ?? '', division: r.assigned_division,
+      assignedPic: r.assigned_pic ?? '', outputLink: r.output_link ?? '', posisi: posMap.get(r.id) ?? null,
     });
   }
   return { briefStatus: brief[0].status, assets };
 }
 
-/** verdictForReview is the pure-read judgment shared by review/approve: does
- *  this Asset (belonging to the Brief) exist, may the actor drive THIS edge on
- *  it (`canDriveReviewEdge` — so the batch and the single-Asset door can never
- *  disagree), and is it in the expected source state? */
-function verdictForReview(
-  actor: Actor, asset: BatchReviewAssetRow | undefined, requireFrom: string, to: string,
+/**
+ * verdictForQc is the pure-read judgment of one batch row: exists in the Brief,
+ * the actor may take THIS decision (`canQcAksi` — the same predicate as the
+ * single door), the source state is right, the posisi QC allows it, and a
+ * return carries its note.
+ */
+export function verdictForQc(
+  actor: Actor, aksi: QcAksi, asset: Pick<BatchReviewAssetRow, 'status' | 'ownerAm' | 'division' | 'posisi'> | undefined,
+  isSmo: boolean, catatan: string,
 ): { ok: true } | { ok: false; reason: string } {
   if (asset === undefined) {
     return { ok: false, reason: MSG_ASSET_NOT_FOUND };
   }
-  if (!canDriveReviewEdge(actor, requireFrom, to, asset.ownerAm, asset.division)) {
-    return { ok: false, reason: reviewEdgeForbiddenMessage(requireFrom, to) };
+  if (!canQcAksi(actor, aksi, { ownerAm: asset.ownerAm, division: asset.division, isSmo })) {
+    return { ok: false, reason: qcAksiForbiddenMessage(aksi) };
   }
-  if (asset.status !== requireFrom) {
+  if (asset.status !== QC_AKSI_DEF[aksi].from) {
     return { ok: false, reason: bi.TRANSITION_NOT_ALLOWED };
+  }
+  const posErr = qcPosisiError(aksi, asset.posisi);
+  if (posErr !== null) {
+    return { ok: false, reason: posErr };
+  }
+  if (isQcRevisi(aksi) && (catatan ?? '').trim() === '') {
+    return { ok: false, reason: MSG_CATATAN_REVISI_WAJIB };
   }
   return { ok: true };
 }
 
+/** Validasi PIC Store Ops pilihan AM: karyawan aktif divisi Store Operation. */
+async function validateStoreOpsPic(tx: Queryable, picId: string): Promise<void> {
+  const rows = await tx<{ status_aktif: boolean; division: string | null }[]>`
+    select e.status_aktif, rm.division
+      from employees e
+      left join role_mappings rm on rm.divisi = e.divisi and rm.jabatan = e.jabatan
+     where e.employee_id = ${picId}`;
+  if (rows.length === 0 || !rows[0].status_aktif || rows[0].division !== STORE_OPS_DIVISION) {
+    throw new ValidationError(MSG_PIC_STORE_OPS_TIDAK_VALID);
+  }
+}
+
 /**
- * reviewAssetBatch/approveAssetBatch share this three-phase engine (same shape
- * as task.execAssetBatch): judge every row under lock (pure reads), any
- * rejection -> return the report as-is with nothing written, all clean ->
- * drive every edge with propagate:false and recompute the Brief roll-up once.
+ * qcAksiBatch — satu keputusan QC atas banyak aset satu Brief, all-or-nothing.
+ * Dipakai ketujuh endpoint batch (review/qc-revisi/approve/am-revisi/teruskan/
+ * store-ops-lolos/store-ops-revisi).
  */
-async function reviewApproveAssetBatch(
-  sql: Sql, actor: Actor, briefId: string, requireFrom: string, to: string, assetIds: readonly string[],
+export async function qcAksiBatch(
+  sql: Sql, actor: Actor, briefId: string, aksi: QcAksi, baris: readonly QcBarisInput[], opts: QcBatchOpts = {},
 ): Promise<AssetExecBatchReport> {
-  if (assetIds.length === 0) {
+  if (!isQcAksi(aksi)) {
+    throw new ValidationError(MSG_AKSI_QC_TIDAK_VALID);
+  }
+  if (baris.length === 0) {
     throw new ValidationError(bi.INCOMPLETE_DATA);
   }
+  const ditugaskanKe = aksi === 'teruskan_store_ops' ? (opts.ditugaskanKe ?? '').trim() : '';
+  const def = QC_AKSI_DEF[aksi];
   return withTransaction(sql, async (tx) => {
-    const { briefStatus, assets } = await lockBriefAssetsForReviewBatch(tx, briefId, assetIds);
+    if (ditugaskanKe !== '') {
+      await validateStoreOpsPic(tx, ditugaskanKe);
+    }
+    const { briefStatus, assets } = await lockBriefAssetsForReviewBatch(tx, briefId, baris.map((b) => b.assetId));
+    const isSmo = await actorIsSmo(tx, actor);
 
-    const rows: AssetExecRowResult[] = assetIds.map((assetId, i) => {
-      const asset = assets.get(assetId);
-      const verdict = verdictForReview(actor, asset, requireFrom, to);
+    const rows: AssetExecRowResult[] = baris.map((b, i) => {
+      const asset = assets.get(b.assetId);
+      const verdict = verdictForQc(actor, aksi, asset, isSmo, b.catatan ?? '');
       return {
         rowNumber: i + 1,
-        assetId,
+        assetId: b.assetId,
         sequenceNo: asset?.sequenceNo ?? 0,
         applied: verdict.ok,
         fromStatus: asset?.status ?? '',
-        toStatus: verdict.ok ? to : '',
+        toStatus: verdict.ok ? (def.to ?? def.from) : '',
         reason: verdict.ok ? '' : verdict.reason,
       };
     });
@@ -964,25 +1223,48 @@ async function reviewApproveAssetBatch(
       return { applied: 0, rejected: rejections.length, briefId, briefStatus, rows, rejections };
     }
 
-    for (const assetId of assetIds) {
-      await reviewEdgeTx(tx, actor, assetId, to, '', { propagate: false });
+    for (const b of baris) {
+      const asset = assets.get(b.assetId) as BatchReviewAssetRow;
+      if (def.to === null) {
+        // Tanpa transisi: hanya posisi QC yang berpindah (status tetap [In Review]).
+        await insertQcLangkah(tx, actor, b.assetId, aksi, b.catatan ?? '', asset.outputLink, ditugaskanKe);
+        await executors(tx).audit.insertAudit({
+          entityType: 'asset', entityId: b.assetId, actorEmployeeId: actor.employeeId, action: `qc:${aksi}`,
+          beforeJson: { posisi: asset.posisi ?? 'am_review' },
+          afterJson: { posisi: aksi === 'teruskan_store_ops' ? 'store_ops_qc' : 'am_final', catatan: (b.catatan ?? '').trim() || null,
+            ...(ditugaskanKe !== '' ? { ditugaskan_ke: ditugaskanKe } : {}) },
+          createdBy: actor.employeeId,
+        });
+      } else {
+        await reviewEdgeTx(tx, actor, b.assetId, def.to, (b.catatan ?? '').trim(), { propagate: false });
+      }
     }
-    await recomputeBriefRollup(tx, actor, briefId);
+    if (def.to !== null) {
+      await recomputeBriefRollup(tx, actor, briefId);
+    }
+    await notifyQcAksi(tx, actor, briefId, aksi, baris.map((b) => assets.get(b.assetId) as BatchReviewAssetRow),
+      ditugaskanKe === '' ? [] : [ditugaskanKe]);
     const after = await tx<{ status: string }[]>`select status from briefs where id = ${briefId}`;
     return { applied: rows.length, rejected: 0, briefId, briefStatus: after[0].status, rows, rejections: [] };
   });
 }
 
-/** reviewAssetBatch pulls many [Submitted] Assets of one Brief into [In Review]
- *  at once — the batch internal-QC pass. Division lead, owning AM, or Director. */
-export function reviewAssetBatch(sql: Sql, actor: Actor, briefId: string, assetIds: readonly string[]): Promise<AssetExecBatchReport> {
-  return reviewApproveAssetBatch(sql, actor, briefId, STATUS_SUBMITTED, STATUS_IN_REVIEW, assetIds);
+/** reviewAssetBatch — QC internal LOLOS massal ([Submitted] → [In Review]). SMO / Leader / Director. */
+export function reviewAssetBatch(
+  sql: Sql, actor: Actor, briefId: string, assetIds: readonly (string | QcBarisInput)[],
+): Promise<AssetExecBatchReport> {
+  return qcAksiBatch(sql, actor, briefId, 'smo_lolos', toBaris(assetIds));
 }
 
-/** approveAssetBatch approves many [In Review] Assets of one Brief at once.
- *  Owning AM or Director ONLY — K-1 leaves final approval with the AM. */
-export function approveAssetBatch(sql: Sql, actor: Actor, briefId: string, assetIds: readonly string[]): Promise<AssetExecBatchReport> {
-  return reviewApproveAssetBatch(sql, actor, briefId, STATUS_IN_REVIEW, STATUS_APPROVED, assetIds);
+/** approveAssetBatch — Approve massal ([In Review] → [Approved]). AM pemilik / Director SAJA (K-1). */
+export function approveAssetBatch(
+  sql: Sql, actor: Actor, briefId: string, assetIds: readonly (string | QcBarisInput)[],
+): Promise<AssetExecBatchReport> {
+  return qcAksiBatch(sql, actor, briefId, 'am_approve', toBaris(assetIds));
+}
+
+function toBaris(items: readonly (string | QcBarisInput)[]): QcBarisInput[] {
+  return items.map((x) => (typeof x === 'string' ? { assetId: x } : x));
 }
 
 // --- Hours Logged (§5 Rule 2) ---

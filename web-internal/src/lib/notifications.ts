@@ -51,6 +51,11 @@ const ENTITY_ROUTES: Record<string, string | null> = {
   // M12 Task Execution — `/tasks/{id}` resolves BRF-/AST- by prefix (sourceOf).
   brief: '/tasks/{}',
   asset: '/tasks/{}',
+  // PR-A rantai QC Creative (katalog v25): keputusan QC per batch dikirim
+  // per Brief. Pihak Creative & AM membuka halaman Brief Creative; Store Ops
+  // tidak punya akses ke sana, jadi dituju ke antreannya sendiri.
+  creative_brief: '/creative/briefs/{}',
+  store_ops_qc_brief: '/store-ops/qc-creative?brief={}',
   demo_task: '/demo-tasks/{}',
   // Penugasan Internal — a SECOND task entity, and a separate page from `/tasks`
   // (M12). Without this row every penugasan notification renders unclickable,

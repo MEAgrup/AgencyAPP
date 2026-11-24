@@ -110,8 +110,16 @@ describeDb('M19 SCS — mesin #34 adalah SALINAN VERBATIM brief_task', () => {
 
   it('HIMPUNAN edge identik brief_task, kecuali edge menuju state pembatalan', async () => {
     const scs = await edgesOf('scs_task');
-    const brief = (await edgesOf('brief_task')).filter((e) => !e.includes(CANCEL_BRIEF_TASK));
+    // SATU selisih yang disengaja (PR-A, docs/decisions/2026-11-24-qc-creative-rantai-smo-storeops.md):
+    // di `brief_task`, QC internal aset pindah ke SMO (staff), jadi edge
+    // [Submitted] -> [Revision Requested] dilepas dari require_lead dan gerbang
+    // halusnya di domain. Baris SCS tidak ikut rantai itu — QC-nya tetap Leader.
+    const QC_SMO = '[Submitted] -> [Revision Requested]';
+    const brief = (await edgesOf('brief_task'))
+      .filter((e) => !e.includes(CANCEL_BRIEF_TASK))
+      .map((e) => (e.startsWith(QC_SMO) ? `${QC_SMO} [lead=true]` : e));
     expect(scs).toEqual(brief);
+    expect(await edgesOf('brief_task')).toContain(`${QC_SMO} [lead=false]`);
   });
 
   it('[Approved] adalah SATU-SATUNYA state terminal', async () => {
