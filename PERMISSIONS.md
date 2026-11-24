@@ -126,7 +126,7 @@
 | Baca `clients` (Direktori Klien) | own (PIC/pembuat) | seluruh divisi | **SELURUH klien** (RLS `clients_select`) |
 | Baca `client_platforms` (toko) | own | seluruh | **SELURUH** (cermin §45) |
 | Baca `contracts` (CTR-) | own (`jwt_owns_client`) | seluruh | **SELURUH** (RLS + `canReadContract`) |
-| Tambah / ubah jendela kontrak (`POST /clients/{id}/contracts`, `PUT /contracts/{id}`) | ✗ | ✗ | **✓ klien mana pun** (`canManageContractWindow`; kunci `MSG_WINDOW_LOCKED` setelah Strategi tetap berlaku; audit `create`/`update` tetap ditulis) |
+| Tambah / ubah jendela kontrak (`POST /clients/{id}/contracts`, `PUT /contracts/{id}`) | ✗ | ✗ | **✓ klien mana pun** (`canManageContractWindow`; kunci `MSG_WINDOW_LOCKED` setelah Strategi tetap berlaku; audit `create`/`update` tetap ditulis; dikonfirmasi pemilik 2026-11-24) |
 | Isi / ganti **link SPK** transaksi (`POST /transactions/{id}/contract`) — keputusan pemilik: "SPK" = link dokumen transaksi | PIC / anggota alokasi | ✓ | **✓ klien mana pun** (`canAttachContract`; audit `contract_attached`) |
 | Baca link SPK klien orang lain | — | via RLS | **✓ hanya link + id transaksi** (`finance.spkLinkOfClient`), bukan nominal/status |
 | Attach/detach Service ke kontrak | ✗ | ✗ | ✗ (`canWriteContract` tidak berubah) |
