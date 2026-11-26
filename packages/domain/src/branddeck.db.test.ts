@@ -11,8 +11,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { denganIsianLengkap, fixtureKlienWellness } from '../../core/src/branddeck/klien-wellness.fixture';
 import {
   ajukan, akhirSiklus, bacaDeck, bacaKiriman, buatDeck, bukaKembali, cabut, canBacaDeck, canLihatKepatuhan, canTerbitkanDeck, daftarKepatuhan,
-  canTulisDeck, daftarDeck, kembalikan, MSG_FORBIDDEN, pratinjauDeck, rakitKiriman, renderKiriman, suntingNarasi, tanggalEfektif,
-  terbitkan, tulisIsian,
+  canTulisDeck, daftarDeck, kembalikan, MSG_FORBIDDEN, pratinjauDeck, rakitKiriman, renderKiriman, runTenggatTick, suntingNarasi,
+  tanggalEfektif, terbitkan, tulisIsian,
 } from './branddeck';
 import { bacaLaporanPdt, rakitLaporanShopee } from './pdt';
 import { bacaFaktaAds, bacaFaktaCreatorPeriode, bacaFaktaShopDaily } from './pdt-prefill';
@@ -496,6 +496,57 @@ dDb('kiriman, narasi, publikasi, izin, RLS, imutabilitas', () => {
     const [lain] = await sql<{ total: string }[]>`
       select total from private.am_brand_deck_discipline('ZBD-AM2', '2026-01-01'::date, '2027-12-31'::date)`;
     expect(Number(lain.total)).toBe(0);
+  });
+
+  it('notifikasi tenggat (Fase 6): H-3 ke AM, lewat tenggat ke AM + Lead Account, sekali per kewajiban', async () => {
+    // Bergantung pada uji kepatuhan di atas: Strategi sudah Aktif; siklus 1 tepat waktu,
+    // siklus 2 (mulai 1 Mar 2027, tenggat 15 Mar 2027) belum punya deck.
+    const entitas = (siklus: number): string => `${contractId}:${siklus}`;
+    const penerima = async (ev: string, siklus: number): Promise<string[]> =>
+      (await sql<{ r: string }[]>`
+        select recipient_employee_id as r from notifications
+         where entity_type = 'brand_deck_kewajiban' and entity_id = ${entitas(siklus)} and event_type = ${ev}
+         order by 1`).map((x) => x.r);
+
+    // 11 Mar 2027 (H-4): belum ada pengingat untuk siklus 2.
+    await runTenggatTick(sql, new Date('2027-03-11T01:00:00Z'));
+    expect(await penerima('branddeck.tenggat_mendekat', 2)).toEqual([]);
+
+    // 12 Mar 2027 (H-3): pengingat ke AM pemilik saja.
+    const h3 = await runTenggatTick(sql, new Date('2027-03-12T01:00:00Z'));
+    expect(h3.tenggatMendekat).toBeGreaterThanOrEqual(1);
+    expect(await penerima('branddeck.tenggat_mendekat', 2)).toEqual(['ZBD-AM']);
+    // Hari berikutnya masih dalam jendela, tapi sudah dikirim → tidak dikirim ulang.
+    await runTenggatTick(sql, new Date('2027-03-13T01:00:00Z'));
+    expect(await penerima('branddeck.tenggat_mendekat', 2)).toEqual(['ZBD-AM']);
+
+    // 16 Mar 2027 (tenggat 15 Mar lewat): AM + Lead Account; Lead Ads tidak.
+    await runTenggatTick(sql, new Date('2027-03-16T01:00:00Z'));
+    const lewat = await penerima('branddeck.lewat_tenggat', 2);
+    expect(lewat).toContain('ZBD-AM');
+    expect(lewat).toContain('ZBD-LEAD');
+    expect(lewat).not.toContain('ZBD-LEADADS');
+    expect(lewat).not.toContain('ZBD-AM2');
+
+    // Idempoten: lintasan kedua di hari lain tidak menambah apa pun.
+    const n = lewat.length;
+    const ulang = await runTenggatTick(sql, new Date('2027-03-20T01:00:00Z'));
+    expect(ulang).toEqual({ tenggatMendekat: 0, lewatTenggat: 0 });
+    expect(await penerima('branddeck.lewat_tenggat', 2)).toHaveLength(n);
+
+    // Siklus 1 terbit tepat waktu → tidak pernah diberi tahu.
+    expect(await penerima('branddeck.tenggat_mendekat', 1)).toEqual([]);
+    expect(await penerima('branddeck.lewat_tenggat', 1)).toEqual([]);
+
+    // Deep link ke layar Kepatuhan; aktornya SISTEM.
+    const [baris] = await sql<{ deep_link: string; actor_employee_id: string }[]>`
+      select deep_link, actor_employee_id from notifications
+       where entity_type = 'brand_deck_kewajiban' and entity_id = ${entitas(2)} limit 1`;
+    expect(baris).toEqual({ deep_link: '/account/brand-deck/kepatuhan', actor_employee_id: 'SISTEM' });
+
+    // Job tidak bisa dipanggil authenticated.
+    const klaim = JSON.stringify({ app_metadata: { employee_id: 'ZBD-AM', division: 'Account', level: 'staff', od: false, director: false } });
+    await expect(withClaims(sql, klaim, (tx) => tx`select brand_deck_tenggat_tick()`)).rejects.toThrow();
   });
 
   it('imutabilitas: UPDATE/DELETE kiriman, narasi, isian, konfig ditolak', async () => {

@@ -209,7 +209,9 @@ check "sm_machines"      "select count(*) from sm_machines"      "39"
 #     +5 event katalog v26 m7.tahap.* (93→98).
 # M22 BRAND DECK (20261231010000): +6 tabel brand_deck* (202→208), +1 prefix BDK
 #     (47→48), +1 mesin #39 brand_deck (38→39), +3 event katalog v27 branddeck.* (98→101).
-check "notif_events"     "select count(*) from notif_events"     "101"
+# M22 FASE 6 NOTIF TENGGAT (20261231030000): +2 event katalog v28
+#     branddeck.tenggat_mendekat / branddeck.lewat_tenggat (101→103). Nol tabel/prefix/mesin baru.
+check "notif_events"     "select count(*) from notif_events"     "103"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------
 # notif_events 79→82: +3 event katalog v20 (service_void_requested/
 #       service_voided/service_void_rejected). Nol tabel baru, nol mesin baru

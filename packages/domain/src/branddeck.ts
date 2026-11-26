@@ -896,7 +896,8 @@ export interface KewajibanDeck {
 /**
  * Siapa boleh melihat daftar kepatuhan: Director/OD dan Lead Account melihat
  * semua; AM (Account staff) melihat klien yang ia pegang. Divisi lain tidak.
- * Padanan RLS-nya `public.brand_deck_kepatuhan` (gerbang JWT yang sama).
+ * Tidak ada jalur RLS paralel: sumbernya `private.brand_deck_kewajiban_semua`,
+ * yang tidak di-GRANT ke authenticated — predikat ini satu-satunya gerbang.
  */
 export function canLihatKepatuhan(actor: Actor): boolean {
   return permission.canReadAll(actor) || actor.role.division === ACCOUNT;
@@ -933,6 +934,30 @@ export async function daftarKepatuhan(sql: Queryable, actor: Actor, now: Date = 
     terbitPertama: r.terbit_pertama == null ? null : new Date(r.terbit_pertama as string).toISOString(),
     status: r.status as StatusKepatuhan,
   }));
+}
+
+/** Apa yang dipancarkan satu lintasan `brand_deck_tenggat_tick` (Fase 6). */
+export interface TenggatTickResult {
+  /** Pengingat ke AM: kewajiban berjalan dengan tenggat dalam 0..3 hari. */
+  tenggatMendekat: number;
+  /** Pemberitahuan ke AM + Lead Account: kewajiban lewat tenggat tanpa deck penuh terbit. */
+  lewatTenggat: number;
+}
+
+/**
+ * runTenggatTick menjalankan sapuan tenggat Brand Analysis harian (Fase 6,
+ * katalog v28). Pekerjaannya di fungsi SQL `brand_deck_tenggat_tick` (migrasi
+ * `20261231030000`) karena pg_cron memanggil SQL-nya langsung — pola
+ * `kol.runKolReminderTick`. Ini jalan masuk manual / cron-eksternal atas fungsi
+ * yang identik. Idempoten: sekali per (event, kontrak:siklus); `now` parameter
+ * supaya tes bisa memancang hari WIB.
+ */
+export async function runTenggatTick(sql: Sql, now?: Date): Promise<TenggatTickResult> {
+  type R = { r: { tenggat_mendekat: number; lewat_tenggat: number } };
+  const rows = now === undefined
+    ? await sql<R[]>`select brand_deck_tenggat_tick() as r`
+    : await sql<R[]>`select brand_deck_tenggat_tick(${now}) as r`;
+  return { tenggatMendekat: rows[0].r.tenggat_mendekat, lewatTenggat: rows[0].r.lewat_tenggat };
 }
 
 export interface RenderKiriman {

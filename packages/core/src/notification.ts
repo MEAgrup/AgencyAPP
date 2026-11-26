@@ -278,6 +278,12 @@ export const EVENTS = {
   BrandDeckDikembalikan: 'branddeck.dikembalikan', // -> pengaju
   BrandDeckTerbit: 'branddeck.terbit', // -> pengaju + AM pemilik
 
+  // ----- catalog v28 (Brand Deck M22 Fase 6) — 2 event tenggat -----
+  // Emitter: job harian SQL `brand_deck_tenggat_tick` (pg_cron 07:10 WIB),
+  // membaca `private.brand_deck_kewajiban_semua`. Sekali per kewajiban.
+  BrandDeckTenggatMendekat: 'branddeck.tenggat_mendekat', // -> AM pemilik (H-3)
+  BrandDeckLewatTenggat: 'branddeck.lewat_tenggat', // -> AM pemilik + Lead Account
+
 } as const;
 
 /** A cataloged event type. */
@@ -484,6 +490,14 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
     description: 'Brand Deck M22 — 3 event (branddeck.diajukan, branddeck.dikembalikan, branddeck.terbit).',
     eventCount: 3,
     decisionRef: 'docs/DECISIONS.md 2026-11-26 (Brand Deck M22 — docs/decisions/2026-11-26-m22-k12-modul-m22-prefix-bdk.md, PRD M22 §6.5, disetujui Yohan)',
+  },
+  {
+    version: 28,
+    description:
+      'Brand Deck M22 Fase 6 — 2 event tenggat Brand Analysis (branddeck.tenggat_mendekat H-3 → AM; branddeck.lewat_tenggat → AM + Lead Account). Emitter: job harian brand_deck_tenggat_tick.',
+    eventCount: 2,
+    decisionRef:
+      'docs/DECISIONS.md 2026-11-26 (M22 Fase 6 — docs/decisions/2026-11-26-m22-notif-tenggat-brand-analysis.md, jawaban pemilik atas pertanyaan 2 & 3 laporan Fase 5)',
   },
 ] as const;
 
@@ -826,6 +840,16 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Brand Deck diterbitkan — ke pengaju dan AM pemilik klien',
     resolver: 'explicit',
     version: 27,
+  },
+  [EVENTS.BrandDeckTenggatMendekat]: {
+    description: 'Tenggat Brand Analysis tinggal ≤ 3 hari dan deck penuh belum terbit — ke AM pemilik klien',
+    resolver: 'explicit',
+    version: 28,
+  },
+  [EVENTS.BrandDeckLewatTenggat]: {
+    description: 'Tenggat Brand Analysis terlewat tanpa deck penuh terbit — ke AM pemilik klien dan Lead Account',
+    resolver: 'explicitOrLeads',
+    version: 28,
   },
 };
 

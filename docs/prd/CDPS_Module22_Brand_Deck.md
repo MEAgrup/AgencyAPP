@@ -487,6 +487,10 @@ Keputusan 2026-11-26 `m22-kepatuhan-brand-analysis` dan `m22-skor-am-brand-deck-
 5. **Skor AM (M14).** Komponen `brand_deck_discipline` ("Disiplin Brand Analysis") = % kewajiban AM yang tenggatnya jatuh di bulan skoring dan sudah lewat, yang terbit tepat waktu.
    - Bobot 10%, dipotong proporsional ×0,90 dari profil AM.
    - AM tanpa kewajiban jatuh tempo dikecualikan (M14 Rule 6).
+6. **Notifikasi tenggat (Fase 6, keputusan `m22-notif-tenggat-brand-analysis`).** Job harian `brand_deck_tenggat_tick` (07:10 WIB) membaca kewajiban yang sama:
+   - `berjalan` dengan tenggat tinggal 0..3 hari → `branddeck.tenggat_mendekat` ke AM pemilik;
+   - `lewat_tenggat` → `branddeck.lewat_tenggat` ke AM pemilik + Lead Account.
+   - Sekali per event per (kontrak, siklus); penandanya baris `notifications` (tidak dapat dihapus). Deep link ke layar Kepatuhan.
 
 ## 3. Payload `cdps.branddeck.v1`
 
@@ -785,13 +789,17 @@ Kebijakan `SELECT` dipasang di keenam tabel:
 
 Tes RLS mengikuti pola `client-report-rls.test.ts`: `withClaims`, satu kasus per peran, dan klaim kosong = tolak.
 
-### 6.5 Notifikasi (katalog v27)
+### 6.5 Notifikasi (katalog v27 + v28)
 
 | Event | Pemicu | Resolver |
 |---|---|---|
 | `branddeck.diajukan` | `[Draf]` → `[Diajukan]` | `leadsOfDivision` (Account) |
 | `branddeck.dikembalikan` | `[Diajukan]` → `[Draf]` | `explicit` (pengaju) |
 | `branddeck.terbit` | `[Diajukan]` → `[Terbit]` | `explicit` (pengaju + AM pemilik) |
+| `branddeck.tenggat_mendekat` (v28) | Job harian: kewajiban `berjalan`, tenggat 0..3 hari lagi (§2.13 butir 6) | `explicit` (AM pemilik) |
+| `branddeck.lewat_tenggat` (v28) | Job harian: kewajiban `lewat_tenggat` (§2.13 butir 6) | `explicitOrLeads` (AM pemilik + Lead Account) |
+
+Event v27 dipancarkan dalam transaksi transisi; event v28 dipancarkan job `public.brand_deck_tenggat_tick` (migrasi `20261231030000`).
 
 Event diturunkan dari baris `audit_log` dalam transaksi yang sama. Pendaftarannya lewat migrasi + `packages/core/src/notification.ts` (`EVENTS`, `CATALOG_VERSIONS`, `CATALOG`).
 
@@ -803,6 +811,7 @@ Event diturunkan dari baris `audit_log` dalam transaksi yang sama. Pendaftaranny
 | Domain | `packages/domain/src/branddeck.ts` | Pemuat input (Strategi via `getStrategi`/`loadDetail` + `shareableFieldIds`, Plan, PDT §2.4, isian, konfig), `buatDeck`, `pratinjauDeck` (tanpa simpan), `rakitKiriman`, `tulisIsian`, `suntingNarasi`, `ajukan`, `terbitkan`, `kembalikan`, `cabut`, `bukaKembali`, `bacaDeck`, `bacaKiriman` (+ `dibukaKlien`), `renderKiriman`, `daftarKepatuhan` |
 | Domain portal | `packages/domain/src/client-portal.ts` | `listBrandDecks`, `brandDeckHtml` (mode klien, narasi terpaku), aksi log `view:brand_decks`/`view:brand_deck` |
 | SQL | `supabase/migrations/20261231020000_m22_portal_kepatuhan.sql` | `private.brand_deck_kewajiban_semua`, `private.am_brand_deck_discipline`, bobot M14 AM |
+| SQL + job | `supabase/migrations/20261231030000_m22_notif_tenggat.sql` | Katalog v28, `public.brand_deck_tenggat_tick` + pg_cron 07:10 WIB; domain `runTenggatTick`, rute `/api/v1/internal/brand-deck/tick` |
 | API | `apps/api/src/app/api/v1/account/brand-deck/**` | Rute di bawah, plus `*ToWire` di `wire.ts` dengan antarmuka penuh |
 | UI | `web-internal/src/app/(shell)/account/brand-deck/` | Daftar, detail (rakit, isian + penanda wajib, narasi, QC, pratinjau klien/internal, cetak), kiriman (+ "Dibuka klien"), `kepatuhan/`; menu "Brand Deck" dan "Kepatuhan Brand Analysis" di grup Account |
 | UI portal | `web-client-portal/src/app/(portal)/brand-deck/` | Daftar dan dokumen (iframe same-origin); menu "Brand Analysis & Roadmap" |

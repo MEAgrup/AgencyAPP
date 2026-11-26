@@ -34,9 +34,9 @@ describe('frozen catalog', () => {
     }
   });
 
-  it('is at version 27, and the versions are registered in order with no gaps', () => {
-    expect(CATALOG_VERSION).toBe(27);
-    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]);
+  it('is at version 28, and the versions are registered in order with no gaps', () => {
+    expect(CATALOG_VERSION).toBe(28);
+    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
     // A registry row with no decision reference is how an un-signed-off
     // amendment would sneak in looking legitimate.
     for (const v of CATALOG_VERSIONS) {
@@ -69,6 +69,13 @@ describe('frozen catalog', () => {
     expect(CATALOG['m6.brief.selesai'].resolver).toBe('explicit');
     expect(CATALOG['m9.booking.jatuh_tempo'].resolver).toBe('explicitOrLeads');
     expect(CATALOG['m9.campaign.mendekati_akhir'].resolver).toBe('explicitOrLeads');
+  });
+
+  it('registers the two v28 events (M22 tenggat Brand Analysis) by name and recipient', () => {
+    // Literal, same reason as v15: the emitter is the SQL job, not a TS caller.
+    expect(eventsOfVersion(28).sort()).toEqual(['branddeck.lewat_tenggat', 'branddeck.tenggat_mendekat']);
+    expect(CATALOG['branddeck.tenggat_mendekat'].resolver).toBe('explicit');
+    expect(CATALOG['branddeck.lewat_tenggat'].resolver).toBe('explicitOrLeads');
   });
 
   it('registers the one v22 event (P7 — Laporan PDT siap terbit) by name and recipient', () => {

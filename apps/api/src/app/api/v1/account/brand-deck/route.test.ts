@@ -16,6 +16,7 @@ import { BRAND_DECK_HTML_CSP, GET as HTML } from './kiriman/[kid]/html/route';
 import { GET as KEPATUHAN } from './kepatuhan/route';
 import { GET as PORTAL_DAFTAR } from '../../client-portal/brand-deck/route';
 import { GET as PORTAL_HTML } from '../../client-portal/brand-deck/[kid]/html/route';
+import { GET as TICK_GET, POST as TICK_POST } from '../../internal/brand-deck/tick/route';
 
 const SECRET = 'test-jwt-secret-brand-deck';
 const prevSecret = process.env.SUPABASE_JWT_SECRET;
@@ -55,6 +56,13 @@ describe('brand-deck routes — tanpa DB', () => {
     expect((await HTML(req('/kiriman/1/html?mode=semua', OWNER), p({ kid: '1' }))).status).toBe(400);
     expect((await HTML(req('/kiriman/x/html?mode=klien', OWNER), p({ kid: 'x' }))).status).toBe(400);
     expect((await HTML(req('/kiriman/1/html?mode=klien', null), p({ kid: '1' }))).status).toBe(401);
+  });
+  it('Fase 6: tick tenggat tertutup tanpa rahasia (token pengguna pun ditolak) → 401', async () => {
+    const t = (init: RequestInit = {}): Request => new Request('http://localhost/api/v1/internal/brand-deck/tick', init);
+    expect((await TICK_GET(t())).status).toBe(401);
+    expect((await TICK_POST(t({ method: 'POST', body: '{}' }))).status).toBe(401);
+    expect((await TICK_GET(t({ headers: { 'x-plan-tick-secret': 'salah' } }))).status).toBe(401);
+    expect((await TICK_GET(t({ headers: { authorization: 'Bearer bukan-rahasia' } }))).status).toBe(401);
   });
   it('Fase 5: kepatuhan dan dua rute portal menolak tanpa sesi → 401', async () => {
     expect((await KEPATUHAN(req('/kepatuhan', null))).status).toBe(401);

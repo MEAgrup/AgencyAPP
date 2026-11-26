@@ -305,12 +305,14 @@ jobs:
       # (37→38) + 5 event katalog v26 `m7.tahap.*` (93→98).
       # M22 BRAND DECK (20261231010000_m22_brand_deck.sql): +1 mesin #39 `brand_deck`
       # (38→39) + 3 event katalog v27 `branddeck.*` (98→101).
-      - name: Verify migration seed counts (39 machines, 101 events, catalog registry consistent)
+      # M22 FASE 6 (20261231030000_m22_notif_tenggat.sql): +2 event katalog v28
+      # `branddeck.tenggat_mendekat` / `branddeck.lewat_tenggat` (101→103).
+      - name: Verify migration seed counts (39 machines, 103 events, catalog registry consistent)
         run: |
           psql -h 127.0.0.1 -U postgres -d cdps -v ON_ERROR_STOP=1 -c \
             "do \$\$ begin
                if (select count(*) from sm_machines) <> 39 then raise exception 'expected 39 machines'; end if;
-               if (select count(*) from notif_events) <> 101 then raise exception 'expected 101 events'; end if;
+               if (select count(*) from notif_events) <> 103 then raise exception 'expected 103 events'; end if;
                if (select count(*) from notif_events)
                   <> (select coalesce(sum(event_count), 0) from notif_catalog_versions)
                  then raise exception 'notif_events does not match the registered catalog versions'; end if;
