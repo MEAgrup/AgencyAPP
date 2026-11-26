@@ -1,0 +1,5 @@
+<!-- Decided -->
+
+| Date | Decision | Reason / trade-off | Approved by |
+|---|---|---|---|
+| 2026-11-26 | **M22-K13 — Angka PDT deck: kiriman beku `[Terbit]` bila ada, selain itu rakit langsung lewat varian perakit PDT tanpa tulis kuadran.** Bulan penuh memakai payload `pdt_laporan_kiriman` bulanan `[Terbit]` terbaru (sumber `pdt_kiriman:<id>`); bila tidak ada, dan untuk bulan berjalan, dirakit langsung (sumber `pdt_fakta:<batch>`). `rakitLaporanShopee`/`rakitLaporanTiktok` mendapat opsi `{ tulisKuadran?: boolean }` (bawaan `true`, perilaku Laporan PDT tidak berubah); deck memakai `false` dan membaca kuadran tersimpan. `docs/prd/CDPS_Module22_Brand_Deck.md` §2.4, §6.2. | Perakit PDT hari ini menulis `pdt_fact_sku_period.kuadran` di jalur baca (`packages/domain/src/pdt.ts:3349`). Kiriman beku menjamin angka identik dengan yang klien terima; rakit langsung diperlukan untuk bulan tanpa kiriman. Ini **perubahan modul PDT yang disetujui**. | Yohan (pemilik), 2026-11-26 — "Setuju semua rekomendasi K1–K19" atas `docs/brand-deck/AUDIT_FASE0.md` §7 |

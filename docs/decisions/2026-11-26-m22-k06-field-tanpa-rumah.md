@@ -1,0 +1,5 @@
+<!-- Decided -->
+
+| Date | Decision | Reason / trade-off | Approved by |
+|---|---|---|---|
+| 2026-11-26 | **M22-K6 — Field tanpa rumah: data kompetitor masuk Strategi B-9.1; sisanya isian khusus deck.** (1) Elemen `strategi_channel.kompetitor[]` (jsonb) ditambah kunci opsional `isi_kemasan`, `satuan`, `rating`, `aktivitas[]`, `tanggal_pengamatan`; `KOMPETITOR_MAX` 3 → 5; tier tetap B-9.1. (2) Persona, lini produk, kutipan ulasan, pesan utama, klaim boleh/tidak boleh, pengelompokan listing, posisi GMV kategori, volume kata kunci, tindakan B6, langkah berikutnya C2, tanggal kewajiban, dan angka Wawasan Bisnis disimpan di `brand_deck_isian` (append-only, bertipe, berpengisi). `docs/prd/CDPS_Module22_Brand_Deck.md` §2.7, §6.1. | Data kompetitor berguna di luar deck (Strategi, Plan), jadi diberi rumah permanen. Sisanya spesifik dokumen ini. Ini **perubahan modul Strategi yang disetujui** sesuai larangan prompt "tidak mengubah form Strategi kecuali penambahan yang disetujui di Fase 1". | Yohan (pemilik), 2026-11-26 — "Setuju semua rekomendasi K1–K19" atas `docs/brand-deck/AUDIT_FASE0.md` §7 |
