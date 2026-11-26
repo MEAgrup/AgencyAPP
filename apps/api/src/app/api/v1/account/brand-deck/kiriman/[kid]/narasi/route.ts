@@ -15,6 +15,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ kid: strin
   return handle(async () => {
     const actor = requireActor(request);
     const body = (await request.json().catch(() => ({}))) as { slot?: unknown };
-    return json(brandDeckNarasiToWire(await branddeck.suntingNarasi(db(), actor, parseKid((await ctx.params).kid), body.slot)), 201);
+    const kid = parseKid((await ctx.params).kid);
+    return json(brandDeckNarasiToWire(await branddeck.suntingNarasi(db(), actor, kid, body.slot)), 201);
   });
 }

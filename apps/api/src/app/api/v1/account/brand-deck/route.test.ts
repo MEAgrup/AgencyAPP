@@ -49,21 +49,6 @@ describe('brand-deck routes — tanpa DB', () => {
   it('id kiriman bukan bilangan bulat positif → 400', async () => {
     expect((await KIRIMAN(req('/kiriman/abc', OWNER), p({ kid: 'abc' }))).status).toBe(400);
   });
-  it('alasan kosong → 400 dengan pesan baku', async () => {
-    const r = await KEMBALIKAN(req('/kiriman/1/kembalikan', OWNER, 'POST', { alasan: ' ' }), p({ kid: '1' }));
-    expect(r.status).toBe(400);
-    expect(await r.json()).toEqual({ error: '[alasan wajib diisi]' });
-  });
-  it('kunci isian tak dikenal → 400 dengan pesan baku', async () => {
-    const r = await ISIAN(req('/X/isian', OWNER, 'POST', { kunci: 'bukan', nilai: 'x' }), p({ id: 'X' }));
-    expect(r.status).toBe(400);
-    expect(await r.json()).toEqual({ error: '[jenis isian tidak dikenal]' });
-  });
-  it('contract_id kosong → 400', async () => {
-    const r = await BUAT(req('', OWNER, 'POST', {}));
-    expect(r.status).toBe(400);
-    expect(await r.json()).toEqual({ error: '[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]' });
-  });
 });
 
 const URL = process.env.DATABASE_URL;
@@ -87,6 +72,22 @@ describe.skipIf(!URL)('brand-deck routes — DB', () => {
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual([]);
     expect((await DAFTAR(req(`?client_id=${CLIENT}`, LAIN))).status).toBe(403);
+  });
+  // Validasi isi body ada di domain (dipanggil sesudah `db()`), jadi butuh DB.
+  it('alasan kosong → 400 dengan pesan baku', async () => {
+    const r = await KEMBALIKAN(req('/kiriman/1/kembalikan', OWNER, 'POST', { alasan: ' ' }), p({ kid: '1' }));
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: '[alasan wajib diisi]' });
+  });
+  it('kunci isian tak dikenal → 400 dengan pesan baku', async () => {
+    const r = await ISIAN(req('/X/isian', OWNER, 'POST', { kunci: 'bukan', nilai: 'x' }), p({ id: 'X' }));
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: '[jenis isian tidak dikenal]' });
+  });
+  it('contract_id kosong → 400', async () => {
+    const r = await BUAT(req('', OWNER, 'POST', {}));
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: '[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]' });
   });
   it('deck tidak ada → 404 dengan pesan baku', async () => {
     const r = await DETAIL(req('/BDK-000000-0000', OWNER), p({ id: 'BDK-000000-0000' }));

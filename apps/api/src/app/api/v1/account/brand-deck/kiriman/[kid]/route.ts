@@ -14,6 +14,7 @@ function parseKid(v: string): number {
 export async function GET(request: Request, ctx: { params: Promise<{ kid: string }> }): Promise<Response> {
   return handle(async () => {
     const actor = requireActor(request);
-    return json(brandDeckKirimanDetailToWire(await branddeck.bacaKiriman(db(), actor, parseKid((await ctx.params).kid))));
+    const kid = parseKid((await ctx.params).kid);
+    return json(brandDeckKirimanDetailToWire(await branddeck.bacaKiriman(db(), actor, kid)));
   });
 }
