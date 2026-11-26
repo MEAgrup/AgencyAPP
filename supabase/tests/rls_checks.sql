@@ -1313,7 +1313,13 @@ DECLARE
     -- dievaluasi di bawah `grok_tasks_select` pemanggil, yang memegang arm
     -- lead/divisi beku. Dibuktikan §50 (lead divisi lain membaca nol pesan).
     'grok_messages_select', 'grok_results_select', 'grok_runs_select',
-    'grok_task_drafts_select', 'grok_task_links_select', 'grok_task_members_select'
+    'grok_task_drafts_select', 'grok_task_links_select', 'grok_task_members_select',
+    -- M22 Brand Deck (20261231010000): `brand_deck_konfig` hanya berisi ambang
+    -- angka (nol data klien) dan dibaca SEMUA authenticated — PRD M22 §6.4,
+    -- disetujui pemilik 2026-11-26 (docs/decisions/2026-11-26-m22-k12-modul-m22-prefix-bdk.md
+    -- mencakup model data §6.3–§6.4). Kelima policy brand_deck* lain memegang
+    -- arm `jwt_is_lead() AND jwt_division() = 'Account'` sendiri.
+    'brand_deck_konfig_sel'
   ];
   gained text[];
   lost   text[];
@@ -1422,7 +1428,11 @@ DECLARE
     -- M21 Tugas Grok Bot (20261224010000) — arm kolaborator `grok_tasks_select`.
     -- SECURITY DEFINER karena `grok_task_members_select` merujuk balik
     -- `grok_tasks`; sub-query langsung akan membentuk rekursi policy.
-    'jwt_is_grok_member'
+    'jwt_is_grok_member',
+    -- M22 Brand Deck (20261231010000) — arm Sales PIC per client_id di
+    -- brand_deck_sel, dan dua helper tabel anak (deck_id / kiriman_id) yang
+    -- dipanggil langsung dari policy `TO authenticated` brand_deck_*.
+    'jwt_is_sales_pic_client', 'jwt_can_read_brand_deck', 'jwt_can_read_brand_deck_kiriman'
   ];
 BEGIN
   SELECT string_agg(p.proname, ', ' ORDER BY p.proname) INTO bocor_anon

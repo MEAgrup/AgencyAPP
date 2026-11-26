@@ -88,7 +88,11 @@ BEGIN
                              -- M21 Tugas Grok Bot (20261224010000): chat, hasil,
                              -- link referensi, dan log tool call append-only.
                              'grok_messages', 'grok_results', 'grok_task_links',
-                             'grok_tool_calls'] LOOP
+                             'grok_tool_calls',
+                             -- M22 Brand Deck (20261231010000): kiriman beku,
+                             -- narasi dan isian append-only, konfig berversi.
+                             'brand_deck_kiriman', 'brand_deck_narasi',
+                             'brand_deck_isian', 'brand_deck_konfig'] LOOP
         ASSERT (
             SELECT count(*) FROM information_schema.triggers
             WHERE event_object_table = t AND action_statement LIKE '%forbid_mutation%'

@@ -272,6 +272,12 @@ export const EVENTS = {
   TahapRevisi: 'm7.tahap.revisi', // -> PIC + Leader Creative
   TahapSelesai: 'm7.tahap.selesai', // -> Leader Creative (handover)
 
+  // ----- catalog v27 (Brand Deck M22) — 3 event -----
+  // Emitter: packages/domain/src/branddeck.ts, dalam transaksi sm_transition.
+  BrandDeckDiajukan: 'branddeck.diajukan', // -> Lead Account
+  BrandDeckDikembalikan: 'branddeck.dikembalikan', // -> pengaju
+  BrandDeckTerbit: 'branddeck.terbit', // -> pengaju + AM pemilik
+
 } as const;
 
 /** A cataloged event type. */
@@ -472,6 +478,12 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
       'Tugas tahap Creative — 5 event (m7.tahap.ditugaskan, m7.tahap.menunggu_qc, m7.tahap.menunggu_approval_am, m7.tahap.revisi, m7.tahap.selesai).',
     eventCount: 5,
     decisionRef: 'docs/DECISIONS.md 2026-11-24 (Tugas tahap Creative — docs/decisions/2026-11-24-creative-tahap-tugas.md, disetujui Yohan)',
+  },
+  {
+    version: 27,
+    description: 'Brand Deck M22 — 3 event (branddeck.diajukan, branddeck.dikembalikan, branddeck.terbit).',
+    eventCount: 3,
+    decisionRef: 'docs/DECISIONS.md 2026-11-26 (Brand Deck M22 — docs/decisions/2026-11-26-m22-k12-modul-m22-prefix-bdk.md, PRD M22 §6.5, disetujui Yohan)',
   },
 ] as const;
 
@@ -798,6 +810,22 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Tugas tahap selesai, tahap berikutnya siap ditugaskan — ke Leader Creative',
     resolver: 'leadsOfDivision',
     version: 26,
+  },
+  // --- v27 Brand Deck M22 (PRD §6.5), 20261231010000_m22_brand_deck.sql. ---
+  [EVENTS.BrandDeckDiajukan]: {
+    description: 'Brand Deck diajukan untuk ditinjau — ke Lead Account',
+    resolver: 'leadsOfDivision',
+    version: 27,
+  },
+  [EVENTS.BrandDeckDikembalikan]: {
+    description: 'Brand Deck dikembalikan ke Draf dengan alasan — ke pengaju',
+    resolver: 'explicit',
+    version: 27,
+  },
+  [EVENTS.BrandDeckTerbit]: {
+    description: 'Brand Deck diterbitkan — ke pengaju dan AM pemilik klien',
+    resolver: 'explicit',
+    version: 27,
   },
 };
 
