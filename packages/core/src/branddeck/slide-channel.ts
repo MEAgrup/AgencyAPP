@@ -26,7 +26,7 @@ import {
   ambil,
   ambilGmv,
   hariUntuk,
-  konversi,
+  cvrToko,
   nilaiBulan,
   nilaiPerHari,
   nilaiRasio,
@@ -37,7 +37,7 @@ import {
   selisihPoin,
 } from './metrik';
 import { konstanta, perlu, terisi, teks, turunan, usulan, visGabung } from './nilai';
-import { bangunPohon, bulanSiklus, targetStrategi, type Pohon } from './pohon';
+import { bangunPohon, bulanSiklus, denganVis, LABEL_KANAL, targetKanalStrategi, targetStrategi, type Pohon } from './pohon';
 import {
   awalBulan,
   akhirBulan,
@@ -57,6 +57,8 @@ export const CATATAN_DEFINISI_IKLAN = 'Pendapatan iklan dihitung platform iklan 
 export const CATATAN_TARGET = 'Target adalah sasaran kerja, bukan jaminan hasil.';
 export const CATATAN_ROAS_TANPA_MARGIN = 'Sasaran ROAS dikunci setelah margin per SKU tersedia.';
 export const BATAS_AKTIVITAS_B4 = 40;
+export const PEMBAGIAN_PORSI = 'Target gabungan dibagi ke TikTok Shop dan Tokopedia menurut porsi GMV bulan dasar.';
+export const PEMBAGIAN_STRATEGI = 'Target per kanal mengikuti target yang disepakati untuk tiap kanal.';
 
 const PD_TOKO = { apa: 'data toko bulan itu', dariMana: 'unggah export toko di batch channel ini' };
 const PD_IKLAN = { apa: 'data iklan bulan itu', dariMana: 'unggah laporan iklan di batch channel ini' };
@@ -98,8 +100,8 @@ export function buktiHambatan(ctx: Konteks, kc: KonteksChannel): Nilai[] {
         perubahanTotal(kc, base, pertama, ambil.pengunjung, PD_TOKO),
       ];
     case 'konversi': {
-      const kb = konversi(kc, base);
-      return [kb, selisihPoin(konversi(kc, jalan), kb, PD_TOKO)];
+      const kb = cvrToko(kc, base);
+      return [kb, selisihPoin(cvrToko(kc, jalan), kb, PD_TOKO)];
     }
     case 'aov': {
       const ab = nilaiRasio(kc, base, ambilGmv(kc), ambil.pesanan, 'rupiah', 9, PD_TOKO);
@@ -181,7 +183,7 @@ export function slideB1(ctx: Konteks, kc: KonteksChannel): Record<string, unknow
       gmv: nilaiBulan(kc, b, ambil.gmvToko, 'rupiah', PD_TOKO),
       pengunjung: nilaiBulan(kc, b, ambil.pengunjung, 'hitungan', PD_TOKO),
       pesanan: nilaiBulan(kc, b, ambil.pesanan, 'hitungan', PD_TOKO),
-      konversi: konversi(kc, b),
+      cvrToko: cvrToko(kc, b),
       nilaiPerPesanan: nilaiRasio(kc, b, ambil.gmvToko, ambil.pesanan, 'rupiah', 9, PD_TOKO),
       gmvAffiliate: nilaiBulan(kc, b, ambil.gmvAffiliate, 'rupiah', PD_AFF),
     };
@@ -261,13 +263,18 @@ export function slideB2(ctx: Konteks, kc: KonteksChannel, porsiBiayaPahlawan: Ni
   }
 
   const pohon = bangunPohon(ctx, kc);
-  const pendorongPengunjung = [1, 2, 3]
-    .map((n) => ({ n, v: targetStrategi(ctx, kc, 'pengunjung', n) }))
-    .filter((x) => x.v !== null)
-    .map((x) => ({
-      bulan: terisi(awalBulan(bulanSiklus(ctx, x.n)), 'tanggal', [SUMBER_KALENDER], { apa: 'bulan', dariMana: 'periode deck' }),
-      pengunjung: terisi(x.v, 'hitungan', [sumberStrategi(ctx, 'D-2')], { apa: 'target pengunjung', dariMana: 'Strategi D-2' }, { vis: visStrategi('D-2') }),
-    }));
+  // Target pengunjung Strategi per kanal (dipakai QC-1).
+  const pendorongPengunjung: Record<string, unknown[]> = {};
+  for (const k of pohon.kanal) {
+    const rows = [1, 2, 3]
+      .map((n) => ({ n, v: k === 'shopee' ? targetStrategi(ctx, kc, 'pengunjung', n) : targetKanalStrategi(ctx, k, 'pengunjung', n) }))
+      .filter((x) => x.v !== null)
+      .map((x) => ({
+        bulan: terisi(awalBulan(bulanSiklus(ctx, x.n)), 'tanggal', [SUMBER_KALENDER], { apa: 'bulan', dariMana: 'periode deck' }),
+        pengunjung: terisi(x.v, 'hitungan', [sumberStrategi(ctx, 'D-2')], { apa: 'target pengunjung', dariMana: 'Strategi D-2' }, { vis: visStrategi('D-2') }),
+      }));
+    if (rows.length > 0) pendorongPengunjung[k] = rows;
+  }
 
   // Rumus 12 — cek kapasitas.
   const r = rutinitas(ctx, kc);
@@ -304,6 +311,14 @@ export function slideB2(ctx: Konteks, kc: KonteksChannel, porsiBiayaPahlawan: Ni
     }
   }
 
+  const keterangan: Record<string, unknown> = {
+    pertumbuhanDasar: terisi(ctx.konfig.pertumbuhan_dasar, 'persen', [sumberKonfig(ctx, 'pertumbuhan_dasar')], { apa: 'pertumbuhan dasar', dariMana: 'konfigurasi deck' }),
+  };
+  if (pohon.kanal.length > 1) {
+    keterangan.porsiKanal = pohon.porsiKanal;
+    keterangan.pembagianTarget = konstanta(pohon.pembagianTarget === 'porsi' ? PEMBAGIAN_PORSI : PEMBAGIAN_STRATEGI);
+  }
+
   const data: Record<string, unknown> = {
     tanggalPotong: tanggalPotong(ctx, kc, 'iklan'),
     iklan,
@@ -311,8 +326,7 @@ export function slideB2(ctx: Konteks, kc: KonteksChannel, porsiBiayaPahlawan: Ni
       bulan: terisi(awalBulan(x.bulan), 'tanggal', [SUMBER_KALENDER], { apa: 'bulan', dariMana: 'periode deck' }),
       dasar: x.dasar,
       target: x.target,
-      pengunjungPerlu: x.pengunjungPerlu,
-      pesananPerlu: x.pesananPerlu,
+      kanal: x.kanal,
       efisiensiTersirat: x.efisiensiTersirat,
     })),
     porsiIklan: pohon.porsiIklan,
@@ -321,9 +335,7 @@ export function slideB2(ctx: Konteks, kc: KonteksChannel, porsiBiayaPahlawan: Ni
     targetStrategiPendorong: { pengunjung: pendorongPengunjung },
     cekKapasitas,
     kandidatPenyebab,
-    keterangan: {
-      pertumbuhanDasar: terisi(ctx.konfig.pertumbuhan_dasar, 'persen', [sumberKonfig(ctx, 'pertumbuhan_dasar')], { apa: 'pertumbuhan dasar', dariMana: 'konfigurasi deck' }),
-    },
+    keterangan,
     catatanKaki: konstanta(CATATAN_DEFINISI_IKLAN),
   };
   if (selisihPlan.length > 0) data.selisihPlan = selisihPlan;
@@ -459,10 +471,19 @@ export function slideB5(ctx: Konteks, kc: KonteksChannel, pohon: Pohon | null): 
     kolom: { baseline: nilaiBulan(kc, base, ambilGmv(kc), 'rupiah', PD_TOKO), ...kolomBulan((n) => pohon?.baris[n - 1].target ?? null) },
   });
   if (pohon) {
-    papan.push({
-      metrik: 'pengunjung',
-      kolom: { baseline: nilaiBulan(kc, base, ambil.pengunjung, 'hitungan', PD_TOKO), ...kolomBulan((n) => pohon.baris[n - 1].pengunjungPerlu) },
-    });
+    // Pengunjung per kanal; kanal tanpa pendorong tidak dipasang di papan (QC-1 yang menilainya).
+    for (const k of pohon.kanal) {
+      const kol = kolomBulan((n) => {
+        const v = pohon.baris[n - 1].kanal[k]?.pengunjungPerlu;
+        return v && v.status !== 'perlu_data' ? v : null;
+      });
+      if (Object.keys(kol).length === 0) continue;
+      const fBase = k === 'tokopedia' ? (b: InputBulan) => b.pengunjungTokopedia : ambil.pengunjung;
+      papan.push({
+        metrik: pohon.kanal.length > 1 ? `pengunjung:${k}` : 'pengunjung',
+        kolom: { baseline: nilaiBulan(kc, base, fBase, 'hitungan', { apa: `pengunjung ${LABEL_KANAL[k]}`, dariMana: 'unggah Analitik Toko' }), ...kol },
+      });
+    }
     papan.push({
       metrik: kc.channel === 'shopee' ? 'roas' : 'roi',
       kolom: { baseline: roas(kc, base), ...kolomBulan((n) => pohon.baris[n - 1].efisiensiTersirat) },
@@ -472,7 +493,8 @@ export function slideB5(ctx: Konteks, kc: KonteksChannel, pohon: Pohon | null): 
   const aff = nilaiPerHari(kc, base, ambil.gmvAffiliate, 'affiliate', 'rupiah', PD_AFF);
   if (aff.status !== 'perlu_data') papan.push({ metrik: 'gmvAffiliatePerHari', kolom: { baseline: aff } });
   if (pohon && papan.length < 5) {
-    papan.push({ metrik: 'biayaIklan', kolom: { baseline: nilaiBulan(kc, base, ambil.biayaIklan, 'rupiah', PD_IKLAN, visStrategi('F-1')), ...kolomBulan(() => pohon.biayaDitahan) } });
+    // Baris biaya iklan = angka rencana anggaran → ikut F-1 (keputusan 2026-11-26 m22-efisiensi-tersirat-lepas-f1).
+    papan.push({ metrik: 'biayaIklan', kolom: { baseline: nilaiBulan(kc, base, ambil.biayaIklan, 'rupiah', PD_IKLAN, visStrategi('F-1')), ...kolomBulan(() => denganVis(pohon.biayaDitahan, visStrategi('F-1'))) } });
   }
   for (const m of ['jumlah_video', 'jam_live', 'affiliate_aktif'] as const) {
     if (papan.length >= 5) break;
@@ -573,7 +595,7 @@ export function slideB6(ctx: Konteks, kc: KonteksChannel): Record<string, unknow
       pengunjung: perHari(ambil.pengunjung, 'toko', 'hitungan', PD_TOKO),
       pesanan: perHari(ambil.pesanan, 'toko', 'hitungan', PD_TOKO),
       gmvAffiliate: perHari(ambil.gmvAffiliate, 'affiliate', 'rupiah', PD_AFF),
-      biayaIklan: perHari(ambil.biayaIklan, 'iklan', 'rupiah', PD_IKLAN, visStrategi('F-1')),
+      biayaIklan: perHari(ambil.biayaIklan, 'iklan', 'rupiah', PD_IKLAN),
       roas: { pembanding: rb, berjalan: rj, perubahan: perubahanRasio(rj, rb, PD_IKLAN) },
     },
     tindakan,

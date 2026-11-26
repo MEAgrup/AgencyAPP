@@ -23,7 +23,7 @@ import {
 } from './konteks';
 import { ambil, ambilGmv, nilaiBulan, nilaiRasio, perubahanHarian, roas } from './metrik';
 import { konstanta, perlu, terisi, teks, turunan, usulan } from './nilai';
-import type { Pohon } from './pohon';
+import { denganVis, type Pohon } from './pohon';
 import { bagi, perubahan, statAffiliate } from './rumus';
 import { buktiHambatan, bulanTabel, diagnosaChannel } from './slide-channel';
 import { LABEL_CHANNEL, type Channel, type InputBulan, type InputSkuBulan, type Nilai, type Sumber } from './types';
@@ -201,8 +201,9 @@ export function slideA3(ctx: Konteks): HasilA3 {
       nama: teks(s.nama, src, { apa: 'nama SKU', dariMana: 'export produk' }),
       gmv: terisi(s.gmv, 'rupiah', src, PD_TOKO, { periode: per }),
       kontribusi: turunan(kon, 'persen', { pembilang: s.gmv, penyebut: gmvToko }, [...src, sumberRumus(10)], PD_TOKO, { periode: per }),
-      konversi: turunan(bagi(s.pesanan, s.pengunjung), 'persen', { pembilang: s.pesanan, penyebut: s.pengunjung }, [...src, sumberRumus(9)],
-        { apa: 'pesanan dan pengunjung SKU', dariMana: 'export produk' }, { periode: per }),
+      // CVR SKU = tabel produk Laporan PDT (`produk.top[].cvr`), bukan hitung ulang.
+      cvr: terisi(s.cvr, 'persen', [{ jenis: base.sumber.jenis, ref: `${base.sumber.ref}#produk.cvr` }],
+        { apa: 'CVR produk', dariMana: 'export produk' }, { periode: per }),
       roasIklan: turunan(bagi(s.penjualanIklan, s.biayaIklan), 'rasio', { pembilang: s.penjualanIklan, penyebut: s.biayaIklan }, [...src, sumberRumus(9)],
         { apa: 'iklan per SKU', dariMana: 'laporan iklan per produk' }, { periode: per }),
       biayaIklan: terisi(s.biayaIklan, 'rupiah', src, { apa: 'iklan per SKU', dariMana: 'laporan iklan per produk' }, { periode: per }),
@@ -478,10 +479,13 @@ export function slideT(ctx: Konteks, pohonTerbesar: { channel: Channel; pohon: P
   };
   if (pohonTerbesar) {
     const p = pohonTerbesar.pohon;
+    // Bukti T seluruhnya mengikuti visibilitas target (D-2): bila target tidak dibagikan,
+    // slide T di mode klien hanya memuat arah (keputusan 2026-11-26 m22-efisiensi-tersirat-lepas-f1).
+    const vis = p.baris[0].target.vis;
     out.bukti = {
-      channel: konstanta(LABEL_CHANNEL[pohonTerbesar.channel]),
-      biayaDitahan: p.biayaDitahan,
-      roasBerjalan: p.roasBerjalan,
+      channel: denganVis(konstanta(LABEL_CHANNEL[pohonTerbesar.channel]), vis),
+      biayaDitahan: denganVis(p.biayaDitahan, vis),
+      roasBerjalan: denganVis(p.roasBerjalan, vis),
       efisiensi: p.baris.map((b) => b.efisiensiTersirat),
     };
   }

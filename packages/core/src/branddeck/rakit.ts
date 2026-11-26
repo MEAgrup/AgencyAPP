@@ -80,6 +80,8 @@ export function rakitBrandDeck(input: BrandDeckInput): HasilRakit {
 
   for (const kc of ctx.channels) {
     const ch = kc.channel;
+    for (const x of kc.seragam.dikecualikan) strukturVarian.push(`${x}_berjalan_tidak_dipakai:${ch}`);
+    if (kc.seragam.tokoBelumDipotong) strukturVarian.push(`toko_belum_dipotong:${ch}`);
     if (b6Dibangun(ctx, kc)) b6.push(slide('B6', ch, slideB6(ctx, kc)));
     else strukturVarian.push(`B6_tidak_dibangun:${ch}`);
     if (input.jenis !== 'penuh') continue;

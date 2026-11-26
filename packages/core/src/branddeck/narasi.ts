@@ -23,7 +23,8 @@ import {
 } from './format';
 import { MSG_NARASI_PANJANG, MSG_NARASI_SLOT } from './pesan';
 import { tampilKeKlien } from './visibilitas';
-import { CATATAN_ROAS_TANPA_MARGIN, CATATAN_TARGET } from './slide-channel';
+import { CATATAN_ROAS_TANPA_MARGIN, CATATAN_TARGET, PEMBAGIAN_PORSI } from './slide-channel';
+import { LABEL_KANAL, type Kanal } from './pohon';
 import { CATATAN_USULAN_C1 } from './slide-kesepakatan';
 import { JUDUL_TEMUAN, type JenisTemuan } from './slide-analisis';
 import { LABEL_CHANNEL, type BrandDeckPayload, type BrandDeckSlide, type Channel, type NarasiSlot, type Nilai } from './types';
@@ -218,15 +219,11 @@ export function narasiRevisi0(payload: BrandDeckPayload, temuanJenis: JenisTemua
         const roasJalan = fk(ambilNilai(d, 'bukti', 'roasBerjalan'));
         const biaya = fk(ambilNilai(d, 'bukti', 'biayaDitahan'));
         const ef = [0, 1, 2].map((i) => fk(ambilNilai(d, 'bukti', 'efisiensi', i)));
-        const nama = String(ambilNilai(d, 'bukti', 'channel')?.nilai ?? '');
-        let bukti = '';
-        if (roasJalan && biaya && ef.every((x) => x !== null)) {
-          bukti = `Bila GMV ${nama} mencapai target dengan biaya iklan sekitar ${biaya} per bulan, ROAS bergerak dari ${roasJalan} ke ${ef[0]}, ${ef[1]}, dan ${ef[2]}.`;
-        } else if (roasJalan) {
-          // F-1 tidak dibagikan: kalimat tanpa angka biaya (§2.6.4). Efisiensi tersirat
-          // mewarisi vis F-1, jadi angkanya juga tidak ditulis.
-          bukti = `Bila GMV mencapai target dengan biaya iklan yang ditahan, ROAS perlu naik dari ${roasJalan} setiap bulan.`;
-        }
+        // Keputusan 2026-11-26 m22-efisiensi-tersirat-lepas-f1: biaya ditahan = realisasi
+        // iklan, efisiensi ikut D-2. D-2 tidak dibagikan → tidak ada kalimat bukti.
+        const bukti = roasJalan && biaya && ef.every((x) => x !== null)
+          ? `Bila GMV mencapai target dengan biaya iklan sekitar ${biaya} per bulan, ROAS bergerak dari ${roasJalan} ke ${ef[0]}, ${ef[1]}, dan ${ef[2]}.`
+          : '';
         set('T.bukti', bukti);
         break;
       }
@@ -251,8 +248,16 @@ export function narasiRevisi0(payload: BrandDeckPayload, temuanJenis: JenisTemua
         ].filter(Boolean);
         set(`B2.${ch}.catatanPenyebab`, bagian.length > 0 ? `${bagian.join('; ')}.` : '');
         const g = fk(ambilNilai(d, 'keterangan', 'pertumbuhanDasar'));
+        const pembagian = ambilNilai(d, 'keterangan', 'pembagianTarget');
+        const porsi = (d.keterangan as { porsiKanal?: Record<string, Nilai> } | undefined)?.porsiKanal ?? {};
+        const porsiTeks = pembagian?.nilai === PEMBAGIAN_PORSI
+          ? Object.entries(porsi).map(([k, n]) => { const f = fk(n); return f ? `${LABEL_KANAL[k as Kanal] ?? k} ${f}` : null; }).filter(Boolean).join(', ')
+          : '';
+        const kanalTeks = typeof pembagian?.nilai === 'string'
+          ? ` ${pembagian.nilai}${porsiTeks ? ` (${porsiTeks})` : ''} Pengunjung dan pesanan yang dibutuhkan dihitung per kanal dari GMV per pengunjung dan per pesanan kanal itu sendiri pada bulan dasar.`
+          : ' Pengunjung dan pesanan yang dibutuhkan dihitung dari GMV per pengunjung dan per pesanan bulan dasar.';
         set(`B2.${ch}.keteranganSkenario`, Array.isArray(d.pohon)
-          ? `Dasar = proyeksi bulan ini${g ? ` dengan pertumbuhan ${g} per bulan` : ''}. Target adalah sasaran yang disepakati. Pengunjung dan pesanan yang dibutuhkan dihitung dari GMV per pengunjung dan per pesanan bulan dasar.`
+          ? `Dasar = proyeksi bulan ini${g ? ` dengan pertumbuhan ${g} per bulan` : ''}. Target adalah sasaran yang disepakati.${kanalTeks}`
           : 'Channel ini baru dibuka; target peluncuran mengikuti asumsi di bawah.');
         break;
       }

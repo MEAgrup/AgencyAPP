@@ -5,6 +5,7 @@ import { periksaAngkaNarasi } from './narasi';
 import { jalankanUlangQc, jumlahGagal } from './qc';
 import { rakitBrandDeck } from './rakit';
 import { hitungUlang } from './rumus';
+import { PEMBAGIAN_PORSI, PEMBAGIAN_STRATEGI } from './slide-channel';
 import { cariIstilahInternal } from './visibilitas';
 import type { BrandDeckPayload, BrandDeckSlide, Nilai, QcHasil } from './types';
 
@@ -24,6 +25,16 @@ function n(x: unknown, ...path: (string | number)[]): Nilai {
 }
 
 const v = (x: unknown, ...path: (string | number)[]): number => n(x, ...path).nilai as number;
+/** Tokopedia dengan pengunjung & pesanan (uji): rasio sendiri, bukan rasio TikTok Shop. */
+function denganTokopediaLengkap(f: ReturnType<typeof fixtureKlienWellness>): ReturnType<typeof fixtureKlienWellness> {
+  for (const b of f.pdt.tiktok!.bulan) {
+    if (b.gmvTokopedia === null) continue;
+    b.pengunjungTokopedia = Math.round(b.gmvTokopedia / 150); // uji
+    b.pesananTokopedia = Math.round(b.gmvTokopedia / 90_000); // uji
+  }
+  return f;
+}
+
 const qcOf = (qc: QcHasil[], id: string): QcHasil[] => qc.filter((q) => q.id === id && q.hasil !== 'lolos');
 
 describe('struktur (§2.2, §7.2)', () => {
@@ -83,24 +94,52 @@ describe('Shopee — angka harapan §7.2', () => {
     expect((v(b6, 'perHari', 'pengunjung', 'perubahan') * 100).toFixed(1)).toBe('15.0');
   });
 
-  it('konversi Oktober = pembeli ÷ pengunjung = 0,71% (K14); bulan tanpa pembeli = perlu_data', () => {
+  it('CVR toko = nilai Laporan PDT `kpi.cvr` (pembeli ÷ pengunjung, Oktober 0,71%); tanpa nilai = perlu_data', () => {
     const tabel = slide(rakit().payload, 'B1', 'shopee').data.tabel;
-    expect((v(tabel, '2026-10', 'konversi') * 100).toFixed(2)).toBe('0.71');
-    for (const b of ['2026-08', '2026-09', '2026-11']) expect(n(tabel, b, 'konversi').status).toBe('perlu_data');
+    const okt = n(tabel, '2026-10', 'cvrToko');
+    expect(okt.nilai).toBe(0.00715); // persen5(1.160 ÷ 162.256), sama dengan Laporan PDT
+    expect(okt.status).toBe('terisi');
+    expect(okt.sumber[0].ref).toMatch(/#kpi\.cvr$/);
+    for (const b of ['2026-08', '2026-09', '2026-11']) expect(n(tabel, b, 'cvrToko').status).toBe('perlu_data');
+    expect(JSON.stringify(tabel)).not.toContain('0.0375'); // tingkat konversi pesanan panen tidak dipakai
   });
 
-  it('pohon target: dasar, pengunjung/pesanan perlu, efisiensi tersirat', () => {
+  it('pohon target: dasar, pengunjung/pesanan perlu per kanal, efisiensi tersirat dari biaya realisasi', () => {
     const b2 = slide(rakit().payload, 'B2', 'shopee').data;
     const pohon = b2.pohon as Record<string, unknown>[];
     expect(pohon.map((r) => Math.round(v(r, 'dasar')))).toEqual([304_980_683, 335_478_751, 369_026_626]);
     expect(pohon.map((r) => v(r, 'target'))).toEqual([396_622_911, 475_947_493, 571_136_992]);
-    const peng = pohon.map((r) => v(r, 'pengunjungPerlu'));
+    const peng = pohon.map((r) => v(r, 'kanal', 'shopee', 'pengunjungPerlu'));
     [233_649, 280_379, 336_455].forEach((e, i) => expect(Math.abs(peng[i] - e)).toBeLessThanOrEqual(2));
-    expect(pohon.map((r) => v(r, 'pesananPerlu'))).toEqual([1_914, 2_297, 2_756]);
+    expect(pohon.map((r) => v(r, 'kanal', 'shopee', 'pesananPerlu'))).toEqual([1_914, 2_297, 2_756]);
     expect(pohon.map((r) => v(r, 'efisiensiTersirat').toFixed(2))).toEqual(['8.13', '9.75', '11.70']);
     expect(v(b2, 'porsiIklan').toFixed(5)).toBe('0.94653');
     expect(Math.round(v(b2, 'biayaDitahan'))).toBe(46_188_511);
+    expect(n(b2, 'biayaDitahan').vis).toBe('klien'); // realisasi, lepas dari F-1
+    expect(pohon.every((r) => n(r, 'efisiensiTersirat').vis === 'strategi:D-2')).toBe(true);
     expect((v(b2, 'kandidatPenyebab', 'biayaBilaEfisiensiTetap') / 1e6).toFixed(1)).toBe('64.4');
+  });
+
+  it('TikTok: target per kanal dari Strategi, pendorong dihitung dari rasio kanal sendiri', () => {
+    const b2 = slide(rakit().payload, 'B2', 'tiktok').data;
+    const r0 = (b2.pohon as Record<string, unknown>[])[0];
+    expect(v(r0, 'kanal', 'tiktok_shop', 'target') + v(r0, 'kanal', 'tokopedia', 'target')).toBe(v(r0, 'target'));
+    const k = n(r0, 'kanal', 'tiktok_shop', 'pengunjungPerlu').komponen!;
+    expect([k.gmvBaseline, k.pendorongBaseline]).toEqual([4_957_019, 30_000]); // GMV TikTok Shop ÷ pengunjung TikTok Shop
+    expect(n(r0, 'kanal', 'tokopedia', 'pengunjungPerlu').status).toBe('perlu_data');
+    expect(n(b2, 'keterangan', 'pembagianTarget').nilai).toBe(PEMBAGIAN_STRATEGI);
+  });
+
+  it('TikTok tanpa target per kanal: gabungan dibagi menurut porsi GMV bulan dasar (turunan)', () => {
+    const f = fixtureKlienWellness();
+    f.strategi.target = f.strategi.target.filter((t) => t.channel !== 'Tokopedia'); // hanya satu kanal bertarget
+    const b2 = slide(rakitBrandDeck(f).payload, 'B2', 'tiktok').data;
+    const r0 = (b2.pohon as Record<string, unknown>[])[0];
+    const ts = n(r0, 'kanal', 'tiktok_shop', 'target');
+    expect(ts.status).toBe('turunan');
+    expect(hitungUlang(ts.komponen!)).toBeCloseTo(ts.nilai as number, 6);
+    expect(v(r0, 'kanal', 'tiktok_shop', 'target') + v(r0, 'kanal', 'tokopedia', 'target')).toBeCloseTo(v(r0, 'target'), 4);
+    expect(n(b2, 'keterangan', 'pembagianTarget').nilai).toBe(PEMBAGIAN_PORSI);
   });
 
   it('B6 (evaluasi, bulan berjalan di dalam siklus): proyeksi, persen target, status, laju', () => {
@@ -129,16 +168,36 @@ describe('Shopee — angka harapan §7.2', () => {
 });
 
 describe('QC (§2.9, §7.2)', () => {
-  it('QC-1 gagal: target pengunjung Strategi 162.256 ×3', () => {
+  it('QC-1 gagal: target pengunjung Strategi 162.256 ×3 (Shopee) + Tokopedia (kanal ber-GMV terbesar) tanpa pendorong ×3', () => {
     const q = qcOf(rakit().payload.qc, 'QC-1');
-    expect(q).toHaveLength(3);
+    expect(q).toHaveLength(6);
     expect(q.every((x) => x.hasil === 'gagal')).toBe(true);
+    expect(q.filter((x) => x.field[0].startsWith('B2.shopee'))).toHaveLength(3);
+    const toko = q.filter((x) => x.field[0].startsWith('B2.tiktok'));
+    expect(toko.map((x) => x.field[0])).toEqual([0, 1, 2].map((i) => `B2.tiktok.pohon[${i}].kanal.tokopedia`));
+    expect(toko[0].pesan).toContain('Analitik Toko Tokopedia');
   });
 
-  it('QC-1 lolos bila target pengunjung tidak diisi', () => {
-    const f = fixtureKlienWellness();
+  it('QC-1 lolos bila target pengunjung tidak diisi dan Tokopedia punya pengunjung/pesanan', () => {
+    const f = denganTokopediaLengkap(fixtureKlienWellness());
     f.strategi.target = f.strategi.target.filter((t) => t.metrik !== 'pengunjung');
     expect(qcOf(rakitBrandDeck(f).payload.qc, 'QC-1')).toEqual([]);
+  });
+
+  it('QC-1 peringatan (bukan gagal) bila kanal tanpa pendorong bukan kanal ber-GMV terbesar', () => {
+    const f = fixtureKlienWellness();
+    f.strategi.target = f.strategi.target.filter((t) => t.metrik !== 'pengunjung');
+    for (const b of f.pdt.tiktok!.bulan) if (b.gmvTokopedia !== null) b.gmvTokopedia = 1_000_000; // uji
+    const q = qcOf(rakitBrandDeck(f).payload.qc, 'QC-1');
+    expect(q.map((x) => x.hasil)).toEqual(['peringatan', 'peringatan', 'peringatan']);
+  });
+
+  it('QC-1 gagal bila jumlah target kanal ≠ target gabungan', () => {
+    const { payload, narasi } = rakitBrandDeck(denganTokopediaLengkap(fixtureKlienWellness()));
+    const p: BrandDeckPayload = JSON.parse(JSON.stringify(payload));
+    n((slide(p, 'B2', 'tiktok').data.pohon as Record<string, unknown>[])[1], 'kanal', 'tokopedia', 'target').nilai = 1;
+    const q = qcOf(jalankanUlangQc(p, narasi, 0.01), 'QC-1').filter((x) => x.field[0] === 'B2.tiktok.pohon[1].target');
+    expect(q.map((x) => [x.hasil, x.pesan.startsWith('jumlah target kanal')])).toEqual([['gagal', true]]);
   });
 
   it('QC-7 peringatan hanya untuk Produk E', () => {
@@ -150,6 +209,32 @@ describe('QC (§2.9, §7.2)', () => {
     const q = qcOf(rakit().payload.qc, 'QC-3').filter((x) => x.field[0].startsWith('B2.tiktok'));
     expect(q).toHaveLength(4);
     expect(q.every((x) => x.hasil === 'peringatan')).toBe(true);
+  });
+
+  it('QC-2/QC-3 tanggal potong seragam: iklan s.d. 25, toko s.d. 24 → iklan bulan berjalan tidak dipakai, tidak diperkirakan', () => {
+    const f = fixtureKlienWellness();
+    f.pdt.shopee!.tanggalPotong = { ...f.pdt.shopee!.tanggalPotong!, iklan: '2026-11-25' };
+    const { payload } = rakitBrandDeck(f);
+    expect(payload.meta.strukturVarian).toContain('iklan_berjalan_tidak_dipakai:shopee');
+    const q2 = qcOf(payload.qc, 'QC-2');
+    expect(q2.map((x) => [x.hasil, x.field[0]])).toEqual([['peringatan', 'meta.tanggalPotong.shopee.iklan']]);
+    // tidak ada pembanding iklan > GMV pada tanggal berbeda
+    expect(qcOf(payload.qc, 'QC-3').filter((x) => x.field[0].includes('2026-11') && x.field[0].startsWith('B2.shopee'))).toEqual([]);
+    const roas = n(slide(payload, 'B2', 'shopee').data, 'iklan', '2026-11', 'roas');
+    expect(roas.status).toBe('perlu_data');
+  });
+
+  it('QC-2 gagal bila data toko bulan berjalan lebih panjang dari sumber lain (loader belum memotong)', () => {
+    const f = fixtureKlienWellness();
+    f.pdt.shopee!.tanggalPotong = { ...f.pdt.shopee!.tanggalPotong!, toko: '2026-11-25' };
+    const q2 = qcOf(rakitBrandDeck(f).payload.qc, 'QC-2');
+    expect(q2.map((x) => x.hasil)).toContain('gagal');
+  });
+
+  it('QC-3 pesan menyebut selisih definisi bila peringatan tetap muncul pada tanggal potong yang sama', () => {
+    const q = qcOf(rakit().payload.qc, 'QC-3');
+    expect(q.length).toBeGreaterThan(0);
+    expect(q.every((x) => x.pesan.includes('selisih definisi'))).toBe(true);
   });
 
   it('QC-14 gagal untuk Strategi Draft; lolos untuk Aktif', () => {
@@ -168,9 +253,11 @@ describe('QC (§2.9, §7.2)', () => {
     const f = fixtureKlienWellness();
     f.strategi.status = 'Aktif';
     f.strategi.target = f.strategi.target.filter((t) => t.metrik !== 'pengunjung');
+    denganTokopediaLengkap(f);
     for (const b of f.pdt.shopee!.bulan) {
       b.pembeli = b.pembeli ?? Math.round((b.pesanan ?? 0) * 0.9); // uji
       b.pembeliBaru = b.pembeliBaru ?? Math.round((b.pembeli ?? 0) * 0.5);
+      b.cvr = b.cvr ?? (b.pengunjung ? Math.round((b.pembeli / b.pengunjung) * 100_000) / 100_000 : null); // seperti Laporan PDT
       b.creatorGmv = b.creatorGmv ?? Array.from({ length: 300 }, () => 200_000);
     }
     const { payload } = rakitBrandDeck(f);
@@ -233,7 +320,8 @@ describe('QC (§2.9, §7.2)', () => {
     const b1 = slide(p, 'B1', 'shopee');
     const ph = n(b1.data, 'kartu', 'perubahanGmvHarian');
     delete ph.komponen?.hariBaru; // perbandingan parsial tanpa rata-rata harian
-    n(b1.data, 'tabel', '2026-10', 'konversi').nilai = 0.0375; // angka tak bisa dihitung ulang
+    // persentase platform yang tidak ditampilkan Laporan PDT (tingkat konversi pesanan panen)
+    Object.assign(n(b1.data, 'tabel', '2026-10', 'cvrToko'), { nilai: 0.0375, sumber: [{ jenis: 'pdt_fakta', ref: 'pdt_fact_shop_daily.cr' }] });
     n(slide(p, 'C1').data, 'kuotaMea', 'shopee', 'konten').nilai = 25; // C1 ≠ B4
     const qc = jalankanUlangQc(p, { ...narasi, 'A2.ringkasan': 'GMV naik 12,3% dan biaya Rp45,0 jt.' }, 0.01);
     expect(qcOf(qc, 'QC-2').map((x) => x.hasil)).toEqual(['gagal']);
@@ -317,7 +405,8 @@ describe('invariant payload (§3.2, §6.8.4)', () => {
     expect(n(a3[0], 'margin').nilai).toBe(0.55);
     expect(n(a3[0], 'roasImpas').vis).toBe('internal');
     expect(n(slide(payload, 'B3', 'shopee').data, 'definisiBerhasil', 'd30').vis).toBe('internal');
-    expect(n(slide(payload, 'B2', 'shopee').data, 'biayaDitahan').vis).toBe('strategi:F-1');
+    // Hanya rencana anggaran yang ikut F-1 (keputusan 2026-11-26 m22-efisiensi-tersirat-lepas-f1).
+    expect(n(slide(payload, 'C1').data, 'anggaranIklan', 'shopee', 'biayaDitahan').vis).toBe('strategi:F-1');
   });
 });
 
@@ -341,12 +430,17 @@ describe('narasi revisi 0 (§2.8, §4)', () => {
     expect(narasi['A1.temuan1.kalimat']).toMatch(/^Shopee menyumbang 9\d,\d% GMV bulan dasar/);
   });
 
-  it('T.bukti tanpa angka biaya bila F-1 tidak dibagikan; dengan biaya bila dibagikan', () => {
-    expect(rakit().narasi['T.bukti']).toBe('Bila GMV mencapai target dengan biaya iklan yang ditahan, ROAS perlu naik dari 5,83 setiap bulan.');
+  it('T.bukti memakai biaya iklan realisasi tanpa F-1; D-2 tidak dibagikan → hanya kalimat arah', () => {
+    const kalimat = 'Bila GMV mencapai target dengan biaya iklan sekitar Rp46,2 jt per bulan, ROAS bergerak dari 5,83 ke 8,13, 9,75, dan 11,70.';
+    expect(rakit().narasi['T.bukti']).toBe(kalimat);
     const f = fixtureKlienWellness();
     f.strategi.visibilitas = { 'F-1': 'Bagikan ke Klien' };
-    expect(rakitBrandDeck(f).narasi['T.bukti']).toBe(
-      'Bila GMV Shopee mencapai target dengan biaya iklan sekitar Rp46,2 jt per bulan, ROAS bergerak dari 5,83 ke 8,13, 9,75, dan 11,70.');
+    expect(rakitBrandDeck(f).narasi['T.bukti']).toBe(kalimat); // F-1 tidak mengubah kalimat
+    const g = fixtureKlienWellness();
+    g.strategi.visibilitas = { 'D-2': 'Internal Saja' };
+    const r = rakitBrandDeck(g).narasi;
+    expect(r['T.bukti']).toBe('');
+    expect(r['T.arah']).not.toBe('');
   });
 
   it('B6 catatan laju memakai angka B6', () => {

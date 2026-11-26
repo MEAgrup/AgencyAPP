@@ -95,8 +95,10 @@ AM hanya mengisi yang memang tidak punya rumah di sistem (§2.7).
    | `affiliate` | `periode_selesai` batch `verified` terbaru yang memuat modul affiliate |
 
    Tanggal potong ditentukan **per channel**.
+
+   **Penyeragaman (keputusan 2026-11-26 m22-tanggal-potong-seragam).** Tanggal potong efektif bulan berjalan satu channel = tanggal **paling awal** di antara ketiga sumber di atas. Data toko (harian) dipotong pemuat domain ke tanggal itu. Iklan dan affiliate disimpan PDT per periode dan tidak bisa dipotong per tanggal; bila tanggal potongnya lebih panjang dari tanggal efektif, sumber itu **tidak dipakai** untuk bulan berjalan (`perlu_data`, `meta.strukturVarian` `iklan_berjalan_tidak_dipakai:<channel>` / `affiliate_berjalan_tidak_dipakai:<channel>`, QC-2 peringatan) dan tidak pernah diperkirakan. Bila data toko masih lebih panjang dari tanggal efektif, `meta.strukturVarian` memuat `toko_belum_dipotong:<channel>` dan QC-2 gagal.
 2. **Baseline** = bulan kalender penuh terakhir sebelum tanggal potong `toko`. **Tiga bulan penuh** = baseline dan dua bulan sebelumnya. **Bulan berjalan** = bulan tanggal potong, bila tanggal potong bukan hari terakhir bulan itu.
-3. **Rata-rata harian** dihitung dari jumlah hari yang datanya ada (`harian.hariTerisi`) untuk sumber toko. Untuk iklan dan affiliate, pembaginya adalah jumlah hari dari awal bulan sampai tanggal potong sumber itu.
+3. **Rata-rata harian** dihitung dari jumlah hari yang datanya ada (`harian.hariTerisi`) untuk sumber toko. Untuk iklan dan affiliate, pembaginya adalah jumlah hari dari awal bulan sampai tanggal potong efektif channel (butir 1), yang setelah penyeragaman sama untuk semua sumber yang dipakai.
 4. **Perbandingan bulan berjalan dengan bulan penuh selalu memakai rata-rata harian.** Field yang membandingkan total parsial dengan total penuh ditolak oleh QC-2.
 
 ### 2.4 Sumber angka PDT (K13, K4, K14)
@@ -114,7 +116,7 @@ AM hanya mengisi yang memang tidak punya rumah di sistem (§2.7).
 
    - **GMV gabungan** TikTok Shop + Tokopedia **boleh** dijumlah di Bagian B channel `tiktok`, dengan label "GMV gabungan".
    - Porsi channel di A2 menjumlah lintas basis, dan slide wajib membawa catatan kaki "Basis GMV mengikuti dasbor tiap platform".
-5. **Konversi = pembeli ÷ pengunjung** (K14), sama dengan `kpi.cvr` PDT. Kolom platform "Tingkat Konversi Pesanan" (`pdt_fact_shop_daily.cr`) **tidak dipakai** deck.
+5. **CVR toko = angka Laporan PDT, dibaca dari payload laporan, tidak dihitung ulang** (K14; keputusan 2026-11-26 m22-cvr-ikuti-laporan-pdt). Nilai = `kpi.cvr` (`persen5(pembeli ÷ pengunjung)`), label "CVR toko (pembeli / pengunjung)" sama dengan Laporan PDT; sumber `…#kpi.cvr`. CVR per SKU = `produk.top[].cvr` Laporan PDT (Shopee: pesanan dibuat ÷ pengunjung produk; TikTok: `ctor` atau pesanan ÷ klik); sumber `…#produk.cvr`. Kolom platform "Tingkat Konversi Pesanan" (`pdt_fact_shop_daily.cr`, mis. Shopee Oktober 3,75%) tidak ditampilkan Laporan PDT dan karena itu **tidak dipakai** deck.
 6. **Penjualan dari iklan** = Σ`pdt_fact_ads.gmv` dengan `tujuan='lower'` (dashboard iklan), sumber yang sama dengan blok `iklan` PDT. Angka Wawasan Bisnis tidak tersedia di sistem; AM boleh mengisinya sebagai isian `wawasan_*` (§2.7), dan isian itu **hanya** tampil sebagai catatan selisih di mode internal (template §4 butir 4), tidak pernah menggantikan angka utama.
 7. **GMV affiliate Shopee** = omzet AMS dari blok `afiliasi` PDT (`pdt_fact_creator_period`). Angka "Live & Video Affiliate" Wawasan Bisnis berlaku sama dengan butir 6.
 8. **Turunan dari fakta** (creator ≥ Rp1 jt, porsi pembeli lama, ROAS per SKU, klik, tayangan) dibaca lewat pembaca `pdt-prefill.ts` yang sudah diekspor, dengan **filter basis, kanal, dan periode yang sama** dengan pembaca laporan. Kesamaan ini dibuktikan oleh tes kecocokan di Fase 3 (§6.6).
@@ -168,7 +170,7 @@ Semua nilai uang dalam rupiah penuh. Semua persen disimpan sebagai pecahan, misa
 
 | Field | Sumber | Status |
 |---|---|---|
-| `sku[]` `{nama, gmv, kontribusi, konversi, roasIklan, biayaIklan, margin, peran, listingGrup}` | `pdt_fact_sku_period` (`gmv`, `cr`); iklan per SKU dari `pdt_fact_ads` dikelompokkan per `platform_product_id` atau `sku_id` | `gmv`, `konversi` terisi; `kontribusi`, `roasIklan` turunan |
+| `sku[]` `{nama, gmv, kontribusi, cvr, roasIklan, biayaIklan, margin, peran, listingGrup}` | `pdt_fact_sku_period` (`gmv`); `cvr` = Laporan PDT `produk.top[].cvr` (§2.4.5); iklan per SKU dari `pdt_fact_ads` dikelompokkan per `platform_product_id` atau `sku_id` | `gmv`, `cvr` terisi; `kontribusi`, `roasIklan` turunan |
 | `sku[].margin` | `strategi_channel.top_sku[].margin_persen` (B-3.3), dicocokkan **nama persis** setelah normalisasi spasi dan huruf; tidak cocok → `perlu_data` "Margin per SKU dari klien (Strategi B-3.3)". **Tidak pernah** dari Interview (K2) | terisi |
 | `sku[].peran` | Aturan §4.2 (kuadran tersimpan + kontribusi) | usulan |
 | `sku[].listingGrup` | Isian `listing_grup` (§2.7) | terisi bila ada |
@@ -212,14 +214,14 @@ Semua nilai uang dalam rupiah penuh. Semua persen disimpan sebagai pecahan, misa
 | Field | Sumber | Status |
 |---|---|---|
 | `arah` | `strategi.growth_thesis` (E-1). QC-12 memberi peringatan bila lebih dari 12 kata | terisi |
-| `bukti` | Kalimat mesin dari pohon target channel terbesar: "Bila GMV {channel} mencapai target dengan biaya iklan sekitar {biayaDitahan} per bulan, ROAS bergerak dari {roasBerjalan} ke {e1}, {e2}, dan {e3}." | turunan |
+| `bukti` | Kalimat mesin dari pohon target channel terbesar: "Bila GMV mencapai target dengan biaya iklan sekitar {biayaDitahan} per bulan, ROAS bergerak dari {roasBerjalan} ke {e1}, {e2}, dan {e3}." `biayaDitahan` = realisasi iklan (rumus 8), bukan F-1. Tampil bila efisiensi tersirat tampil (ikut D-2); bila D-2 tidak dibagikan, slot kosong dan slide T hanya memuat kalimat arah (keputusan 2026-11-26 m22-efisiensi-tersirat-lepas-f1) | turunan |
 
 #### B1 · Audit performa dan baseline (per channel)
 
 | Field | Sumber | Status |
 |---|---|---|
 | `kartu[4]` | `gmvBaseline`; `rataTigaBulan`; `perubahanGmvHarian` (bulan berjalan vs baseline, rumus 1+2); `angkaMasalah`, yaitu bukti pertama `hambatan` A6 channel ini | terisi / turunan |
-| `tabel[bulan]` | `gmv`, `pengunjung`, `pesanan`, `konversi` (§2.4.5), `nilaiPerPesanan` (gmv ÷ pesanan), `gmvAffiliate`, untuk tiga bulan penuh dan bulan berjalan | terisi / turunan |
+| `tabel[bulan]` | `gmv`, `pengunjung`, `pesanan`, `cvrToko` (§2.4.5, label "CVR toko (pembeli / pengunjung)"), `nilaiPerPesanan` (gmv ÷ pesanan), `gmvAffiliate`, untuk tiga bulan penuh dan bulan berjalan | terisi / turunan |
 | `tiktok.kanal[bulan]` | GMV TikTok Shop, GMV Tokopedia, GMV gabungan, pesanan TikTok Shop, GMV video, kontribusi video, GMV LIVE | terisi / turunan |
 | `affiliate[bulan]` | Rumus 13: `creatorBeromzet`, `creatorBeromzet1jt`, `porsiCreatorTerbesar` dari `pdt_fact_creator_period` | turunan |
 | `temuan[3]`, `arahPrioritas` | Slot narasi | usulan |
@@ -237,14 +239,16 @@ Iklan TikTok memakai `tujuan='lower'`. Belanja Ads Manager (`upper`) **tidak** d
 | `catatanPenyebab` | Slot narasi dengan kandidat angka: perubahan CPC sejak dua bulan sebelum baseline, porsi biaya iklan SKU Pahlawan, `biayaBilaEfisiensiTetap` | usulan |
 | `cekKapasitas` | Rumus 12, `{gmvPerKonten, kuotaKonten}` | turunan |
 
-**Field pohon target, satu baris per bulan siklus `{dasar, target, pengunjungPerlu, pesananPerlu, efisiensiTersirat}`:**
+**Field pohon target, satu baris per bulan siklus `{dasar, target, kanal{<kanal>: {target, pengunjungPerlu, pesananPerlu}}, efisiensiTersirat, biayaBilaEfisiensiTetap}`** (keputusan 2026-11-26 m22-pohon-tiktok-per-kanal). Kanal: Shopee = `shopee`; TikTok = `tiktok_shop` dan, bila ada GMV Tokopedia, `tokopedia`.
 
 | Field | Sumber | Status |
 |---|---|---|
 | `dasar` | Rumus 6 | turunan |
 | `target` | `strategi_target.nilai_stretch` metrik `gmv`, versi yang dipaku, `month_index` 1–3. Channel `tiktok` = Σ `TikTok Shop` + `Tokopedia` (K16). Plan Aktif dengan `plan_target.nilai_dipakai` berbeda → selisihnya tampil di mode internal | terisi |
-| `pengunjungPerlu`, `pesananPerlu` | Rumus 7 | turunan |
-| `efisiensiTersirat` | Rumus 8 | turunan |
+| `kanal.<k>.target` | Satu kanal: = `target`. Lebih dari satu kanal: target Strategi per kanal (`TikTok Shop`, `Tokopedia`) bila **semua** kanal bertarget (status terisi); selain itu target gabungan × porsi GMV kanal bulan dasar (rumus 10a, `turunan`), dengan asumsi ditulis di keterangan | terisi / turunan |
+| `kanal.<k>.pengunjungPerlu`, `kanal.<k>.pesananPerlu` | Rumus 7 dengan GMV, pengunjung, dan pesanan **kanal itu sendiri**. GMV gabungan tidak pernah dibagi pengunjung satu kanal. Kanal tanpa pengunjung/pesanan bulan dasar → `perlu_data` dengan petunjuk mengunggah Analitik Toko kanal itu, bukan perkiraan | turunan |
+| `efisiensiTersirat` | Rumus 8, tingkat gabungan (laporan iklan mencakup kedua kanal) | turunan |
+| `keterangan.porsiKanal`, `keterangan.pembagianTarget` | Porsi GMV kanal bulan dasar dan kalimat cara pembagian target (TikTok) | turunan / terisi |
 | `targetStrategiPendorong` | `strategi_target` metrik `pengunjung`, `cr`, `aov` bila diisi; dipakai QC-1 | terisi |
 
 **Keterangan pohon target:** cara menghitung dasar, target, dan pendorong ditulis otomatis di bawah tabel. Target dari Strategi (K15); mesin **tidak** menghitung target sendiri. Bila Strategi belum punya target (deck draf, K10), mesin mengisi target usulan = GMV baseline × (1 + `pertumbuhan_target_usulan`)^n dengan status `usulan`, dan QC-15 menahan penerbitan.
@@ -322,12 +326,12 @@ B6 hanya dibangun bila bulan berjalan ⊂ siklus (§2.2).
 4. **Mengikuti overlay Strategi** (`vis='strategi:<id>'`):
    - A-3 (`margin_kotor_persen`)
    - E-4 (harga pilar)
-   - F-1 (`anggaranIklan`, `biayaIklan` di B5, `biayaDitahan` di T dan B2)
+   - F-1 (`anggaranIklan` dan `biayaDitahan` di C1, kolom bulan baris `biayaIklan` di B5 — hanya angka **rencana** anggaran)
    - H-1 (`risiko`)
    - A-13 (`batasPersetujuanKonten`)
    - Seluruh field default-shareable lainnya, yang tetap bisa dimatikan AM di Strategi.
 
-   Nilai yang dibentuk dari field `strategi:F-1` (efisiensi tersirat, kalimat bukti T) mewarisi `vis` itu. Bila F-1 tidak dibagikan, kalimat bukti T di mode klien dibangun **tanpa** angka biaya: "Bila GMV mencapai target dengan biaya iklan yang ditahan, ROAS bergerak dari … ke …".
+   Efisiensi tersirat, biaya bila efisiensi tetap, dan kalimat bukti T **tidak** ikut F-1: ketiganya dihitung dari biaya iklan realisasi dan ber-`vis` = target (D-2). `biayaDitahan` di B2/T sendiri = fakta realisasi (`klien`). Mesin tidak pernah memakai F-1 sebagai pembagi efisiensi tersirat (keputusan 2026-11-26 m22-efisiensi-tersirat-lepas-f1).
 5. **Proyeksi klien dibuat sebelum render.** Mode klien dibangun dari `proyeksiKlien(payload)`, fungsi murni yang **menghapus** setiap nilai, baris, slot narasi, dan penanda yang tidak boleh tampil, termasuk `qc[]`, `tanda` berstatus `usulan`, `sumber`, dan `meta` selain `S0`. Penyaji tidak menerima apa pun yang tidak boleh tampil.
 6. **Penanda `perlu_data` di mode klien.** Penanda tampil sebagai label "Perlu data: …" hanya di slide **tidak wajib** (A2, A4, A5, A6, B4, B6, C2). Di slide wajib, QC-8 sudah menahan penerbitan, sehingga mode klien tidak pernah menerima `perlu_data` di slide wajib.
 7. **Istilah internal CDPS tidak tampil di mode klien.** Kata yang dilarang ada di daftar konstanta `ISTILAH_INTERNAL` (`kuadran`, `bintang`, `hidden_gem`, `bocor_traffic`, `PDT`, `batch`, `kiriman`, `Strategi`, `Plan`, `WRR`, `AM`, `usulan`, `perlu_data`, `QC`, kode field seperti `B-3.3`, prefix `BDK-`, dan sejenisnya). Ditegakkan oleh tes string keluaran (§6.6).
@@ -371,15 +375,15 @@ QC dijalankan mesin saat merakit (hasilnya ikut dibekukan di `qc`) dan **dijalan
 
 | ID | Pemeriksaan | Tingkat |
 |---|---|---|
-| QC-1 | Tiap target GMV bulan n punya `pengunjungPerlu` dan `pesananPerlu`, dan `pengunjungPerlu × (GMV ÷ pengunjung baseline)` = target dalam toleransi `qc_toleransi_pendorong` (bawaan 1%). Bila `strategi_target` mengisi metrik `pengunjung` bulan itu, nilainya dibandingkan dengan `pengunjungPerlu` dalam toleransi yang sama. | gagal |
-| QC-2 | Setiap perbandingan bulan berjalan vs bulan penuh memakai rata-rata harian; setiap perbandingan dua total memakai dua bulan penuh. | gagal |
-| QC-3 | Penjualan iklan > GMV kanal yang sama di bulan mana pun, dengan pembanding Shopee = GMV Shopee dan TikTok = GMV **TikTok Shop** saja (bukan gabungan). Satu peringatan per bulan per channel. Wajib ada catatan definisi otomatis di catatan kaki B2: "Pendapatan iklan dihitung platform iklan dengan atribusinya sendiri dan bisa melebihi GMV toko." | peringatan |
+| QC-1 | **Per kanal:** tiap target kanal bulan n punya `pengunjungPerlu` dan `pesananPerlu`, dan `pengunjungPerlu × (GMV kanal ÷ pengunjung kanal bulan dasar)` = target kanal dalam toleransi `qc_toleransi_pendorong` (bawaan 1%). Bila `strategi_target` mengisi metrik `pengunjung` kanal itu, nilainya dibandingkan dengan `pengunjungPerlu` dalam toleransi yang sama. Kanal tanpa pendorong: **gagal** bila kanal itu ber-GMV bulan dasar terbesar di channelnya (atau satu-satunya), **peringatan** untuk kanal lain dengan petunjuk mengunggah Analitik Toko kanal itu. Lalu Σ target kanal = target gabungan dalam toleransi yang sama. QC-8 tidak menilai ulang pendorong per kanal. | gagal / peringatan |
+| QC-2 | Setiap perbandingan bulan berjalan vs bulan penuh memakai rata-rata harian; setiap perbandingan dua total memakai dua bulan penuh. Tanggal potong bulan berjalan seragam per channel (§2.3.1): data toko lebih panjang dari tanggal efektif → gagal; iklan/affiliate lebih panjang → sumber tidak dipakai, peringatan. | gagal / peringatan |
+| QC-3 | Penjualan iklan > GMV kanal yang sama di bulan mana pun, dengan pembanding Shopee = GMV Shopee dan TikTok = GMV **TikTok Shop** saja (bukan gabungan). Dibandingkan setelah penyeragaman tanggal potong (§2.3.1); pesan peringatan menyebut **selisih definisi** (atribusi platform iklan). Satu peringatan per bulan per channel. Wajib ada catatan definisi otomatis di catatan kaki B2: "Pendapatan iklan dihitung platform iklan dengan atribusinya sendiri dan bisa melebihi GMV toko." | peringatan |
 | QC-4 | Kuota konten, affiliator, dan live di C1 = B4 `rutinitasBulanan` = Σ `strategi_resource` versi dipaku, per channel. | gagal |
 | QC-5 | Ada sasaran ROAS/ROI (B5) tanpa margin (A-3 maupun B-3.3) untuk channel itu. | peringatan |
 | QC-6 | Setiap tabel di payload membawa `tanggalPotong` dan `sumber`. | gagal |
 | QC-7 | SKU dengan kontribusi bulan baseline ≥ `qc_stok_kontribusi_min` (bawaan 1%) dan GMV bulan berjalan = 0: "konfirmasi stok {nama}". | peringatan |
 | QC-8 | Nilai `perlu_data` di slide wajib A1, B1, B2, B3, B5, C1 → gagal. Di slide lain → peringatan. Slide yang tidak dibangun (mis. B1 mode brand baru) dikecualikan. | gagal/peringatan |
-| QC-9 | Semua persentase dan rasio di payload dihitung mesin dari angka mentah yang ikut tersimpan. Tes memastikan nilai persen dapat dihitung ulang dari `komponen` (§3.2). Persentase platform tidak pernah masuk payload. | gagal |
+| QC-9 | Semua persentase dan rasio turunan di payload dihitung mesin dari angka mentah yang ikut tersimpan dan dapat dihitung ulang dari `komponen` (§3.2). Persentase berstatus `terisi` hanya boleh berupa masukan manusia (Strategi, isian), konfigurasi, atau angka yang persis ditampilkan Laporan PDT (sumber `ref` menunjuk field-nya, mis. `#kpi.cvr`, `#produk.cvr`). Persentase platform yang tidak ditampilkan Laporan PDT tidak pernah masuk payload. | gagal |
 | QC-10 | Untuk tiap channel, batch PDT acuan terbaru berstatus `verified`, dan `tanggal rakit − tanggal potong toko` ≤ `qc_umur_data_maks_hari` (bawaan 7). | peringatan |
 | QC-11 | Angka di narasi ada di data deck (§2.8.3). | gagal |
 | QC-12 | Tesis `T.arah` lebih dari 12 kata. | peringatan |
@@ -440,7 +444,7 @@ QC dijalankan mesin saat merakit (hasilnya ikut dibekukan di `qc`) dan **dijalan
 
 | Template/sampel | PRD ini | Alasan |
 |---|---|---|
-| Konversi "Tingkat Konversi Pesanan" (sampel Oktober 3,75%) | Pembeli ÷ pengunjung (0,71%) | K14 |
+| Konversi "Tingkat Konversi Pesanan" (sampel Oktober 3,75%) | CVR toko Laporan PDT, pembeli ÷ pengunjung (0,71%), label "CVR toko (pembeli / pengunjung)" | K14; keputusan 2026-11-26 m22-cvr-ikuti-laporan-pdt |
 | Porsi penjualan iklan versi Wawasan Bisnis (A1 "94%") | Dashboard iklan (94,7%) | Tidak dipanen PDT; §2.4.6 |
 | GMV affiliate "Live & Video Affiliate" (Oktober Rp62,6 jt) | Omzet AMS (±Rp127,0 jt) | §2.4.7 |
 | Sumber kunjungan Shopee (halaman produk 77%, …) | Tidak ditampilkan | Tidak dipanen |
@@ -448,7 +452,9 @@ QC dijalankan mesin saat merakit (hasilnya ikut dibekukan di `qc`) dan **dijalan
 | Target dihitung "+20% dari Oktober" oleh deck | Target dari Strategi yang dipaku | K15 |
 | B6 November di deck onboarding | B6 tidak dibangun bila bulan berjalan di luar siklus | K15 |
 | Fase berbeda per channel | Fase sama, nama per channel bisa disunting | K19 |
-| Klien melihat anggaran iklan dan floor | Anggaran hanya bila F-1 dibagikan; floor tidak pernah | K2, K3 |
+| Klien melihat anggaran iklan dan floor | Anggaran rencana hanya bila F-1 dibagikan; floor tidak pernah. Efisiensi tersirat dan biaya realisasi ikut D-2, bukan F-1 | K2, K3; keputusan 2026-11-26 m22-efisiensi-tersirat-lepas-f1 |
+| Pohon target TikTok satu tingkat (GMV gabungan ÷ pengunjung TikTok Shop) | Target dan pendorong per kanal, rasio kanal sendiri | Keputusan 2026-11-26 m22-pohon-tiktok-per-kanal |
+| Iklan s.d. 25, toko s.d. 24 dibandingkan apa adanya | Semua sumber bulan berjalan dipotong ke tanggal yang sama | Keputusan 2026-11-26 m22-tanggal-potong-seragam |
 | Kompetitor 3–5 tanpa satuan | Hingga 5, dengan satuan, rating, aktivitas, tanggal | K6 |
 
 ---
@@ -565,7 +571,7 @@ Hasil disimpan dengan status `usulan` dan `komponen` berisi `kontribusi` dan `ku
 | `bottleneck` | Bukti 1 | Bukti 2 |
 |---|---|---|
 | `trafik` | Perubahan pengunjung per hari (berjalan vs baseline) | Perubahan pengunjung baseline vs bulan penuh pertama |
-| `konversi` | Konversi baseline | Perubahan konversi |
+| `konversi` | CVR toko baseline (Laporan PDT `kpi.cvr`) | Perubahan CVR toko (poin) |
 | `aov` | Nilai per pesanan baseline | Perubahan |
 | `efisiensi_iklan` (K17) | Perubahan CPC dua bulan sebelum baseline → bulan berjalan | ROAS bulan berjalan |
 | `creator` (K17) | Creator beromzet bulan penuh pertama → bulan berjalan | Perubahan GMV affiliate per hari |
@@ -583,10 +589,11 @@ Hasil disimpan dengan status `usulan` dan `komponen` berisi `kontribusi` dan `ku
 | 4 | Laju dibutuhkan = (target − realisasi) ÷ sisa hari | Sisa hari = hari bulan − hari data. Sisa 0 → `null` |
 | 5 | Status: aman ≥ `status_aman` (0,95); berisiko ≥ `status_berisiko` (0,80); selain itu meleset | Diterapkan pada proyeksi ÷ target |
 | 6 | Dasar bulan ke-n = proyeksi bulan berjalan × (1 + `pertumbuhan_dasar`)^n | Bawaan 0,10. n = 1 untuk bulan pertama siklus. Bila bulan berjalan tidak ada: GMV baseline × (1+g)^n |
-| 7 | Pengunjung perlu = target ÷ (GMV baseline ÷ pengunjung baseline); pesanan perlu = target ÷ (GMV baseline ÷ pesanan baseline) | Dibulatkan ke atas ke bilangan bulat |
-| 8 | Efisiensi tersirat = (target × porsi iklan) ÷ biaya ditahan | Porsi iklan = penjualan iklan dashboard **bulan baseline** ÷ GMV **bulan baseline** (§2.4.6). Biaya ditahan = biaya iklan bulan berjalan ÷ hari data iklan × 30; bila bulan berjalan tidak ada, biaya bulan baseline ÷ hari bulan × 30. Tanpa pembulatan antara |
+| 7 | Pengunjung perlu = target kanal ÷ (GMV kanal baseline ÷ pengunjung kanal baseline); pesanan perlu = target kanal ÷ (GMV kanal baseline ÷ pesanan kanal baseline) | Dibulatkan ke atas ke bilangan bulat. Per kanal (§2.5 B2) |
+| 8 | Efisiensi tersirat = (target × porsi iklan) ÷ biaya ditahan | Porsi iklan = penjualan iklan dashboard **bulan baseline** ÷ GMV **bulan baseline** (§2.4.6). Biaya ditahan = biaya iklan **realisasi** bulan berjalan ÷ hari data iklan × 30; bila bulan berjalan tidak ada (atau tidak dipakai, §2.3.1), biaya bulan baseline ÷ hari bulan × 30. Anggaran F-1 tidak pernah dipakai. Tanpa pembulatan antara |
 | 9 | CPC = Σbiaya ÷ Σklik; tayangan per hari = Σtayangan ÷ hari; biaya ÷ GMV | Pembagi nol → `null` |
 | 10 | Kontribusi SKU = GMV SKU ÷ GMV toko (periode dan basis sama) | — |
+| 10a | Target kanal = target gabungan × (GMV kanal baseline ÷ GMV gabungan baseline) | Hanya bila Strategi tidak punya target untuk semua kanal |
 | 11 | ROAS impas = 1 ÷ margin | Hanya mode internal (K2) |
 | 12 | Cek kapasitas = target bulan 1 ÷ Σ kuota konten bulanan (F-2 + konten F-3) | Ditampilkan sebagai GMV per konten |
 | 13 | Affiliate per periode: count(gmv > 0), count(gmv ≥ 1.000.000), max(gmv) ÷ Σgmv | Dari `pdt_fact_creator_period` periode itu |
@@ -809,7 +816,7 @@ Event diturunkan dari baris `audit_log` dalam transaksi yang sama. Pendaftaranny
 
 ### 6.8 Tes wajib (Definition of Done)
 
-1. Mesin murni dengan fixture §7: semua angka harapan lolos. Termasuk QC-1 gagal untuk pengunjung 162.256 ×3, QC-7 untuk SKU Stomach Relief tersamar, dan QC-3 empat peringatan TikTok.
+1. Mesin murni dengan fixture §7: semua angka harapan lolos. Termasuk QC-1 gagal untuk pengunjung 162.256 ×3 dan Tokopedia tanpa pendorong ×3, QC-7 untuk SKU Stomach Relief tersamar, dan QC-3 empat peringatan TikTok.
 2. **Tes string mode klien.** Render `klien` atas fixture yang memuat semua jenis nilai internal **tidak** memuat:
    - Nilai margin (dalam format apa pun).
    - Floor.
@@ -878,7 +885,9 @@ Isian `listing_grup`: A + A listing kedua.
 - Rata-rata harian GMV: Oktober 8.884.922; November 9.241.839; perubahan +4,0%.
 - Pengunjung per hari: 5.234 → 6.021; perubahan +15,0%.
 
-**Shopee — konversi (K14):** Oktober = 1.160 ÷ 162.256 = **0,71%**. Ini menggantikan 3,75% di fixture lama; bulan lain `perlu_data` di fixture karena pembeli tidak tersedia.
+**Shopee — CVR toko (K14, Laporan PDT `kpi.cvr`):** Oktober = persen5(1.160 ÷ 162.256) = **0,00715 (0,71%)**. Ini menggantikan 3,75% di fixture lama; bulan lain `perlu_data` di fixture karena pembeli tidak tersedia.
+
+**Tanggal potong Shopee November:** toko, iklan, dan affiliate s.d. 24 (iklan uji dipotong proporsional di fixture dari s.d. 25: biaya 36.950.809). Varian iklan s.d. 25 → iklan November tidak dipakai, QC-2 peringatan.
 
 **Shopee — pohon target:**
 
@@ -889,7 +898,7 @@ Isian `listing_grup`: A + A listing kedua.
 | Februari | 369.026.626 | 336.455 | 2.756 | **11,70** |
 
 - Pengunjung dan pesanan perlu dibulatkan ke atas (toleransi ±2 untuk pengunjung).
-- Efisiensi tersirat memakai porsi iklan 0,94653 (Oktober, dashboard) dan biaya ditahan 46.188.511 (38.490.426 ÷ 25 × 30).
+- Efisiensi tersirat memakai porsi iklan 0,94653 (Oktober, dashboard) dan biaya ditahan realisasi 46.188.511 (36.950.809 ÷ 24 × 30).
 - Biaya bila ROAS tetap 5,83: Desember ≈ 64,4 jt (rumus 15).
 
 **Shopee — uji rumus B6 (deck `evaluasi`, bulan berjalan di dalam siklus):** proyeksi November 277.255.166; 83,9% dari target 330.519.092; status **berisiko**; laju 18.119.160 per hari, 1,96 × laju sekarang.
@@ -904,7 +913,8 @@ Isian `listing_grup`: A + A listing kedua.
 
 | Butir | Kondisi uji | Hasil yang diharapkan |
 |---|---|---|
-| QC-1 | `strategi_target` metrik `pengunjung` diisi 162.256 untuk ketiga bulan (kesalahan deck manual lama) | **gagal** |
+| QC-1 | `strategi_target` metrik `pengunjung` diisi 162.256 untuk ketiga bulan (kesalahan deck manual lama) | **gagal** ×3 (Shopee) |
+| QC-1 | TikTok: Tokopedia (GMV Oktober 6,5 jt > TikTok Shop 4,96 jt) tanpa pengunjung/pesanan | **gagal** ×3 |
 | QC-7 | Produk E | **peringatan** |
 | QC-3 | TikTok, pembanding GMV TikTok Shop | **empat peringatan** (Agustus–November) |
 | QC-14 | Strategi berstatus Draft | **gagal** |

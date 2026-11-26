@@ -14,6 +14,7 @@ import {
   type Konteks,
 } from './konteks';
 import { konstanta, perlu, terisi, teks, turunan, usulan } from './nilai';
+import { denganVis } from './pohon';
 import { tambahHari } from './rumus';
 import { rutinitas } from './slide-channel';
 import type { Nilai } from './types';
@@ -89,7 +90,8 @@ export function slideC1(ctx: Konteks, kewajiban: KewajibanKlien[], biayaPohon: M
       row.perBulan = terisi(total, 'rupiah', [sumberStrategi(ctx, 'F-1')], { apa: 'anggaran iklan per bulan', dariMana: 'Strategi F-1' }, { vis: visStrategi('F-1') });
     }
     const bp = biayaPohon.get(kc.channel);
-    if (bp) row.biayaDitahan = bp;
+    // Butir anggaran C1 ikut F-1 walau angkanya realisasi iklan.
+    if (bp) row.biayaDitahan = denganVis(bp, visStrategi('F-1'));
     anggaranIklan[kc.channel] = row;
   }
   const jam = s.slaKlienJam;

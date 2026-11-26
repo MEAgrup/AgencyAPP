@@ -13,6 +13,7 @@ import { BATAS_AKTIVITAS_B4, CATATAN_ROAS_TANPA_MARGIN } from './slide-channel';
 import type { BrandDeckPayload, BrandDeckSlide, HasilQc, NarasiSlot, Nilai, QcHasil } from './types';
 
 export const QC_IDS = Array.from({ length: 16 }, (_, i) => `QC-${i + 1}`);
+const RE_PENDORONG_KANAL = /^pohon\[\d+\]\.kanal\.[a-z_]+\.(pengunjungPerlu|pesananPerlu)$/;
 const SLIDE_BERTANGGAL_POTONG = ['A2', 'A3', 'B1', 'B2', 'B5', 'B6'];
 
 const angka = (n: Nilai | null | undefined): number | null => (n && typeof n.nilai === 'number' ? n.nilai : null);
@@ -43,34 +44,62 @@ export function jalankanQc(payload: BrandDeckPayload, narasi: NarasiSlot, opsi: 
   };
   const tol = opsi.toleransi;
 
-  // QC-1 — pohon target konsisten dan sesuai target pendorong Strategi.
+  // QC-1 — pohon target konsisten per kanal (keputusan 2026-11-26 m22-pohon-tiktok-per-kanal).
   for (const s of slidesOf(payload, 'B2')) {
     const pohon = Array.isArray(s.data.pohon) ? (s.data.pohon as Record<string, unknown>[]) : null;
     if (!pohon) continue;
-    const pend = (s.data.targetStrategiPendorong as { pengunjung?: Record<string, unknown>[] } | undefined)?.pengunjung ?? [];
+    const pend = ((s.data.targetStrategiPendorong as { pengunjung?: Record<string, Record<string, unknown>[]> } | undefined)?.pengunjung) ?? {};
+    // Kanal ber-GMV bulan dasar terbesar: dari porsi kanal; satu kanal = kanal itu sendiri.
+    const porsi = ((s.data.keterangan as Record<string, unknown> | undefined)?.porsiKanal as Record<string, Nilai> | undefined) ?? {};
+    const kanalTerbesar = Object.entries(porsi).sort((a, b) => (angka(b[1]) ?? -1) - (angka(a[1]) ?? -1))[0]?.[0] ?? null;
     pohon.forEach((row, i) => {
       const t = angka(nilaiDi(row, 'target'));
-      const pp = nilaiDi(row, 'pengunjungPerlu');
-      const ps = nilaiDi(row, 'pesananPerlu');
       const f = `B2.${s.channel}.pohon[${i}]`;
       if (t === null) return; // target kosong ditangani QC-8/QC-15
-      if (angka(pp) === null || angka(ps) === null) {
-        tambah('QC-1', 'gagal', [f], 'target tanpa pengunjung atau pesanan yang dibutuhkan');
-        return;
+      const kanal = (row.kanal as Record<string, Record<string, unknown>> | undefined) ?? {};
+      const kode = Object.keys(kanal);
+      let sigma = 0;
+      for (const k of kode) {
+        const fk = `${f}.kanal.${k}`;
+        const tk = angka(nilaiDi(kanal[k], 'target'));
+        if (tk !== null) sigma += tk;
+        const pp = nilaiDi(kanal[k], 'pengunjungPerlu');
+        const ps = nilaiDi(kanal[k], 'pesananPerlu');
+        if (angka(pp) === null || angka(ps) === null) {
+          const utama = kode.length === 1 || k === kanalTerbesar;
+          tambah('QC-1', utama ? 'gagal' : 'peringatan', [fk],
+            `target ${k} tanpa pengunjung atau pesanan yang dibutuhkan: ${(pp?.perluData ?? ps?.perluData)?.dariMana ?? 'unggah data toko kanal ini'}`);
+          continue;
+        }
+        const kk = pp?.komponen ?? {};
+        const perUnit = kk.gmvBaseline / kk.pendorongBaseline;
+        if (tk === null || !(Math.abs((angka(pp) as number) * perUnit - tk) / tk <= tol + perUnit / tk)) {
+          tambah('QC-1', 'gagal', [fk], `pengunjung yang dibutuhkan ${k} tidak menghasilkan targetnya`);
+        }
+        const bulan = nilaiDi(row, 'bulan')?.nilai;
+        const ts = (pend[k] ?? []).find((x) => nilaiDi(x, 'bulan')?.nilai === bulan);
+        const tv = ts ? angka(nilaiDi(ts, 'pengunjung')) : null;
+        if (tv !== null && Math.abs(tv - (angka(pp) as number)) / (angka(pp) as number) > tol) {
+          tambah('QC-1', 'gagal', [fk, `B2.${s.channel}.targetStrategiPendorong.pengunjung.${k}`],
+            `target pengunjung ${tv} tidak sesuai pengunjung yang dibutuhkan ${angka(pp)}`);
+        }
       }
-      const k = pp?.komponen ?? {};
-      const perUnit = k.gmvBaseline / k.pendorongBaseline;
-      if (!(Math.abs((angka(pp) as number) * perUnit - t) / t <= tol + perUnit / t)) {
-        tambah('QC-1', 'gagal', [f], 'pengunjung yang dibutuhkan tidak menghasilkan target');
-      }
-      const bulan = nilaiDi(row, 'bulan')?.nilai;
-      const ts = pend.find((x) => nilaiDi(x, 'bulan')?.nilai === bulan);
-      const tv = ts ? angka(nilaiDi(ts, 'pengunjung')) : null;
-      if (tv !== null && Math.abs(tv - (angka(pp) as number)) / (angka(pp) as number) > tol) {
-        tambah('QC-1', 'gagal', [f, `B2.${s.channel}.targetStrategiPendorong`],
-          `target pengunjung ${tv} tidak sesuai pengunjung yang dibutuhkan ${angka(pp)}`);
+      if (kode.length > 1 && Math.abs(sigma - t) / t > tol) {
+        tambah('QC-1', 'gagal', [`${f}.target`], `jumlah target kanal ${sigma} tidak sama dengan target gabungan ${t}`);
       }
     });
+  }
+
+  // QC-2 — tanggal potong bulan berjalan seragam per channel (keputusan 2026-11-26 m22-tanggal-potong-seragam).
+  for (const v of payload.meta.strukturVarian) {
+    const [kunci, ch] = v.split(':');
+    if (kunci === 'toko_belum_dipotong') {
+      tambah('QC-2', 'gagal', [`meta.tanggalPotong.${ch}`], 'data toko bulan berjalan belum dipotong ke tanggal potong bersama channel ini');
+    } else if (kunci === 'iklan_berjalan_tidak_dipakai' || kunci === 'affiliate_berjalan_tidak_dipakai') {
+      const s = kunci.split('_')[0];
+      tambah('QC-2', 'peringatan', [`meta.tanggalPotong.${ch}.${s}`],
+        `data ${s} bulan berjalan mencakup tanggal lebih panjang dari data toko dan tidak bisa dipotong per tanggal; bulan berjalan ${s} tidak dipakai. Unggah export ${s} dengan rentang tanggal yang sama`);
+    }
   }
 
   // QC-2, QC-6 (sumber), QC-8, QC-9 — satu kali jelajah.
@@ -85,12 +114,16 @@ export function jalankanQc(payload: BrandDeckPayload, narasi: NarasiSlot, opsi: 
         tambah('QC-2', 'gagal', [f], 'bulan berjalan dibandingkan dengan total bulan penuh tanpa rata-rata harian');
       }
       if (n.status !== 'perlu_data' && n.sumber.length === 0) tambah('QC-6', 'gagal', [f], 'nilai tanpa sumber');
-      if (n.status === 'perlu_data') (s.wajib ? perluWajib : perluLain).push(f);
+      // Pendorong per kanal dinilai QC-1 (gagal untuk kanal terbesar, peringatan untuk lainnya).
+      if (n.status === 'perlu_data' && !RE_PENDORONG_KANAL.test(path)) (s.wajib ? perluWajib : perluLain).push(f);
       if ((n.satuan === 'persen' || n.satuan === 'rasio') && n.status !== 'perlu_data') {
-        // Persen masukan manusia (margin Strategi, isian) dan konfigurasi bukan persentase platform.
-        const dariKlien = n.sumber.some((x) => x.jenis === 'strategi' || x.jenis === 'isian' || x.jenis === 'konfig');
-        if (n.status === 'terisi' && !dariKlien) {
-          tambah('QC-9', 'gagal', [f], 'persentase platform masuk payload');
+        // Persen terisi hanya boleh: masukan manusia (Strategi, isian), konfigurasi, atau
+        // angka yang PERSIS ditampilkan Laporan PDT (`ref` menunjuk field-nya, `#kpi.cvr`,
+        // `#produk.cvr`) — keputusan 2026-11-26 m22-cvr-ikuti-laporan-pdt.
+        const sah = n.sumber.some((x) => x.jenis === 'strategi' || x.jenis === 'isian' || x.jenis === 'konfig'
+          || ((x.jenis === 'pdt_kiriman' || x.jenis === 'pdt_fakta') && x.ref.includes('#')));
+        if (n.status === 'terisi' && !sah) {
+          tambah('QC-9', 'gagal', [f], 'persentase platform yang tidak ditampilkan Laporan PDT masuk payload');
         } else if (n.status !== 'terisi') {
           const r = hitungUlang(k);
           const v = n.nilai as number;
@@ -116,7 +149,8 @@ export function jalankanQc(payload: BrandDeckPayload, narasi: NarasiSlot, opsi: 
       const p = angka(nilaiDi(row, s.channel === 'shopee' ? 'penjualan' : 'pendapatanKotor'));
       const g = angka(nilaiDi(b1.data, 'tabel', bulan, 'gmv'));
       if (p !== null && g !== null && p > g) {
-        tambah('QC-3', 'peringatan', [`B2.${s.channel}.iklan.${bulan}`], `penjualan iklan melebihi GMV ${s.channel} bulan ${bulan}`);
+        tambah('QC-3', 'peringatan', [`B2.${s.channel}.iklan.${bulan}`],
+          `penjualan iklan melebihi GMV ${s.channel} bulan ${bulan} pada tanggal potong yang sama — selisih definisi: pendapatan iklan dihitung platform iklan dengan atribusinya sendiri`);
       }
     }
   }

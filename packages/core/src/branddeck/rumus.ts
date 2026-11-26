@@ -196,6 +196,7 @@ const punya = (k: Record<string, number>, ...nama: string[]): boolean => nama.ev
  * - `{target, gmvBaseline, pendorongBaseline}` → rumus 7
  * - `{basis, pertumbuhan, n}` → rumus 6
  * - `{target, realisasi, sisaHari}` → rumus 4
+ * - `{targetGabungan, porsiKanal}` → target kanal = gabungan × porsi GMV kanal
  * - `{kontribusi, ...}` (peran SKU) dan bentuk lain → `undefined` (tidak dikenali)
  */
 export function hitungUlang(k: Record<string, number>): number | null | undefined {
@@ -209,6 +210,7 @@ export function hitungUlang(k: Record<string, number>): number | null | undefine
   if (punya(k, 'target', 'porsiIklan', 'roas')) return biayaBilaEfisiensiTetap(k.target, k.porsiIklan, k.roas);
   if (punya(k, 'target', 'gmvBaseline', 'pendorongBaseline')) return pendorongPerlu(k.target, k.gmvBaseline, k.pendorongBaseline);
   if (punya(k, 'basis', 'pertumbuhan', 'n')) return tumbuh(k.basis, k.pertumbuhan, k.n);
+  if (punya(k, 'targetGabungan', 'porsiKanal')) return k.targetGabungan * k.porsiKanal;
   if (punya(k, 'target', 'realisasi', 'sisaHari')) return k.sisaHari > 0 ? (k.target - k.realisasi) / k.sisaHari : null;
   return undefined;
 }

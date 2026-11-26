@@ -38,10 +38,10 @@ describe('proyeksiKlien — tes string mode klien (§6.8.2)', () => {
     expect(json).not.toContain('roasImpas');
     // floor = 90% stretch
     for (const t of TARGET_SHOPEE) expect(json).not.toContain(String(Math.round(t * 0.9)));
-    // anggaran F-1 dan biaya ditahan (F-1 tidak dibagikan)
+    // anggaran F-1 (tidak dibagikan): butir C1 dan biaya ditahan rencana di C1
     expect(json).not.toContain('45000000');
-    expect(json).not.toContain('biayaDitahan');
-    expect(json).not.toContain('efisiensiTersirat');
+    const c1 = JSON.stringify(proyeksiKlien(rakitBrandDeck(f).payload, {}).slides.find((x) => x.kode === 'C1'));
+    expect(c1).not.toContain('biayaDitahan');
     expect(json).not.toContain('definisiBerhasil');
     expect(json).not.toContain('Iklan Produk A terpisah');
     expect(json).not.toContain('selisihPlan');
@@ -59,13 +59,19 @@ describe('proyeksiKlien — tes string mode klien (§6.8.2)', () => {
     expect(json).toContain('Produk A Patch Tidur');
   });
 
-  it('F-1 dibagikan → biaya ditahan dan efisiensi tersirat ikut tampil', () => {
+  it('efisiensi tersirat dan biaya ditahan (realisasi) tampil tanpa F-1; ikut D-2 (keputusan 2026-11-26)', () => {
+    const { json, bocor } = klienJson();
+    expect(bocor).toEqual([]);
+    expect(json).toContain('efisiensiTersirat');
+    expect(json).toContain('"biayaDitahan"');
+    expect(json).not.toContain('45000000');
+  });
+
+  it('F-1 dibagikan → anggaran rencana ikut tampil', () => {
     const f = fixtureKlienWellness();
     f.strategi.visibilitas = { 'F-1': 'Bagikan ke Klien' };
     const { json, bocor } = klienJson(f);
     expect(bocor).toEqual([]);
-    expect(json).toContain('biayaDitahan');
-    expect(json).toContain('efisiensiTersirat');
     expect(json).toContain('45000000');
     expect(json).not.toMatch(/0\.55\b/); // margin tetap internal walau overlay apa pun (K2)
   });
@@ -76,6 +82,7 @@ describe('proyeksiKlien — tes string mode klien (§6.8.2)', () => {
     const { json } = klienJson(f);
     expect(json).not.toContain(String(TARGET_SHOPEE[0]));
     expect(json).not.toContain('pengunjungPerlu');
+    // efisiensi tersirat ikut D-2 saja, walau F-1 dibagikan
     expect(json).not.toContain('efisiensiTersirat');
   });
 

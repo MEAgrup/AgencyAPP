@@ -17,7 +17,7 @@ export type SumberHari = 'toko' | 'iklan' | 'affiliate';
 
 export function hariUntuk(kc: KonteksChannel, b: InputBulan, s: SumberHari): number {
   if (s === 'toko') return hariToko(b);
-  const potong = s === 'iklan' ? kc.pdt?.tanggalPotong.iklan ?? null : kc.pdt?.tanggalPotong.affiliate ?? null;
+  const potong = s === 'iklan' ? kc.potong.iklan : kc.potong.affiliate;
   return hariSumber(b, potong);
 }
 
@@ -93,10 +93,16 @@ export function selisihPoin(baru: Nilai, lama: Nilai, pd: PerluData, vis: Vis = 
   return turunan(b === null || l === null ? null : b - l, 'rasio', { baruPersen: b, lamaPersen: l }, [...baru.sumber, ...lama.sumber, sumberRumus(1)], pd, { periode, vis });
 }
 
-/** Konversi = pembeli ÷ pengunjung (K14). */
-export function konversi(kc: KonteksChannel, b: InputBulan | null): Nilai {
-  return nilaiRasio(kc, b, (x) => x.pembeli, (x) => x.pengunjung, 'persen', 9,
-    { apa: 'pembeli dan pengunjung', dariMana: 'unggah data toko (kolom pembeli)' });
+/**
+ * CVR toko = angka Laporan PDT `kpi.cvr` (pembeli ÷ pengunjung) apa adanya — bukan
+ * hitung ulang, bukan kolom platform `cr`. Label tampil wajib "CVR toko (pembeli /
+ * pengunjung)", bukan "konversi" (keputusan 2026-11-26 `m22-cvr-ikuti-laporan-pdt`).
+ * Sumber `ref` menunjuk field Laporan PDT (`#kpi.cvr`) supaya QC-9 mengenalinya.
+ */
+export function cvrToko(kc: KonteksChannel, b: InputBulan | null): Nilai {
+  const pd = { apa: 'CVR toko (pembeli / pengunjung)', dariMana: 'unggah data toko dengan kolom pembeli' };
+  if (b === null) return terisi(null, 'persen', [], pd);
+  return terisi(b.cvr, 'persen', [{ jenis: b.sumber.jenis, ref: `${b.sumber.ref}#kpi.cvr` }], pd, { periode: periodeBulan(kc, b) });
 }
 
 /** ROAS/ROI dashboard iklan. */

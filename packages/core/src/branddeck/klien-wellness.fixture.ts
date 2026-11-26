@@ -10,6 +10,9 @@
 import { KONFIG_V1 } from './konfig';
 import type { BrandDeckInput, InputBulan, InputSkuBulan } from './types';
 
+/** Pembulatan Laporan PDT (`persen5`, laporan.ts:84). */
+const persen5 = (v: number): number => Math.round(v * 100_000) / 100_000;
+
 const creators = (n1jt: number, total: number): number[] => [
   ...Array.from({ length: n1jt }, () => 1_500_000),
   ...Array.from({ length: total - n1jt }, () => 100_000),
@@ -22,6 +25,7 @@ const sku = (skuId: string, nama: string, gmv: number, biaya: number | null, roa
   gmv,
   pengunjung: Math.round(gmv / 600), // uji
   pesanan: Math.round(gmv / 120_000), // uji
+  cvr: persen5(Math.round(gmv / 120_000) / Math.round(gmv / 600)), // = Laporan PDT produk.top[].cvr Shopee
   kuadran,
   biayaIklan: biaya,
   penjualanIklan: biaya !== null && roas !== null ? Math.round(biaya * roas) : null,
@@ -49,10 +53,13 @@ const shopee = (bulan: string, o: Partial<InputBulan>): InputBulan => ({
   hariData: 31,
   gmv: null,
   gmvTokopedia: null,
+  pengunjungTokopedia: null,
+  pesananTokopedia: null,
   pengunjung: null,
   pesanan: null,
   pembeli: null,
   pembeliBaru: null,
+  cvr: null,
   gmvAffiliate: null,
   creatorGmv: null,
   iklan: null,
@@ -60,6 +67,11 @@ const shopee = (bulan: string, o: Partial<InputBulan>): InputBulan => ({
   metaCpas: null,
   sku: [],
   ...o,
+});
+
+const denganCvr = (b: InputBulan): InputBulan => ({
+  ...b,
+  cvr: b.pembeli !== null && b.pengunjung ? persen5(b.pembeli / b.pengunjung) : null,
 });
 
 export const SHOPEE_BULAN: InputBulan[] = [
@@ -83,8 +95,11 @@ export const SHOPEE_BULAN: InputBulan[] = [
     sumber: { jenis: 'pdt_fakta', ref: 'BATCH-SHP-NOV' },
     hariData: 24, gmv: 221_804_133, pesanan: 1_096, pengunjung: 144_512, gmvAffiliate: 29_058_050,
     creatorGmv: creators(8, 193), sku: SKU_NOV,
-    iklan: { biaya: 38_490_426, penjualan: 224_466_335, klik: 150_000, tayangan: 6_500_000, pesanan: 1_000 },
-    kanal: { shopee_ads: 224_466_335, affiliate: 29_058_050 },
+    // Sampel: iklan s.d. 25 Nov (38.490.426 / 224.466.335). Deck memotong semua sumber satu
+    // channel ke tanggal yang sama (toko s.d. 24), dan fakta iklan PDT tidak bisa dipotong per
+    // tanggal — jadi fixture memakai export iklan s.d. 24 (uji: 24/25 dari angka sampel).
+    iklan: { biaya: 36_950_809, penjualan: 215_487_682, klik: 144_000, tayangan: 6_240_000, pesanan: 960 },
+    kanal: { shopee_ads: 215_487_682, affiliate: 29_058_050 },
   }),
 ];
 
@@ -138,8 +153,8 @@ export function fixtureKlienWellness(): BrandDeckInput {
         channel: 'shopee',
         adaBatchVerified120: true,
         batchTerbaruVerified: true,
-        tanggalPotong: { toko: '2026-11-24', iklan: '2026-11-25', affiliate: '2026-11-24' },
-        bulan: SHOPEE_BULAN.map((b) => ({ ...b })),
+        tanggalPotong: { toko: '2026-11-24', iklan: '2026-11-24', affiliate: '2026-11-24' },
+        bulan: SHOPEE_BULAN.map(denganCvr),
         usulanPdt: [{ aksi: 'Pisahkan iklan Produk A ke kampanye sendiri', divisiTujuan: 'Ads', satuan: 'rupiah', targetNilai: 120_000_000, nilaiSekarang: 101_861_912 }],
       },
       tiktok: {
@@ -147,7 +162,7 @@ export function fixtureKlienWellness(): BrandDeckInput {
         adaBatchVerified120: true,
         batchTerbaruVerified: true,
         tanggalPotong: { toko: '2026-11-25', iklan: '2026-11-25', affiliate: '2026-11-25' },
-        bulan: TIKTOK_BULAN.map((b) => ({ ...b })),
+        bulan: TIKTOK_BULAN.map(denganCvr),
         usulanPdt: [],
       },
     },

@@ -16,6 +16,7 @@ import type {
   KunciIsian,
   PeriodeNilai,
   Sumber,
+  TanggalPotongChannel,
   Vis,
 } from './types';
 
@@ -39,6 +40,35 @@ export interface KonteksChannel {
   baseline: InputBulan | null;
   berjalan: InputBulan | null;
   strategi: InputStrategiChannel[];
+  /** Tanggal potong per sumber (salinan input; null semua bila tanpa data). */
+  potong: TanggalPotongChannel;
+  /** Penyeragaman tanggal potong bulan berjalan (keputusan 2026-11-26 `m22-tanggal-potong-seragam`). */
+  seragam: Seragam;
+}
+
+export interface Seragam {
+  /** Tanggal terakhir yang dicakup SEMUA sumber bulan berjalan. */
+  efektif: string | null;
+  /** Sumber agregat yang tanggalnya melewati `efektif` dan karenanya tidak dipakai bulan berjalan. */
+  dikecualikan: ('iklan' | 'affiliate')[];
+  /** Fakta toko (harian, bisa dipotong) masih melewati `efektif` — pemuat lupa memotong (QC-2). */
+  tokoBelumDipotong: boolean;
+}
+
+/**
+ * Tanggal potong bersama satu channel untuk bulan berjalan = tanggal terakhir
+ * yang dicakup semua sumber (minimum). Fakta toko harian wajib sudah dipotong
+ * pemuat ke tanggal itu; sumber agregat yang lebih panjang dikecualikan.
+ */
+export function seragamkanPotong(p: TanggalPotongChannel, bulanBerjalan: string): Seragam {
+  const dalam = (t: string | null): t is string => t !== null && bulanDari(t) === bulanBerjalan;
+  const tgl = [p.toko, p.iklan, p.affiliate].filter(dalam).sort();
+  const efektif = tgl[0] ?? null;
+  if (efektif === null) return { efektif: null, dikecualikan: [], tokoBelumDipotong: false };
+  const dikecualikan: Seragam['dikecualikan'] = [];
+  if (dalam(p.iklan) && p.iklan > efektif) dikecualikan.push('iklan');
+  if (dalam(p.affiliate) && p.affiliate > efektif) dikecualikan.push('affiliate');
+  return { efektif, dikecualikan, tokoBelumDipotong: dalam(p.toko) && p.toko > efektif };
 }
 
 export interface Konteks {
@@ -76,14 +106,29 @@ export function bangunKonteks(input: BrandDeckInput): Konteks {
   const channels: KonteksChannel[] = awal.map((a) => {
     const idx = new Map((a.pdt?.bulan ?? []).map((b) => [b.bulan, b] as const));
     const tiga = bulan.tigaBulan.map((b) => idx.get(b) ?? null);
+    const potong: TanggalPotongChannel = a.pdt ? { ...a.pdt.tanggalPotong } : { toko: null, iklan: null, affiliate: null };
+    let berjalan = bulan.berjalan === null ? null : idx.get(bulan.berjalan) ?? null;
+    const seragam = berjalan ? seragamkanPotong(potong, berjalan.bulan) : { efektif: null, dikecualikan: [], tokoBelumDipotong: false };
+    if (berjalan && seragam.dikecualikan.length > 0) {
+      // Sumber agregat bulanan (iklan, affiliate) tidak bisa dipotong per tanggal di PDT
+      // (`pdt_fact_ads`/`_creator_period` satu slot per bulan). Bila tanggalnya melewati
+      // tanggal potong bersama, angkanya TIDAK dipakai untuk bulan berjalan — bukan diperkirakan.
+      berjalan = {
+        ...berjalan,
+        ...(seragam.dikecualikan.includes('iklan') ? { iklan: null } : {}),
+        ...(seragam.dikecualikan.includes('affiliate') ? { gmvAffiliate: null, creatorGmv: null } : {}),
+      };
+    }
     return {
       channel: a.ch,
       mode: a.mode,
       pdt: a.pdt,
       tiga,
       baseline: tiga[2],
-      berjalan: bulan.berjalan === null ? null : idx.get(bulan.berjalan) ?? null,
+      berjalan,
       strategi: a.strat,
+      potong,
+      seragam,
     };
   });
 

@@ -115,6 +115,12 @@ export interface InputSkuBulan {
   gmv: number | null;
   pengunjung: number | null;
   pesanan: number | null;
+  /**
+   * CVR SKU PERSIS seperti tabel produk Laporan PDT (`produk.top[].cvr`): Shopee =
+   * pesanan dibuat ÷ pengunjung produk; TikTok = `ctor` export bila ada, selain itu
+   * pesanan SKU ÷ klik.
+   */
+  cvr: number | null;
   /** Kuadran TERSIMPAN (`pdt_fact_sku_period.kuadran`) — K13, mesin tidak menghitung ulang. */
   kuadran: PdtKuadranSku | null;
   /** Iklan `tujuan='lower'` dikelompokkan per produk. */
@@ -141,10 +147,19 @@ export interface InputBulan {
   gmv: number | null;
   /** Channel `tiktok` saja: GMV `kanal='tokopedia'`. */
   gmvTokopedia: number | null;
+  /** Channel `tiktok` saja: pengunjung/pesanan Tokopedia (Analitik Toko); null bila tidak dipanen. */
+  pengunjungTokopedia: number | null;
+  pesananTokopedia: number | null;
   pengunjung: number | null;
   pesanan: number | null;
   pembeli: number | null;
   pembeliBaru: number | null;
+  /**
+   * CVR toko PERSIS seperti Laporan PDT (`kpi.cvr` = pembeli ÷ pengunjung, decision
+   * 2026-11-11, dibulatkan `persen5`). Kolom platform `cr` ("Tingkat Konversi
+   * Pesanan") tidak dipakai Laporan PDT, jadi juga tidak dipakai deck.
+   */
+  cvr: number | null;
   /** Shopee: omzet AMS blok `afiliasi`; TikTok: GMV affiliate PDT. */
   gmvAffiliate: number | null;
   /** GMV per creator (`pdt_fact_creator_period`) — rumus 13. */
@@ -169,6 +184,12 @@ export interface InputChannel {
   adaBatchVerified120: boolean;
   /** QC-10: batch acuan terbaru berstatus `verified`. */
   batchTerbaruVerified: boolean;
+  /**
+   * Tanggal terakhir yang DICAKUP angka bulan berjalan per sumber. Pemuat domain
+   * memotong semua sumber satu channel ke tanggal terakhir yang sama sebelum
+   * menyerahkan input (keputusan 2026-11-26 `m22-tanggal-potong-seragam`);
+   * tanggal yang masih berbeda ditolak QC-2.
+   */
   tanggalPotong: TanggalPotongChannel;
   /** Tiga bulan penuh + bulan berjalan (bila ada), urutan bebas. */
   bulan: InputBulan[];
