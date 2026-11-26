@@ -12,6 +12,7 @@
  */
 import { api } from './api';
 import {
+  type PortalBrandDeckRow,
   type PortalComplaintAck,
   type PortalHealthSummary,
   type PortalReportRow,
@@ -21,6 +22,19 @@ import {
 /** GET /client-portal/reports — published reports, newest period first. */
 export function getReports(): Promise<PortalReportRow[]> {
   return api.get<PortalReportRow[]>('/client-portal/reports');
+}
+
+/** GET /client-portal/brand-deck — Brand Analysis & Roadmap yang sudah terbit, siklus terbaru dulu. */
+export function getBrandDecks(): Promise<PortalBrandDeckRow[]> {
+  return api.get<PortalBrandDeckRow[]>('/client-portal/brand-deck');
+}
+
+/**
+ * Dokumen deck (HTML lengkap, mode klien) — di-frame SAME-ORIGIN seperti
+ * laporan. Setiap pembukaan dicatat server (AM melihat "dibuka klien").
+ */
+export function brandDeckHtmlUrl(kirimanId: number): string {
+  return `/api/v1/client-portal/brand-deck/${kirimanId}/html`;
 }
 
 /** GET /client-portal/service-progress — one row per active service. */

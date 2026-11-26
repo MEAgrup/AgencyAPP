@@ -368,6 +368,8 @@ const WIRE_TO_FE: Record<string, string> = {
   BrandDeckNarasiWire: 'branddeck.ts::BrandDeckNarasi',
   BrandDeckKirimanDetailWire: 'branddeck.ts::BrandDeckKirimanDetail',
   BrandDeckPratinjauWire: 'branddeck.ts::BrandDeckPratinjau',
+  BrandDeckDibukaKlienWire: 'branddeck.ts::BrandDeckDibukaKlien',
+  BrandDeckKewajibanWire: 'branddeck.ts::BrandDeckKewajiban',
   // M21 Tugas Grok Bot — grokbot.ts
   GrokTaskWire: 'grokbot.ts::GrokTask',
   GrokMessageWire: 'grokbot.ts::GrokMessage',
@@ -673,6 +675,7 @@ const WIRE_TO_FE: Record<string, string> = {
   // Client Portal (M15-C2) — paired against `web-client-portal`'s own lib, the
   // second FE app this guard now covers (see FE_LIB_PORTAL).
   PortalReportRowWire: 'klien/types.ts::PortalReportRow',
+  PortalBrandDeckRowWire: 'klien/types.ts::PortalBrandDeckRow',
   PortalServiceProgressWire: 'klien/types.ts::PortalServiceProgress',
   PortalHealthWire: 'klien/types.ts::PortalHealthSummary',
   PortalComplaintAckWire: 'klien/types.ts::PortalComplaintAck',

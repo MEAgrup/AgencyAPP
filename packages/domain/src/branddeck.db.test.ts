@@ -8,15 +8,16 @@
 import { branddeck as bdCore, permission } from '@cdps/core';
 import { createClient, withClaims, type Sql } from '@cdps/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fixtureKlienWellness } from '../../core/src/branddeck/klien-wellness.fixture';
+import { denganIsianLengkap, fixtureKlienWellness } from '../../core/src/branddeck/klien-wellness.fixture';
 import {
-  ajukan, akhirSiklus, bacaDeck, bacaKiriman, buatDeck, bukaKembali, cabut, canBacaDeck, canTerbitkanDeck,
+  ajukan, akhirSiklus, bacaDeck, bacaKiriman, buatDeck, bukaKembali, cabut, canBacaDeck, canLihatKepatuhan, canTerbitkanDeck, daftarKepatuhan,
   canTulisDeck, daftarDeck, kembalikan, MSG_FORBIDDEN, pratinjauDeck, rakitKiriman, renderKiriman, suntingNarasi, tanggalEfektif,
   terbitkan, tulisIsian,
 } from './branddeck';
 import { bacaLaporanPdt, rakitLaporanShopee } from './pdt';
 import { bacaFaktaAds, bacaFaktaCreatorPeriode, bacaFaktaShopDaily } from './pdt-prefill';
 import { createStrategi } from './strategi';
+import * as clientPortal from './client-portal';
 
 type Actor = permission.Actor;
 const mk = (employeeId: string, division: string, level: 'staff' | 'lead', extra: { od?: boolean; director?: boolean } = {}): Actor => ({
@@ -275,7 +276,7 @@ dDb('kiriman, narasi, publikasi, izin, RLS, imutabilitas', () => {
     // Kiriman kedua dengan payload yang lolos QC (fixture mesin §7, data lengkap,
     // Strategi Aktif) — dipakai menguji alur publikasi tanpa bergantung pada
     // kelengkapan data PDT uji di atas.
-    const f = fixtureKlienWellness();
+    const f = denganIsianLengkap(fixtureKlienWellness());
     f.deckId = deckId;
     f.strategi.status = 'Aktif';
     f.strategi.target = f.strategi.target.filter((t) => t.metrik !== 'pengunjung');
@@ -393,6 +394,108 @@ dDb('kiriman, narasi, publikasi, izin, RLS, imutabilitas', () => {
 
   it('transisi tidak sah diblok sm_transition ([Draf] → [Terbit])', async () => {
     await expect(terbitkan(sql, LEAD, kidLolos)).rejects.toThrow();
+  });
+
+  it('portal klien (Fase 5): hanya deck penuh [Terbit] klien sendiri, mode klien, dan pembukaan tercatat untuk AM', async () => {
+    const kontak = { employeeId: 'ZBD-KONTAK', clientContactId: 'ZBD-KONTAK', clientId: CLIENT, role: permission.makeRole({}) };
+    const lain = { employeeId: 'ZBD-KONTAK2', clientContactId: 'ZBD-KONTAK2', clientId: 'ZBD-CLI-LAIN', role: permission.makeRole({}) };
+    // [Draf] belum tampil.
+    expect((await clientPortal.listBrandDecks(sql, kontak)).map((r) => r.kirimanId)).not.toContain(kidLolos);
+    await expect(clientPortal.brandDeckHtml(sql, kontak, kidLolos)).rejects.toThrow(clientPortal.MSG_BRAND_DECK_NOT_FOUND);
+
+    await ajukan(sql, AM, kidLolos);
+    await terbitkan(sql, LEAD, kidLolos);
+    const daftar = await clientPortal.listBrandDecks(sql, kontak);
+    expect(daftar.map((r) => r.kirimanId)).toEqual([kidLolos]); // kid pertama (Draf, QC gagal) tidak tampil
+    expect(daftar[0].diterbitkanPada).not.toBeNull();
+    const html = await clientPortal.brandDeckHtml(sql, kontak, kidLolos);
+    expect(html).not.toContain(bdCore.PITA_PRATINJAU);
+    expect(html).not.toContain(bdCore.PITA_INTERNAL);
+    expect(html).toContain('Fokus Shopee dulu.'); // revisi narasi terpaku
+    // Tes kebocoran jalur portal (M22-PORTAL butir 5): sama dengan §6.8.2 core.
+    const markup = html.replace(/<style[\s\S]*?<\/style>/g, '');
+    const teks = markup.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    expect(bdCore.cariIstilahInternal(teks)).toEqual([]);
+    expect(markup).not.toContain('class="lencana');
+    expect(markup).not.toContain('panel-internal');
+    expect(html).not.toMatch(/pdt_kiriman|pdt_fakta|strategi:|isian:|konfig:|rumus:/);
+    expect(html).not.toContain(deckId);
+    // Klien lain: tidak terlihat, tidak bisa dibuka dengan menebak id.
+    expect(await clientPortal.listBrandDecks(sql, lain)).toEqual([]);
+    await expect(clientPortal.brandDeckHtml(sql, lain, kidLolos)).rejects.toThrow(clientPortal.MSG_BRAND_DECK_NOT_FOUND);
+    // Aktor internal ditolak lapisan portal.
+    await expect(clientPortal.listBrandDecks(sql, AM)).rejects.toThrow();
+
+    // Catatan dibuka: null sebelum dibuka, lalu agregat log akses.
+    expect((await bacaKiriman(sql, AM, kidLolos)).dibukaKlien).toBeNull();
+    const scope = clientPortal.contactScope(kontak);
+    await clientPortal.logAccess(sql, scope, clientPortal.AKSI_BUKA_BRAND_DECK, String(kidLolos));
+    await clientPortal.logAccess(sql, scope, clientPortal.AKSI_BUKA_BRAND_DECK, String(kidLolos));
+    const dibuka = (await bacaKiriman(sql, SALES, kidLolos)).dibukaKlien;
+    expect(dibuka).not.toBeNull();
+    expect(dibuka!.jumlah).toBe(2);
+    expect(dibuka!.jumlahKontak).toBe(1);
+    expect(dibuka!.pertama <= dibuka!.terakhir).toBe(true);
+
+    // Dicabut: hilang dari portal.
+    await cabut(sql, AM, kidLolos, 'uji portal');
+    expect((await clientPortal.listBrandDecks(sql, kontak)).map((r) => r.kirimanId)).not.toContain(kidLolos);
+    await bukaKembali(sql, AM, kidLolos);
+  });
+
+  it('kepatuhan Brand Analysis (Fase 5): kewajiban per siklus, tenggat 14 hari, status, izin per peran', async () => {
+    // Strategi kontrak ini Draft di fixture → nol kewajiban.
+    const sebelum = await daftarKepatuhan(sql, LEAD, new Date('2027-01-10T05:00:00Z'));
+    expect(sebelum.filter((r) => r.clientId === CLIENT)).toEqual([]);
+
+    // Strategi pernah Aktif (transisi tercatat di audit_log) → wajib.
+    await sql`
+      insert into audit_log (entity_type, entity_id, actor_employee_id, action, before_json, after_json, created_by)
+      values ('strategi', ${strategiId}, 'ZBD-LEAD', 'transition:Diajukan->Aktif', '{"status":"Diajukan"}'::jsonb,
+              '{"status":"Aktif"}'::jsonb, 'ZBD-LEAD')`;
+    const hariIni = (await sql<{ t: string }[]>`select (now() at time zone 'Asia/Jakarta')::date::text as t`)[0].t;
+
+    // 10 Jan 2027: siklus 1 (mulai 1 Des 2026) sudah berjalan; siklus 2 belum.
+    const jan = (await daftarKepatuhan(sql, LEAD, new Date('2027-01-10T05:00:00Z'))).filter((r) => r.clientId === CLIENT);
+    expect(jan.map((r) => r.siklusKe)).toEqual([1]);
+    const s1 = jan[0];
+    expect(s1.siklusMulai).toBe('2026-12-01');
+    expect(s1.siklusAkhir).toBe('2027-02-28');
+    expect(s1.amId).toBe('ZBD-AM');
+    const titik = hariIni > '2026-12-01' ? hariIni : '2026-12-01';
+    const d = new Date(`${titik}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 14);
+    expect(s1.tenggat).toBe(d.toISOString().slice(0, 10)); // 14 hari setelah yang lebih akhir: siklus mulai / Strategi Aktif
+    expect(s1.terbitPertama).not.toBeNull(); // kidLolos pernah [Terbit] (uji portal) → transisi Terbit pertama
+    expect(s1.status).toBe('tepat_waktu');
+
+    // 1 Apr 2027: siklus 2 (mulai 1 Mar 2027) lewat tenggat tanpa deck terbit.
+    const apr = (await daftarKepatuhan(sql, LEAD, new Date('2027-04-01T05:00:00Z'))).filter((r) => r.clientId === CLIENT);
+    expect(apr.map((r) => [r.siklusKe, r.status])).toEqual([[2, 'lewat_tenggat'], [1, 'tepat_waktu']]);
+
+    // Izin: AM pemilik melihat; AM lain tidak; Lead/OD/Director semua; Sales & divisi lain ditolak.
+    expect((await daftarKepatuhan(sql, AM, new Date('2027-04-01T05:00:00Z'))).filter((r) => r.clientId === CLIENT)).toHaveLength(2);
+    expect((await daftarKepatuhan(sql, AM2, new Date('2027-04-01T05:00:00Z'))).filter((r) => r.clientId === CLIENT)).toHaveLength(0);
+    expect((await daftarKepatuhan(sql, OD, new Date('2027-04-01T05:00:00Z'))).filter((r) => r.clientId === CLIENT)).toHaveLength(2);
+    expect((await daftarKepatuhan(sql, DIR, new Date('2027-04-01T05:00:00Z'))).filter((r) => r.clientId === CLIENT)).toHaveLength(2);
+    expect(canLihatKepatuhan(SALES)).toBe(false);
+    expect(canLihatKepatuhan(LEAD_ADS)).toBe(false);
+    await expect(daftarKepatuhan(sql, SALES)).rejects.toThrow(MSG_FORBIDDEN);
+    await expect(daftarKepatuhan(sql, LEAD_ADS)).rejects.toThrow(MSG_FORBIDDEN);
+
+    // Fungsi daftar tidak bisa dipanggil langsung oleh authenticated (hanya koneksi server).
+    const klaim = JSON.stringify({ app_metadata: { employee_id: 'ZBD-AM', division: 'Account', level: 'staff', od: false, director: false } });
+    await expect(withClaims(sql, klaim, (tx) => tx`select * from private.brand_deck_kewajiban_semua(current_date)`)).rejects.toThrow();
+
+    // Komponen skor AM: kewajiban bertenggat di periode DAN sudah lewat; tepat waktu / total.
+    const [skor] = await sql<{ total: string; ontime: string }[]>`
+      select total, ontime from private.am_brand_deck_discipline('ZBD-AM', ${s1.tenggat}::date, ${s1.tenggat}::date)`;
+    const sudahLewat = s1.tenggat < hariIni;
+    expect(Number(skor.total)).toBe(sudahLewat ? 1 : 0);
+    expect(Number(skor.ontime)).toBe(sudahLewat ? 1 : 0);
+    const [lain] = await sql<{ total: string }[]>`
+      select total from private.am_brand_deck_discipline('ZBD-AM2', '2026-01-01'::date, '2027-12-31'::date)`;
+    expect(Number(lain.total)).toBe(0);
   });
 
   it('imutabilitas: UPDATE/DELETE kiriman, narasi, isian, konfig ditolak', async () => {

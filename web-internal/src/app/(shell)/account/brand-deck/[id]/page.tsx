@@ -277,6 +277,25 @@ export default function BrandDeckDetailPage({ params }: { params: Promise<{ id: 
           Data yang tidak ada di PDT/Strategi/Plan. Isian terbaru per kunci dipakai saat rakit; kiriman yang sudah
           beku tidak berubah.
         </p>
+        <p>
+          <strong>Isian wajib</strong> (tampil ke klien): bila masih kosong, QC-17 gagal dan deck tidak bisa diajukan
+          maupun tampil di portal klien. Setelah mengisi, rakit ulang kiriman.
+        </p>
+        <ul className="muted">
+          {KUNCI_ISIAN.filter((k) => k.wajib).map((k) => {
+            const terisi = isian.filter((i) => i.kunci === k.kunci);
+            const ket = terisi.length === 0
+              ? 'belum diisi'
+              : k.perChannel
+                ? `terisi: ${[...new Set(terisi.map((i) => i.channel ?? '—'))].join(', ')}`
+                : 'terisi';
+            return (
+              <li key={k.kunci}>
+                {k.label} — {terisi.length === 0 ? <strong>{ket}</strong> : ket}
+              </li>
+            );
+          })}
+        </ul>
         {boleh_tulis && (
           <div className="stack">
             <div className="row">
@@ -284,6 +303,7 @@ export default function BrandDeckDetailPage({ params }: { params: Promise<{ id: 
                 {KUNCI_ISIAN.map((k) => (
                   <option key={k.kunci} value={k.kunci}>
                     {k.label}
+                    {k.wajib ? ' — wajib' : ''}
                   </option>
                 ))}
               </select>

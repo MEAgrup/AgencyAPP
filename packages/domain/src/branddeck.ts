@@ -185,6 +185,15 @@ export interface KirimanDetail {
   qcUlang: bd.QcHasil[];
   bolehTulis: boolean;
   bolehTerbitkan: boolean;
+  /** Kapan klien membuka kiriman ini di portal (log akses `view:brand_deck`); null = belum pernah. */
+  dibukaKlien: DibukaKlien | null;
+}
+
+export interface DibukaKlien {
+  pertama: string;
+  terakhir: string;
+  jumlah: number;
+  jumlahKontak: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -836,7 +845,94 @@ export async function bacaKiriman(sql: Queryable, actor: Actor, kid: number): Pr
     qcUlang: bd.jalankanUlangQc(k.payload, terbaru.slot, konfig.nilai.qc_toleransi_pendorong),
     bolehTulis: canTulisDeck(actor, l),
     bolehTerbitkan: canTerbitkanDeck(actor),
+    dibukaKlien: await dibukaKlien(sql, kid),
   };
+}
+
+/**
+ * Keputusan 2026-11-26 m22-portal-penuh-dan-catat-buka — agregat log akses
+ * portal (`clientPortal.logAccess(..., 'view:brand_deck', kid)`). Pemanggil sudah
+ * lolos `canBacaDeck`; padanan RLS-nya `public.brand_deck_dibuka_klien`.
+ */
+async function dibukaKlien(sql: Queryable, kid: number): Promise<DibukaKlien | null> {
+  const [r] = await sql<{ pertama: Date | null; terakhir: Date | null; jumlah: string; jumlah_kontak: string }[]>`
+    select min(created_at) as pertama, max(created_at) as terakhir, count(*) as jumlah,
+           count(distinct entity_id) as jumlah_kontak
+      from audit_log
+     where entity_type = 'client_contact' and action = 'view:brand_deck'
+       and after_json ->> 'objek' = ${String(kid)}`;
+  if (!r || r.pertama === null || r.terakhir === null) return null;
+  return {
+    pertama: new Date(r.pertama).toISOString(),
+    terakhir: new Date(r.terakhir).toISOString(),
+    jumlah: Number(r.jumlah),
+    jumlahKontak: Number(r.jumlah_kontak),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Kepatuhan Brand Analysis (keputusan 2026-11-26 m22-kepatuhan-brand-analysis)
+// ---------------------------------------------------------------------------
+
+export type StatusKepatuhan = 'tepat_waktu' | 'terlambat' | 'lewat_tenggat' | 'berjalan';
+export const STATUS_KEPATUHAN: readonly StatusKepatuhan[] = ['tepat_waktu', 'terlambat', 'lewat_tenggat', 'berjalan'];
+
+export interface KewajibanDeck {
+  contractId: string;
+  clientId: string;
+  toko: string;
+  amId: string | null;
+  amNama: string | null;
+  siklusKe: number;
+  siklusMulai: string;
+  siklusAkhir: string;
+  strategiAktifPada: string;
+  tenggat: string;
+  deckId: string | null;
+  terbitPertama: string | null;
+  status: StatusKepatuhan;
+}
+
+/**
+ * Siapa boleh melihat daftar kepatuhan: Director/OD dan Lead Account melihat
+ * semua; AM (Account staff) melihat klien yang ia pegang. Divisi lain tidak.
+ * Padanan RLS-nya `public.brand_deck_kepatuhan` (gerbang JWT yang sama).
+ */
+export function canLihatKepatuhan(actor: Actor): boolean {
+  return permission.canReadAll(actor) || actor.role.division === ACCOUNT;
+}
+
+function lihatSemuaKepatuhan(actor: Actor): boolean {
+  return permission.canReadAll(actor) || permission.isLead(actor, ACCOUNT);
+}
+
+export async function daftarKepatuhan(sql: Queryable, actor: Actor, now: Date = new Date()): Promise<KewajibanDeck[]> {
+  if (!canLihatKepatuhan(actor)) throw new ForbiddenError(MSG_FORBIDDEN);
+  const semua = lihatSemuaKepatuhan(actor);
+  const rows = await sql<Record<string, unknown>[]>`
+    select w.contract_id, w.client_id, w.toko, w.am_id, e.nama as am_nama, w.siklus_ke,
+           w.siklus_mulai::text as siklus_mulai, w.siklus_akhir::text as siklus_akhir,
+           w.strategi_aktif_pada::text as strategi_aktif_pada, w.tenggat::text as tenggat,
+           w.deck_id, w.terbit_pertama, w.status
+      from private.brand_deck_kewajiban_semua(${tz.dateString(now)}::date) w
+      left join employees e on e.employee_id = w.am_id
+     where ${semua} or w.am_id = ${actor.employeeId}
+     order by (w.status = 'lewat_tenggat') desc, w.tenggat, w.toko, w.siklus_ke`;
+  return rows.map((r) => ({
+    contractId: r.contract_id as string,
+    clientId: r.client_id as string,
+    toko: r.toko as string,
+    amId: (r.am_id as string | null) ?? null,
+    amNama: (r.am_nama as string | null) ?? null,
+    siklusKe: Number(r.siklus_ke),
+    siklusMulai: r.siklus_mulai as string,
+    siklusAkhir: r.siklus_akhir as string,
+    strategiAktifPada: r.strategi_aktif_pada as string,
+    tenggat: r.tenggat as string,
+    deckId: (r.deck_id as string | null) ?? null,
+    terbitPertama: r.terbit_pertama == null ? null : new Date(r.terbit_pertama as string).toISOString(),
+    status: r.status as StatusKepatuhan,
+  }));
 }
 
 export interface RenderKiriman {

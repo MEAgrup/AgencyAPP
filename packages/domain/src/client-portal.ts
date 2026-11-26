@@ -47,7 +47,7 @@
  * RLS repeats the same predicate at the row level (migrasi 20260908010000), so a
  * mistake here is caught there and vice versa.
  */
-import { pdt, permission } from '@cdps/core';
+import { branddeck as bd, pdt, permission } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import * as board from './board';
 import {
@@ -65,6 +65,7 @@ export type Actor = permission.Actor;
 /** Not a Client Portal contact at all, or a contact reaching outside its client. */
 export const MSG_FORBIDDEN = '[anda tidak memiliki akses ke data ini]';
 export const MSG_REPORT_NOT_FOUND = '[laporan tidak ditemukan]';
+export const MSG_BRAND_DECK_NOT_FOUND = bd.MSG_KIRIMAN_NOT_FOUND;
 export const MSG_DESKRIPSI_WAJIB = '[deskripsi komplain wajib diisi]';
 export const MSG_DESKRIPSI_PANJANG = '[deskripsi komplain melebihi 4000 karakter]';
 export const MSG_LAMPIRAN_BUKAN_TAUTAN = '[lampiran harus berupa tautan http/https]';
@@ -140,7 +141,16 @@ export function contactScope(actor: Actor): ContactScope {
  * the same client into one indistinguishable actor (§5.1 is explicit about this).
  */
 export type PortalAksi =
-  | 'view:reports' | 'view:report' | 'view:progress' | 'view:health' | 'submit:complaint';
+  | 'view:reports' | 'view:report' | 'view:progress' | 'view:health' | 'submit:complaint'
+  | 'view:brand_decks' | 'view:brand_deck';
+
+/**
+ * Aksi audit pembukaan deck oleh klien (M22, keputusan 2026-11-26
+ * m22-portal-penuh-dan-catat-buka). `brand_deck_dibuka_klien()` membaca baris
+ * dengan aksi ini untuk menampilkan "dibuka klien" ke AM — satu sumber, tanpa
+ * tabel kedua yang bisa berbeda dari log akses.
+ */
+export const AKSI_BUKA_BRAND_DECK: PortalAksi = 'view:brand_deck';
 
 export async function logAccess(
   sql: Sql, scope: ContactScope, aksi: PortalAksi, objek?: string | null,
@@ -514,4 +524,66 @@ export async function submitComplaint(
     });
     return { complaintId: id, pesan: PESAN_ACK_KOMPLAIN };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Brand Analysis & Roadmap (M22 §2.10.2, keputusan 2026-11-26 M22-PORTAL dan
+// m22-portal-penuh-dan-catat-buka)
+// ---------------------------------------------------------------------------
+/**
+ * Permukaan TERPISAH dari "Laporan" (M20 R11 tetap: satu permukaan laporan).
+ * Hanya kiriman `penuh` berstatus `[Terbit]`, satu per deck (siklus 90 hari):
+ * yang terbit paling akhir. Kiriman `evaluasi` tidak tampil ke klien.
+ * Lingkup baris = klien AKTOR (tidak ada parameter `client_id`).
+ */
+export interface PortalBrandDeckRow {
+  kirimanId: number;
+  periodeMulai: string;
+  periodeAkhir: string;
+  diterbitkanPada: string | null;
+}
+
+const SQL_DECK_TERBIT = `
+  k.jenis = 'penuh'
+  and pub.status = '[Terbit]'
+  and not exists (
+    select 1 from brand_deck_kiriman k2
+      join brand_deck_publikasi p2 on p2.kiriman_id = k2.id
+     where k2.deck_id = k.deck_id and k2.jenis = 'penuh' and p2.status = '[Terbit]' and k2.id > k.id)`;
+
+export async function listBrandDecks(sql: Queryable, actor: Actor): Promise<PortalBrandDeckRow[]> {
+  const scope = contactScope(actor);
+  const rows = await sql.unsafe<Record<string, unknown>[]>(`
+    select k.id, d.periode_mulai, d.periode_akhir, pub.diterbitkan_pada
+      from brand_deck_kiriman k
+      join brand_deck d on d.id = k.deck_id
+      join brand_deck_publikasi pub on pub.kiriman_id = k.id
+     where d.client_id = $1 and ${SQL_DECK_TERBIT}
+     order by d.periode_mulai desc, k.id desc`, [scope.clientId]);
+  return rows.map((r) => ({
+    kirimanId: Number(r.id),
+    periodeMulai: dateStr(r.periode_mulai),
+    periodeAkhir: dateStr(r.periode_akhir),
+    diterbitkanPada: r.diterbitkan_pada == null ? null : isoTs(r.diterbitkan_pada),
+  }));
+}
+
+/**
+ * Dokumen deck untuk klien: SELALU mode `klien` (dari `proyeksiKlien` di mesin)
+ * dengan revisi narasi yang DIPAKU saat diajukan. Tidak ada parameter `mode`.
+ * Kiriman yang bukan milik klien ini, bukan `penuh`, belum/tidak lagi `[Terbit]`,
+ * atau sudah tergantikan → 404 yang sama (tidak membedakan "ada tapi bukan milikmu").
+ */
+export async function brandDeckHtml(sql: Queryable, actor: Actor, kirimanId: number): Promise<string> {
+  const scope = contactScope(actor);
+  const rows = await sql.unsafe<Record<string, unknown>[]>(`
+    select k.payload, n.slot
+      from brand_deck_kiriman k
+      join brand_deck d on d.id = k.deck_id
+      join brand_deck_publikasi pub on pub.kiriman_id = k.id
+      join brand_deck_narasi n on n.kiriman_id = k.id and n.revisi = pub.narasi_revisi
+     where k.id = $1 and d.client_id = $2 and ${SQL_DECK_TERBIT}`, [kirimanId, scope.clientId]);
+  if (rows.length === 0) throw new PortalNotFoundError(MSG_BRAND_DECK_NOT_FOUND);
+  const r = rows[0];
+  return bd.renderBrandDeckHtml(r.payload as bd.BrandDeckPayload, (r.slot ?? {}) as bd.NarasiSlot, 'klien', {});
 }

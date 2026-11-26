@@ -91,6 +91,9 @@ export default function BrandDeckDaftarPage() {
       <div className="card">
         <div className="cardHeader">
           <h1>Brand Deck</h1>
+          <Link className="btn btnSecondary btnSm" href="/account/brand-deck/kepatuhan">
+            Kepatuhan Brand Analysis
+          </Link>
         </div>
         <p className="muted">
           Brand Analysis &amp; Roadmap 90 Hari untuk klien premium. Angka dirakit dari Laporan PDT, Strategi, dan

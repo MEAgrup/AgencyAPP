@@ -1,5 +1,5 @@
 /**
- * M22 — pemeriksaan mutu QC-1..QC-16 (PRD §2.9).
+ * M22 — pemeriksaan mutu QC-1..QC-17 (PRD §2.9).
  *
  * Dijalankan saat merakit (hasilnya dibekukan di `payload.qc`) dan dijalankan
  * ULANG saat mengajukan atas payload beku + revisi narasi terbaru. Semua butir
@@ -10,9 +10,19 @@ import { jelajahNilai } from './nilai';
 import { periksaAngkaNarasi, SLOT_TESIS } from './narasi';
 import { hitungUlang } from './rumus';
 import { BATAS_AKTIVITAS_B4, CATATAN_ROAS_TANPA_MARGIN } from './slide-channel';
+import { tampilKeKlien } from './visibilitas';
 import type { BrandDeckPayload, BrandDeckSlide, HasilQc, NarasiSlot, Nilai, QcHasil } from './types';
 
-export const QC_IDS = Array.from({ length: 16 }, (_, i) => `QC-${i + 1}`);
+export const QC_IDS = Array.from({ length: 17 }, (_, i) => `QC-${i + 1}`);
+
+/**
+ * QC-17 (keputusan 2026-11-26 m22-isian-wajib) — isian AM yang TIDAK wajib.
+ * Selain ini, setiap nilai `perlu_data` yang petunjuknya menunjuk panel Isian
+ * (`dariMana` diawali "isian ") dan tampil ke klien menahan pengajuan. Isian
+ * `wawasan_*` tidak perlu dicantumkan: nilainya ber-`vis` internal, jadi sudah
+ * tersaring oleh `tampilKeKlien`.
+ */
+export const ISIAN_OPSIONAL_DARI_MANA: readonly string[] = ['isian listing grup', 'isian klaim tidak boleh'];
 const RE_PENDORONG_KANAL = /^pohon\[\d+\]\.kanal\.[a-z_]+\.(pengunjungPerlu|pesananPerlu)$/;
 const SLIDE_BERTANGGAL_POTONG = ['A2', 'A3', 'B1', 'B2', 'B5', 'B6'];
 
@@ -107,6 +117,8 @@ export function jalankanQc(payload: BrandDeckPayload, narasi: NarasiSlot, opsi: 
     const pre = s.channel ? `${s.kode}.${s.channel}` : s.kode;
     const perluWajib: string[] = [];
     const perluLain: string[] = [];
+    const isianKosong: string[] = [];
+    const isianApa = new Set<string>();
     jelajahNilai(s.data, (n, path) => {
       const f = `${pre}.${path}`;
       const k = n.komponen ?? {};
@@ -116,6 +128,12 @@ export function jalankanQc(payload: BrandDeckPayload, narasi: NarasiSlot, opsi: 
       if (n.status !== 'perlu_data' && n.sumber.length === 0) tambah('QC-6', 'gagal', [f], 'nilai tanpa sumber');
       // Pendorong per kanal dinilai QC-1 (gagal untuk kanal terbesar, peringatan untuk lainnya).
       if (n.status === 'perlu_data' && !RE_PENDORONG_KANAL.test(path)) (s.wajib ? perluWajib : perluLain).push(f);
+      const dari = n.perluData?.dariMana ?? '';
+      if (n.status === 'perlu_data' && dari.startsWith('isian ') && !ISIAN_OPSIONAL_DARI_MANA.includes(dari)
+        && tampilKeKlien(n.vis, payload.meta.visibilitasStrategi)) {
+        isianKosong.push(f);
+        isianApa.add(n.perluData?.apa ?? dari);
+      }
       if ((n.satuan === 'persen' || n.satuan === 'rasio') && n.status !== 'perlu_data') {
         // Persen terisi hanya boleh: masukan manusia (Strategi, isian), konfigurasi, atau
         // angka yang PERSIS ditampilkan Laporan PDT (`ref` menunjuk field-nya, `#kpi.cvr`,
@@ -135,6 +153,9 @@ export function jalankanQc(payload: BrandDeckPayload, narasi: NarasiSlot, opsi: 
     });
     if (perluWajib.length > 0) tambah('QC-8', 'gagal', perluWajib, `data kosong di slide wajib ${pre}`);
     if (perluLain.length > 0) tambah('QC-8', 'peringatan', perluLain, `data kosong di slide ${pre}`);
+    if (isianKosong.length > 0) {
+      tambah('QC-17', 'gagal', isianKosong, `isian AM belum diisi di slide ${pre}: ${[...isianApa].join('; ')}`);
+    }
     if (SLIDE_BERTANGGAL_POTONG.includes(s.kode) && !('tanggalPotong' in s.data)) {
       tambah('QC-6', 'gagal', [`${pre}.tanggalPotong`], 'tabel tanpa tanggal potong');
     }
@@ -224,7 +245,7 @@ export function jalankanQc(payload: BrandDeckPayload, narasi: NarasiSlot, opsi: 
     if (!adaAsumsi) tambah('QC-16', 'gagal', ['B2.asumsi'], 'tidak ada channel berdata dan tidak ada asumsi target');
   }
 
-  // Butir tanpa temuan dicatat `lolos` agar panel QC selalu menampilkan 16 butir.
+  // Butir tanpa temuan dicatat `lolos` agar panel QC selalu menampilkan 17 butir.
   for (const id of QC_IDS) if (!out.some((q) => q.id === id)) out.push({ id, hasil: 'lolos', field: [], pesan: '' });
   return out.sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3)));
 }

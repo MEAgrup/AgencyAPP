@@ -8,7 +8,7 @@
  * (kesalahan deck manual lama, QC-1).
  */
 import { KONFIG_V1 } from './konfig';
-import type { BrandDeckInput, InputBulan, InputSkuBulan } from './types';
+import type { BrandDeckInput, InputBulan, InputIsian, InputSkuBulan } from './types';
 
 /** Pembulatan Laporan PDT (`persen5`, laporan.ts:84). */
 const persen5 = (v: number): number => Math.round(v * 100_000) / 100_000;
@@ -254,5 +254,22 @@ export function fixtureEvaluasiNovember(): BrandDeckInput {
   f.periode = { mulai: '2026-11-01', akhir: '2027-01-31' };
   f.channel = ['shopee'];
   f.strategi.target = [{ channel: 'Shopee', monthIndex: 1, metrik: 'gmv', nilaiStretch: 330_519_092, nilaiFloor: 300_000_000 }];
+  return f;
+}
+
+/** Semua isian yang tampil ke klien (QC-17, keputusan 2026-11-26 m22-isian-wajib). */
+export function denganIsianLengkap(f: BrandDeckInput): BrandDeckInput {
+  let id = 100;
+  const tambah = (kunci: InputIsian['kunci'], channel: 'shopee' | 'tiktok' | null, nilai: unknown): void => {
+    f.isian.push({ id: id++, kunci, channel, nilai });
+  };
+  tambah('persona', null, [{ kelompok: 'Ibu muda', usia: '25-34', kota: 'Jabodetabek', pemicu: 'susah tidur' }]);
+  tambah('lini_produk', 'shopee', [{ nama: 'Patch tidur', sku_ids: ['SKU-A'] }]);
+  tambah('kutipan_ulasan', null, [1, 2, 3].map((i) => ({ teks: `Ulasan ${i}`, produk: 'Produk A', sumber: 'Shopee' })));
+  tambah('pesan_utama', null, 'Tidur nyenyak tanpa obat');
+  tambah('klaim_boleh', null, ['membantu relaksasi']);
+  tambah('posisi_gmv_kategori', 'tiktok', { peringkat: [{ toko: 'Toko Wellness', posisi: 12 }], tanggal: '2026-11-20', sumber: 'Analitik Toko' });
+  tambah('volume_kata_kunci', 'shopee', [{ keyword: 'patch tidur', volume: 12000 }, { keyword: 'koyo perut', volume: 8000 }]);
+  tambah('langkah_berikutnya', null, [1, 2, 3].map((i) => ({ langkah: `Langkah ${i}`, tanggal: `2026-12-0${i}` })));
   return f;
 }

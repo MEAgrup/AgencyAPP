@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fixtureEvaluasiNovember, fixtureKlienWellness } from './klien-wellness.fixture';
+import { denganIsianLengkap, fixtureEvaluasiNovember, fixtureKlienWellness } from './klien-wellness.fixture';
 import { isNilai, jelajahNilai } from './nilai';
 import { periksaAngkaNarasi } from './narasi';
 import { jalankanUlangQc, jumlahGagal } from './qc';
@@ -36,6 +36,7 @@ function denganTokopediaLengkap(f: ReturnType<typeof fixtureKlienWellness>): Ret
 }
 
 const qcOf = (qc: QcHasil[], id: string): QcHasil[] => qc.filter((q) => q.id === id && q.hasil !== 'lolos');
+
 
 describe('struktur (§2.2, §7.2)', () => {
   it('onboarding dua channel penuh = 20 slide, B6 tidak dibangun', () => {
@@ -254,6 +255,7 @@ describe('QC (§2.9, §7.2)', () => {
     f.strategi.status = 'Aktif';
     f.strategi.target = f.strategi.target.filter((t) => t.metrik !== 'pengunjung');
     denganTokopediaLengkap(f);
+    denganIsianLengkap(f);
     for (const b of f.pdt.shopee!.bulan) {
       b.pembeli = b.pembeli ?? Math.round((b.pesanan ?? 0) * 0.9); // uji
       b.pembeliBaru = b.pembeliBaru ?? Math.round((b.pembeli ?? 0) * 0.5);
@@ -264,9 +266,29 @@ describe('QC (§2.9, §7.2)', () => {
     expect(payload.qc.filter((q) => q.hasil === 'gagal')).toEqual([]);
   });
 
-  it('panel QC selalu memuat 16 butir', () => {
+  it('panel QC selalu memuat 17 butir', () => {
     const ids = new Set(rakit().payload.qc.map((q) => q.id));
-    expect(ids.size).toBe(16);
+    expect(ids.size).toBe(17);
+  });
+
+  it('QC-17 gagal: isian AM yang tampil ke klien belum diisi; isian opsional dan internal tidak dihitung', () => {
+    const kosong = rakitBrandDeck(fixtureKlienWellness()).payload;
+    const gagal = qcOf(kosong.qc, 'QC-17');
+    expect(gagal.length).toBeGreaterThan(0);
+    expect(gagal.every((q) => q.hasil === 'gagal')).toBe(true);
+    const pesan = gagal.map((q) => q.pesan).join(' | ');
+    expect(pesan).toContain('kutipan ulasan');
+    expect(pesan).toContain('panduan klaim brand');
+    // listing grup / klaim tidak boleh opsional; wawasan_* internal.
+    expect(gagal.flatMap((q) => q.field).some((x) => /listingGrup|klaimTidakBoleh|wawasan/i.test(x))).toBe(false);
+
+    const lengkap = rakitBrandDeck(denganIsianLengkap(fixtureKlienWellness())).payload;
+    expect(qcOf(lengkap.qc, 'QC-17')).toEqual([]);
+  });
+
+  it('QC-17 ikut dijalankan ulang saat mengajukan (dari payload beku)', () => {
+    const { payload, narasi } = rakitBrandDeck(fixtureKlienWellness());
+    expect(qcOf(jalankanUlangQc(payload, narasi, 0.01), 'QC-17').length).toBeGreaterThan(0);
   });
 
   it('QC-15 gagal bila Strategi tanpa target GMV: target usulan = baseline × 1,2^n', () => {

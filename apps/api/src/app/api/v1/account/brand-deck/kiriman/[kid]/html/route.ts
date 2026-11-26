@@ -15,19 +15,11 @@
 import { branddeck } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { BRAND_DECK_HTML_CSP } from '@/lib/brand-deck-csp';
 import { BadRequestError, handle } from '@/lib/http';
 
-/** Diekspor supaya tes memeriksa kebijakan yang benar-benar dikirim. */
-export const BRAND_DECK_HTML_CSP = [
-  "default-src 'none'",
-  "script-src 'unsafe-inline'",
-  "style-src 'unsafe-inline'",
-  "font-src data:",
-  "img-src 'self' data:",
-  "connect-src 'none'",
-  "form-action 'none'",
-  "frame-ancestors 'self'",
-].join('; ');
+/** Diekspor ulang supaya tes memeriksa kebijakan yang benar-benar dikirim. */
+export { BRAND_DECK_HTML_CSP };
 
 function parseKid(v: string): number {
   const n = Number(v);

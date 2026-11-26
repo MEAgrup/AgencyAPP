@@ -94,7 +94,40 @@ export interface BrandDeckKirimanDetail {
   qc_ulang: BrandDeckQc[];
   boleh_tulis: boolean;
   boleh_terbitkan: boolean;
+  /** Pembukaan oleh klien di portal (log akses); null = belum pernah dibuka. */
+  dibuka_klien: BrandDeckDibukaKlien | null;
 }
+
+export interface BrandDeckDibukaKlien {
+  pertama: string;
+  terakhir: string;
+  jumlah: number;
+  jumlah_kontak: number;
+}
+
+/** Satu kewajiban Brand Analysis (kontrak × siklus 90 hari). */
+export interface BrandDeckKewajiban {
+  contract_id: string;
+  client_id: string;
+  toko: string;
+  am_id: string | null;
+  am_nama: string | null;
+  siklus_ke: number;
+  siklus_mulai: string;
+  siklus_akhir: string;
+  strategi_aktif_pada: string;
+  tenggat: string;
+  deck_id: string | null;
+  terbit_pertama: string | null;
+  status: string;
+}
+
+export const LABEL_KEPATUHAN: Record<string, string> = {
+  tepat_waktu: 'Terbit tepat waktu',
+  terlambat: 'Terbit terlambat',
+  lewat_tenggat: 'Belum dibuat — lewat tenggat',
+  berjalan: 'Belum terbit — masih dalam tenggat',
+};
 
 export interface BrandDeckPratinjau {
   payload: Record<string, unknown>;
@@ -108,22 +141,29 @@ export interface BrandDeckPratinjau {
 
 export const STATUS_DECK = { draf: '[Draf]', diajukan: '[Diajukan]', terbit: '[Terbit]', dicabut: '[Dicabut]' } as const;
 
-/** Cermin `KUNCI_ISIAN` mesin (`@cdps/core` branddeck `types.ts`), dengan label layar. */
-export const KUNCI_ISIAN: readonly { kunci: string; label: string; perChannel: boolean }[] = [
-  { kunci: 'persona', label: 'Kelompok pembeli (persona)', perChannel: false },
-  { kunci: 'lini_produk', label: 'Lini produk', perChannel: false },
-  { kunci: 'kutipan_ulasan', label: 'Kutipan ulasan', perChannel: false },
-  { kunci: 'pesan_utama', label: 'Pesan utama', perChannel: false },
-  { kunci: 'klaim_boleh', label: 'Klaim yang boleh', perChannel: false },
-  { kunci: 'klaim_tidak_boleh', label: 'Klaim yang tidak boleh', perChannel: false },
-  { kunci: 'listing_grup', label: 'Pengelompokan listing', perChannel: true },
-  { kunci: 'posisi_gmv_kategori', label: 'Posisi GMV kategori', perChannel: true },
-  { kunci: 'volume_kata_kunci', label: 'Volume kata kunci', perChannel: true },
-  { kunci: 'tindakan_b6', label: 'Tindakan evaluasi (B6)', perChannel: true },
-  { kunci: 'langkah_berikutnya', label: 'Langkah berikutnya (C2)', perChannel: false },
-  { kunci: 'tanggal_kewajiban', label: 'Tanggal kewajiban klien', perChannel: false },
-  { kunci: 'wawasan_penjualan_iklan', label: 'Wawasan Bisnis: penjualan iklan', perChannel: true },
-  { kunci: 'wawasan_affiliate', label: 'Wawasan Bisnis: affiliate', perChannel: true },
+/**
+ * Cermin `KUNCI_ISIAN` mesin (`@cdps/core` branddeck `types.ts`), dengan label layar.
+ * `wajib` = isian yang tampil ke klien; kosong ⇒ QC-17 gagal dan deck tidak bisa
+ * diajukan (keputusan 2026-11-26 m22-isian-wajib). Mesinnya tetap gerbang:
+ * isian per channel hanya dituntut untuk channel yang slidenya memakainya
+ * (mis. posisi GMV kategori hanya TikTok), dan daftar persisnya terlihat di
+ * hasil QC pratinjau.
+ */
+export const KUNCI_ISIAN: readonly { kunci: string; label: string; perChannel: boolean; wajib: boolean }[] = [
+  { kunci: 'persona', label: 'Kelompok pembeli (persona)', perChannel: false, wajib: true },
+  { kunci: 'lini_produk', label: 'Lini produk', perChannel: true, wajib: true },
+  { kunci: 'kutipan_ulasan', label: 'Kutipan ulasan (3)', perChannel: false, wajib: true },
+  { kunci: 'pesan_utama', label: 'Pesan utama', perChannel: false, wajib: true },
+  { kunci: 'klaim_boleh', label: 'Klaim yang boleh', perChannel: false, wajib: true },
+  { kunci: 'klaim_tidak_boleh', label: 'Klaim yang tidak boleh', perChannel: false, wajib: false },
+  { kunci: 'listing_grup', label: 'Pengelompokan listing', perChannel: true, wajib: false },
+  { kunci: 'posisi_gmv_kategori', label: 'Posisi GMV kategori (TikTok)', perChannel: true, wajib: true },
+  { kunci: 'volume_kata_kunci', label: 'Volume kata kunci', perChannel: true, wajib: true },
+  { kunci: 'tindakan_b6', label: 'Tindakan evaluasi B6 (3, deck evaluasi)', perChannel: true, wajib: true },
+  { kunci: 'langkah_berikutnya', label: 'Langkah berikutnya C2 (3)', perChannel: false, wajib: true },
+  { kunci: 'tanggal_kewajiban', label: 'Tanggal kewajiban klien', perChannel: false, wajib: true },
+  { kunci: 'wawasan_penjualan_iklan', label: 'Wawasan Bisnis: penjualan iklan (internal)', perChannel: true, wajib: false },
+  { kunci: 'wawasan_affiliate', label: 'Wawasan Bisnis: affiliate (internal)', perChannel: true, wajib: false },
 ];
 
 export const CHANNEL_DECK: readonly { value: 'shopee' | 'tiktok'; label: string }[] = [
@@ -223,6 +263,10 @@ export function cabutBrandDeck(kid: number, alasan: string): Promise<BrandDeckKi
 
 export function bukaKembaliBrandDeck(kid: number): Promise<BrandDeckKirimanDetail> {
   return api.post<BrandDeckKirimanDetail>(`/account/brand-deck/kiriman/${kid}/buka-kembali`);
+}
+
+export function daftarKepatuhanBrandDeck(): Promise<BrandDeckKewajiban[]> {
+  return api.get<BrandDeckKewajiban[]>('/account/brand-deck/kepatuhan');
 }
 
 /** `<a href>`/`<iframe src>` langsung (cookie sesi), pola `pdtLaporanHtmlUrl`. */

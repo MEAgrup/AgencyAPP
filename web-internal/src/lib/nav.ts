@@ -247,6 +247,11 @@ const KLIEN: NavNode[] = [
   // sesungguhnya disaring server + RLS; Ads TIDAK termasuk (beda dari dua menu
   // PDT di atas — keputusan `docs/decisions/2026-11-26-m22-k07-penerbit-lead-sales-baca.md`).
   { href: '/account/brand-deck', label: 'Brand Deck', access: ownedBy(ACCOUNT, SALES) },
+  // M22 Fase 5 — kepatuhan Brand Analysis (keputusan 2026-11-26
+  // m22-kepatuhan-brand-analysis). Cermin `branddeck.canLihatKepatuhan`:
+  // divisi Account (AM melihat klien sendiri, Lead semua) + OD/Director. Sales
+  // TIDAK — daftar ini menilai AM, bukan data klien Sales PIC.
+  { href: '/account/brand-deck/kepatuhan', label: 'Kepatuhan Brand Analysis', access: ownedBy(ACCOUNT) },
   // Gelombang C — Showcase Klien Terbaik. Gerbangnya mencerminkan
   // `domain/showcase.canReadShowcase`, dan ia adalah **satu-satunya baris di
   // seluruh tabel ini yang memberi divisi Sales akses ke data klien**

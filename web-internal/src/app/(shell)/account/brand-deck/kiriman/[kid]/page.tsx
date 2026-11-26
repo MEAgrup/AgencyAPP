@@ -123,6 +123,19 @@ export default function BrandDeckKirimanPage({ params }: { params: Promise<{ kid
             Diterbitkan {kiriman.publikasi.diterbitkan_oleh} pada {kiriman.publikasi.diterbitkan_pada}
           </p>
         )}
+        {kiriman.jenis === 'penuh' && (status === STATUS_DECK.terbit || detail.dibuka_klien) && (
+          <p>
+            {detail.dibuka_klien ? (
+              <>
+                <strong>Dibuka klien</strong> pertama {new Date(detail.dibuka_klien.pertama).toLocaleString('id-ID')}, terakhir{' '}
+                {new Date(detail.dibuka_klien.terakhir).toLocaleString('id-ID')} · {detail.dibuka_klien.jumlah}× oleh{' '}
+                {detail.dibuka_klien.jumlah_kontak} kontak
+              </>
+            ) : (
+              <strong>Belum dibuka klien di portal.</strong>
+            )}
+          </p>
+        )}
       </div>
 
       {aksiErr && <div className="alert alertError">{aksiErr}</div>}

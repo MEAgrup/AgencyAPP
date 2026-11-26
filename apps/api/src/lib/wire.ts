@@ -7647,6 +7647,23 @@ export function portalReportRowToWire(r: clientPortal.PortalReportRow): PortalRe
   };
 }
 
+/** M22 — satu Brand Analysis & Roadmap terbit di portal (deck `penuh` saja). */
+export interface PortalBrandDeckRowWire {
+  kiriman_id: number;
+  periode_mulai: string;
+  periode_akhir: string;
+  diterbitkan_pada: string | null;
+}
+
+export function portalBrandDeckRowToWire(r: clientPortal.PortalBrandDeckRow): PortalBrandDeckRowWire {
+  return {
+    kiriman_id: r.kirimanId,
+    periode_mulai: r.periodeMulai,
+    periode_akhir: r.periodeAkhir,
+    diterbitkan_pada: r.diterbitkanPada,
+  };
+}
+
 export interface PortalServiceProgressWire {
   nama_layanan: string;
   label: string;
@@ -11427,6 +11444,50 @@ export interface BrandDeckKirimanDetailWire {
   qc_ulang: BrandDeckQcWire[];
   boleh_tulis: boolean;
   boleh_terbitkan: boolean;
+  /** Pembukaan oleh klien di portal (log akses); null = belum pernah dibuka. */
+  dibuka_klien: BrandDeckDibukaKlienWire | null;
+}
+
+export interface BrandDeckDibukaKlienWire {
+  pertama: string;
+  terakhir: string;
+  jumlah: number;
+  jumlah_kontak: number;
+}
+
+/** Satu kewajiban Brand Analysis (kontrak × siklus 90 hari) — keputusan m22-kepatuhan-brand-analysis. */
+export interface BrandDeckKewajibanWire {
+  contract_id: string;
+  client_id: string;
+  toko: string;
+  am_id: string | null;
+  am_nama: string | null;
+  siklus_ke: number;
+  siklus_mulai: string;
+  siklus_akhir: string;
+  strategi_aktif_pada: string;
+  tenggat: string;
+  deck_id: string | null;
+  terbit_pertama: string | null;
+  status: string;
+}
+
+export function brandDeckKewajibanToWire(k: branddeck.KewajibanDeck): BrandDeckKewajibanWire {
+  return {
+    contract_id: k.contractId,
+    client_id: k.clientId,
+    toko: k.toko,
+    am_id: k.amId,
+    am_nama: k.amNama,
+    siklus_ke: k.siklusKe,
+    siklus_mulai: k.siklusMulai,
+    siklus_akhir: k.siklusAkhir,
+    strategi_aktif_pada: k.strategiAktifPada,
+    tenggat: k.tenggat,
+    deck_id: k.deckId,
+    terbit_pertama: k.terbitPertama,
+    status: k.status,
+  };
 }
 
 export interface BrandDeckPratinjauWire {
@@ -11495,6 +11556,14 @@ export function brandDeckKirimanDetailToWire(d: branddeck.KirimanDetail): BrandD
     qc_ulang: d.qcUlang.map(brandDeckQcToWire),
     boleh_tulis: d.bolehTulis,
     boleh_terbitkan: d.bolehTerbitkan,
+    dibuka_klien: d.dibukaKlien
+      ? {
+        pertama: d.dibukaKlien.pertama,
+        terakhir: d.dibukaKlien.terakhir,
+        jumlah: d.dibukaKlien.jumlah,
+        jumlah_kontak: d.dibukaKlien.jumlahKontak,
+      }
+      : null,
   };
 }
 

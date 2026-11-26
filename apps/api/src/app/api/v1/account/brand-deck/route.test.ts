@@ -13,6 +13,9 @@ import { GET as KIRIMAN } from './kiriman/[kid]/route';
 import { POST as KEMBALIKAN } from './kiriman/[kid]/kembalikan/route';
 import { POST as ISIAN } from './[id]/isian/route';
 import { BRAND_DECK_HTML_CSP, GET as HTML } from './kiriman/[kid]/html/route';
+import { GET as KEPATUHAN } from './kepatuhan/route';
+import { GET as PORTAL_DAFTAR } from '../../client-portal/brand-deck/route';
+import { GET as PORTAL_HTML } from '../../client-portal/brand-deck/[kid]/html/route';
 
 const SECRET = 'test-jwt-secret-brand-deck';
 const prevSecret = process.env.SUPABASE_JWT_SECRET;
@@ -53,6 +56,12 @@ describe('brand-deck routes — tanpa DB', () => {
     expect((await HTML(req('/kiriman/x/html?mode=klien', OWNER), p({ kid: 'x' }))).status).toBe(400);
     expect((await HTML(req('/kiriman/1/html?mode=klien', null), p({ kid: '1' }))).status).toBe(401);
   });
+  it('Fase 5: kepatuhan dan dua rute portal menolak tanpa sesi → 401', async () => {
+    expect((await KEPATUHAN(req('/kepatuhan', null))).status).toBe(401);
+    const portal = (path: string): Request => new Request(`http://localhost/api/v1/client-portal/brand-deck${path}`);
+    expect((await PORTAL_DAFTAR(portal(''))).status).toBe(401);
+    expect((await PORTAL_HTML(portal('/1/html'), p({ kid: '1' }))).status).toBe(401);
+  });
   it('html: CSP nol host eksternal, font hanya dari data:', () => {
     expect(BRAND_DECK_HTML_CSP).toContain("default-src 'none'");
     expect(BRAND_DECK_HTML_CSP).toContain('font-src data:');
@@ -77,6 +86,22 @@ describe.skipIf(!URL)('brand-deck routes — DB', () => {
   afterAll(async () => {
     await sql`delete from clients where id = ${CLIENT}`;
     await sql.end();
+  });
+
+  it('kepatuhan: AM 200 (snake_case), Sales 403', async () => {
+    const r = await KEPATUHAN(req('/kepatuhan', OWNER));
+    expect(r.status).toBe(200);
+    const rows = (await r.json()) as Record<string, unknown>[];
+    expect(Array.isArray(rows)).toBe(true);
+    for (const x of rows) expect(Object.keys(x)).toContain('siklus_mulai');
+    expect((await KEPATUHAN(req('/kepatuhan', sign('ZBDR-S', 'Sales', 'staff')))).status).toBe(403);
+  });
+
+  it('portal: token karyawan bukan sesi kontak klien → 403 (realm terpisah, tanpa data)', async () => {
+    const internal = new Request('http://localhost/api/v1/client-portal/brand-deck', { headers: { authorization: `Bearer ${OWNER}` } });
+    expect((await PORTAL_DAFTAR(internal)).status).toBe(403);
+    const html = new Request('http://localhost/api/v1/client-portal/brand-deck/1/html', { headers: { authorization: `Bearer ${OWNER}` } });
+    expect((await PORTAL_HTML(html, p({ kid: '1' }))).status).toBe(403);
   });
 
   it('daftar: pemilik 200 [] (snake_case), AM lain 403', async () => {

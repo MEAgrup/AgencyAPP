@@ -306,6 +306,14 @@ describe('visibleNav — Account', () => {
     }
   });
 
+  it('Kepatuhan Brand Analysis (M22 Fase 5) mirrors canLihatKepatuhan: Account only (+ OD/Director); Sales and others do not', () => {
+    expect(hrefs(role('Account', 'staff'))).toContain('/account/brand-deck/kepatuhan');
+    expect(hrefs(role('Account', 'lead'))).toContain('/account/brand-deck/kepatuhan');
+    for (const division of ['Sales', 'Ads', 'Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
+      expect(hrefs(role(division, 'staff')), `${division} must not see kepatuhan`).not.toContain('/account/brand-deck/kepatuhan');
+    }
+  });
+
   it('Account staff (AM), lead, dan divisi Ads see Upload Data Toko PDT (G1-09 sub-langkah 3, PDT-ADS-BANTU-AM); other divisions do not', () => {
     expect(hrefs(role('Account', 'staff'))).toContain('/account/pdt/upload');
     expect(hrefs(role('Account', 'lead'))).toContain('/account/pdt/upload');

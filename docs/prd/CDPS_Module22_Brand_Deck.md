@@ -357,6 +357,8 @@ Nilai yang tidak punya rumah di modul lain diisi AM per deck. Isian bersifat **a
 | `wawasan_penjualan_iklan` | `{bulan, nilai}[]` | ya | internal | — |
 | `wawasan_affiliate` | `{bulan, nilai}[]` | ya | internal | — |
 
+**Isian wajib (QC-17, keputusan 2026-11-26 m22-isian-wajib):** setiap isian yang tampil ke klien wajib diisi sebelum deck bisa diajukan. Yang opsional hanya `klaim_tidak_boleh`, `listing_grup`, dan `wawasan_*` (internal). Isian per channel hanya dituntut untuk channel yang slidenya memakainya; contohnya `posisi_gmv_kategori` hanya TikTok, dan `volume_kata_kunci` hanya channel yang punya kata kunci Strategi. `pesan_utama` juga terpenuhi oleh usulan Strategi A-5.
+
 Isian bernilai angka (`volume`, `wawasan_*`) diberi status `terisi` dengan sumber `isian`. Isian berupa tanggal atau tindakan diberi status `usulan` (aturan isi template §4 butir 5).
 
 ### 2.8 Narasi (aturan isi 8)
@@ -391,6 +393,7 @@ QC dijalankan mesin saat merakit (hasilnya ikut dibekukan di `qc`) dan **dijalan
 | QC-14 | Strategi yang dipaku berstatus `Aktif` (K10). | gagal |
 | QC-15 | Target berstatus `usulan` (Strategi tanpa `strategi_target` gmv untuk channel/bulan itu). | gagal |
 | QC-16 | Kiriman `penuh` tanpa satu pun channel bermode lengkap dan tanpa `strategi_assumption`. | gagal |
+| QC-17 | Isian AM yang tampil ke klien masih kosong: nilai `perlu_data` dengan petunjuk "isian …" yang lolos `tampilKeKlien`, di slide mana pun. Pengecualian: klaim yang tidak boleh dan pengelompokan listing (opsional); `wawasan_*` bersifat internal (keputusan 2026-11-26 m22-isian-wajib). | gagal |
 
 ### 2.10 Publikasi dan peran (K1, K7)
 
@@ -408,7 +411,11 @@ QC dijalankan mesin saat merakit (hasilnya ikut dibekukan di `qc`) dan **dijalan
    - Kontak klien membaca render `klien` dari kiriman `[Terbit]` milik kontraknya sendiri, sebagai permukaan portal tersendiri di luar menu "Laporan". Kunci M20 R11 untuk laporan tidak berubah.
    - Render portal = `renderBrandDeckHtml` mode `klien` atas `proyeksiKlien(payload, narasiTerpaku)`, sama persis dengan pratinjau internal. Tombol cetak/unduh PDF tetap ada, jadi AM masih bisa mengirim PDF.
    - Render `klien` untuk kiriman yang belum terbit tetap tersedia di internal sebagai **pratinjau**. Setiap slide pratinjau diberi pita "PRATINJAU — BELUM TERBIT", dan nama berkas cetaknya diberi akhiran `-PRATINJAU`.
-   - Rute dan halaman portal dibangun di Fase 5. Nama menu, ikut-tidaknya kiriman `evaluasi`, dan jejak "sudah dibuka" ditetapkan di sana.
+   - **Fase 5** (keputusan 2026-11-26 m22-portal-penuh-dan-catat-buka):
+     - menu portal **"Brand Analysis & Roadmap"** (`/brand-deck`);
+     - **hanya kiriman `penuh`** `[Terbit]`, satu per deck (yang terbit paling akhir), sedangkan kiriman `evaluasi` tidak tampil di portal;
+     - setiap pembukaan dicatat di log akses portal (`view:brand_deck`), dan layar kiriman internal menampilkan "Dibuka klien" (pertama, terakhir, jumlah, jumlah kontak) atau "Belum dibuka klien".
+   - Rute portal: `GET /api/v1/client-portal/brand-deck` dan `GET /api/v1/client-portal/brand-deck/{kid}/html`. Keduanya selalu mode `klien` dengan narasi terpaku, tanpa parameter `mode` atau `client_id`.
 3. Peran:
 
    | Aksi | Siapa | Predikat TS |
@@ -416,7 +423,8 @@ QC dijalankan mesin saat merakit (hasilnya ikut dibekukan di `qc`) dan **dijalan
    | Buat deck, rakit kiriman, tulis isian, sunting narasi, ajukan, cabut, buka kembali | AM pemilik klien, Lead Account, Director | `canTulisDeck` |
    | Terbitkan, kembalikan | Lead Account, Director (AM tidak menyetujui deck sendiri) | `canTerbitkanDeck` |
    | Baca (daftar, payload, render klien dan internal, riwayat narasi) | `canTulisDeck` ∪ OD (read-only) ∪ Sales PIC klien itu (read-only, preseden `2026-11-19-pdt-laporan-sales-pic-baca.md`) | `canBacaDeck` |
-   | Kontak klien | Baca render `klien` kiriman `[Terbit]` kontraknya sendiri lewat portal (Fase 5) | predikat portal |
+   | Kontak klien | Baca render `klien` kiriman `penuh` `[Terbit]` kontraknya sendiri lewat portal | `clientPortal.contactScope` |
+   | Lihat kepatuhan Brand Analysis (§2.13) | Director/OD dan Lead Account: semua; AM: klien yang ia pegang | `canLihatKepatuhan` |
 
    Ketiga predikat dicerminkan RLS `SELECT` di keenam tabel. Penulisan hanya lewat domain (service role), sesuai pola PDT.
 
@@ -460,6 +468,25 @@ QC dijalankan mesin saat merakit (hasilnya ikut dibekukan di `qc`) dan **dijalan
 | Kompetitor 3–5 tanpa satuan | Hingga 5, dengan satuan, rating, aktivitas, tanggal | K6 |
 
 ---
+
+### 2.13 Kepatuhan Brand Analysis dan skor AM (Fase 5)
+
+Keputusan 2026-11-26 `m22-kepatuhan-brand-analysis` dan `m22-skor-am-brand-deck-discipline`.
+
+1. **Kewajiban.** Setiap siklus 90 hari kontrak yang Strategi-nya pernah `Aktif` wajib punya kiriman `penuh` yang pernah `[Terbit]`.
+   - Siklus dihitung dari jangkar §2.1.1, lalu +3 bulan selama ≤ akhir kontrak.
+   - **Tenggat** = 14 hari setelah yang lebih akhir dari mulai siklus dan tanggal Strategi pertama kali Aktif.
+   - Waktu terbit = transisi `[Terbit]` pertama di `audit_log`.
+2. **Status** per kewajiban:
+   - `tepat_waktu`: terbit ≤ tenggat;
+   - `terlambat`: terbit sesudah tenggat;
+   - `lewat_tenggat`: belum terbit, tenggat lewat;
+   - `berjalan`: belum terbit, masih dalam tenggat.
+3. **Tidak berlaku surut.** Hanya siklus yang titik awal hitungnya ≥ tanggal fitur berlaku (`brand_deck_konfig` v1 dibuat).
+4. **Layar** `/account/brand-deck/kepatuhan`: rekap per AM dan daftar per klien. AM = `clients.assigned_am_id`.
+5. **Skor AM (M14).** Komponen `brand_deck_discipline` ("Disiplin Brand Analysis") = % kewajiban AM yang tenggatnya jatuh di bulan skoring dan sudah lewat, yang terbit tepat waktu.
+   - Bobot 10%, dipotong proporsional ×0,90 dari profil AM.
+   - AM tanpa kewajiban jatuh tempo dikecualikan (M14 Rule 6).
 
 ## 3. Payload `cdps.branddeck.v1`
 
@@ -773,9 +800,12 @@ Event diturunkan dari baris `audit_log` dalam transaksi yang sama. Pendaftaranny
 | Lapisan | Berkas | Isi |
 |---|---|---|
 | Mesin murni | `packages/core/src/branddeck/` | `types.ts`, `rumus.ts`, `pohon.ts`, `qc.ts`, `narasi.ts`, `rakit.ts`, `visibilitas.ts` (`proyeksiKlien`, peta field → `vis`, total dan diuji), `konfig.ts`, `render.ts`, `css.ts`, `fonts.ts` (GENERATED, sha256 dikunci) |
-| Domain | `packages/domain/src/branddeck.ts` | Pemuat input (Strategi via `getStrategi`/`loadDetail` + `shareableFieldIds`, Plan, PDT §2.4, isian, konfig), `buatDeck`, `pratinjauDeck` (tanpa simpan), `rakitKiriman`, `tulisIsian`, `suntingNarasi`, `ajukan`, `terbitkan`, `kembalikan`, `cabut`, `bukaKembali`, `bacaDeck`, `renderKiriman` |
+| Domain | `packages/domain/src/branddeck.ts` | Pemuat input (Strategi via `getStrategi`/`loadDetail` + `shareableFieldIds`, Plan, PDT §2.4, isian, konfig), `buatDeck`, `pratinjauDeck` (tanpa simpan), `rakitKiriman`, `tulisIsian`, `suntingNarasi`, `ajukan`, `terbitkan`, `kembalikan`, `cabut`, `bukaKembali`, `bacaDeck`, `bacaKiriman` (+ `dibukaKlien`), `renderKiriman`, `daftarKepatuhan` |
+| Domain portal | `packages/domain/src/client-portal.ts` | `listBrandDecks`, `brandDeckHtml` (mode klien, narasi terpaku), aksi log `view:brand_decks`/`view:brand_deck` |
+| SQL | `supabase/migrations/20261231020000_m22_portal_kepatuhan.sql` | `private.brand_deck_kewajiban_semua`, `private.am_brand_deck_discipline`, bobot M14 AM |
 | API | `apps/api/src/app/api/v1/account/brand-deck/**` | Rute di bawah, plus `*ToWire` di `wire.ts` dengan antarmuka penuh |
-| UI | `web-internal/src/app/(shell)/account/brand-deck/` | Daftar, detail (rakit, isian, narasi, QC, pratinjau klien/internal, cetak); menu di grup Account |
+| UI | `web-internal/src/app/(shell)/account/brand-deck/` | Daftar, detail (rakit, isian + penanda wajib, narasi, QC, pratinjau klien/internal, cetak), kiriman (+ "Dibuka klien"), `kepatuhan/`; menu "Brand Deck" dan "Kepatuhan Brand Analysis" di grup Account |
+| UI portal | `web-client-portal/src/app/(portal)/brand-deck/` | Daftar dan dokumen (iframe same-origin); menu "Brand Analysis & Roadmap" |
 
 **Rute internal** (semua di bawah `/api/v1/account/brand-deck`):
 
@@ -795,6 +825,7 @@ Event diturunkan dari baris `audit_log` dalam transaksi yang sama. Pendaftaranny
 | `POST /kiriman/{kid}/kembalikan` `{alasan}` | `[Diajukan]` → `[Draf]` | `canTerbitkanDeck` |
 | `POST /kiriman/{kid}/cabut` `{alasan}` | `[Terbit]` → `[Dicabut]` | `canTulisDeck` |
 | `POST /kiriman/{kid}/buka-kembali` | `[Dicabut]` → `[Draf]` | `canTulisDeck` |
+| `GET /kepatuhan` | Kewajiban Brand Analysis per kontrak × siklus + status (§2.13) | `canLihatKepatuhan` |
 
 `route-parity.test.ts`: setiap path yang dipanggil `web-internal` dilayani, dan `KNOWN_GAPS` tetap kosong.
 
@@ -938,7 +969,8 @@ Isian `listing_grup`: A + A listing kedua.
 6. **AM menyunting narasi** (revisi baru, QC-11 langsung dijalankan) dan melihat pratinjau `klien` serta `internal`.
 7. **"Ajukan."** QC dijalankan ulang; bila ada yang gagal, ditolak dengan `MSG_QC_GAGAL`. Publikasi pindah ke `[Diajukan]`, revisi narasi dipaku, dan Lead Account menerima notifikasi `branddeck.diajukan`.
 8. **Lead meninjau render internal**, lalu memilih "Terbitkan" (`[Terbit]`, notifikasi ke AM) atau "Kembalikan" dengan alasan (`[Draf]`).
-9. **Kiriman `[Terbit]` tampil di portal klien** (render `klien`). AM juga bisa mencetaknya ke PDF (16:9, satu slide per halaman) bila klien meminta berkas.
+9. **Kiriman `penuh` `[Terbit]` tampil di portal klien** (menu "Brand Analysis & Roadmap", render `klien`). Setiap pembukaan dicatat dan terlihat oleh AM ("Dibuka klien"). AM juga bisa mencetaknya ke PDF (16:9, satu slide per halaman) bila klien meminta berkas.
+9a. **Kepatuhan (§2.13).** Deck penuh siklus ini wajib terbit ≤ 14 hari. Yang belum atau terlambat tampil di layar Kepatuhan Brand Analysis dan masuk skor AM (M14 `brand_deck_discipline`).
 10. **Review bulanan.** AM merakit kiriman `evaluasi` (sampul + B6 per channel) dan menjalani langkah 5–9 yang sama.
 11. **Angka sumber berubah** (unggah ulang, revisi Strategi). Kiriman lama tidak berubah. AM merakit kiriman baru dengan `menggantikan_kiriman_id`, dan bila kiriman lama sudah terbit, AM mencabutnya.
 
@@ -968,7 +1000,7 @@ Isian `listing_grup`: A + A listing kedua.
 | Ukuran | Sasaran |
 |---|---|
 | Waktu AM dari Strategi `Aktif` sampai kiriman `penuh` diajukan, untuk klien dengan batch PDT `verified` | ≤ 2 jam kerja, diukur dari `audit_log` (`strategi` Aktif → `brand_deck` diajukan) |
-| Klien premium aktif yang punya deck `[Terbit]` ≤ 14 hari setelah Strategi `Aktif` | ≥ 90% per kuartal |
+| Klien premium aktif yang punya deck `[Terbit]` ≤ 14 hari setelah Strategi `Aktif` | ≥ 90% per kuartal. Diukur dan ditegakkan lewat §2.13: layar kepatuhan plus komponen skor AM |
 | Angka di deck terbit yang tidak berasal dari sumber sistem atau isian bertanda | 0, dijamin QC-8, QC-9, QC-11 |
 | Deck terbit yang mengandung tiga kesalahan klasik (target tanpa pendorong, 22 hari vs sebulan, kuota tidak konsisten) | 0, dijamin QC-1, QC-2, QC-4 |
 | Kiriman yang dikembalikan Lead lebih dari sekali | ≤ 20%, dipantau sebagai indikator kualitas draf mesin |
