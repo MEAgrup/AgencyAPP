@@ -102,7 +102,7 @@ export function formatNilai(n: Nilai): string | null {
   }
 }
 
-const LABEL_HAMBATAN: Record<string, string> = {
+export const LABEL_HAMBATAN: Readonly<Record<string, string>> = {
   trafik: 'trafik',
   konversi: 'konversi',
   aov: 'nilai per pesanan',

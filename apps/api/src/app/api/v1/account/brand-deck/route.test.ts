@@ -12,6 +12,7 @@ import { GET as DETAIL } from './[id]/route';
 import { GET as KIRIMAN } from './kiriman/[kid]/route';
 import { POST as KEMBALIKAN } from './kiriman/[kid]/kembalikan/route';
 import { POST as ISIAN } from './[id]/isian/route';
+import { BRAND_DECK_HTML_CSP, GET as HTML } from './kiriman/[kid]/html/route';
 
 const SECRET = 'test-jwt-secret-brand-deck';
 const prevSecret = process.env.SUPABASE_JWT_SECRET;
@@ -45,6 +46,17 @@ describe('brand-deck routes — tanpa DB', () => {
   });
   it('client_id wajib → 400', async () => {
     expect((await DAFTAR(req('', OWNER))).status).toBe(400);
+  });
+  it('html: mode wajib klien|internal → 400 tanpa default diam-diam', async () => {
+    expect((await HTML(req('/kiriman/1/html', OWNER), p({ kid: '1' }))).status).toBe(400);
+    expect((await HTML(req('/kiriman/1/html?mode=semua', OWNER), p({ kid: '1' }))).status).toBe(400);
+    expect((await HTML(req('/kiriman/x/html?mode=klien', OWNER), p({ kid: 'x' }))).status).toBe(400);
+    expect((await HTML(req('/kiriman/1/html?mode=klien', null), p({ kid: '1' }))).status).toBe(401);
+  });
+  it('html: CSP nol host eksternal, font hanya dari data:', () => {
+    expect(BRAND_DECK_HTML_CSP).toContain("default-src 'none'");
+    expect(BRAND_DECK_HTML_CSP).toContain('font-src data:');
+    expect(BRAND_DECK_HTML_CSP).not.toMatch(/https?:/);
   });
   it('id kiriman bukan bilangan bulat positif → 400', async () => {
     expect((await KIRIMAN(req('/kiriman/abc', OWNER), p({ kid: 'abc' }))).status).toBe(400);
@@ -93,6 +105,10 @@ describe.skipIf(!URL)('brand-deck routes — DB', () => {
     const r = await DETAIL(req('/BDK-000000-0000', OWNER), p({ id: 'BDK-000000-0000' }));
     expect(r.status).toBe(404);
     expect(await r.json()).toEqual({ error: '[brand deck tidak ditemukan]' });
+  });
+  it('html kiriman tidak ada → 404', async () => {
+    const r = await HTML(req('/kiriman/999999999/html?mode=klien', OWNER), p({ kid: '999999999' }));
+    expect(r.status).toBe(404);
   });
   it('kiriman tidak ada → 404', async () => {
     const r = await KIRIMAN(req('/kiriman/999999999', OWNER), p({ kid: '999999999' }));

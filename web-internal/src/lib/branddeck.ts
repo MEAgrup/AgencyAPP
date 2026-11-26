@@ -1,9 +1,10 @@
+import { api } from './api';
+
 /**
  * M22 Brand Deck — tipe respons API (`/api/v1/account/brand-deck/**`), cermin
  * `apps/api/src/lib/wire.ts` `BrandDeck*Wire`. Dijaga `shape-parity.test.ts`.
  *
- * Fase 3 hanya menetapkan kontrak bentuk; layar (daftar, detail, isian, narasi,
- * QC, pratinjau, cetak) dibangun di Fase 4.
+ * Layar: `app/(shell)/account/brand-deck/**` (Fase 4).
  *
  * `payload` adalah dokumen beku berversi `cdps.branddeck.v1` milik mesin
  * `@cdps/core` branddeck — opak di lapisan ini.
@@ -99,4 +100,146 @@ export interface BrandDeckPratinjau {
   payload: Record<string, unknown>;
   narasi: Record<string, string>;
   qc: BrandDeckQc[];
+}
+
+// ---------------------------------------------------------------------------
+// Konstanta tampilan
+// ---------------------------------------------------------------------------
+
+export const STATUS_DECK = { draf: '[Draf]', diajukan: '[Diajukan]', terbit: '[Terbit]', dicabut: '[Dicabut]' } as const;
+
+/** Cermin `KUNCI_ISIAN` mesin (`@cdps/core` branddeck `types.ts`), dengan label layar. */
+export const KUNCI_ISIAN: readonly { kunci: string; label: string; perChannel: boolean }[] = [
+  { kunci: 'persona', label: 'Kelompok pembeli (persona)', perChannel: false },
+  { kunci: 'lini_produk', label: 'Lini produk', perChannel: false },
+  { kunci: 'kutipan_ulasan', label: 'Kutipan ulasan', perChannel: false },
+  { kunci: 'pesan_utama', label: 'Pesan utama', perChannel: false },
+  { kunci: 'klaim_boleh', label: 'Klaim yang boleh', perChannel: false },
+  { kunci: 'klaim_tidak_boleh', label: 'Klaim yang tidak boleh', perChannel: false },
+  { kunci: 'listing_grup', label: 'Pengelompokan listing', perChannel: true },
+  { kunci: 'posisi_gmv_kategori', label: 'Posisi GMV kategori', perChannel: true },
+  { kunci: 'volume_kata_kunci', label: 'Volume kata kunci', perChannel: true },
+  { kunci: 'tindakan_b6', label: 'Tindakan evaluasi (B6)', perChannel: true },
+  { kunci: 'langkah_berikutnya', label: 'Langkah berikutnya (C2)', perChannel: false },
+  { kunci: 'tanggal_kewajiban', label: 'Tanggal kewajiban klien', perChannel: false },
+  { kunci: 'wawasan_penjualan_iklan', label: 'Wawasan Bisnis: penjualan iklan', perChannel: true },
+  { kunci: 'wawasan_affiliate', label: 'Wawasan Bisnis: affiliate', perChannel: true },
+];
+
+export const CHANNEL_DECK: readonly { value: 'shopee' | 'tiktok'; label: string }[] = [
+  { value: 'shopee', label: 'Shopee' },
+  { value: 'tiktok', label: 'TikTok Shop dan Tokopedia' },
+];
+
+export type JenisKirimanDeck = 'penuh' | 'evaluasi';
+export type ModeRenderDeck = 'klien' | 'internal';
+
+/** Ringkasan `payload.meta` + `payload.slides` yang dipakai layar (payload tetap opak di wire). */
+export interface RingkasanPayload {
+  deckId: string | null;
+  jumlahSlide: number;
+  slotNarasi: string[];
+  perluData: { slide: string; path: string; pesan: string }[];
+}
+
+export function ringkasPayload(payload: Record<string, unknown>): RingkasanPayload {
+  const meta = (payload.meta ?? {}) as { deckId?: unknown };
+  const slides = Array.isArray(payload.slides) ? (payload.slides as Record<string, unknown>[]) : [];
+  const slot: string[] = [];
+  const perlu: RingkasanPayload['perluData'] = [];
+  for (const s of slides) {
+    const kode = `${String(s.kode ?? '')}${s.channel ? `.${String(s.channel)}` : ''}`;
+    for (const n of Array.isArray(s.narasiSlot) ? s.narasiSlot : []) if (typeof n === 'string') slot.push(n);
+    for (const t of Array.isArray(s.tanda) ? (s.tanda as Record<string, unknown>[]) : []) {
+      if (t.status === 'perlu_data') perlu.push({ slide: kode, path: String(t.path ?? ''), pesan: String(t.pesan ?? '') });
+    }
+  }
+  return { deckId: typeof meta.deckId === 'string' ? meta.deckId : null, jumlahSlide: slides.length, slotNarasi: slot, perluData: perlu };
+}
+
+// ---------------------------------------------------------------------------
+// API — `/api/v1/account/brand-deck/**` (PRD M22 §6.6)
+// ---------------------------------------------------------------------------
+
+export function daftarBrandDeck(clientId: string): Promise<BrandDeckDaftarBaris[]> {
+  return api.get<BrandDeckDaftarBaris[]>(`/account/brand-deck?client_id=${encodeURIComponent(clientId)}`);
+}
+
+export interface BuatDeckBody { contract_id: string }
+export function buatBrandDeck(contractId: string): Promise<BrandDeckDetail> {
+  const body: BuatDeckBody = { contract_id: contractId };
+  return api.post<BrandDeckDetail>('/account/brand-deck', body);
+}
+
+export function bacaBrandDeck(id: string): Promise<BrandDeckDetail> {
+  return api.get<BrandDeckDetail>(`/account/brand-deck/${encodeURIComponent(id)}`);
+}
+
+export interface JenisKirimanBody { jenis: JenisKirimanDeck }
+export function pratinjauBrandDeck(id: string, jenis: JenisKirimanDeck): Promise<BrandDeckPratinjau> {
+  const body: JenisKirimanBody = { jenis };
+  return api.post<BrandDeckPratinjau>(`/account/brand-deck/${encodeURIComponent(id)}/pratinjau`, body);
+}
+
+export function rakitKirimanBrandDeck(id: string, jenis: JenisKirimanDeck): Promise<BrandDeckKirimanDetail> {
+  const body: JenisKirimanBody = { jenis };
+  return api.post<BrandDeckKirimanDetail>(`/account/brand-deck/${encodeURIComponent(id)}/kiriman`, body);
+}
+
+export interface IsianBody { kunci: string; channel: 'shopee' | 'tiktok' | null; nilai: unknown }
+export function tulisIsianBrandDeck(id: string, isian: IsianBody): Promise<BrandDeckIsian> {
+  const body: IsianBody = { kunci: isian.kunci, channel: isian.channel, nilai: isian.nilai };
+  return api.post<BrandDeckIsian>(`/account/brand-deck/${encodeURIComponent(id)}/isian`, body);
+}
+
+export function bacaKirimanBrandDeck(kid: number): Promise<BrandDeckKirimanDetail> {
+  return api.get<BrandDeckKirimanDetail>(`/account/brand-deck/kiriman/${kid}`);
+}
+
+export interface NarasiBody { slot: Record<string, string> }
+export function suntingNarasiBrandDeck(kid: number, slot: Record<string, string>): Promise<BrandDeckNarasi> {
+  const body: NarasiBody = { slot };
+  return api.post<BrandDeckNarasi>(`/account/brand-deck/kiriman/${kid}/narasi`, body);
+}
+
+export function ajukanBrandDeck(kid: number): Promise<BrandDeckKirimanDetail> {
+  return api.post<BrandDeckKirimanDetail>(`/account/brand-deck/kiriman/${kid}/ajukan`);
+}
+
+export function terbitkanBrandDeck(kid: number): Promise<BrandDeckKirimanDetail> {
+  return api.post<BrandDeckKirimanDetail>(`/account/brand-deck/kiriman/${kid}/terbitkan`);
+}
+
+export interface AlasanBody { alasan: string }
+export function kembalikanBrandDeck(kid: number, alasan: string): Promise<BrandDeckKirimanDetail> {
+  const body: AlasanBody = { alasan };
+  return api.post<BrandDeckKirimanDetail>(`/account/brand-deck/kiriman/${kid}/kembalikan`, body);
+}
+
+export function cabutBrandDeck(kid: number, alasan: string): Promise<BrandDeckKirimanDetail> {
+  const body: AlasanBody = { alasan };
+  return api.post<BrandDeckKirimanDetail>(`/account/brand-deck/kiriman/${kid}/cabut`, body);
+}
+
+export function bukaKembaliBrandDeck(kid: number): Promise<BrandDeckKirimanDetail> {
+  return api.post<BrandDeckKirimanDetail>(`/account/brand-deck/kiriman/${kid}/buka-kembali`);
+}
+
+/** `<a href>`/`<iframe src>` langsung (cookie sesi), pola `pdtLaporanHtmlUrl`. */
+export function brandDeckHtmlUrl(kid: number, mode: ModeRenderDeck, download = false): string {
+  return `/api/v1/account/brand-deck/kiriman/${kid}/html?mode=${mode}${download ? '&download=1' : ''}`;
+}
+
+/** Nilai isian dari teks form: JSON bila sah (larik/objek/angka), selain itu teks apa adanya. */
+export function parseNilaiIsian(teks: string): unknown {
+  const t = teks.trim();
+  if (t === '') return null;
+  if (/^[[{]/.test(t) || /^-?\d+(\.\d+)?$/.test(t)) {
+    try {
+      return JSON.parse(t) as unknown;
+    } catch {
+      return t;
+    }
+  }
+  return t;
 }

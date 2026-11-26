@@ -297,6 +297,15 @@ describe('visibleNav — Account', () => {
     }
   });
 
+  it('Brand Deck (M22) mirrors canBacaDeck: Account + Sales (PIC, read-only) + OD/Director; Ads and others do not', () => {
+    for (const r of [role('Account', 'staff'), role('Account', 'lead'), role('Sales', 'staff'), role('Sales', 'lead')]) {
+      expect(hrefs(r)).toContain('/account/brand-deck');
+    }
+    for (const division of ['Ads', 'Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
+      expect(hrefs(role(division, 'staff')), `${division} must not see /account/brand-deck`).not.toContain('/account/brand-deck');
+    }
+  });
+
   it('Account staff (AM), lead, dan divisi Ads see Upload Data Toko PDT (G1-09 sub-langkah 3, PDT-ADS-BANTU-AM); other divisions do not', () => {
     expect(hrefs(role('Account', 'staff'))).toContain('/account/pdt/upload');
     expect(hrefs(role('Account', 'lead'))).toContain('/account/pdt/upload');

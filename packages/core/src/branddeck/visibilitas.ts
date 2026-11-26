@@ -64,6 +64,8 @@ export interface NilaiKlien {
   periode: PeriodeNilai | null;
   /** Hanya di slide tidak wajib (§2.6.6). Hanya `apa`; `dariMana` adalah petunjuk kerja internal. */
   perluData?: { apa: string };
+  /** Persen ini perubahan (`+4,0%`), bukan porsi (`4,00%`). Turunan dari `komponen.baru`; `komponen` sendiri tidak ikut. */
+  perubahan?: true;
 }
 
 export interface SlideKlien {
@@ -89,7 +91,9 @@ function saring(x: unknown, overlay: Readonly<Record<string, string>>, wajib: bo
       if (wajib) return KOSONG;
       return { nilai: null, satuan: n.satuan, periode: n.periode, perluData: { apa: n.perluData?.apa ?? '' } } satisfies NilaiKlien;
     }
-    return { nilai: n.nilai, satuan: n.satuan, periode: n.periode } satisfies NilaiKlien;
+    const out: NilaiKlien = { nilai: n.nilai, satuan: n.satuan, periode: n.periode };
+    if (n.komponen && 'baru' in n.komponen) out.perubahan = true;
+    return out;
   }
   if (Array.isArray(x)) {
     const out: unknown[] = [];

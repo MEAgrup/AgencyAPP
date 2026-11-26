@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fixtureKlienWellness } from '../../core/src/branddeck/klien-wellness.fixture';
 import {
   ajukan, akhirSiklus, bacaDeck, bacaKiriman, buatDeck, bukaKembali, cabut, canBacaDeck, canTerbitkanDeck,
-  canTulisDeck, daftarDeck, kembalikan, MSG_FORBIDDEN, pratinjauDeck, rakitKiriman, suntingNarasi, tanggalEfektif,
+  canTulisDeck, daftarDeck, kembalikan, MSG_FORBIDDEN, pratinjauDeck, rakitKiriman, renderKiriman, suntingNarasi, tanggalEfektif,
   terbitkan, tulisIsian,
 } from './branddeck';
 import { bacaLaporanPdt, rakitLaporanShopee } from './pdt';
@@ -329,6 +329,17 @@ dDb('kiriman, narasi, publikasi, izin, RLS, imutabilitas', () => {
     expect((await daftarDeck(sql, SALES, CLIENT)).length).toBeGreaterThan(0);
   });
 
+  it('renderKiriman: izin = canBacaDeck, mode wajib klien|internal, Draf memakai narasi terbaru', async () => {
+    await expect(renderKiriman(sql, AM2, kid, 'klien')).rejects.toThrow(MSG_FORBIDDEN);
+    await expect(renderKiriman(sql, SALES2, kid, 'internal')).rejects.toThrow(MSG_FORBIDDEN);
+    await expect(renderKiriman(sql, AM, kid, 'semua')).rejects.toThrow(bdCore.MSG_INCOMPLETE);
+    await expect(renderKiriman(sql, AM, 999_999_999, 'klien')).rejects.toThrow(bdCore.MSG_KIRIMAN_NOT_FOUND);
+    const r = await renderKiriman(sql, OD, kid, 'klien');
+    expect(r.pratinjau).toBe(true);
+    expect(r.html.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(bdCore.cariIstilahInternal(r.html.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]+>/g, ' '))).toEqual([]);
+  });
+
   it('isian: kunci dikenal, append-only, terbaru yang dipakai', async () => {
     await expect(tulisIsian(sql, AM, deckId, { kunci: 'bukan', nilai: 'x' })).rejects.toThrow(bdCore.MSG_ISIAN_KUNCI);
     await tulisIsian(sql, AM, deckId, { kunci: 'pesan_utama', nilai: 'Tidur nyenyak tanpa obat' });
@@ -352,8 +363,21 @@ dDb('kiriman, narasi, publikasi, izin, RLS, imutabilitas', () => {
     await expect(kembalikan(sql, LEAD, kidLolos, ' ')).rejects.toThrow(bdCore.MSG_ALASAN_WAJIB);
     expect((await kembalikan(sql, LEAD, kidLolos, 'Tesis terlalu panjang')).kiriman.publikasi.status).toBe('[Draf]');
     await ajukan(sql, AM, kidLolos);
+    const pra = await renderKiriman(sql, AM, kidLolos, 'klien');
+    expect(pra.pratinjau).toBe(true);
+    expect(pra.html).toContain(bdCore.PITA_PRATINJAU);
+    expect(pra.namaBerkas).toMatch(/-PRATINJAU\.html$/);
     const t = await terbitkan(sql, LEAD, kidLolos);
     expect(t.kiriman.publikasi.status).toBe('[Terbit]');
+    // Terbit: render klien tanpa pita, narasi = revisi terpaku (suntingan AM revisi 1).
+    const terbit = await renderKiriman(sql, SALES, kidLolos, 'klien');
+    expect(terbit.pratinjau).toBe(false);
+    expect(terbit.html).not.toContain(bdCore.PITA_PRATINJAU);
+    expect(terbit.html).toContain('Fokus Shopee dulu.');
+    expect(terbit.namaBerkas).toMatch(/^BrandDeck-Wellness-A-\d{8}\.html$/);
+    const internal = await renderKiriman(sql, LEAD, kidLolos, 'internal');
+    expect(internal.html).toContain(bdCore.PITA_INTERNAL);
+    expect(internal.pratinjau).toBe(false);
     expect(t.kiriman.publikasi.diterbitkanOleh).toBe('ZBD-LEAD');
     await expect(cabut(sql, AM, kidLolos, '')).rejects.toThrow(bdCore.MSG_ALASAN_WAJIB);
     expect((await cabut(sql, AM, kidLolos, 'Angka iklan dikoreksi')).kiriman.publikasi.status).toBe('[Dicabut]');

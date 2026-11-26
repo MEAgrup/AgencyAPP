@@ -404,9 +404,11 @@ QC dijalankan mesin saat merakit (hasilnya ikut dibekukan di `qc`) dan **dijalan
    | `[Terbit]` → `[Dicabut]` | Penulis deck atau Lead | `alasan_cabut` wajib |
    | `[Dicabut]` → `[Draf]` | Penulis deck | — |
 
-2. **Jalur ke klien = unduh PDF** (K1). AM mencetak render `klien` dari kiriman `[Terbit]` lewat pola cetak browser dan mengirimnya sendiri.
-   - Render `klien` untuk kiriman yang belum terbit tetap tersedia sebagai **pratinjau**. Setiap slide pratinjau diberi pita "PRATINJAU — BELUM TERBIT", dan nama berkas cetaknya diberi akhiran `-PRATINJAU`.
-   - Tidak ada permukaan portal dan tidak ada tautan token. R11 M20, `nav.test.ts`, dan `/s/{token}` tidak berubah.
+2. **Jalur ke klien = portal klien** (keputusan 2026-11-26 m22-deck-tampil-di-portal-klien, menggantikan K1).
+   - Kontak klien membaca render `klien` dari kiriman `[Terbit]` milik kontraknya sendiri, sebagai permukaan portal tersendiri di luar menu "Laporan". Kunci M20 R11 untuk laporan tidak berubah.
+   - Render portal = `renderBrandDeckHtml` mode `klien` atas `proyeksiKlien(payload, narasiTerpaku)`, sama persis dengan pratinjau internal. Tombol cetak/unduh PDF tetap ada, jadi AM masih bisa mengirim PDF.
+   - Render `klien` untuk kiriman yang belum terbit tetap tersedia di internal sebagai **pratinjau**. Setiap slide pratinjau diberi pita "PRATINJAU — BELUM TERBIT", dan nama berkas cetaknya diberi akhiran `-PRATINJAU`.
+   - Rute dan halaman portal dibangun di Fase 5. Nama menu, ikut-tidaknya kiriman `evaluasi`, dan jejak "sudah dibuka" ditetapkan di sana.
 3. Peran:
 
    | Aksi | Siapa | Predikat TS |
@@ -414,7 +416,7 @@ QC dijalankan mesin saat merakit (hasilnya ikut dibekukan di `qc`) dan **dijalan
    | Buat deck, rakit kiriman, tulis isian, sunting narasi, ajukan, cabut, buka kembali | AM pemilik klien, Lead Account, Director | `canTulisDeck` |
    | Terbitkan, kembalikan | Lead Account, Director (AM tidak menyetujui deck sendiri) | `canTerbitkanDeck` |
    | Baca (daftar, payload, render klien dan internal, riwayat narasi) | `canTulisDeck` ∪ OD (read-only) ∪ Sales PIC klien itu (read-only, preseden `2026-11-19-pdt-laporan-sales-pic-baca.md`) | `canBacaDeck` |
-   | Kontak klien | **tidak ada akses** (K1) | — |
+   | Kontak klien | Baca render `klien` kiriman `[Terbit]` kontraknya sendiri lewat portal (Fase 5) | predikat portal |
 
    Ketiga predikat dicerminkan RLS `SELECT` di keenam tabel. Penulisan hanya lewat domain (service role), sesuai pola PDT.
 
@@ -936,7 +938,7 @@ Isian `listing_grup`: A + A listing kedua.
 6. **AM menyunting narasi** (revisi baru, QC-11 langsung dijalankan) dan melihat pratinjau `klien` serta `internal`.
 7. **"Ajukan."** QC dijalankan ulang; bila ada yang gagal, ditolak dengan `MSG_QC_GAGAL`. Publikasi pindah ke `[Diajukan]`, revisi narasi dipaku, dan Lead Account menerima notifikasi `branddeck.diajukan`.
 8. **Lead meninjau render internal**, lalu memilih "Terbitkan" (`[Terbit]`, notifikasi ke AM) atau "Kembalikan" dengan alasan (`[Draf]`).
-9. **AM membuka render `klien` kiriman `[Terbit]`**, mencetak ke PDF (16:9, satu slide per halaman), dan mengirimnya ke klien di luar sistem.
+9. **Kiriman `[Terbit]` tampil di portal klien** (render `klien`). AM juga bisa mencetaknya ke PDF (16:9, satu slide per halaman) bila klien meminta berkas.
 10. **Review bulanan.** AM merakit kiriman `evaluasi` (sampul + B6 per channel) dan menjalani langkah 5–9 yang sama.
 11. **Angka sumber berubah** (unggah ulang, revisi Strategi). Kiriman lama tidak berubah. AM merakit kiriman baru dengan `menggantikan_kiriman_id`, dan bila kiriman lama sudah terbit, AM mencabutnya.
 

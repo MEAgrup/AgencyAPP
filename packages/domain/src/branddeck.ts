@@ -839,6 +839,34 @@ export async function bacaKiriman(sql: Queryable, actor: Actor, kid: number): Pr
   };
 }
 
+export interface RenderKiriman {
+  html: string;
+  namaBerkas: string;
+  pratinjau: boolean;
+}
+
+/**
+ * §2.11 — render HTML satu kiriman (`canBacaDeck`). Narasi: revisi terpaku bila
+ * kiriman sudah diajukan/terbit/dicabut, revisi terbaru bila masih `[Draf]`.
+ * Mode `klien` untuk kiriman yang belum `[Terbit]` selalu berpita pratinjau
+ * (§2.10.2); mode `klien` tetap dirender dari `proyeksiKlien` di dalam mesin.
+ */
+export async function renderKiriman(sql: Queryable, actor: Actor, kid: number, mode: unknown): Promise<RenderKiriman> {
+  if (mode !== 'klien' && mode !== 'internal') throw new ValidationError(bd.MSG_INCOMPLETE);
+  const k = await muatKirimanRow(sql, kid);
+  const d = await muatDeckRow(sql, k.deck_id);
+  if (!canBacaDeck(actor, lingkupDari(d))) throw new ForbiddenError(MSG_FORBIDDEN);
+  const pakaiTerpaku = k.status !== STATUS.draf && k.narasi_revisi !== null;
+  const narasi = await narasiKiriman(sql, kid, pakaiTerpaku ? k.narasi_revisi! : undefined);
+  if (!narasi) throw new NotFoundError(bd.MSG_KIRIMAN_NOT_FOUND);
+  const pratinjau = mode === 'klien' && k.status !== STATUS.terbit;
+  return {
+    html: bd.renderBrandDeckHtml(k.payload, narasi.slot, mode, { pratinjau }),
+    namaBerkas: bd.namaBerkasDeck(k.payload, mode, { pratinjau }).replace(/\.pdf$/, '.html'),
+    pratinjau,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Tulis
 // ---------------------------------------------------------------------------

@@ -242,6 +242,11 @@ const KLIEN: NavNode[] = [
   // lead/Director Account) ada di server; menu memakai `ownedBy(ACCOUNT)`,
   // pola SAMA "Laporan PDT" di atas (AM pemilik adalah pemakai utama).
   { href: '/account/pdt/upload', label: 'Upload Data Toko (PDT)', access: ownedBy(ACCOUNT, ADS) },
+  // M22 Brand Deck — cermin `branddeck.canBacaDeck`: penulis (AM pemilik,
+  // Lead Account, Director) ∪ OD ∪ Sales PIC klien itu (read-only). Baris
+  // sesungguhnya disaring server + RLS; Ads TIDAK termasuk (beda dari dua menu
+  // PDT di atas — keputusan `docs/decisions/2026-11-26-m22-k07-penerbit-lead-sales-baca.md`).
+  { href: '/account/brand-deck', label: 'Brand Deck', access: ownedBy(ACCOUNT, SALES) },
   // Gelombang C — Showcase Klien Terbaik. Gerbangnya mencerminkan
   // `domain/showcase.canReadShowcase`, dan ia adalah **satu-satunya baris di
   // seluruh tabel ini yang memberi divisi Sales akses ke data klien**
