@@ -1,7 +1,7 @@
 # CDPS — Module 22: Brand Analysis & Roadmap 90 Hari ("Brand Deck")
 
-**Status:** DRAF PRD — Fase 1, menunggu persetujuan pemilik.
-**Keputusan dasar:** K1–K19 disetujui pemilik 2026-11-26. Berkasnya `docs/decisions/2026-11-26-m22-k*.md`. Nilai bawaan baru yang belum diketok ada di `docs/decisions/open/m22-brand-deck.md`.
+**Status:** DISETUJUI pemilik 2026-11-26 ("Setuju PRD dan OA-1–OA-10"). Fase 2 (mesin murni) berjalan.
+**Keputusan dasar:** K1–K19 disetujui pemilik 2026-11-26. Berkasnya `docs/decisions/2026-11-26-m22-k*.md`. Nilai bawaan OA-1..OA-10 disetujui 2026-11-26: `docs/decisions/2026-11-26-m22-oa-nilai-bawaan.md`.
 **Rujukan isi:** `docs/brand-deck/TEMPLATE_v1.md` (aturan isi tiap slide) dan `docs/brand-deck/SAMPEL_SMO_Wellness.pdf` (sampel 22 slide). Bila PRD ini dan template berbeda, **PRD ini yang berlaku**, dan setiap perbedaan disebut di §2.12.
 **Audit sumber:** `docs/brand-deck/AUDIT_FASE0.md`.
 **Bergantung pada:**
@@ -934,7 +934,7 @@ Isian `listing_grup`: A + A listing kedua.
 
 ## 9. Open Assumptions
 
-Nilai bawaan yang belum diketok pemilik. Diusulkan di `docs/decisions/open/m22-brand-deck.md`, tidak menghalangi Fase 2.
+✅ Semua disetujui pemilik 2026-11-26 dengan nilai bawaan di bawah (`docs/decisions/2026-11-26-m22-oa-nilai-bawaan.md`).
 
 | # | Asumsi | Bawaan |
 |---|---|---|
