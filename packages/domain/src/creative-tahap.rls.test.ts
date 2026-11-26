@@ -58,6 +58,11 @@ afterAll(async () => {
   await sql`delete from services where id like 'SVC-ZTR-%'`;
   await sql`delete from clients where id like 'CLI-ZTR-%'`;
   await sql`delete from creative_peran_pic where employee_id like 'EMP-ZTR-%'`;
+  // Pegawai + role_mapping seed harus ikut dibersihkan: `EMP-ZTR-LEAD` (lead
+  // Creative) yang tertinggal ikut terhitung "lead divisi Creative" di tes
+  // lain (internaltask.test.ts — penerima reminder jatuh tempo).
+  await sql`delete from employees where employee_id like 'EMP-ZTR-%' and created_by = 'EMP-ZTR-SEED'`;
+  await sql`delete from role_mappings where created_by = 'EMP-ZTR-SEED'`;
   await sql.end();
 });
 
