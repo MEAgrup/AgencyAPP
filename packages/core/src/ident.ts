@@ -191,6 +191,10 @@ export const PREFIXES = {
   // tahap produksi Creative per output/Brief; machine #38
   // `creative_tahap_tugas`, registered by 20261230040000_creative_tahap_tugas.sql.
   CTT: { entity: 'Tugas tahap produksi Creative (per output/Brief)', module: 'M7' },
+  // M22 Brand Deck (docs/prd/CDPS_Module22_Brand_Deck.md, keputusan 2026-11-26
+  // K12): satu deck per kontrak per siklus 90 hari; machine #39 `brand_deck`,
+  // registered by 20261231010000_m22_brand_deck.sql.
+  BDK: { entity: 'Brand Deck — Brand Analysis & Roadmap 90 Hari (per kontrak per siklus)', module: 'M22' },
 } as const satisfies Record<string, PrefixInfo>;
 
 /** A registered prefix string (e.g. 'CLI', 'TRX'). */

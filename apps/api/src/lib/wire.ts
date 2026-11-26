@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, branddeck, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -5101,6 +5101,13 @@ export interface StrategiKompetitorWire {
   url: string;
   harga_sebanding: string;
   estimasi_penjualan_bulan: string;
+  // M22-K6 (keputusan 2026-11-26 m22-k06-field-tanpa-rumah): opsional, dikirim
+  // `null`/`[]` eksplisit bila kosong — kunci yang hilang lebih berbahaya dari null.
+  isi_kemasan: string | null;
+  satuan: string | null;
+  rating: string | null;
+  aktivitas: string[];
+  tanggal_pengamatan: string | null;
 }
 
 /** A-15 + A-16 — one row per (channel, akses); the blocker is a flag on it. */
@@ -5718,6 +5725,21 @@ export interface StrategiDetailWire extends StrategiWire {
   riwayat: StrategiEventWire[];
 }
 
+/** B-9.1 — satu kompetitor. Kunci opsional M22-K6 dikirim `null`/`[]` eksplisit. */
+export function strategiKompetitorToWire(k: strategi.StrategiKompetitor): StrategiKompetitorWire {
+  return {
+    nama: k.nama,
+    url: k.url,
+    harga_sebanding: k.hargaSebanding,
+    estimasi_penjualan_bulan: k.estimasiPenjualanBulan,
+    isi_kemasan: k.isiKemasan ?? null,
+    satuan: k.satuan ?? null,
+    rating: k.rating ?? null,
+    aktivitas: k.aktivitas ?? [],
+    tanggal_pengamatan: k.tanggalPengamatan ?? null,
+  };
+}
+
 export function strategiDetailToWire(d: strategi.StrategiDetail): StrategiDetailWire {
   return {
     ...strategiToWire(d),
@@ -5808,12 +5830,7 @@ export function strategiDetailToWire(d: strategi.StrategiDetail): StrategiDetail
       program_platform: c.programPlatform,
       program_platform_tidak_ada: c.programPlatformTidakAda,
       beban_promo_persen: c.bebanPromoPersen,
-      kompetitor: c.kompetitor.map((k) => ({
-        nama: k.nama,
-        url: k.url,
-        harga_sebanding: k.hargaSebanding,
-        estimasi_penjualan_bulan: k.estimasiPenjualanBulan,
-      })),
+      kompetitor: c.kompetitor.map(strategiKompetitorToWire),
       kompetitor_lebih_baik: c.kompetitorLebihBaik,
       kompetitor_catatan: c.kompetitorCatatan,
       celah_kompetitor: c.celahKompetitor,
@@ -6450,6 +6467,12 @@ export function strategiChannelsFromWire(v: unknown): strategi.ChannelInput[] {
       url: str(k.url),
       hargaSebanding: str(k.harga_sebanding),
       estimasiPenjualanBulan: str(k.estimasi_penjualan_bulan),
+      // M22-K6 — kosong → null/[]; validator domain yang menilai isinya.
+      isiKemasan: strOrNull(k.isi_kemasan),
+      satuan: strOrNull(k.satuan),
+      rating: strOrNull(k.rating),
+      aktivitas: strList(k.aktivitas) as strategi.KompetitorAktivitas[],
+      tanggalPengamatan: strOrNull(k.tanggal_pengamatan),
     })),
     kompetitorLebihBaik: strList(c.kompetitor_lebih_baik),
     kompetitorCatatan: strOrNull(c.kompetitor_catatan),
@@ -7618,6 +7641,23 @@ export function portalReportRowToWire(r: clientPortal.PortalReportRow): PortalRe
     report_id: r.reportId,
     platform: r.platform,
     periode_tipe: r.periodeTipe,
+    periode_mulai: r.periodeMulai,
+    periode_akhir: r.periodeAkhir,
+    diterbitkan_pada: r.diterbitkanPada,
+  };
+}
+
+/** M22 — satu Brand Analysis & Roadmap terbit di portal (deck `penuh` saja). */
+export interface PortalBrandDeckRowWire {
+  kiriman_id: number;
+  periode_mulai: string;
+  periode_akhir: string;
+  diterbitkan_pada: string | null;
+}
+
+export function portalBrandDeckRowToWire(r: clientPortal.PortalBrandDeckRow): PortalBrandDeckRowWire {
+  return {
+    kiriman_id: r.kirimanId,
     periode_mulai: r.periodeMulai,
     periode_akhir: r.periodeAkhir,
     diterbitkan_pada: r.diterbitkanPada,
@@ -11307,5 +11347,231 @@ export function meToWire(me: auth.Me): MeWire {
       director: me.role.director,
       sales_admin: me.role.salesAdmin === true,
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// M22 Brand Deck (PRD docs/prd/CDPS_Module22_Brand_Deck.md §6.6). Semua bentuk
+// baca snake_case, kunci kosong dikirim `null` eksplisit. `payload` adalah
+// DOKUMEN BEKU berversi (`schema: 'cdps.branddeck.v1'`, milik mesin
+// `@cdps/core` branddeck) — dikirim apa adanya sebagai objek opak, bukan objek
+// domain yang dikonversi: menerjemahkannya berarti klien memegang skema kedua
+// dari snapshot yang sama. Isi `narasi`/`slot` adalah peta nama-slot → teks
+// (nama slot seperti `B2.shopee.catatanPenyebab` adalah DATA, bukan kunci field).
+// ---------------------------------------------------------------------------
+
+export interface BrandDeckWire {
+  id: string;
+  client_id: string;
+  contract_id: string;
+  toko: string;
+  periode_mulai: string;
+  periode_akhir: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface BrandDeckPublikasiWire {
+  kiriman_id: number;
+  status: string;
+  narasi_revisi: number | null;
+  diajukan_oleh: string | null;
+  diajukan_pada: string | null;
+  diterbitkan_oleh: string | null;
+  diterbitkan_pada: string | null;
+  alasan_kembali: string | null;
+  alasan_cabut: string | null;
+}
+
+export interface BrandDeckKirimanWire {
+  id: number;
+  deck_id: string;
+  jenis: string;
+  strategi_id: string;
+  strategi_versi_no: number;
+  mesin_versi: string;
+  konfig_versi: number;
+  tanggal_potong: Record<string, unknown>;
+  qc_gagal: number;
+  dirakit_oleh: string;
+  dirakit_pada: string;
+  menggantikan_kiriman_id: number | null;
+  publikasi: BrandDeckPublikasiWire;
+}
+
+export interface BrandDeckIsianWire {
+  id: number;
+  kunci: string;
+  channel: string | null;
+  nilai: unknown;
+  diisi_oleh: string;
+  diisi_pada: string;
+}
+
+export interface BrandDeckDetailWire {
+  deck: BrandDeckWire;
+  kiriman: BrandDeckKirimanWire[];
+  isian: BrandDeckIsianWire[];
+  boleh_tulis: boolean;
+  boleh_terbitkan: boolean;
+}
+
+export interface BrandDeckDaftarBarisWire {
+  deck: BrandDeckWire;
+  kiriman_terbaru: BrandDeckKirimanWire | null;
+}
+
+export interface BrandDeckQcWire {
+  id: string;
+  hasil: string;
+  field: string[];
+  pesan: string;
+}
+
+export interface BrandDeckNarasiWire {
+  revisi: number;
+  sumber: string;
+  slot: Record<string, string>;
+  ditulis_oleh: string;
+  ditulis_pada: string;
+}
+
+export interface BrandDeckKirimanDetailWire {
+  kiriman: BrandDeckKirimanWire;
+  payload: Record<string, unknown>;
+  narasi_terbaru: BrandDeckNarasiWire;
+  narasi_terpaku: BrandDeckNarasiWire | null;
+  qc_ulang: BrandDeckQcWire[];
+  boleh_tulis: boolean;
+  boleh_terbitkan: boolean;
+  /** Pembukaan oleh klien di portal (log akses); null = belum pernah dibuka. */
+  dibuka_klien: BrandDeckDibukaKlienWire | null;
+}
+
+export interface BrandDeckDibukaKlienWire {
+  pertama: string;
+  terakhir: string;
+  jumlah: number;
+  jumlah_kontak: number;
+}
+
+/** Satu kewajiban Brand Analysis (kontrak × siklus 90 hari) — keputusan m22-kepatuhan-brand-analysis. */
+export interface BrandDeckKewajibanWire {
+  contract_id: string;
+  client_id: string;
+  toko: string;
+  am_id: string | null;
+  am_nama: string | null;
+  siklus_ke: number;
+  siklus_mulai: string;
+  siklus_akhir: string;
+  strategi_aktif_pada: string;
+  tenggat: string;
+  deck_id: string | null;
+  terbit_pertama: string | null;
+  status: string;
+}
+
+export function brandDeckKewajibanToWire(k: branddeck.KewajibanDeck): BrandDeckKewajibanWire {
+  return {
+    contract_id: k.contractId,
+    client_id: k.clientId,
+    toko: k.toko,
+    am_id: k.amId,
+    am_nama: k.amNama,
+    siklus_ke: k.siklusKe,
+    siklus_mulai: k.siklusMulai,
+    siklus_akhir: k.siklusAkhir,
+    strategi_aktif_pada: k.strategiAktifPada,
+    tenggat: k.tenggat,
+    deck_id: k.deckId,
+    terbit_pertama: k.terbitPertama,
+    status: k.status,
+  };
+}
+
+export interface BrandDeckPratinjauWire {
+  payload: Record<string, unknown>;
+  narasi: Record<string, string>;
+  qc: BrandDeckQcWire[];
+}
+
+export function brandDeckToWire(d: branddeck.BrandDeck): BrandDeckWire {
+  return {
+    id: d.id, client_id: d.clientId, contract_id: d.contractId, toko: d.toko,
+    periode_mulai: d.periodeMulai, periode_akhir: d.periodeAkhir, created_by: d.createdBy, created_at: d.createdAt,
+  };
+}
+
+export function brandDeckPublikasiToWire(p: branddeck.PublikasiDeck): BrandDeckPublikasiWire {
+  return {
+    kiriman_id: p.kirimanId, status: p.status, narasi_revisi: p.narasiRevisi ?? null,
+    diajukan_oleh: p.diajukanOleh ?? null, diajukan_pada: p.diajukanPada ?? null,
+    diterbitkan_oleh: p.diterbitkanOleh ?? null, diterbitkan_pada: p.diterbitkanPada ?? null,
+    alasan_kembali: p.alasanKembali ?? null, alasan_cabut: p.alasanCabut ?? null,
+  };
+}
+
+export function brandDeckKirimanToWire(k: branddeck.KirimanRingkas): BrandDeckKirimanWire {
+  return {
+    id: k.id, deck_id: k.deckId, jenis: k.jenis, strategi_id: k.strategiId, strategi_versi_no: k.strategiVersiNo,
+    mesin_versi: k.mesinVersi, konfig_versi: k.konfigVersi, tanggal_potong: k.tanggalPotong, qc_gagal: k.qcGagal,
+    dirakit_oleh: k.dirakitOleh, dirakit_pada: k.dirakitPada, menggantikan_kiriman_id: k.menggantikanKirimanId ?? null,
+    publikasi: brandDeckPublikasiToWire(k.publikasi),
+  };
+}
+
+export function brandDeckIsianToWire(i: branddeck.IsianDeck): BrandDeckIsianWire {
+  return { id: i.id, kunci: i.kunci, channel: i.channel ?? null, nilai: i.nilai ?? null, diisi_oleh: i.diisiOleh, diisi_pada: i.diisiPada };
+}
+
+export function brandDeckDetailToWire(d: branddeck.DeckDetail): BrandDeckDetailWire {
+  return {
+    deck: brandDeckToWire(d.deck),
+    kiriman: d.kiriman.map(brandDeckKirimanToWire),
+    isian: d.isian.map(brandDeckIsianToWire),
+    boleh_tulis: d.bolehTulis,
+    boleh_terbitkan: d.bolehTerbitkan,
+  };
+}
+
+export function brandDeckDaftarToWire(rows: branddeck.DeckDaftarBaris[]): BrandDeckDaftarBarisWire[] {
+  return rows.map((r) => ({ deck: brandDeckToWire(r.deck), kiriman_terbaru: r.kirimanTerbaru ? brandDeckKirimanToWire(r.kirimanTerbaru) : null }));
+}
+
+export function brandDeckQcToWire(q: { id: string; hasil: string; field: string[]; pesan: string }): BrandDeckQcWire {
+  return { id: q.id, hasil: q.hasil, field: [...q.field], pesan: q.pesan };
+}
+
+export function brandDeckNarasiToWire(n: branddeck.NarasiRevisi): BrandDeckNarasiWire {
+  return { revisi: n.revisi, sumber: n.sumber, slot: { ...n.slot }, ditulis_oleh: n.ditulisOleh, ditulis_pada: n.ditulisPada };
+}
+
+export function brandDeckKirimanDetailToWire(d: branddeck.KirimanDetail): BrandDeckKirimanDetailWire {
+  return {
+    kiriman: brandDeckKirimanToWire(d.kiriman),
+    payload: d.payload as unknown as Record<string, unknown>,
+    narasi_terbaru: brandDeckNarasiToWire(d.narasiTerbaru),
+    narasi_terpaku: d.narasiTerpaku ? brandDeckNarasiToWire(d.narasiTerpaku) : null,
+    qc_ulang: d.qcUlang.map(brandDeckQcToWire),
+    boleh_tulis: d.bolehTulis,
+    boleh_terbitkan: d.bolehTerbitkan,
+    dibuka_klien: d.dibukaKlien
+      ? {
+        pertama: d.dibukaKlien.pertama,
+        terakhir: d.dibukaKlien.terakhir,
+        jumlah: d.dibukaKlien.jumlah,
+        jumlah_kontak: d.dibukaKlien.jumlahKontak,
+      }
+      : null,
+  };
+}
+
+export function brandDeckPratinjauToWire(h: { payload: unknown; narasi: Record<string, string> }): BrandDeckPratinjauWire {
+  const payload = h.payload as { qc?: { id: string; hasil: string; field: string[]; pesan: string }[] };
+  return {
+    payload: h.payload as Record<string, unknown>,
+    narasi: { ...h.narasi },
+    qc: (payload.qc ?? []).map(brandDeckQcToWire),
   };
 }

@@ -183,9 +183,9 @@ check() { # nama · sql · harapan
   if [[ "$got" == "$3" ]]; then printf '   ✓ %-28s %s\n' "$1" "$got"
   else printf '   ✗ %-28s %s (harusnya %s)\n' "$1" "$got" "$3"; fail=1; fi
 }
-check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "202"
-check "entity_prefix"    "select count(*) from entity_prefix"    "47"
-check "sm_machines"      "select count(*) from sm_machines"      "38"
+check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "208"
+check "entity_prefix"    "select count(*) from entity_prefix"    "48"
+check "sm_machines"      "select count(*) from sm_machines"      "39"
 # --- BRIEF-KEMBALI-SIKLUS (20261213010000): +1 tabel brief_kirim_ulang (186→187),
 #     +1 event katalog v21 m16.brief.dikirim_ulang (82→83). ADS-PERIODE-IKLAN-AKTUAL
 #     (20261213020000) hanya kolom — gate tetap.
@@ -207,7 +207,11 @@ check "sm_machines"      "select count(*) from sm_machines"      "38"
 # TAHAP CREATIVE PR-B (20261230040000): +1 tabel creative_tahap_tugas (201→202),
 #     +1 prefix CTT (46→47), +1 mesin #38 creative_tahap_tugas (37→38),
 #     +5 event katalog v26 m7.tahap.* (93→98).
-check "notif_events"     "select count(*) from notif_events"     "98"
+# M22 BRAND DECK (20261231010000): +6 tabel brand_deck* (202→208), +1 prefix BDK
+#     (47→48), +1 mesin #39 brand_deck (38→39), +3 event katalog v27 branddeck.* (98→101).
+# M22 FASE 6 NOTIF TENGGAT (20261231030000): +2 event katalog v28
+#     branddeck.tenggat_mendekat / branddeck.lewat_tenggat (101→103). Nol tabel/prefix/mesin baru.
+check "notif_events"     "select count(*) from notif_events"     "103"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------
 # notif_events 79→82: +3 event katalog v20 (service_void_requested/
 #       service_voided/service_void_rejected). Nol tabel baru, nol mesin baru

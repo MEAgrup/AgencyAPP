@@ -127,6 +127,14 @@ export const COMP_KECEPATAN_REVIEW_AM = 'kecepatan_review_am';
  * column was needed. A raw 0..100 percentage — carries NO period target.
  */
 export const COMP_PLAN_PERIODE_DISCIPLINE = 'plan_periode_discipline';
+/**
+ * M22 Fase 5 (keputusan pemilik 2026-11-26 `m22-skor-am-brand-deck-discipline`).
+ * AM Brand Deck Discipline: % kewajiban Brand Analysis AM (satu per siklus 90
+ * hari kontrak ber-Strategi Aktif) yang tenggatnya jatuh di periode dan sudah
+ * lewat, yang deck `penuh`-nya terbit tepat waktu (≤ 14 hari). Persentase
+ * 0..100, tanpa target periode. Bobot 10 (carve proporsional ×0,90).
+ */
+export const COMP_BRAND_DECK_DISCIPLINE = 'brand_deck_discipline';
 
 /**
  * Komponen Sales (keputusan 2026-11-06 `sales-kpi-m14-bobot-default`). Satu
@@ -1388,6 +1396,10 @@ async function amCandidates(q: Queryable, staffID: string, per: Period, pt: Plac
   // Plan-Periode Discipline (X-12 / M16 §6.4): % of the AM's Plan periods due
   // in the period the AM closed themselves rather than force-closed by B-09.
   cands.push(await amPeriodeDiscipline(q, staffID, per));
+
+  // Brand Deck Discipline (M22 Fase 5): % kewajiban Brand Analysis jatuh tempo
+  // di periode yang terbit ≤ 14 hari.
+  cands.push(await amBrandDeckDiscipline(q, staffID, per));
   return cands;
 }
 
@@ -1442,6 +1454,25 @@ async function amPeriodeDiscipline(q: Queryable, staffID: string, per: Period): 
     });
   }
   return cand({ name: COMP_PLAN_PERIODE_DISCIPLINE, included: true, raw: (Number(rows[0].ontime) / total) * 100 });
+}
+
+/**
+ * amBrandDeckDiscipline (M22 Fase 5) — mirror `amPeriodeDiscipline`. Satu query
+ * agregat `private.am_brand_deck_discipline`; dikecualikan + bobot didistribusi
+ * ulang (Rule 6) bila AM tidak punya kewajiban Brand Analysis yang jatuh tempo
+ * di periode.
+ */
+async function amBrandDeckDiscipline(q: Queryable, staffID: string, per: Period): Promise<Candidate> {
+  const rows = await q<{ total: string; ontime: string }[]>`
+    select total, ontime from private.am_brand_deck_discipline(${staffID}, ${per.startDate}, ${per.endDate})`;
+  const total = Number(rows[0].total);
+  if (total === 0) {
+    return cand({
+      name: COMP_BRAND_DECK_DISCIPLINE, included: false,
+      reason: 'tidak ada kewajiban Brand Analysis jatuh tempo pada periode — dikecualikan + bobot didistribusi ulang',
+    });
+  }
+  return cand({ name: COMP_BRAND_DECK_DISCIPLINE, included: true, raw: (Number(rows[0].ontime) / total) * 100 });
 }
 
 /**

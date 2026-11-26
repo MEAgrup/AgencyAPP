@@ -1,0 +1,5 @@
+<!-- Decided -->
+
+| Date | Decision | Reason / trade-off | Approved by |
+|---|---|---|---|
+| 2026-11-26 | **M22-K4 — Basis GMV deck ikut Laporan PDT sepenuhnya; TikTok Shop + Tokopedia boleh dijumlah sebagai "GMV gabungan".** Shopee `siap_dikirim`; TikTok Shop `net` kotor `kanal='tiktok'`; Tokopedia `net` kotor `kanal='tokopedia'`. Di Bagian B channel `tiktok`, keduanya dipisah lalu dijumlah dengan label "GMV gabungan". Porsi channel A2 menjumlah lintas basis dengan catatan kaki "Basis GMV mengikuti dasbor tiap platform". `docs/prd/CDPS_Module22_Brand_Deck.md` §2.4.4. | Aturan isi: angka deck identik dengan Laporan PDT. Keputusan rujukan: `2026-11-11-pdt-gmv-cvr-ikut-dasbor-tiktok.md`, `2026-09-23-m20-r8-f-01-tokopedia.md`, PDT Rule 15/16. Penjumlahan TikTok + Tokopedia adalah pengecualian sadar terhadap PDT (yang tidak pernah menjumlahnya kecuali `recomputeTotalSalesPdt`), karena template menuntut satu channel "TikTok Shop dan Tokopedia". | Yohan (pemilik), 2026-11-26 — "Setuju semua rekomendasi K1–K19" atas `docs/brand-deck/AUDIT_FASE0.md` §7 |

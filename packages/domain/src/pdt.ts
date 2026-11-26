@@ -3619,9 +3619,10 @@ export async function hitungSkorTiktok(
   sql: Queryable,
   clientPlatformId: number,
   periodeAwalBulan: string,
+  opsi: OpsiRakitLaporanPdt = {},
 ): Promise<{ hasil: pdt.PdtSkorHasilTiktok; benchmarkVersi: number; bench: pdt.PdtBenchmarkTiktok }> {
   const { versi: benchmarkVersi, bench, kuadran } = await bacaBenchmarkAktifTiktok(sql);
-  await klasifikasiUlangKuadranSkuTiktok(sql, clientPlatformId, periodeAwalBulan, kuadran);
+  if (opsi.tulisKuadran !== false) await klasifikasiUlangKuadranSkuTiktok(sql, clientPlatformId, periodeAwalBulan, kuadran);
   const input = await rakitInputSkorTiktok(sql, clientPlatformId, periodeAwalBulan);
   return { hasil: pdt.computeSkorTiktok(input, bench), benchmarkVersi, bench };
 }
@@ -3955,6 +3956,7 @@ export async function hitungSkorShopee(
   sql: Queryable,
   clientPlatformId: number,
   periodeAwalBulan: string,
+  opsi: OpsiRakitLaporanPdt = {},
 ): Promise<{ hasil: pdt.PdtSkorHasilShopee; input: pdt.PdtSkorInputShopee }> {
   // KUADRAN-SHOPEE — kolom `kuadran` ditulis SEBELUM apa pun membacanya, pola
   // dan alasan yang sama dengan `hitungSkorTiktok` (Rule 4: field turunan,
@@ -3962,7 +3964,7 @@ export async function hitungSkorShopee(
   // sendiri belum membacanya — `computeSkorShopee` tidak punya dimensi
   // Portfolio Produk seperti TikTok — tapi `bacaProdukShopee` (laporan) iya,
   // dan ia dipanggil SETELAH fungsi ini.
-  await klasifikasiUlangKuadranSkuShopee(sql, clientPlatformId, periodeAwalBulan);
+  if (opsi.tulisKuadran !== false) await klasifikasiUlangKuadranSkuShopee(sql, clientPlatformId, periodeAwalBulan);
   const input = await rakitInputSkorShopee(sql, clientPlatformId, periodeAwalBulan);
   return { hasil: pdt.computeSkorShopee(input), input };
 }
@@ -4913,12 +4915,23 @@ async function bacaVideoShopee(sql: Queryable, clientPlatformId: number, periode
   };
 }
 
+/**
+ * M22 K13 (PRD M22 §6.2) — opsi perakit Laporan PDT. `tulisKuadran: false` =
+ * baca `pdt_fact_sku_period.kuadran` yang TERSIMPAN, tanpa `UPDATE` (dipakai
+ * Brand Deck, yang hanya membaca). Bawaan `true`: perilaku Laporan PDT tidak
+ * berubah. Skor tetap dihitung.
+ */
+export interface OpsiRakitLaporanPdt {
+  tulisKuadran?: boolean;
+}
+
 /** Rakit payload laporan TikTok v1: KPI ringkas basis `'net'` (GMV kotor + CVR pembeli, keputusan pemilik 2026-11-11) + harian + kanal + iklan + live + video + produk + afiliasi + tahap + `hitungSkorTiktok`. */
 export async function rakitLaporanTiktok(
   sql: Queryable,
   clientPlatformId: number,
   periodeAwalBulan: string,
   now: Date = new Date(),
+  opsi: OpsiRakitLaporanPdt = {},
 ): Promise<pdt.PdtLaporanTiktok> {
   validasiPeriodeAwalBulan(periodeAwalBulan);
   const [kpi, harian, kanal, iklan, live, video, afiliasi, kreator, sesiLive, kampanye, tahap, tokopedia, { hasil: skor, benchmarkVersi, bench }] = await Promise.all([
@@ -4934,7 +4947,7 @@ export async function rakitLaporanTiktok(
     bacaKampanye(sql, clientPlatformId, periodeAwalBulan),
     bacaTahapTiktok(sql, clientPlatformId, periodeAwalBulan),
     bacaTokopedia(sql, clientPlatformId, rentangBulan(periodeAwalBulan), rentangBulan(tz.addMonthsToDate(periodeAwalBulan, -1))),
-    hitungSkorTiktok(sql, clientPlatformId, periodeAwalBulan),
+    hitungSkorTiktok(sql, clientPlatformId, periodeAwalBulan, opsi),
   ]);
   // `produk` DIBACA SETELAH Promise.all di atas — hitungSkorTiktok (bagian dari
   // Promise.all) sudah menulis kolom kuadran periode ini, membacanya SEBELUM itu
@@ -4953,6 +4966,7 @@ export async function rakitLaporanShopee(
   clientPlatformId: number,
   periodeAwalBulan: string,
   now: Date = new Date(),
+  opsi: OpsiRakitLaporanPdt = {},
 ): Promise<pdt.PdtLaporanShopee> {
   validasiPeriodeAwalBulan(periodeAwalBulan);
   const [kpi, harian, kanal, iklan, live, video, produk, afiliasi, kreator, sesiLive, kampanye, promo, layananBaca, kpiDibayar, { hasil: skor, input: skorInput }, videoShopee, metaCpas] = await Promise.all([
@@ -4973,7 +4987,7 @@ export async function rakitLaporanShopee(
     // (itu 'siap_dikirim', Rule 16); `bacaKpiShopDaily` dipakai ulang apa adanya,
     // hanya `.gmv`-nya yang dipakai `layanan.gmvPesananSelesai` di bawah.
     bacaKpiShopDaily(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'dibayar'),
-    hitungSkorShopee(sql, clientPlatformId, periodeAwalBulan),
+    hitungSkorShopee(sql, clientPlatformId, periodeAwalBulan, opsi),
     bacaVideoShopee(sql, clientPlatformId, periodeAwalBulan),
     bacaMetaCpas(sql, clientPlatformId, periodeAwalBulan),
   ]);

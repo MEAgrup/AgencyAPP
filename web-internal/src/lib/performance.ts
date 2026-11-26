@@ -23,6 +23,7 @@ export const KPI_COMPONENTS = [
   'sourcing_turnaround', // diagnostic only untuk KOL
   'kecepatan_review_am', // M16 §6.4 — bobot AWAL 0 (Rule 6 meredistribusi); DECISIONS.md LT-1
   'plan_periode_discipline', // X-12 (M16 §6.4): Disiplin Periode Plan (AM), carve 10% dari profil AM
+  'brand_deck_discipline', // M22 Fase 5: Disiplin Brand Analysis (AM), carve 10% dari profil AM
   // Sales (keputusan 2026-11-06 sales-kpi-m14-bobot-default): pencapaian OKR bulanan `sales_targets`.
   'sales_omzet',
   'sales_closing_ratio_qualified',
@@ -298,6 +299,7 @@ export const COMPONENT_LABELS: Record<string, string> = {
   note_compliance: 'Kepatuhan Catatan Mingguan', // D-14 (Creative/Ads/KOL)
   sourcing_turnaround: 'Sourcing Turnaround', // diagnostic
   plan_periode_discipline: 'Disiplin Periode Plan', // X-12 (AM)
+  brand_deck_discipline: 'Disiplin Brand Analysis', // M22 Fase 5 (AM)
   sales_omzet: 'Pencapaian Omzet vs Target', // Sales — OKR omzet
   sales_closing_ratio_qualified: 'Closing Ratio dari Qualified Lead', // Sales — OKR closing ratio
   sales_klien_min_kontrak: 'Klien ≥ Minimal Kontrak', // Sales — OKR jumlah klien

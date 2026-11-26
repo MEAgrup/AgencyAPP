@@ -611,3 +611,18 @@ Jenis: `Top-up Saldo` (Ads → **Finance**, LT-11), `Contract Creator` (KOL → 
 - PIC ditetapkan/dialihkan HANYA oleh Leader Creative/Director (bukan transisi status; riwayat `audit_log` `tahap_tugas.reassign`). Tugas `[Selesai]` tidak dapat dialihkan.
 - Prefix `CTT-YYYYMM-NNNN` (`entity_prefix` 46→47). Notifikasi katalog **v26** (+5, `notif_events` 93→98).
 
+## 28. Publikasi Brand Deck `brand_deck_publikasi` (`BDK-`, M22) — mesin #39 (`sm_machines` 38→39)
+`[Draf]` → `[Diajukan]` → `[Terbit]` → `[Dicabut]` → `[Draf]`; `[Diajukan]` → `[Draf]`. **Nol terminal state** (deck tercabut bisa dikoreksi lalu diajukan lagi). Satu baris publikasi per kiriman (`kiriman_id`); status ditulis eksklusif `sm_transition`. PRD `docs/prd/CDPS_Module22_Brand_Deck.md` §2.10. Migrasi `20261231010000_m22_brand_deck.sql`.
+
+| # | From | To | Aksi | Syarat | Who (`require_lead`) |
+|---|---|---|---|---|---|
+| 1 | `[Draf]` | `[Diajukan]` | Ajukan | QC dijalankan ulang (payload beku + narasi terbaru) tanpa butir gagal, kalau tidak `[brand deck belum lolos pemeriksaan mutu, perbaiki butir yang gagal]`; memaku `narasi_revisi` terbaru | AM pemilik klien · Lead Account · Director (`false`) |
+| 2 | `[Diajukan]` | `[Terbit]` | Terbitkan | — | Lead Account · Director (`true`); AM tidak menyetujui deck sendiri |
+| 3 | `[Diajukan]` | `[Draf]` | Kembalikan | `alasan_kembali` wajib (`[alasan wajib diisi]`) | Lead Account · Director (`true`) |
+| 4 | `[Terbit]` | `[Dicabut]` | Cabut | `alasan_cabut` wajib (domain + CHECK `ck_brand_deck_publikasi_cabut`) | AM pemilik · Lead Account · Director (`false`) |
+| 5 | `[Dicabut]` | `[Draf]` | Buka kembali | — | AM pemilik · Lead Account · Director (`false`) |
+
+- Narasi hanya bisa disunting saat `[Draf]` (`[narasi hanya bisa disunting saat status Draf]`); suntingan = revisi baru `brand_deck_narasi` (append-only). Mengubah angka = kiriman baru (`menggantikan_kiriman_id`), kiriman lama tidak pernah diubah.
+- CHECK skema: `narasi_revisi` wajib bila status ≠ `[Draf]`; FK komposit (`kiriman_id`, `narasi_revisi`) → `brand_deck_narasi`.
+- Kolom pendamping (`narasi_revisi`, `diajukan_*`, `diterbitkan_*`, alasan) ditulis domain SEBELUM `sm_transition` dalam transaksi yang sama (pola M20 `pdt_laporan`).
+- OD dan Sales PIC: baca saja, nol tombol. Notifikasi katalog **v27** (+3, `notif_events` 98→101): `branddeck.diajukan` (Lead Account), `branddeck.dikembalikan` (pengaju), `branddeck.terbit` (pengaju + AM pemilik). Prefix `BDK-YYYYMM-NNNN` (`entity_prefix` 47→48).

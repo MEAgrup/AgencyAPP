@@ -452,6 +452,22 @@ export const COMPETITOR_EDGES = [
 export type CompetitorEdge = (typeof COMPETITOR_EDGES)[number];
 
 /**
+ * B-9.1 — aktivitas yang teramati di toko kompetitor (M22-K6, keputusan
+ * 2026-11-26 m22-k06-field-tanpa-rumah; `CDPS_Module22_Brand_Deck.md` §6.1).
+ * Kunci jsonb opsional `aktivitas[]` per elemen `kompetitor`; tidak ada CHECK DB
+ * (jsonb), jadi validator `sa` di bawah adalah satu-satunya pagar.
+ */
+export const KOMPETITOR_AKTIVITAS = [
+  'live',
+  'affiliate',
+  'voucher',
+  'bundling',
+  'iklan',
+  'konten',
+] as const;
+export type KompetitorAktivitas = (typeof KOMPETITOR_AKTIVITAS)[number];
+
+/**
  * B-3.3 / B-9.1 caps.
  *
  * The PRD writes "Top 5 SKU … Repeatable struct (5)" and "Top 3 toko kompetitor
@@ -461,7 +477,8 @@ export type CompetitorEdge = (typeof COMPETITOR_EDGES)[number];
  * required (see `checkCompleteness`); more than the cap is refused.
  */
 export const TOP_SKU_MAX = 5;
-export const KOMPETITOR_MAX = 3;
+/** ⟳ 2026-11-26 (M22-K6, `CDPS_Module22_Brand_Deck.md` §6.1): was 3. */
+export const KOMPETITOR_MAX = 5;
 
 /**
  * B-1.5 — the band inside which a baseline trend counts as `stabil`.
@@ -696,6 +713,10 @@ export const BOTTLENECK_KINDS = [
   'konten',
   'harga',
   'listing',
+  // ⟳ 2026-11-26 (M22-K17, `CDPS_Module22_Brand_Deck.md` §6.1). CHECK DB
+  // `ck_strdiag_bottleneck` ditulis ulang di migrasi terpisah.
+  'efisiensi_iklan',
+  'creator',
 ] as const;
 export type BottleneckKind = (typeof BOTTLENECK_KINDS)[number];
 
@@ -905,6 +926,19 @@ export interface StrategiKompetitor {
   url: string;
   hargaSebanding: string;
   estimasiPenjualanBulan: string;
+  // --- Kunci opsional M22-K6 (keputusan 2026-11-26 m22-k06-field-tanpa-rumah,
+  // `CDPS_Module22_Brand_Deck.md` §6.1). Opsional di input supaya baris lama dan
+  // pemanggil lama tetap sah; pembaca (`kompetitorsOf`) selalu mengisinya —
+  // `null`/`[]` bila tidak ada.
+  /** Jumlah satuan per kemasan, angka > 0 (string, seperti angka lain di struct ini). */
+  isiKemasan?: string | null;
+  /** Satuan isi kemasan, mis. `lembar`, `kapsul`, `ml`. */
+  satuan?: string | null;
+  /** Rating toko/produk kompetitor, 0–5, maksimal dua desimal. */
+  rating?: string | null;
+  aktivitas?: KompetitorAktivitas[];
+  /** Tanggal pengamatan `YYYY-MM-DD`. */
+  tanggalPengamatan?: string | null;
 }
 
 /**
@@ -1725,13 +1759,34 @@ function vouchersOf(v: unknown): StrategiVoucher[] {
   }));
 }
 
-function kompetitorsOf(v: unknown): StrategiKompetitor[] {
+/** Diekspor untuk tes round-trip jsonb (M22-K6). */
+export function kompetitorsOf(v: unknown): StrategiKompetitor[] {
   return objArray(v).map((k) => ({
     nama: String(k.nama ?? ''),
     url: String(k.url ?? ''),
     hargaSebanding: String(k.harga_sebanding ?? '0'),
     estimasiPenjualanBulan: String(k.estimasi_penjualan_bulan ?? '0'),
+    // M22-K6: baris yang disimpan sebelum 2026-11-26 tidak punya kunci ini.
+    isiKemasan: jsonStrOrNull(k.isi_kemasan),
+    satuan: jsonStrOrNull(k.satuan),
+    rating: jsonStrOrNull(k.rating),
+    aktivitas: Array.isArray(k.aktivitas)
+      ? (k.aktivitas.map((a) => String(a)) as KompetitorAktivitas[])
+      : [],
+    tanggalPengamatan: jsonStrOrNull(k.tanggal_pengamatan),
   }));
+}
+
+/** Kunci jsonb opsional → string, atau `null` bila tidak ada/kosong. */
+function jsonStrOrNull(v: unknown): string | null {
+  return v === undefined || v === null || v === '' ? null : String(v);
+}
+
+/** `YYYY-MM-DD` yang benar-benar ada di kalender (menolak mis. `2026-02-30`). */
+function tanggalKalenderSah(s: string): boolean {
+  const [y, m, d] = s.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
 
 /**
@@ -3775,13 +3830,25 @@ function voucherToJson(v: StrategiVoucher): Record<string, unknown> {
   return { tipe: v.tipe, nilai: v.nilai, syarat: v.syarat };
 }
 
-function kompetitorToJson(k: StrategiKompetitor): Record<string, unknown> {
+/** Diekspor untuk tes round-trip jsonb (M22-K6). */
+export function kompetitorToJson(k: StrategiKompetitor): Record<string, unknown> {
   return {
     nama: k.nama,
     url: k.url,
     harga_sebanding: k.hargaSebanding,
     estimasi_penjualan_bulan: k.estimasiPenjualanBulan,
+    // M22-K6 — kunci opsional; kosong disimpan `null`/`[]`, bukan dihilangkan.
+    isi_kemasan: opsionalTrim(k.isiKemasan),
+    satuan: opsionalTrim(k.satuan),
+    rating: opsionalTrim(k.rating),
+    aktivitas: k.aktivitas ?? [],
+    tanggal_pengamatan: opsionalTrim(k.tanggalPengamatan),
   };
+}
+
+/** Kunci opsional M22-K6 → string ter-trim, atau `null` bila kosong. */
+function opsionalTrim(v: string | null | undefined): string | null {
+  return jsonStrOrNull(typeof v === 'string' ? v.trim() : v);
 }
 
 function dmToJson(d: StrategiDecisionMaker): Record<string, unknown> {
@@ -4756,7 +4823,8 @@ export async function saveChannels(
  * dropped in `20260822020000_b0_partial_save.sql`; what remains here — and in the
  * surviving CHECKs — is shape: valid enums, a 1–6 window, well-formed dates.
  */
-function validateChannel(c: ChannelInput): void {
+/** Diekspor supaya bentuk Section B bisa dites tanpa DB (M22-K6). */
+export function validateChannel(c: ChannelInput): void {
   if (!CHANNELS.includes(c.channel) || !CHANNEL_STATES.includes(c.statusChannel)) {
     throw new ValidationError(MSG_INCOMPLETE);
   }
@@ -4930,6 +4998,28 @@ function validateChannelBaselineShape(c: ChannelInput): void {
       throw new ValidationError('[nama kompetitor wajib diisi pada setiap baris (B-9.1)]');
     nonNeg(k.hargaSebanding, `Harga produk sebanding kompetitor "${k.nama}" (B-9.1)`);
     nonNeg(k.estimasiPenjualanBulan, `Estimasi penjualan/bulan kompetitor "${k.nama}" (B-9.1)`);
+    // M22-K6 (keputusan 2026-11-26 m22-k06-field-tanpa-rumah, PRD M22 §6.1):
+    // kunci opsional baru. Kosong selalu sah; terisi harus benar.
+    const isiKemasan = k.isiKemasan;
+    if (isiKemasan !== null && isiKemasan !== undefined && String(isiKemasan).trim() !== '') {
+      const label = `Isi kemasan kompetitor "${k.nama}" (B-9.1)`;
+      const n = Number(isiKemasan);
+      if (Number.isNaN(n)) throw new ValidationError(msgFieldNotNumber(label));
+      if (!(n > 0)) throw new ValidationError(`[${label} harus lebih dari 0]`);
+    }
+    const rating = k.rating;
+    if (rating !== null && rating !== undefined && String(rating).trim() !== '') {
+      const label = `Rating kompetitor "${k.nama}" (B-9.1)`;
+      const n = Number(rating);
+      if (Number.isNaN(n)) throw new ValidationError(msgFieldNotNumber(label));
+      if (n < 0 || n > 5) throw new ValidationError(msgFieldRange(label, 0, 5));
+      if (!/^\d+(\.\d{1,2})?$/.test(String(rating).trim()))
+        throw new ValidationError(`[${label} maksimal dua desimal]`);
+    }
+    subset(k.aktivitas, KOMPETITOR_AKTIVITAS, `Aktivitas kompetitor "${k.nama}" (B-9.1)`);
+    const tgl = (k.tanggalPengamatan ?? '').trim();
+    if (tgl !== '' && (!RE_DATE.test(tgl) || !tanggalKalenderSah(tgl)))
+      throw new ValidationError(msgFieldInvalid(`Tanggal pengamatan kompetitor "${k.nama}" (B-9.1)`));
   }
   for (const v of c.voucherAktif ?? []) {
     if (String(v.tipe ?? '').trim() === '')

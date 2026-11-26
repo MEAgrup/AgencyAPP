@@ -103,3 +103,7 @@ export * as px from './px';
 // M21 Tugas Grok Bot — skema 3 tool MCP, validasi argumen, konfigurasi
 // GROKBOT_*, jendela sweeper WIB, payload webhook (murni, nol I/O).
 export * as grokbot from './grokbot-tools';
+// M22 — Brand Deck (Brand Analysis & Roadmap 90 Hari): mesin murni perakit
+// payload `cdps.branddeck.v1` + rumus + QC-1..16 + narasi revisi 0 +
+// `proyeksiKlien`. PRD `docs/prd/CDPS_Module22_Brand_Deck.md`.
+export * as branddeck from './branddeck';

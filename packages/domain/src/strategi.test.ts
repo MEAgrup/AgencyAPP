@@ -156,7 +156,14 @@ import {
   computeHargaRataRata,
   listKatalogPilar,
   updateHeader,
+  BOTTLENECK_KINDS,
+  KOMPETITOR_AKTIVITAS,
+  KOMPETITOR_MAX,
+  kompetitorToJson,
+  kompetitorsOf,
+  validateChannel,
   type ChannelInput,
+  type StrategiKompetitor,
 } from './strategi';
 
 const am = (id = 'ZZ-AM') => ({
@@ -1695,12 +1702,46 @@ describeDb('Section B — A-06 (groups B-2 … B-9)', () => {
       saveChannels(sql, am(), s.id, [{ ...SHOPEE, topSku: [sku, sku, sku, sku, sku, sku] }]),
     ).rejects.toThrow(ValidationError);
     const k = SHOPEE.kompetitor![0];
+    // M22-K6 (2026-11-26): batas B-9.1 naik 3 → 5. Enam ditolak, lima diterima.
     await expect(
-      saveChannels(sql, am(), s.id, [{ ...SHOPEE, kompetitor: [k, k, k, k] }]),
-    ).rejects.toThrow(ValidationError);
+      saveChannels(sql, am(), s.id, [{ ...SHOPEE, kompetitor: [k, k, k, k, k, k] }]),
+    ).rejects.toThrow(/maksimal 5 kompetitor \(B-9\.1\)/);
+    const lima = await saveChannels(sql, am(), s.id, [{ ...SHOPEE, kompetitor: [k, k, k, k, k] }]);
+    expect(lima.channels[0].kompetitor).toHaveLength(5);
     // One row is fine: a store with four active SKUs cannot honestly name five.
     const ok = await saveChannels(sql, am(), s.id, [SHOPEE]);
     expect(ok.channels[0].topSku).toHaveLength(1);
+  });
+
+  it('M22-K6 — kunci kompetitor opsional tersimpan dan terbaca kembali utuh (jsonb)', async () => {
+    const serviceId = await seedService();
+    const s = await createStrategi(sql, am(), serviceId, HEADER);
+    const lengkap = {
+      ...SHOPEE.kompetitor![0],
+      isiKemasan: '10',
+      satuan: 'lembar',
+      rating: '4.85',
+      aktivitas: ['live', 'voucher'] as StrategiKompetitor['aktivitas'],
+      tanggalPengamatan: '2026-11-20',
+    };
+    const saved = await saveChannels(sql, am(), s.id, [
+      { ...SHOPEE, kompetitor: [lengkap, SHOPEE.kompetitor![0]] },
+    ]);
+    expect(saved.channels[0].kompetitor[0]).toMatchObject({
+      isiKemasan: '10',
+      satuan: 'lembar',
+      rating: '4.85',
+      aktivitas: ['live', 'voucher'],
+      tanggalPengamatan: '2026-11-20',
+    });
+    // Baris tanpa kunci baru terbaca null/[] — bukan undefined.
+    expect(saved.channels[0].kompetitor[1]).toMatchObject({
+      isiKemasan: null,
+      satuan: null,
+      rating: null,
+      aktivitas: [],
+      tanggalPengamatan: null,
+    });
   });
 
   it('keeps `0` a valid answer where blank is not (Rule 5)', async () => {
@@ -5872,5 +5913,145 @@ describeDb('listKatalogPilar — daftar pilihan pilar tanpa Riset Awal', () => {
     for (const aktor of [am(), otherAm(), spv(), creativeLead(), director(), od()]) {
       expect((await listKatalogPilar(sql, aktor)).length).toBe(20);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// M22-K6 / M22-K17 (keputusan 2026-11-26; `CDPS_Module22_Brand_Deck.md` §6.1) —
+// murni, tanpa DB: bentuk kompetitor B-9.1 yang diperluas dan enum hambatan C-1.
+// ---------------------------------------------------------------------------
+describe('M22-K6 — kompetitor B-9.1 diperluas (validasi murni)', () => {
+  const dasar: StrategiKompetitor = {
+    nama: 'Toko X',
+    url: 'https://shopee.co.id/x',
+    hargaSebanding: '89000',
+    estimasiPenjualanBulan: '300000000',
+  };
+  const dengan = (k: Partial<StrategiKompetitor>, n = 1): ChannelInput => ({
+    ...SHOPEE,
+    kompetitor: Array.from({ length: n }, () => ({ ...dasar, ...k })),
+  });
+
+  it('batasnya 5: lima diterima, enam ditolak', () => {
+    expect(KOMPETITOR_MAX).toBe(5);
+    expect(() => validateChannel(dengan({}, 5))).not.toThrow();
+    expect(() => validateChannel(dengan({}, 6))).toThrow(ValidationError);
+    expect(() => validateChannel(dengan({}, 6))).toThrow('[maksimal 5 kompetitor (B-9.1)]');
+  });
+
+  it('kunci baru lengkap dan sah diterima; kosong juga sah', () => {
+    expect(() =>
+      validateChannel(
+        dengan({
+          isiKemasan: '10',
+          satuan: 'lembar',
+          rating: '4.85',
+          aktivitas: [...KOMPETITOR_AKTIVITAS],
+          tanggalPengamatan: '2026-11-20',
+        }),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      validateChannel(
+        dengan({ isiKemasan: null, satuan: null, rating: '', aktivitas: [], tanggalPengamatan: '' }),
+      ),
+    ).not.toThrow();
+    expect(() => validateChannel(dengan({ rating: '5' }))).not.toThrow();
+    expect(() => validateChannel(dengan({ rating: '0' }))).not.toThrow();
+  });
+
+  it('rating di luar 0–5 atau lebih dari dua desimal ditolak', () => {
+    expect(() => validateChannel(dengan({ rating: '5.01' }))).toThrow(
+      '[Rating kompetitor "Toko X" (B-9.1) harus bernilai antara 0 dan 5]',
+    );
+    expect(() => validateChannel(dengan({ rating: '-1' }))).toThrow(ValidationError);
+    expect(() => validateChannel(dengan({ rating: '4.855' }))).toThrow(
+      '[Rating kompetitor "Toko X" (B-9.1) maksimal dua desimal]',
+    );
+    expect(() => validateChannel(dengan({ rating: '4,8' }))).toThrow(/Rating kompetitor "Toko X"/);
+  });
+
+  it('aktivitas di luar daftar ditolak', () => {
+    expect(() =>
+      validateChannel(dengan({ aktivitas: ['live', 'tiktok'] as StrategiKompetitor['aktivitas'] })),
+    ).toThrow('[Aktivitas kompetitor "Toko X" (B-9.1) tidak valid]');
+  });
+
+  it('isi kemasan ≤ 0 atau bukan angka ditolak', () => {
+    expect(() => validateChannel(dengan({ isiKemasan: '0' }))).toThrow(
+      '[Isi kemasan kompetitor "Toko X" (B-9.1) harus lebih dari 0]',
+    );
+    expect(() => validateChannel(dengan({ isiKemasan: '-3' }))).toThrow(ValidationError);
+    expect(() => validateChannel(dengan({ isiKemasan: 'sepuluh' }))).toThrow(
+      /Isi kemasan kompetitor "Toko X" \(B-9\.1\) harus berupa angka/,
+    );
+    expect(() => validateChannel(dengan({ isiKemasan: '0.5' }))).not.toThrow();
+  });
+
+  it('tanggal pengamatan wajib YYYY-MM-DD yang ada di kalender', () => {
+    const pesan = '[Tanggal pengamatan kompetitor "Toko X" (B-9.1) tidak valid]';
+    expect(() => validateChannel(dengan({ tanggalPengamatan: '20-11-2026' }))).toThrow(pesan);
+    expect(() => validateChannel(dengan({ tanggalPengamatan: '2026-02-30' }))).toThrow(pesan);
+  });
+
+  it('round-trip jsonb: kompetitorToJson → kompetitorsOf mempertahankan kunci baru', () => {
+    const k: StrategiKompetitor = {
+      ...dasar,
+      isiKemasan: '10',
+      satuan: ' lembar ',
+      rating: '4.80',
+      aktivitas: ['affiliate', 'konten'],
+      tanggalPengamatan: '2026-11-20',
+    };
+    const json = kompetitorToJson(k);
+    expect(json).toEqual({
+      nama: 'Toko X',
+      url: 'https://shopee.co.id/x',
+      harga_sebanding: '89000',
+      estimasi_penjualan_bulan: '300000000',
+      isi_kemasan: '10',
+      satuan: 'lembar',
+      rating: '4.80',
+      aktivitas: ['affiliate', 'konten'],
+      tanggal_pengamatan: '2026-11-20',
+    });
+    // Lewat JSON sungguhan, seperti kolom jsonb.
+    expect(kompetitorsOf(JSON.parse(JSON.stringify([json])))).toEqual([
+      { ...k, satuan: 'lembar' },
+    ]);
+  });
+
+  it('baris lama tanpa kunci baru terbaca null/[] dan disimpan ulang eksplisit', () => {
+    const [lama] = kompetitorsOf([
+      { nama: 'Lama', url: '', harga_sebanding: '1', estimasi_penjualan_bulan: '2' },
+    ]);
+    expect(lama).toEqual({
+      nama: 'Lama',
+      url: '',
+      hargaSebanding: '1',
+      estimasiPenjualanBulan: '2',
+      isiKemasan: null,
+      satuan: null,
+      rating: null,
+      aktivitas: [],
+      tanggalPengamatan: null,
+    });
+    expect(kompetitorToJson(dasar)).toMatchObject({
+      isi_kemasan: null,
+      satuan: null,
+      rating: null,
+      aktivitas: [],
+      tanggal_pengamatan: null,
+    });
+  });
+});
+
+describe('M22-K17 — enum hambatan C-1 diperluas', () => {
+  it('memuat efisiensi_iklan dan creator, tanpa membuang nilai lama', () => {
+    expect(BOTTLENECK_KINDS).toContain('efisiensi_iklan');
+    expect(BOTTLENECK_KINDS).toContain('creator');
+    for (const lama of ['trafik', 'konversi', 'aov', 'repeat_order', 'margin', 'operasional', 'konten', 'harga', 'listing'])
+      expect(BOTTLENECK_KINDS).toContain(lama);
+    expect(BOTTLENECK_KINDS).toHaveLength(11);
   });
 });
