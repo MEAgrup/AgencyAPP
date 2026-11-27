@@ -447,10 +447,13 @@ const TIM: NavNode[] = [
   // M15-C1 Rule 10 — landing SPV/Lead: rollup skor divisi, daftar klien divisi,
   // antrean block-request. Gerbangnya mirror `portal.go` dan sengaja BUKAN
   // read-everywhere: Director + lead divisi, jadi OD berlapis tidak dapat.
+  // + SEMUA Sales (keputusan 2026-11-27 `sales-pic-delivery-klien-baca`): Sales
+  // staff hanya mendapat board Progres Layanan klien yang ia closing (server
+  // memfilter `sales_pic_id`), bukan rollup skor tim.
   {
     href: '/portal/team',
     label: 'Kinerja Divisi',
-    access: (role) => Boolean(role.director) || role.level === 'lead',
+    access: (role) => Boolean(role.director) || role.level === 'lead' || role.division === 'Sales',
   },
   // M14: setiap staff melihat skornya sendiri dengan rincian penuh. Universal.
   // BEDA dari "Kinerja Divisi" di atas: halaman ini universal (bukan hanya lead)

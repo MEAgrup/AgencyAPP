@@ -259,8 +259,21 @@ export interface SalesServiceBoard {
   cards: SalesServiceCard[];
 }
 
-/** canViewSalesServiceBoard: Head Sales (lead divisi Sales) atau Director — gerbang yang sama dengan `teamPortal`. */
+/**
+ * canViewSalesServiceBoard: SEMUA divisi Sales (staff maupun lead) atau Director
+ * (keputusan 2026-11-27 `sales-pic-delivery-klien-baca`; sebelumnya hanya Head
+ * Sales). Cakupan barisnya diatur `salesBoardSeesAll`.
+ */
 export function canViewSalesServiceBoard(actor: Actor): boolean {
+  return permission.isLead(actor, SALES_DIVISION) || actor.role.division === SALES_DIVISION;
+}
+
+/**
+ * salesBoardSeesAll: Head Sales / Director melihat seluruh layanan; Sales staff
+ * HANYA klien yang ia closing (`clients.sales_pic_id` = dirinya) — difilter di
+ * SQL di bawah, bukan di UI (RLS `services_select`/`clients_select` lapis kedua).
+ */
+export function salesBoardSeesAll(actor: Actor): boolean {
   return permission.isLead(actor, SALES_DIVISION);
 }
 
@@ -275,6 +288,7 @@ export async function salesServiceBoard(sql: Queryable, actor: Actor): Promise<S
       from services s
       join clients c on c.id = s.client_id
      where s.status <> ${SERVICE_VOIDED}
+       and (${salesBoardSeesAll(actor)} or c.sales_pic_id = ${actor.employeeId})
      order by c.toko, c.id, s.id`;
   return {
     statuses: SALES_BOARD_STATUSES,

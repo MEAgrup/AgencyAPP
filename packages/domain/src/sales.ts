@@ -3000,6 +3000,12 @@ export interface ClientDetail {
   allocations: ClientAllocationRow[];
   services: ClientServiceRow[];
   transaction: ClientTransaction | null;
+  /**
+   * Link Riset Awal (2026-11-27) dari riset awal TERBARU klien yang membawa
+   * link. Dibaca di bawah RLS `interview_riset_awal_sel` (OD/Director, Account
+   * lead, AM pemilik) — pembaca klien di luar itu mendapat null, bukan error.
+   */
+  linkRisetAwal: string | null;
 }
 
 /**
@@ -3038,7 +3044,7 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
   // hasil query lain, jadi keempatnya berangkat bersama. Hanya `installments`
   // yang tersisa berurutan di bawah, karena ia memang butuh id transaksi yang
   // baru diketahui di sini.
-  const [platRows, allocRows, svcRows, trxRows] = await Promise.all([
+  const [platRows, allocRows, svcRows, trxRows, risetRows] = await Promise.all([
     sql<
       {
         id: string; platform: string; store_link: string | null; managed_since: Date | null; active: boolean;
@@ -3072,6 +3078,14 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
       select id, payment_intent_scheme, total_agreed_value, payment_status, bermasalah, released_to_account_at,
              contract_attachment
       from transactions where client_id = ${id} order by created_at desc, id desc limit 1`,
+
+    sql<{ link_riset_awal: string }[]>`
+      select ra.link_riset_awal
+      from interview_riset_awal ra
+      join interview i on i.id = ra.interview_id
+      where i.client_id = ${id} and ra.link_riset_awal is not null
+      order by ra.disubmit_pada desc nulls last, ra.interview_id desc
+      limit 1`,
   ]);
 
   let transaction: ClientTransaction | null = null;
@@ -3116,6 +3130,7 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
       status: s.status, requiresStrategyPlan: s.requires_strategy_plan,
     })),
     transaction,
+    linkRisetAwal: risetRows[0]?.link_riset_awal ?? null,
   };
 }
 

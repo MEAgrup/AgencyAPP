@@ -237,9 +237,18 @@ dDb('interview write path (integration)', () => {
       expect(rows[i - 1].createdAt >= rows[i].createdAt).toBe(true);
     }
 
-    // The log is Account-scope: Sales and a non-owner Account staff are denied.
-    await expect(interview.listInterviewsByClient(sql, SALES, CLI)).rejects.toThrow(/akses/);
+    // Non-owner Account staff tetap ditolak.
     await expect(interview.listInterviewsByClient(sql, NONOWNER, CLI)).rejects.toThrow(/akses/);
+    // Keputusan 2026-11-27 `sales-pic-delivery-klien-baca`: Sales PIC klien
+    // (EMP-0006 = clients.sales_pic_id) membaca LOG read-only — tanpa skor;
+    // Sales lain dan id yang sama di divisi lain tetap ditolak.
+    const salesRows = await interview.listInterviewsByClient(sql, SALES, CLI);
+    expect(salesRows.map((r) => r.id)).toEqual(rows.map((r) => r.id));
+    expect(salesRows.every((r) => r.skorKualifikasi === null)).toBe(true);
+    await expect(interview.listInterviewsByClient(sql, actor('EMP-0099', 'Sales', 'staff'), CLI)).rejects.toThrow(/akses/);
+    await expect(interview.listInterviewsByClient(sql, actor('EMP-0006', 'Creative', 'staff'), CLI)).rejects.toThrow(/akses/);
+    // Rekaman penuh tetap internal Account.
+    await expect(interview.getInterview(sql, SALES, sched.interview.id)).rejects.toThrow(/akses/);
 
     // A client that does not exist is a 404, not an empty list.
     await expect(interview.listInterviewsByClient(sql, OWNER, 'CLI-ZZI-9999')).rejects.toThrow(interview.MSG_NOT_FOUND);
@@ -425,6 +434,55 @@ dDb('riset awal (langkah 1)', () => {
     // The rejected attempt changed nothing.
     const after = await interview.getInterview(sql, OWNER, id);
     expect(after.risetAwal?.disubmitPada).toBe(first.disubmitPada);
+  });
+
+  it('Link Riset Awal (2026-11-27): disimpan ter-trim saat submit, terbaca, dan tercatat di audit', async () => {
+    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    created.push(detail.interview.id);
+    const id = detail.interview.id;
+    const link = 'https://docs.google.com/document/d/riset-zz';
+
+    const done = await interview.submitRisetAwal(sql, OWNER, id, { linkRisetAwal: `  ${link}  ` });
+    expect(done.linkRisetAwal).toBe(link);
+    expect((await interview.getInterview(sql, OWNER, id)).risetAwal?.linkRisetAwal).toBe(link);
+
+    const audit = await sql<{ after_json: Record<string, unknown> }[]>`
+      select after_json from audit_log
+       where entity_type = 'riset_awal' and entity_id = ${id} and action = 'link_riset_awal'`;
+    expect(audit.length).toBe(1);
+    expect(audit[0].after_json.link_riset_awal).toBe(link);
+  });
+
+  it('Link Riset Awal opsional: absen/kosong ⇒ null, tanpa baris audit link', async () => {
+    for (const blank of [undefined, null, '', '   ']) {
+      const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+      created.push(detail.interview.id);
+      const done = await interview.submitRisetAwal(sql, OWNER, detail.interview.id, { linkRisetAwal: blank });
+      expect(done.status).toBe(iv.RISET_AWAL_STATES.Selesai);
+      expect(done.linkRisetAwal).toBeNull();
+      const audit = await sql`
+        select 1 from audit_log
+         where entity_type = 'riset_awal' and entity_id = ${detail.interview.id} and action = 'link_riset_awal'`;
+      expect(audit.length).toBe(0);
+    }
+  });
+
+  it('Link Riset Awal bukan tautan http/https ditolak — langkah tetap Berjalan', async () => {
+    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    created.push(detail.interview.id);
+    const id = detail.interview.id;
+    for (const bad of ['drive.google.com/x', 'javascript:alert(1)', 'ftp://x.example/a', 'https://a b.example', 'https://' + 'a'.repeat(2050)]) {
+      await expect(interview.submitRisetAwal(sql, OWNER, id, { linkRisetAwal: bad })).rejects.toThrow(
+        interview.MSG_LINK_RISET_AWAL_BUKAN_TAUTAN,
+      );
+    }
+    const after = await interview.getInterview(sql, OWNER, id);
+    expect(after.risetAwal?.status).toBe(iv.RISET_AWAL_STATES.Berjalan);
+    expect(after.risetAwal?.disubmitPada).toBeNull();
+    // Lapis kedua: CHECK di DB menolak skema selain http/https walau lewat UPDATE langsung.
+    await expect(
+      sql`update interview_riset_awal set link_riset_awal = 'javascript:alert(1)' where interview_id = ${id}`,
+    ).rejects.toThrow(/ck_riset_awal_link_http/);
   });
 
   it('write gate: assigned AM, Account lead and Director may submit; non-owner/Sales/OD may not', async () => {

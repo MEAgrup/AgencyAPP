@@ -1412,6 +1412,9 @@ DECLARE
     -- PDT-SALES-BACA (20261228010000) — arm Sales PIC read-only di
     -- pdt_laporan_kiriman_sel/pdt_laporan_insight_sel/pdt_laporan_publikasi_sel.
     'jwt_is_sales_pic_client_platform', 'jwt_is_sales_pic_pdt_kiriman',
+    -- SALES-PIC-DELIVERY-BACA (20261231040000) — arm Sales PIC read-only di
+    -- briefs_select (Unified Board klien yang ia closing).
+    'jwt_is_sales_pic_service',
     -- KATEGORI KEDUA (ditambahkan 2026-09-04) — bukan predikat policy, tapi
     -- HELPER HITUNG SEMPIT yang dipanggil route di bawah `readAsActor`.
     -- Dibedakan di komentar, bukan di array terpisah, karena ketiga assert di
@@ -2226,6 +2229,74 @@ DO $$ BEGIN
   IF (SELECT count(*) FROM clients WHERE id = 'CLI-RLS-SA') <> 1
      OR (SELECT count(*) FROM contracts WHERE id = 'CTR-RLS-SA') <> 1
   THEN RAISE EXCEPTION 'SALES-ADMIN: arm Sales lead (S-01/FS-5) tidak boleh hilang'; END IF;
+END $$;
+
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- 54. SALES-PIC-DELIVERY-BACA (migrasi 20261231040000, permintaan Cena/Sales
+--     email 23–24 Nov 2026, disetujui pemilik) — Sales PIC klien MEMBACA
+--     brief (Unified Board) kliennya sendiri, read-only. Sales bukan PIC,
+--     id PIC dengan klaim divisi lain, lead Sales tanpa ikatan PIC, dan klaim
+--     kosong melihat NOL baris. Arm lama (lead divisi pelaksana) tetap utuh.
+-- ---------------------------------------------------------------------------
+INSERT INTO clients (id, nama_pic, toko, kota, link_toko, kategori, gmv_baseline, target_gmv,
+                      sales_pic_id, commission_payment_pic_id, assigned_am_id, created_by)
+VALUES ('CLI-RLS-SPD1', 'PIC SPD 1', 'Toko SPD 1', 'Bandung', 'https://example.test/spd1',
+        'Fashion', 0, 0, 'EMP-RLS-SPD1', 'EMP-RLS-SPD1', 'EMP-RLS-SPD-AM', 'SYSTEM'),
+       ('CLI-RLS-SPD2', 'PIC SPD 2', 'Toko SPD 2', 'Bandung', 'https://example.test/spd2',
+        'Fashion', 0, 0, 'EMP-RLS-SPD2', 'EMP-RLS-SPD2', 'EMP-RLS-SPD-AM', 'SYSTEM');
+
+INSERT INTO services (id, client_id, master_service_id, master_version_no, name,
+                      standard_price, commission_rule, status, created_by)
+VALUES ('SVC-RLS-SPD1', 'CLI-RLS-SPD1', 'MS-RLS', 1, 'Jasa Iklan', 0, 'none', '[In Execution]', 'SYSTEM'),
+       ('SVC-RLS-SPD2', 'CLI-RLS-SPD2', 'MS-RLS', 1, 'Jasa Iklan', 0, 'none', '[In Execution]', 'SYSTEM');
+
+INSERT INTO briefs (id, service_id, title, status, assigned_division, created_by)
+VALUES ('BRF-RLS-SPD1', 'SVC-RLS-SPD1', 'brief spd 1', '[Draft]', 'Ads', 'SYSTEM'),
+       ('BRF-RLS-SPD2', 'SVC-RLS-SPD2', 'brief spd 2', '[Draft]', 'Ads', 'SYSTEM');
+
+SET LOCAL ROLE authenticated;
+
+-- (a) Sales PIC klien 1 melihat brief kliennya saja.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPD1","division":"Sales","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM briefs WHERE id = 'BRF-RLS-SPD1') <> 1
+  THEN RAISE EXCEPTION 'SALES-PIC-DELIVERY-BACA briefs: Sales PIC harus melihat brief kliennya sendiri'; END IF;
+  IF (SELECT count(*) FROM briefs WHERE id = 'BRF-RLS-SPD2') <> 0
+  THEN RAISE EXCEPTION 'SALES-PIC-DELIVERY-BACA briefs: Sales PIC TIDAK boleh melihat brief klien Sales lain'; END IF;
+END $$;
+
+-- (b) Kontrol negatif.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPD-LAIN","division":"Sales","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM briefs WHERE id IN ('BRF-RLS-SPD1','BRF-RLS-SPD2')) <> 0
+  THEN RAISE EXCEPTION 'SALES-PIC-DELIVERY-BACA: Sales yang BUKAN Sales PIC harus melihat nol brief'; END IF;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPD1","division":"Creative","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM briefs WHERE id = 'BRF-RLS-SPD1') <> 0
+  THEN RAISE EXCEPTION 'SALES-PIC-DELIVERY-BACA: arm Sales PIC hanya berlaku untuk klaim divisi Sales'; END IF;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPD-LEAD","division":"Sales","level":"lead"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM briefs WHERE id IN ('BRF-RLS-SPD1','BRF-RLS-SPD2')) <> 0
+  THEN RAISE EXCEPTION 'SALES-PIC-DELIVERY-BACA: lead Sales tanpa ikatan PIC tidak mendapat arm divisi-wide'; END IF;
+END $$;
+
+-- (c) Arm lama utuh: lead divisi pelaksana (Ads) melihat keduanya; klaim kosong nol.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPD-ADSL","division":"Ads","level":"lead"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM briefs WHERE id IN ('BRF-RLS-SPD1','BRF-RLS-SPD2')) <> 2
+  THEN RAISE EXCEPTION 'SALES-PIC-DELIVERY-BACA: arm lead divisi pelaksana briefs_select tidak boleh hilang'; END IF;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM briefs WHERE id IN ('BRF-RLS-SPD1','BRF-RLS-SPD2')) <> 0
+  THEN RAISE EXCEPTION 'SALES-PIC-DELIVERY-BACA: klaim kosong harus melihat nol brief'; END IF;
 END $$;
 
 RESET ROLE;
