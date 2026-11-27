@@ -37,7 +37,7 @@ import { bi, notification, permission, statemachine, storeops, tz } from '@cdps/
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import * as qcNotify from './creative-qc-notify';
 import { onBriefLeavesToDo } from './account';
-import { validateBriefSubmit } from './ads';
+import { ADS_DIVISION, validateBriefSubmit } from './ads';
 import { ConflictError as BoardConflictError, onBriefReachedTerminal, validateBriefApproval } from './board';
 
 /** Authenticated employee + resolved role. */
@@ -184,6 +184,49 @@ export function canExecute(actor: Actor, r: { division: string; assignedPic: str
 /** canManageTask is the §5.3 write gate: the target division's Lead/SPV, or Director. */
 export function canManageTask(actor: Actor, division: string): boolean {
   return permission.isLead(actor, division);
+}
+
+/**
+ * canAssignPic: siapa yang boleh menetapkan/mengganti PIC Task. = `canManageTask`
+ * (lead/SPV divisi tujuan, Director) PLUS Head of Account (lead/SPV Account)
+ * untuk Brief divisi **Ads** — permintaan Tim OD 2026-11-24, keputusan
+ * `docs/decisions/2026-11-27-pic-ads-head-of-account.md`. Sengaja HANYA PIC:
+ * SLA dan keputusan block tetap milik lead divisi (`canManageTask`).
+ */
+export function canAssignPic(actor: Actor, division: string): boolean {
+  return canManageTask(actor, division) || (division === ADS_DIVISION && permission.isLead(actor, ACCOUNT_DIVISION));
+}
+
+/**
+ * klaimPicBilaKosong — model KLAIM (W2-M12-C1 butir 4): sebelum ber-PIC, staff
+ * divisi tujuan boleh mengambil Brief sendiri (Mulai Kerjakan / Terima). Dulu
+ * pengambilan itu TIDAK mencatat siapa pengambilnya, jadi `assigned_pic` tetap
+ * NULL dan PIC tampil "—" di mana-mana (bug laporan Tim OD 2026-11-24). Helper
+ * ini mengisi `assigned_pic` = pengambil, hanya bila (1) Brief belum ber-PIC dan
+ * (2) aktor STAFF divisi tujuan Brief itu (cermin `validatePicForDivision`: PIC
+ * = staff divisi tujuan). Lead/Director yang menekan Mulai tidak menjadi PIC —
+ * mereka menetapkan PIC lewat Kelola Task. Diaudit `pic_assigned` (via
+ * `ambil_sendiri`), sama dengan jalur `assign`. Wajib dipanggil di dalam
+ * transaksi pemanggil.
+ */
+export async function klaimPicBilaKosong(tx: Queryable, actor: Actor, briefId: string): Promise<boolean> {
+  const rows = await tx<{ assigned_pic: string | null; assigned_division: string }[]>`
+    select assigned_pic, assigned_division from briefs where id = ${briefId} for update`;
+  const r = rows[0];
+  if (
+    !r || (r.assigned_pic ?? '') !== '' || actor.employeeId === '' ||
+    actor.role.division !== r.assigned_division || actor.role.level !== permission.LevelStaff
+  ) {
+    return false;
+  }
+  await tx`update briefs set assigned_pic = ${actor.employeeId} where id = ${briefId}`;
+  await executors(tx).audit.insertAudit({
+    entityType: SOURCE_BRIEF.entityType, entityId: briefId, actorEmployeeId: actor.employeeId, action: 'pic_assigned',
+    beforeJson: { assigned_pic: null },
+    afterJson: { assigned_pic: actor.employeeId, assigned_by: actor.employeeId, via: 'ambil_sendiri' },
+    createdBy: actor.employeeId,
+  });
+  return true;
 }
 
 /** canRequestBlock (§5.3a): the target division's staff/lead, the owning AM, or Director. */
@@ -384,6 +427,10 @@ async function execEdgeTx(
   });
   if (!res.ok) {
     throw transitionError(res);
+  }
+  // Ambil sendiri Brief tanpa PIC → pengambil tercatat sebagai PIC.
+  if (src.table === 'briefs' && requireFrom === STATUS_TODO && to === STATUS_IN_PROGRESS) {
+    await klaimPicBilaKosong(tx, actor, id);
   }
   if (opts?.propagate ?? true) {
     await propagate(tx, actor, src, r);
@@ -690,7 +737,7 @@ async function assign(sql: Sql, actor: Actor, src: TaskSource, id: string, picId
     if (r.status === STATUS_VENDOR_DISPATCHED || r.division === DIVISION_LIVE_STREAM) {
       throw new ConflictError(MSG_NOT_A_TASK);
     }
-    if (!canManageTask(actor, r.division)) {
+    if (!canAssignPic(actor, r.division)) {
       throw new ForbiddenError(MSG_ASSIGN_FORBIDDEN);
     }
     await validatePicForDivision(tx, pic, r.division);

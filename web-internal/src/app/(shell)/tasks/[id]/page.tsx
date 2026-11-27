@@ -3,6 +3,7 @@
 import { use, useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { errorMessage } from '@/lib/api';
+import { isAccountLead } from '@/lib/account';
 import { useAuth } from '@/lib/auth-context';
 import { LEVEL_STAFF, useAssignableEmployees } from '@/lib/directory';
 import EmployeePicker from '@/components/EmployeePicker';
@@ -174,6 +175,9 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
   const canExecute = !isODonly && !isDispatched && (isDirector || inDivision);
   // Decide/resume block: SPV/Lead divisi atau Director SAJA.
   const canDecideBlock = !isODonly && !isDispatched && (isDirector || isLeadOfDivision);
+  // Tetapkan/ganti PIC: lead divisi/Director, PLUS Head of Account untuk Brief
+  // Ads (cermin `task.canAssignPic`, Tim OD 2026-11-24). SLA & block tetap lead divisi.
+  const canAssignPic = canDecideBlock || (!isODonly && !isDispatched && isAdsBrief && isAccountLead(role));
   // Request block: staff/lead divisi, owning AM, atau Director (AM boleh — beda dari execute).
   const canRequestBlock =
     !isODonly && !isDispatched && (isDirector || inDivision || isAM);
@@ -186,7 +190,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
     employees: picCandidates,
     loading: picLoading,
     error: picLoadError,
-  } = useAssignableEmployees(taskDivision, LEVEL_STAFF, canDecideBlock && taskDivision !== '');
+  } = useAssignableEmployees(taskDivision, LEVEL_STAFF, canAssignPic && taskDivision !== '');
 
   async function runTransition(
     fn: () => Promise<TransitionResult>,
@@ -416,7 +420,12 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
               </div>
               <div>
                 <div className="muted" style={{ fontSize: 12 }}>PIC</div>
-                <div>{assignedPic || '—'}</div>
+                <div>
+                  {brief.assigned_pic_nama || assignedPic || '—'}
+                  {brief.assigned_pic_nama && assignedPic && (
+                    <div className="muted" style={{ fontSize: 11 }}>{assignedPic}</div>
+                  )}
+                </div>
               </div>
               <div>
                 <div className="muted" style={{ fontSize: 12 }}>Prioritas</div>
@@ -584,8 +593,8 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
         </p>
       </section>
 
-      {/* Kelola SPV/Lead */}
-      {canDecideBlock && (
+      {/* Kelola SPV/Lead (+ Head of Account: PIC Ads saja) */}
+      {canAssignPic && (
         <section className="card">
           <div className="cardHeader">
             <h2>Kelola Task (SPV/Lead)</h2>
@@ -597,7 +606,11 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             <div className="formRow">
               <EmployeePicker
                 id="pic-input"
-                label={`Tetapkan PIC${taskDivision ? ` (staff divisi ${taskDivision})` : ''}`}
+                label={
+                  isAdsBrief
+                    ? `${assignedPic ? 'Ganti' : 'Tetapkan'} PIC Ads (Advertiser)`
+                    : `Tetapkan PIC${taskDivision ? ` (staff divisi ${taskDivision})` : ''}`
+                }
                 required
                 employees={picCandidates}
                 loading={picLoading}
@@ -616,6 +629,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             </div>
           </form>
 
+          {canDecideBlock && (
           <form className="form" onSubmit={handleSetSla} style={{ marginTop: 14 }}>
             {slaError && <div className="alert alertError" role="alert">{slaError}</div>}
             {slaMessage && <div className="alert alertSuccess" role="status">{slaMessage}</div>}
@@ -638,7 +652,9 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             </div>
           </form>
 
-          {source === 'asset' && (
+          )}
+
+          {canDecideBlock && source === 'asset' && (
             <form className="form" onSubmit={handleSetRevSla} style={{ marginTop: 14 }}>
               {revSlaError && <div className="alert alertError" role="alert">{revSlaError}</div>}
               {revSlaMessage && <div className="alert alertSuccess" role="status">{revSlaMessage}</div>}
