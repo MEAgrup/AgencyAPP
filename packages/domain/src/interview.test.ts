@@ -237,9 +237,18 @@ dDb('interview write path (integration)', () => {
       expect(rows[i - 1].createdAt >= rows[i].createdAt).toBe(true);
     }
 
-    // The log is Account-scope: Sales and a non-owner Account staff are denied.
-    await expect(interview.listInterviewsByClient(sql, SALES, CLI)).rejects.toThrow(/akses/);
+    // Non-owner Account staff tetap ditolak.
     await expect(interview.listInterviewsByClient(sql, NONOWNER, CLI)).rejects.toThrow(/akses/);
+    // Keputusan 2026-11-27 `sales-pic-delivery-klien-baca`: Sales PIC klien
+    // (EMP-0006 = clients.sales_pic_id) membaca LOG read-only — tanpa skor;
+    // Sales lain dan id yang sama di divisi lain tetap ditolak.
+    const salesRows = await interview.listInterviewsByClient(sql, SALES, CLI);
+    expect(salesRows.map((r) => r.id)).toEqual(rows.map((r) => r.id));
+    expect(salesRows.every((r) => r.skorKualifikasi === null)).toBe(true);
+    await expect(interview.listInterviewsByClient(sql, actor('EMP-0099', 'Sales', 'staff'), CLI)).rejects.toThrow(/akses/);
+    await expect(interview.listInterviewsByClient(sql, actor('EMP-0006', 'Creative', 'staff'), CLI)).rejects.toThrow(/akses/);
+    // Rekaman penuh tetap internal Account.
+    await expect(interview.getInterview(sql, SALES, sched.interview.id)).rejects.toThrow(/akses/);
 
     // A client that does not exist is a 404, not an empty list.
     await expect(interview.listInterviewsByClient(sql, OWNER, 'CLI-ZZI-9999')).rejects.toThrow(interview.MSG_NOT_FOUND);

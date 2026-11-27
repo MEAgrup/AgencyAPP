@@ -534,6 +534,7 @@ const WIRE_TO_FE: Record<string, string> = {
   // M6 account & service
   IntakeClientWire: 'account.ts::IntakeClient',
   AMWorkloadWire: 'account.ts::AMWorkload',
+  AMWorkloadClientWire: 'account.ts::AMWorkloadClient',
   AssignmentWire: 'account.ts::Assignment',
   StrategyWire: 'account.ts::Strategy',
   DivisionTaskWire: 'account.ts::DivisionTask',

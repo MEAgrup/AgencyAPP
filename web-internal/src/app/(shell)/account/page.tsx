@@ -62,6 +62,8 @@ export default function AccountWorkspacePage() {
   const [workload, setWorkload] = useState<AMWorkload[] | null>(null);
   const [workloadLoading, setWorkloadLoading] = useState(true);
   const [workloadError, setWorkloadError] = useState<string | null>(null);
+  // AM yang daftar klien aktifnya sedang dibuka (klik angka "Klien Aktif").
+  const [workloadOpenAm, setWorkloadOpenAm] = useState<string | null>(null);
 
   // Service queue (§3 Rule 4) — the AM's own work list, and the ONLY navigable
   // door into §4/§5. Every actor who reaches this page may read it (the endpoint
@@ -581,7 +583,8 @@ export default function AccountWorkspacePage() {
             <h2>Beban Kerja AM</h2>
           </div>
           <p className="muted" style={{ fontSize: 13 }}>
-            Referensi saat menugaskan &mdash; jumlah klien aktif per AM (bukan batas keras).
+            Referensi saat menugaskan &mdash; jumlah klien aktif per AM (bukan batas keras). Klik angkanya untuk
+            melihat daftar kliennya.
           </p>
           {workloadLoading && <p className="muted">Memuat...</p>}
           {workloadError && <div className="alert alertError" role="alert">{workloadError}</div>}
@@ -602,11 +605,40 @@ export default function AccountWorkspacePage() {
                     // Name from the same directory the picker uses; the endpoint
                     // returns ids only, and an id alone is not who anyone is.
                     const am = amCandidates?.find((e) => e.employee_id === w.am_employee_id);
+                    const open = workloadOpenAm === w.am_employee_id;
+                    const listId = `workload-clients-${w.am_employee_id}`;
                     return (
-                      <tr key={w.am_employee_id}>
-                        <td>{am ? `${am.nama} (${w.am_employee_id})` : w.am_employee_id}</td>
-                        <td>{w.active_client_count}</td>
-                      </tr>
+                      <Fragment key={w.am_employee_id}>
+                        <tr>
+                          <td>{am ? `${am.nama} (${w.am_employee_id})` : w.am_employee_id}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btnGhost btnSm"
+                              aria-expanded={open}
+                              aria-controls={listId}
+                              title={open ? 'Tutup daftar klien aktif' : 'Lihat daftar klien aktif'}
+                              onClick={() => setWorkloadOpenAm(open ? null : w.am_employee_id)}
+                            >
+                              {w.active_client_count} {open ? '▴' : '▾'}
+                            </button>
+                          </td>
+                        </tr>
+                        {open && (
+                          <tr id={listId}>
+                            <td colSpan={2}>
+                              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                                {(w.clients ?? []).map((c) => (
+                                  <li key={c.client_id}>
+                                    <Link href={`/clients/${c.client_id}`}>{c.toko || c.client_id}</Link>{' '}
+                                    <span className="muted" style={{ fontSize: 12 }}>{c.client_id}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
                   })}
                 </tbody>

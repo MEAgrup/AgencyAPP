@@ -36,6 +36,9 @@ import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 /** Authenticated employee + resolved role. */
 export type Actor = permission.Actor;
 
+/** Divisi Sales — Sales PIC klien membaca board kliennya (2026-11-27). */
+const SALES_DIVISION = 'Sales';
+
 /** The CDPS division that owns the Client relationship. */
 export const ACCOUNT_DIVISION = 'Account';
 
@@ -404,13 +407,19 @@ export async function canSeeClient(sql: Queryable, actor: Actor, clientId: strin
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
     return true; // Account lead/SPV
   }
-  const owner = await sql<{ assigned_am_id: string | null }[]>`
-    select assigned_am_id from clients where id = ${clientId}`;
+  const owner = await sql<{ assigned_am_id: string | null; sales_pic_id: string | null }[]>`
+    select assigned_am_id, sales_pic_id from clients where id = ${clientId}`;
   if (owner.length === 0) {
     return false;
   }
   if ((owner[0].assigned_am_id ?? '') === actor.employeeId) {
     return true; // owning AM
+  }
+  // Sales PIC klien (yang closing), read-only — keputusan 2026-11-27
+  // `sales-pic-delivery-klien-baca`. Cermin RLS `jwt_is_sales_pic_client`:
+  // divisi Sales DAN clients.sales_pic_id = aktor.
+  if (actor.role.division === SALES_DIVISION && actor.employeeId !== '' && owner[0].sales_pic_id === actor.employeeId) {
+    return true;
   }
   // Division staff/lead who is PIC of some unit of this Client.
   const rows = await sql<{ n: string }[]>`

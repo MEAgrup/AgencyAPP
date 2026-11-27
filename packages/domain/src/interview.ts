@@ -125,6 +125,22 @@ export function canReadInterview(actor: Actor, ownerAm: string | null): boolean 
 }
 
 /**
+ * canReadInterviewLog (LOG Riset & Interview per klien, read-only — BUKAN rekaman
+ * penuh): set `canReadInterview` PLUS Sales PIC klien (divisi Sales ∧
+ * `clients.sales_pic_id` = aktor). Keputusan 2026-11-27
+ * `sales-pic-delivery-klien-baca`; cermin RLS `jwt_is_sales_pic_client`. Rekaman
+ * penuh (`getInterview`: jawaban + Blok C) tetap internal Account.
+ */
+export function canReadInterviewLog(actor: Actor, ownerAm: string | null, salesPic: string | null): boolean {
+  if (canReadInterview(actor, ownerAm)) return true;
+  return isSalesPic(actor, salesPic);
+}
+
+function isSalesPic(actor: Actor, salesPic: string | null): boolean {
+  return actor.role.division === SALES_DIVISION && actor.employeeId !== '' && salesPic != null && actor.employeeId === salesPic;
+}
+
+/**
  * canReadVerdict (verdict + prasyarat only): the full-read set PLUS Sales — a
  * Sales lead (division-wide) or the closing salesperson for this interview.
  * Mirrors `interview_verdict`'s WHERE exactly.
@@ -605,10 +621,15 @@ export interface InterviewListRow {
  * (`openKelolaKlien`).
  */
 export async function listInterviewsByClient(sql: Queryable, actor: Actor, clientId: string): Promise<InterviewListRow[]> {
-  const clientRows = await sql<{ assigned_am_id: string | null }[]>`
-    select assigned_am_id from clients where id = ${clientId}`;
+  const clientRows = await sql<{ assigned_am_id: string | null; sales_pic_id: string | null }[]>`
+    select assigned_am_id, sales_pic_id from clients where id = ${clientId}`;
   if (clientRows.length === 0) throw new NotFoundError(MSG_NOT_FOUND);
-  if (!canReadInterview(actor, clientRows[0].assigned_am_id)) throw new ForbiddenError(MSG_FORBIDDEN);
+  if (!canReadInterviewLog(actor, clientRows[0].assigned_am_id, clientRows[0].sales_pic_id)) {
+    throw new ForbiddenError(MSG_FORBIDDEN);
+  }
+  // Sales PIC membaca LOG saja: skor kualifikasi (Blok C) tetap internal Account
+  // — verdict + prasyarat sudah menjadi permukaan Sales sejak `interview_verdict`.
+  const hideSkor = !canReadInterview(actor, clientRows[0].assigned_am_id);
 
   const rows = await sql<Record<string, unknown>[]>`
     select i.id, i.client_id, i.service_id, i.status, i.versi_no, i.interview_profile, i.retroaktif, i.created_at,
@@ -633,7 +654,7 @@ export async function listInterviewsByClient(sql: Queryable, actor: Actor, clien
       retroaktif: r.retroaktif as boolean,
       verdict: (r.verdict_kualifikasi as string | null) ?? null,
       prasyaratStatus: (r.prasyarat_status as string | null) ?? null,
-      skorKualifikasi: r.skor_kualifikasi == null ? null : Number(r.skor_kualifikasi),
+      skorKualifikasi: hideSkor || r.skor_kualifikasi == null ? null : Number(r.skor_kualifikasi),
       risetAwalStatus: (r.riset_awal_status as string | null) ?? null,
       risetAwalDimulaiPada: dimulaiPada,
       risetAwalDisubmitPada: disubmitPada,

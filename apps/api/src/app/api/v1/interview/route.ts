@@ -1,6 +1,8 @@
 /**
  * /api/v1/interview
- *  - GET  ?client_id=… — the client's interview log (Account-scope), newest first.
+ *  - GET  ?client_id=… — the client's interview log (Account-scope + Sales PIC
+ *    read-only tanpa skor, keputusan 2026-11-27), newest first. Service-role:
+ *    gerbang domain `canReadInterviewLog` adalah penegaknya.
  *  - POST — open "Kelola Klien" for a client: RESUME the open session if there is
  *    one, otherwise mint a new Interview (ITV).
  *

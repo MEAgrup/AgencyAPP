@@ -100,6 +100,13 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
   // "Kelola Klien" (Interview) is a write action: only the assigned AM, an
   // Account lead, or a Director may open an interview (mirrors canWriteInterview).
   const canManageInterview = isAccountStaff(role) || isAccountLead(role) || !!role?.director;
+  // Sales PIC klien (yang closing) membaca LOG Riset & Interview read-only
+  // (keputusan 2026-11-27 `sales-pic-delivery-klien-baca`). Server menegakkan
+  // ikatan Sales PIC; Sales lain mendapat 403 dan seksinya disembunyikan. ID sesi
+  // tidak ditautkan: rekaman interview penuh tetap internal Account.
+  const isSalesViewer = !canManageInterview && role?.division === 'Sales';
+  const [interviewLogTerlarang, setInterviewLogTerlarang] = useState(false);
+  const showInterviewLog = canManageInterview || (isSalesViewer && !interviewLogTerlarang);
 
   const [creatingInterview, setCreatingInterview] = useState(false);
   const [interviewError, setInterviewError] = useState<string | null>(null);
@@ -208,15 +215,19 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
   // denied (403). Load it separately so that denial never blanks the whole page —
   // the log simply stays empty for roles that may not read it.
   const loadInterviews = useCallback(async () => {
-    if (!canManageInterview) return;
+    if (!canManageInterview && !isSalesViewer) return;
     setInterviewsError(null);
     try {
       const res = await listInterviewsByClient(id);
       setInterviews(res.data);
     } catch (err) {
+      if (isSalesViewer && isForbidden(err)) {
+        setInterviewLogTerlarang(true);
+        return;
+      }
       setInterviewsError(errorMessage(err));
     }
-  }, [id, canManageInterview]);
+  }, [id, canManageInterview, isSalesViewer]);
 
   useEffect(() => {
     load();
@@ -946,7 +957,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                   <th>Nama</th>
                   <th>Harga Standar</th>
                   <th>Status</th>
-                  {canManageInterview && <th>Riset &amp; Interview</th>}
+                  {showInterviewLog && <th>Riset &amp; Interview</th>}
                   <th></th>
                 </tr>
               </thead>
@@ -966,15 +977,15 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                     {/* Tautan silang ke tabel di bawah. Pertanyaan "sesi Kelola
                         Klien mana yang menutupi jasa ini?" dulu hanya bisa
                         dijawab dengan membandingkan dua tabel pakai mata. */}
-                    {canManageInterview && (
+                    {showInterviewLog && (
                       <td>
                         {(() => {
                           const iv = interviews.find((row) => row.service_id === s.id);
-                          if (iv) return <Link href={`/account/interview/${iv.id}`}>{iv.id}</Link>;
+                          if (iv) return <InterviewRef id={iv.id} tautkan={canManageInterview} />;
                           const umum = interviews.find((row) => row.service_id === null);
                           return umum ? (
                             <span className="muted" style={{ fontSize: 12 }}>
-                              <Link href={`/account/interview/${umum.id}`}>{umum.id}</Link> (sesi klien)
+                              <InterviewRef id={umum.id} tautkan={canManageInterview} /> (sesi klien)
                             </span>
                           ) : (
                             <span className="muted">&mdash;</span>
@@ -1134,7 +1145,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
           </div>
         )}
 
-        {canManageInterview && (
+        {showInterviewLog && (
           <>
             <h3 id="interview" style={{ fontSize: 14, margin: '22px 0 2px', scrollMarginTop: 16 }}>
               Riset &amp; Interview Klien &mdash; riset awal, interview &amp; verdict
@@ -1169,7 +1180,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                     {interviews.map((iv) => (
                       <tr key={iv.id}>
                         <td>
-                          <Link href={`/account/interview/${iv.id}`}>{iv.id}</Link>
+                          <InterviewRef id={iv.id} tautkan={canManageInterview} />
                           {iv.versi_no > 1 && (
                             <span className="muted" style={{ fontSize: 12 }}> · v{iv.versi_no}</span>
                           )}
@@ -1179,9 +1190,13 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                             fakta, bukan data yang hilang, jadi jangan '—'. */}
                         <td>
                           {iv.service_id ? (
-                            <Link href={`/account/services/${encodeURIComponent(iv.service_id)}`}>
-                              {iv.service_id}
-                            </Link>
+                            canOpenServiceHub ? (
+                              <Link href={`/account/services/${encodeURIComponent(iv.service_id)}`}>
+                                {iv.service_id}
+                              </Link>
+                            ) : (
+                              iv.service_id
+                            )
                           ) : (
                             <span className="muted" style={{ fontSize: 12 }}>Seluruh klien</span>
                           )}
@@ -1231,9 +1246,15 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
               </p>
             )}
 
-            <button type="button" className="btn btnPrimary" disabled={creatingInterview} onClick={handleOpenInterview}>
-              {creatingInterview ? 'Membuka…' : 'Mulai Riset & Interview'}
-            </button>
+            {canManageInterview ? (
+              <button type="button" className="btn btnPrimary" disabled={creatingInterview} onClick={handleOpenInterview}>
+                {creatingInterview ? 'Membuka…' : 'Mulai Riset & Interview'}
+              </button>
+            ) : (
+              <p className="muted" style={{ fontSize: 12 }}>
+                🔒 Read-only untuk Sales &mdash; sesi dibuka dan dikerjakan oleh Account Manager.
+              </p>
+            )}
           </>
         )}
       </section>
@@ -1310,6 +1331,11 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
  * its own list) so it never complicates the client page's main load. canManage
  * mirrors the server gate (Account any level / Director); OD is read-only.
  */
+/** ID sesi ITV — ditautkan ke rekaman penuh hanya untuk peran Account (rekaman penuh internal Account). */
+function InterviewRef({ id, tautkan }: { id: string; tautkan: boolean }) {
+  return tautkan ? <Link href={`/account/interview/${id}`}>{id}</Link> : <>{id}</>;
+}
+
 function MilestonesSection({ clientId, canManage }: { clientId: string; canManage: boolean }) {
   const [rows, setRows] = useState<Milestone[] | null>(null);
   const [error, setError] = useState<string | null>(null);

@@ -37,6 +37,13 @@ export interface IntakeClient {
 export interface AMWorkload {
   am_employee_id: string;
   active_client_count: number;
+  /** Klien aktif di balik angka itu (2026-11-27) — dibuka dengan mengklik angkanya. */
+  clients: AMWorkloadClient[];
+}
+
+export interface AMWorkloadClient {
+  client_id: string;
+  toko: string;
 }
 
 export interface Assignment {
