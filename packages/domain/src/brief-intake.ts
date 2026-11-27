@@ -25,6 +25,7 @@ import { notification, permission, statemachine } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql, type TransactionSql } from '@cdps/db';
 import * as account from './account';
 import * as stage from './stage';
+import * as task from './task';
 
 export type Actor = permission.Actor;
 
@@ -101,6 +102,9 @@ export async function reviewIntake(sql: Sql, actor: Actor, briefId: string, inpu
     if (!res.ok) {
       throw res.code === 'role_denied' ? new ForbiddenError(res.message) : new ConflictError(res.message);
     }
+    // "Terima" oleh staff divisi = mengambil brief sendiri → ia tercatat PIC
+    // bila Brief belum ber-PIC (bug PIC "—", Tim OD 2026-11-24).
+    await task.klaimPicBilaKosong(tx, actor, briefId);
     await account.onBriefLeavesToDo(tx, actor, rows[0].service_id);
   });
 }
