@@ -286,10 +286,22 @@ export function intakeClientToWire(c: account.IntakeClient): IntakeClientWire {
 export interface AMWorkloadWire {
   am_employee_id: string;
   active_client_count: number;
+  /** The active clients behind the count (2026-11-27) — "Beban Kerja AM" opens this list. */
+  clients: AMWorkloadClientWire[];
+}
+
+/** One active client of an AM — `toko` is the client's display name, `client_id` links to `/clients/{id}`. */
+export interface AMWorkloadClientWire {
+  client_id: string;
+  toko: string;
 }
 
 export function amWorkloadToWire(w: account.AMWorkload): AMWorkloadWire {
-  return { am_employee_id: w.amEmployeeId, active_client_count: w.activeClientCount };
+  return {
+    am_employee_id: w.amEmployeeId,
+    active_client_count: w.activeClientCount,
+    clients: w.clients.map((c) => ({ client_id: c.clientId, toko: c.toko })),
+  };
 }
 
 /** module6_account.Assignment — the outcome of an assign / reassign action. */

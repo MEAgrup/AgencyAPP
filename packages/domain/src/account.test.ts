@@ -448,7 +448,37 @@ describeDb('intakeQueue + workload (§3 Rule 1 / Rule 5)', () => {
     expect(wl.findIndex((w) => w.amEmployeeId === 'ZZ-SINTA'))
       .toBeLessThan(wl.findIndex((w) => w.amEmployeeId === 'ZZ-RANI'));
 
+    // 2026-11-27 — the count opens a list: the clients behind it, same predicate.
+    expect(sinta?.clients.map((c) => c.clientId)).toEqual(expect.arrayContaining([c1, c2]));
+    expect(rani?.clients.map((c) => c.clientId)).toContain(c3);
+    expect(rani?.clients.map((c) => c.clientId)).not.toContain(c1);
+    for (const w of wl) expect(w.clients.length).toBe(w.activeClientCount);
+    expect(sinta?.clients.find((c) => c.clientId === c1)?.toko).toBe(c1); // insertClient: toko = id
+
     await expect(workload(sql, accountStaff('ZZ-SINTA'))).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('workload client list: dormant / not-released clients are excluded, exactly like the count', async () => {
+    const aktif = nextClientId();
+    const dormant = nextClientId();
+    await insertClient(aktif, true);
+    await insertClient(dormant, true);
+    await registerAM('ZZ-DINA');
+    await assignAM(sql, accountLead(), aktif, 'ZZ-DINA');
+    await assignAM(sql, accountLead(), dormant, 'ZZ-DINA');
+    await sql`update clients set dormant_at = now() where id = ${dormant}`;
+
+    const dina = (await workload(sql, accountLead())).find((w) => w.amEmployeeId === 'ZZ-DINA');
+    expect(dina?.clients.map((c) => c.clientId)).toEqual([aktif]);
+    expect(dina?.activeClientCount).toBe(1);
+
+    // Same read gate as the count — OD/Director read, a staff AM / Sales lead do not.
+    for (const a of [od(), director()]) {
+      await expect(workload(sql, a)).resolves.toBeTruthy();
+    }
+    for (const a of [accountStaff('ZZ-DINA'), salesLead()]) {
+      await expect(workload(sql, a)).rejects.toBeInstanceOf(ForbiddenError);
+    }
   });
 });
 

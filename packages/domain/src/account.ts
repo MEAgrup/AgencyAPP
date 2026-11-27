@@ -170,6 +170,19 @@ export interface IntakeClient {
 export interface AMWorkload {
   amEmployeeId: string;
   activeClientCount: number;
+  /**
+   * The active clients behind `activeClientCount` (Yulianti 2026-11-25: the count
+   * on "Beban Kerja AM" opens this list). Same predicate as the count, so
+   * `clients.length === activeClientCount` always; ordered by store name.
+   * Empty array (never absent) is impossible here — an AM only appears with ≥1.
+   */
+  clients: AMWorkloadClient[];
+}
+
+/** One active client on an AM's workload list — just enough to link to `/clients/{id}`. */
+export interface AMWorkloadClient {
+  clientId: string;
+  toko: string;
 }
 
 /** Assignment reports the outcome of an assign / reassign action. */
@@ -216,7 +229,8 @@ export async function intakeQueue(sql: Queryable, actor: Actor): Promise<IntakeC
 }
 
 /**
- * workload returns each AM's active-client count (§3 Rule 5), highest first.
+ * workload returns each AM's active-client count (§3 Rule 5), highest first,
+ * plus the clients behind that count (2026-11-27, so the count is clickable).
  * "Active" = a released, non-dormant client currently owned by that AM. Read
  * gate: SPV/Head Account or OD/Director.
  */
@@ -224,15 +238,24 @@ export async function workload(sql: Queryable, actor: Actor): Promise<AMWorkload
   if (!canReadIntake(actor)) {
     throw new ForbiddenError(MSG_INTAKE_FORBIDDEN);
   }
-  const rows = await sql<{ assigned_am_id: string; active_count: string }[]>`
-    select assigned_am_id, count(*) as active_count
+  // One pass, one predicate: the list is aggregated in the SAME group as the
+  // count, so the number on the dashboard and the list it opens can never drift.
+  const rows = await sql<
+    { assigned_am_id: string; active_count: string; clients: { client_id: string; toko: string }[] }[]
+  >`
+    select assigned_am_id, count(*) as active_count,
+           json_agg(json_build_object('client_id', id, 'toko', toko) order by toko asc, id asc) as clients
       from clients
      where assigned_am_id is not null
        and released_to_account_at is not null
        and dormant_at is null
      group by assigned_am_id
      order by active_count desc, assigned_am_id asc`;
-  return rows.map((r) => ({ amEmployeeId: r.assigned_am_id, activeClientCount: Number(r.active_count) }));
+  return rows.map((r) => ({
+    amEmployeeId: r.assigned_am_id,
+    activeClientCount: Number(r.active_count),
+    clients: (r.clients ?? []).map((c) => ({ clientId: c.client_id, toko: c.toko })),
+  }));
 }
 
 // ---------------------------------------------------------------------------
