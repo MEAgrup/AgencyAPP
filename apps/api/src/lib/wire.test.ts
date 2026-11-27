@@ -247,8 +247,22 @@ describe('M6 account wire mappers', () => {
   });
 
   it('amWorkloadToWire maps AMWorkload', () => {
-    const w: account.AMWorkload = { amEmployeeId: 'EMP-SINTA', activeClientCount: 3 };
-    expect(amWorkloadToWire(w)).toEqual({ am_employee_id: 'EMP-SINTA', active_client_count: 3 });
+    const w: account.AMWorkload = {
+      amEmployeeId: 'EMP-SINTA',
+      activeClientCount: 2,
+      clients: [
+        { clientId: 'CLI-202607-0001', toko: 'Alpha Digital' },
+        { clientId: 'CLI-202607-0002', toko: 'Beta Store' },
+      ],
+    };
+    expect(amWorkloadToWire(w)).toEqual({
+      am_employee_id: 'EMP-SINTA',
+      active_client_count: 2,
+      clients: [
+        { client_id: 'CLI-202607-0001', toko: 'Alpha Digital' },
+        { client_id: 'CLI-202607-0002', toko: 'Beta Store' },
+      ],
+    });
   });
 
   it('assignmentToWire omits previous_am/reason on an assign', () => {
