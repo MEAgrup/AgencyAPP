@@ -439,4 +439,18 @@ describeDb('Client Board (§5.3)', () => {
     // A staff member who is NOT PIC of any unit of this Client cannot read it.
     await expect(clientBoard(sql, divStaff('Ads', 'ZZ-NOBODY'), 'BD-CLI-1')).rejects.toBeInstanceOf(ForbiddenError);
   });
+
+  // Keputusan 2026-11-27 `sales-pic-delivery-klien-baca`: Sales PIC klien (yang
+  // closing) membaca board kliennya sendiri — bukan klien sales lain.
+  it('Sales PIC klien membaca board kliennya; Sales lain & Sales PIC di divisi lain ditolak', async () => {
+    await insertClient('BD-CLI-2', 'ZZ-AM'); // sales_pic_id = ZZ-BUDI
+    await insertService('BD-SVC-2', 'BD-CLI-2');
+    await insertBrief('BD-ADS2', 'BD-SVC-2', 'Ads', 'ZZ-AD', '[In Progress]');
+
+    const cards = await clientBoard(sql, divStaff('Sales', 'ZZ-BUDI'), 'BD-CLI-2');
+    expect(cards.map((c) => c.id)).toEqual(['BD-ADS2']);
+    await expect(clientBoard(sql, divStaff('Sales', 'ZZ-SALES-LAIN'), 'BD-CLI-2')).rejects.toBeInstanceOf(ForbiddenError);
+    // Arm ini milik divisi Sales: id yang sama di divisi lain tidak ikut terbuka.
+    await expect(clientBoard(sql, divStaff('Creative', 'ZZ-BUDI'), 'BD-CLI-2')).rejects.toBeInstanceOf(ForbiddenError);
+  });
 });

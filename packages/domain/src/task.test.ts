@@ -243,13 +243,13 @@ async function registerStaff(id: string, division: string, level: string): Promi
 }
 
 /** A released client + [Briefed] service + a [To Do] Creative brief. Returns ids. */
-async function briefFixture(status = '[To Do]', pic: string | null = null): Promise<{ briefId: string; svcId: string }> {
+async function briefFixture(status = '[To Do]', pic: string | null = null, division = 'Creative'): Promise<{ briefId: string; svcId: string }> {
   const clientId = uid('CLI');
   const svcId = uid('SVC');
   const briefId = uid('BRF');
   await insertClient(clientId, 'ZZ-SINTA');
   await insertService(svcId, clientId, '[Briefed]');
-  await insertBrief(briefId, svcId, 'Creative', status, pic);
+  await insertBrief(briefId, svcId, division, status, pic);
   return { briefId, svcId };
 }
 
@@ -305,6 +305,27 @@ describeDb('execution edges (§3)', () => {
     expect((await startTask(sql, creativeStaff(), briefId)).ok).toBe(true);
     expect(await briefStatus(briefId)).toBe('[In Progress]');
     expect(await svcStatus(svcId)).toBe('[In Execution]');
+  });
+
+  // Bug Tim OD 2026-11-24 (b): Advertiser mengambil brief sendiri → PIC "—".
+  // Akar: model klaim mengizinkan Start tanpa PIC tapi tidak mencatat pengambil.
+  it('ambil sendiri: staff yang Start Brief tanpa PIC tercatat sebagai PIC (diaudit); PIC lama tidak ditimpa; lead tidak jadi PIC', async () => {
+    const { briefId } = await briefFixture('[To Do]', null, 'Ads');
+    await startTask(sql, adsStaff('ZZ-A'), briefId);
+    expect((await sql<{ assigned_pic: string }[]>`select assigned_pic from briefs where id=${briefId}`)[0].assigned_pic).toBe('ZZ-A');
+    const audit = await sql<{ after_json: { via: string; assigned_pic: string } }[]>`
+      select after_json from audit_log where entity_type='brief' and entity_id=${briefId} and action='pic_assigned'`;
+    expect(audit.map((a) => [a.after_json.assigned_pic, a.after_json.via])).toEqual([['ZZ-A', 'ambil_sendiri']]);
+
+    // Sudah ber-PIC → tidak ditimpa (PIC sendiri yang Start).
+    const pinned = await briefFixture('[To Do]', 'ZZ-A2', 'Ads');
+    await startTask(sql, adsStaff('ZZ-A2'), pinned.briefId);
+    expect((await sql<{ assigned_pic: string }[]>`select assigned_pic from briefs where id=${pinned.briefId}`)[0].assigned_pic).toBe('ZZ-A2');
+
+    // Director yang Start tidak menjadi PIC (PIC = staff divisi tujuan).
+    const byDir = await briefFixture('[To Do]', null, 'Ads');
+    await startTask(sql, director(), byDir.briefId);
+    expect((await sql<{ assigned_pic: string | null }[]>`select assigned_pic from briefs where id=${byDir.briefId}`)[0].assigned_pic).toBeNull();
   });
 
   it('submit + rework cycle stays on the same brief', async () => {
@@ -478,6 +499,29 @@ describeDb('assign PIC + set SLA (§5.3)', () => {
     await registerStaff('ZZ-A', 'Ads', 'staff');
     await expect(assignPic(sql, creativeLead(), briefId, 'ZZ-A')).rejects.toBeInstanceOf(ValidationError);
     await expect(assignPic(sql, creativeLead(), briefId, '  ')).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  // Tim OD 2026-11-24 (a): Head of Account boleh menetapkan/mengganti PIC Ads —
+  // HANYA PIC Brief Ads; SLA tetap lead divisi, Brief divisi lain tetap tertutup.
+  it('Head of Account menetapkan & mengganti PIC Ads (diaudit); tidak untuk Creative dan tidak untuk SLA', async () => {
+    const { briefId } = await briefFixture('[To Do]', null, 'Ads');
+    await registerStaff('ZZ-A', 'Ads', 'staff');
+    await registerStaff('ZZ-A2', 'Ads', 'staff');
+    await assignPic(sql, accountLead(), briefId, 'ZZ-A');
+    await assignPic(sql, accountLead(), briefId, 'ZZ-A2'); // ganti
+    expect((await sql<{ assigned_pic: string }[]>`select assigned_pic from briefs where id=${briefId}`)[0].assigned_pic).toBe('ZZ-A2');
+    const audit = await sql<{ n: string }[]>`
+      select count(*) as n from audit_log where entity_type='brief' and entity_id=${briefId} and action='pic_assigned'`;
+    expect(Number(audit[0].n)).toBe(2);
+    // PIC tetap wajib staff Ads aktif.
+    await registerStaff('ZZ-C', 'Creative', 'staff');
+    await expect(assignPic(sql, accountLead(), briefId, 'ZZ-C')).rejects.toBeInstanceOf(ValidationError);
+    // AM biasa (bukan Head of Account) ditolak; SLA tetap bukan hak Head of Account.
+    await expect(assignPic(sql, am(), briefId, 'ZZ-A')).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(setSlaTarget(sql, accountLead(), briefId, 24)).rejects.toBeInstanceOf(ForbiddenError);
+    // Brief Creative tidak ikut terbuka.
+    const crea = await briefFixture();
+    await expect(assignPic(sql, accountLead(), crea.briefId, 'ZZ-C')).rejects.toBeInstanceOf(ForbiddenError);
   });
 
   it('the division lead sets a positive SLA target (audited); non-positive rejected', async () => {

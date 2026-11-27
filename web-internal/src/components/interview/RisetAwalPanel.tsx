@@ -95,13 +95,16 @@ export default function RisetAwalPanel({
   /** The client behind this interview — links a compound-platform warning to
    *  the Client Record's Platform List editor (M4-OA-2). */
   clientId: string;
-  /** Submit the TIMING half (records the finish time; RAB-07 then lets the interview start). */
-  onSubmit: () => void;
+  /** Submit the TIMING half (records the finish time; RAB-07 then lets the interview start),
+   *  carrying the optional Link Riset Awal (2026-11-27). */
+  onSubmit: (linkRisetAwal: string) => void;
   /** Refetch the baseline read-model after a baseline/confirm write. */
   onReload: () => Promise<void>;
 }) {
   const running = risetAwal?.status === RISET_AWAL_STATUS.Berjalan;
   const [now, setNow] = useState<Date | null>(null);
+  // Link Riset Awal (opsional, 2026-11-27) — dikirim bersama Submit riset awal.
+  const [linkRisetAwal, setLinkRisetAwal] = useState('');
   useEffect(() => {
     if (!running) return;
     setNow(new Date());
@@ -183,6 +186,20 @@ export default function RisetAwalPanel({
           <label>{selesai ? 'Lama pengerjaan' : 'Sudah berjalan'}</label>
           <div style={{ fontWeight: 600 }}>{formatDurasiMenit(menit)}</div>
         </div>
+        {selesai && (
+          <div className="field">
+            <label>Link Riset Awal</label>
+            <div>
+              {risetAwal.link_riset_awal ? (
+                <a href={risetAwal.link_riset_awal} target="_blank" rel="noopener noreferrer">
+                  Buka Riset Awal
+                </a>
+              ) : (
+                '—'
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Analysis — one sub-section per active platform */}
@@ -250,6 +267,21 @@ export default function RisetAwalPanel({
                 </ul>
               </div>
             )}
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label htmlFor="riset-awal-link">Link Riset Awal (opsional)</label>
+              <input
+                id="riset-awal-link"
+                type="url"
+                maxLength={2048}
+                placeholder="https://docs.google.com/..."
+                value={linkRisetAwal}
+                disabled={busy}
+                onChange={(e) => setLinkRisetAwal(e.target.value)}
+              />
+              <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>
+                URL dokumen riset awal (Drive/Docs/Sheets). Tampil di halaman klien › Identitas &amp; Baseline.
+              </p>
+            </div>
             <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <button
                 type="button"
@@ -258,7 +290,7 @@ export default function RisetAwalPanel({
                 title={lengkap ? undefined : 'Selesaikan baseline & konfirmasi semua angka dulu'}
                 onClick={() => {
                   if (window.confirm('Submit riset awal? Waktu selesai dicatat sekarang dan tidak bisa diubah.')) {
-                    onSubmit();
+                    onSubmit(linkRisetAwal);
                   }
                 }}
               >

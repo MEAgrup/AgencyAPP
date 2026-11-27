@@ -286,10 +286,22 @@ export function intakeClientToWire(c: account.IntakeClient): IntakeClientWire {
 export interface AMWorkloadWire {
   am_employee_id: string;
   active_client_count: number;
+  /** The active clients behind the count (2026-11-27) — "Beban Kerja AM" opens this list. */
+  clients: AMWorkloadClientWire[];
+}
+
+/** One active client of an AM — `toko` is the client's display name, `client_id` links to `/clients/{id}`. */
+export interface AMWorkloadClientWire {
+  client_id: string;
+  toko: string;
 }
 
 export function amWorkloadToWire(w: account.AMWorkload): AMWorkloadWire {
-  return { am_employee_id: w.amEmployeeId, active_client_count: w.activeClientCount };
+  return {
+    am_employee_id: w.amEmployeeId,
+    active_client_count: w.activeClientCount,
+    clients: w.clients.map((c) => ({ client_id: c.clientId, toko: c.toko })),
+  };
 }
 
 /** module6_account.Assignment — the outcome of an assign / reassign action. */
@@ -3337,6 +3349,8 @@ export interface ClientDetailWire {
   platforms: PlatformWire[];
   sales_allocation: AllocationWire[];
   services: ServiceLineWire[];
+  /** Link Riset Awal terbaru klien (2026-11-27). null = belum ada, atau pembaca di luar RLS riset awal. */
+  link_riset_awal: string | null;
 }
 
 /**
@@ -3424,6 +3438,7 @@ export function clientDetailToWire(c: sales.ClientDetail, spk: finance.SpkLink |
       standard_price: idr(s.standardPrice),
       status: s.status,
     })),
+    link_riset_awal: c.linkRisetAwal ?? null,
   };
 }
 
@@ -6831,6 +6846,8 @@ export interface InterviewRisetAwalWire {
   disubmit_oleh: string | null;
   durasi_menit: number | null;
   retroaktif: boolean;
+  /** Link dokumen Riset Awal (opsional, 2026-11-27). Explicit null, never omitted (O43). */
+  link_riset_awal: string | null;
 }
 
 export interface InterviewDetailWire {
@@ -7155,6 +7172,7 @@ export function interviewRisetAwalToWire(r: interview.RisetAwal): InterviewRiset
     disubmit_oleh: r.disubmitOleh,
     durasi_menit: r.durasiMenit,
     retroaktif: r.retroaktif,
+    link_riset_awal: r.linkRisetAwal ?? null,
   };
 }
 
