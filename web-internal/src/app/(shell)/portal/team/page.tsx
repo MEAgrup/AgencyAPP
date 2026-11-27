@@ -35,6 +35,11 @@ export default function TeamPortalPage() {
   );
   const canView = isDirector || (isLead && ownScored);
   const leadOutOfScope = !isDirector && isLead && !ownScored;
+  // Keputusan 2026-11-27 `sales-pic-delivery-klien-baca`: Sales STAFF membuka
+  // halaman ini tapi HANYA mendapat board Progres Layanan klien yang ia closing
+  // (server memfilter `sales_pic_id`). Rollup skor tim (GET /portal/team) tetap
+  // khusus lead/Director — tidak ditembak untuk staff.
+  const salesStaffView = !isDirector && !isLead && ownDivision.toLowerCase() === 'sales';
 
   const [division, setDivision] = useState<string>('');
   const effectiveDivision = division || (isDirector ? '' : ownScored ? ownDivision : '');
@@ -60,6 +65,21 @@ export default function TeamPortalPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  if (salesStaffView) {
+    return (
+      <div className="stack">
+        <div>
+          <h1>Kinerja Divisi</h1>
+          <p className="muted">
+            Progres layanan klien yang Anda closing (Sales PIC). Klik kartu untuk membuka Unified Board,
+            Delivery Klien, dan Riset &amp; Interview klien tersebut (read-only).
+          </p>
+        </div>
+        <SalesServiceBoardSection />
+      </div>
+    );
+  }
 
   if (!canView) {
     return (

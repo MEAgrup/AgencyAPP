@@ -129,9 +129,8 @@ describe('visibleNav — Sales', () => {
     }
   });
 
-  it('does not show Sales staff the Portal Tim / Manajemen / Admin items', () => {
+  it('does not show Sales staff the Manajemen / Admin items', () => {
     const seen = hrefs(role('Sales', 'staff'));
-    expect(seen).not.toContain('/portal/team');
     expect(seen).not.toContain('/portal/management');
     expect(seen).not.toContain('/admin/employees');
   });
@@ -156,6 +155,14 @@ describe('visibleNav — Sales', () => {
     // baru yang lebih tinggi lalu pindah ke sana.
     expect(seen).not.toContain('/admin/role-mappings');
     expect(hrefs(role('HR', 'staff'))).not.toContain('/admin/role-mappings');
+  });
+
+  // Keputusan 2026-11-27 `sales-pic-delivery-klien-baca`: SEMUA Sales mendapat
+  // "Kinerja Divisi" (board klien yang ia closing). Staff divisi lain tetap tidak.
+  it('shows Kinerja Divisi (Portal Tim) to Sales staff, but not to staff of other divisions', () => {
+    expect(hrefs(role('Sales', 'staff'))).toContain('/portal/team');
+    expect(hrefs(role('Finance', 'staff'))).not.toContain('/portal/team');
+    expect(hrefs(role('Creative', 'staff'))).not.toContain('/portal/team');
   });
 
   it('adds Portal Tim for a Sales lead (division lead), still no cross-division menus', () => {
@@ -683,9 +690,11 @@ describe('visibleNav — layered OD / Director', () => {
 
   it('OD does NOT gain Portal Tim (director + division lead only, unchanged)', () => {
     // Guards the one gate that is deliberately not read-everywhere: a layered OD
-    // on a staff account must not inherit the team portal.
-    expect(hrefs(role('Sales', 'staff', { od: true }))).not.toContain('/portal/team');
-    expect(hrefs(role('Sales', 'lead', { od: true }))).toContain('/portal/team');
+    // on a staff account must not inherit the team portal. (Contoh divisi
+    // Creative: sejak 2026-11-27 Sales staff mendapat menu ini karena DIVISINYA,
+    // bukan karena OD — jadi Sales tidak lagi menguji invarian OD di sini.)
+    expect(hrefs(role('Creative', 'staff', { od: true }))).not.toContain('/portal/team');
+    expect(hrefs(role('Creative', 'lead', { od: true }))).toContain('/portal/team');
   });
 
   it('a staff+OD layered account keeps its own division menus too', () => {
