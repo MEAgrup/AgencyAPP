@@ -316,6 +316,7 @@ async function closedClient(): Promise<string> {
   await sales.submitNegotiation(sql, budi(), attempt.id, [], true);
   const res = await sales.close(sql, budi(), attempt.id, {
     contractAttachment: 'https://drive/spk-test.pdf',
+    catatanClosing: 'Catatan closing test',
     parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
     paymentScheme: sales.PAYMENT_SCHEME_LUNAS,
   });

@@ -66,6 +66,9 @@ export interface Client {
   contract_attachment: string | null;
   /** DERIVED — transaksi ada tetapi link kontrak masih kosong ("Belum SPK"). */
   belum_spk: boolean;
+  /** Catatan Closing dari Sales (wajib sejak 2026-11-27). Hanya `GET /clients/{id}`;
+   *  null = klien lahir sebelum aturan itu. */
+  catatan_closing?: string | null;
   released_to_account_at: string | null;
   platforms: Platform[];
   sales_allocation: Allocation[];

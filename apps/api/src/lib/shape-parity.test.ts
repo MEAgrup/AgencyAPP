@@ -988,8 +988,10 @@ const APPROVED_DIVERGENCE: Record<string, { keys: string[]; decision: string }> 
       'payment_status',
       // Link kontrak (2026-11-12) — sama: hanya Client Record yang membacanya.
       'contract_attachment', 'belum_spk',
+      // Catatan Closing (2026-11-27) — sama: hanya Identitas & Baseline yang membacanya.
+      'catatan_closing',
     ],
-    decision: 'DECISIONS O43 (a), owner 2026-07-29; 2026-11-12 link-kontrak-diisi-sales-saat-closing; 2026-11-27 link-riset-awal',
+    decision: 'DECISIONS O43 (a), owner 2026-07-29; 2026-11-12 link-kontrak-diisi-sales-saat-closing; 2026-11-27 link-riset-awal; 2026-11-27 catatan-closing-wajib',
   },
   /**
    * The reverse of the divergence above: `Client` also carries the roster's

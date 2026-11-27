@@ -197,6 +197,7 @@ describeDb('Wave 1 exit — end-to-end money-path UAT', () => {
     catch (e) { pass('B7 Σ≠100% blocked', 'Sales Budi', e instanceof AllocationTotalError ? '[total alokasi sales harus 100%]' : (e as Error).message); }
     const closed = await close(sql, budi(), reg.attempt.id, {
       contractAttachment: 'https://drive/spk-test.pdf',
+      catatanClosing: 'Catatan closing test',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_TERMIN,
       installments: [{ amount: '10000000', dueDate: '2026-07-01' }, { amount: '11900000', dueDate: '2026-12-01' }],

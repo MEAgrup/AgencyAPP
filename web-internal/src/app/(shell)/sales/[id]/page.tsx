@@ -452,6 +452,8 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
   // Link Kontrak SPK/MoU — WAJIB, diisi Sales sebelum transaksi dikirim ke
   // Finance (keputusan pemilik 2026-11-12). Finance hanya membacanya.
   const [contractLink, setContractLink] = useState('');
+  // Catatan Closing — WAJIB; tampil di Identitas & Baseline untuk tim operasional.
+  const [catatanClosing, setCatatanClosing] = useState('');
   const [installments, setInstallments] = useState<InstallmentRow[]>([]);
   const [closeSubmitting, setCloseSubmitting] = useState(false);
   const [closeError, setCloseError] = useState<string | null>(null);
@@ -1018,6 +1020,7 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
         payment_scheme: paymentScheme,
         include_ppn: includePPN,
         contract_attachment: contractLink.trim(),
+        catatan_closing: catatanClosing.trim(),
         ...(managedSince ? { managed_since: managedSince } : {}),
         // Omitted entirely when blank — the server reads "absent" as "derive
         // from the catalog", so sending 0 or null here would be a different
@@ -2186,6 +2189,25 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
                     Finance &mdash; Finance hanya melihatnya, tidak lagi mengisinya.
                   </p>
                 </div>
+              </div>
+
+              {/* Catatan Closing — WAJIB (permintaan Sales 2026-11-23). Ikut ke
+                  Client Record › Identitas & Baseline untuk tim operasional. */}
+              <div className="field">
+                <label htmlFor="close-catatan">Catatan *</label>
+                <textarea
+                  id="close-catatan"
+                  required
+                  maxLength={2000}
+                  rows={4}
+                  placeholder="Konteks deal untuk tim operasional: permintaan khusus klien, janji Sales, hal yang perlu diperhatikan..."
+                  value={catatanClosing}
+                  onChange={(e) => setCatatanClosing(e.target.value)}
+                />
+                <p className="muted" style={{ fontSize: 12 }}>
+                  Wajib diisi. Catatan ini tampil di halaman klien (Identitas &amp; Baseline) dan dibaca tim
+                  operasional.
+                </p>
               </div>
 
               {(paymentScheme === '[Termin]' || paymentScheme === '[Bayar di Belakang]') && (

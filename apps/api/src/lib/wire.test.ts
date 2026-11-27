@@ -897,6 +897,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     commissionPaymentPicId: 'EMP-BUDI',
     commissionPaymentPicNama: 'Budi',
     paymentIntent: '[Termin]',
+    catatanClosing: 'Klien minta laporan tiap Senin.',
     releasedToAccountAt: null,
     createdAt: new Date('2026-07-01T03:00:00.000Z'),
     platforms: [
@@ -935,6 +936,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       payment_status: '',
       contract_attachment: null,
       belum_spk: false,
+      catatan_closing: 'Klien minta laporan tiap Senin.',
       released_to_account_at: null,
       platforms: [
         { client_platform_id: 1, platform: 'Shopee', store_link: 'https://shopee/alpha', managed_since: '2026-05-01', active: true, tahap_fokus: 'awareness', shop_id: 'SHOP-001' },
@@ -963,7 +965,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       'id', 'nama_pic', 'toko', 'kota', 'link_toko', 'kategori', 'gmv_baseline', 'target_gmv',
       'total_sales', 'marketing_budget', 'origin_campaign_id', 'sales_pic_id', 'sales_pic_nama',
       'commission_payment_pic_id', 'commission_payment_pic_nama', 'transaction_id', 'payment_intent', 'payment_status',
-      'contract_attachment', 'belum_spk',
+      'contract_attachment', 'belum_spk', 'catatan_closing',
       'released_to_account_at', 'platforms', 'sales_allocation', 'services',
     ]) {
       expect(wire).toHaveProperty(key);
@@ -1036,6 +1038,12 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     expect(wire.payment_intent).toBe('');
     expect(wire.transaction_id).toBe('');
     expect(wire.released_to_account_at).toBe('2026-07-05T09:30:00.000Z');
+  });
+
+  it('catatan_closing: explicit null (bukan kunci hilang) untuk klien lahir sebelum 2026-11-27', () => {
+    const wire = clientDetailToWire({ ...detail, catatanClosing: null }) as unknown as Record<string, unknown>;
+    expect(wire).toHaveProperty('catatan_closing');
+    expect(wire.catatan_closing).toBeNull();
   });
 
   it('renders zero money as Rp. 0,00 rather than throwing or emitting a bare 0', () => {
