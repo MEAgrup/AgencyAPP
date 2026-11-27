@@ -3347,6 +3347,8 @@ export interface ClientDetailWire {
   platforms: PlatformWire[];
   sales_allocation: AllocationWire[];
   services: ServiceLineWire[];
+  /** Link Riset Awal terbaru klien (2026-11-27). null = belum ada, atau pembaca di luar RLS riset awal. */
+  link_riset_awal: string | null;
 }
 
 /**
@@ -3433,6 +3435,7 @@ export function clientDetailToWire(c: sales.ClientDetail, spk: finance.SpkLink |
       standard_price: idr(s.standardPrice),
       status: s.status,
     })),
+    link_riset_awal: c.linkRisetAwal ?? null,
   };
 }
 
@@ -6840,6 +6843,8 @@ export interface InterviewRisetAwalWire {
   disubmit_oleh: string | null;
   durasi_menit: number | null;
   retroaktif: boolean;
+  /** Link dokumen Riset Awal (opsional, 2026-11-27). Explicit null, never omitted (O43). */
+  link_riset_awal: string | null;
 }
 
 export interface InterviewDetailWire {
@@ -7164,6 +7169,7 @@ export function interviewRisetAwalToWire(r: interview.RisetAwal): InterviewRiset
     disubmit_oleh: r.disubmitOleh,
     durasi_menit: r.durasiMenit,
     retroaktif: r.retroaktif,
+    link_riset_awal: r.linkRisetAwal ?? null,
   };
 }
 

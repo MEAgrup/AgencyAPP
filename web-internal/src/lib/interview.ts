@@ -47,6 +47,8 @@ export interface InterviewRisetAwal {
   disubmit_oleh: string | null;
   durasi_menit: number | null;
   retroaktif: boolean;
+  /** Link dokumen Riset Awal (opsional, http/https) — diisi saat submit (2026-11-27). */
+  link_riset_awal: string | null;
 }
 
 /**
@@ -216,8 +218,9 @@ export function resolveInterviewPrasyarat(id: string): Promise<InterviewVerdict 
  * this page was opened; this closes the measurement. A second submit is rejected
  * (409) by the server, so the button disappears once it is done.
  */
-export function submitRisetAwal(id: string): Promise<InterviewRisetAwal> {
-  return api.post<InterviewRisetAwal>(`/interview/${id}/riset-awal`);
+export function submitRisetAwal(id: string, linkRisetAwal?: string): Promise<InterviewRisetAwal> {
+  const link = (linkRisetAwal ?? '').trim();
+  return api.post<InterviewRisetAwal>(`/interview/${id}/riset-awal`, { link_riset_awal: link === '' ? null : link });
 }
 
 /** GET /interview/{id}/timeline — the three-step SLA (working days, server-computed). */

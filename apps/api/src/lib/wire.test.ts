@@ -910,6 +910,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       requiresStrategyPlan: true,
     }],
     transaction: null,
+    linkRisetAwal: 'https://docs.google.com/document/d/riset-alpha',
   };
 
   it('maps to the snake_case shape web-internal declares, money as IDR strings', () => {
@@ -944,7 +945,14 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
         id: 'SVC-202607-0001', master_service_id: 'MSV-202607-0001', name: 'Shopee Ads Management',
         standard_price: 'Rp. 9.000.000,00', status: 'Ongoing',
       }],
+      link_riset_awal: 'https://docs.google.com/document/d/riset-alpha',
     });
+  });
+
+  it('link_riset_awal: explicit null (bukan kunci hilang) bila belum ada / tak terbaca RLS', () => {
+    const wire = clientDetailToWire({ ...detail, linkRisetAwal: null }) as unknown as Record<string, unknown>;
+    expect(wire).toHaveProperty('link_riset_awal');
+    expect(wire.link_riset_awal).toBeNull();
   });
 
   it('emits every key the FE `Client` type declares — the actual O41 #1 defect', () => {

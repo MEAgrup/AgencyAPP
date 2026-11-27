@@ -980,6 +980,8 @@ const APPROVED_DIVERGENCE: Record<string, { keys: string[]; decision: string }> 
       'link_toko', 'gmv_baseline', 'target_gmv', 'total_sales', 'marketing_budget',
       'origin_campaign_id', 'commission_payment_pic_id', 'commission_payment_pic_nama', 'transaction_id',
       'platforms', 'sales_allocation', 'services',
+      // Link Riset Awal (2026-11-27) — hanya Identitas & Baseline di Client Record yang membacanya.
+      'link_riset_awal',
       // 'payment_status' (added 2026-09-02 for the Client Record's Payment
       // Intent lock) is the same narrow-roster story as the rest of this
       // list — the roster page never reads it, only GET /clients/{id} does.
@@ -987,7 +989,7 @@ const APPROVED_DIVERGENCE: Record<string, { keys: string[]; decision: string }> 
       // Link kontrak (2026-11-12) — sama: hanya Client Record yang membacanya.
       'contract_attachment', 'belum_spk',
     ],
-    decision: 'DECISIONS O43 (a), owner 2026-07-29; 2026-11-12 link-kontrak-diisi-sales-saat-closing',
+    decision: 'DECISIONS O43 (a), owner 2026-07-29; 2026-11-12 link-kontrak-diisi-sales-saat-closing; 2026-11-27 link-riset-awal',
   },
   /**
    * The reverse of the divergence above: `Client` also carries the roster's
