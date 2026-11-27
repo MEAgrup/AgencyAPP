@@ -69,6 +69,9 @@ export interface Client {
   released_to_account_at: string | null;
   platforms: Platform[];
   sales_allocation: Allocation[];
+  /** Link Riset Awal terbaru (2026-11-27). Hanya `GET /clients/{id}`; null = belum ada /
+   *  pembaca di luar akses riset awal (OD/Director, Account lead, AM pemilik). */
+  link_riset_awal?: string | null;
   services: ServiceLine[];
   /**
    * FS-5b (feedback tim Sales 2026-09-09) — durasi kontrak TERBARU klien ini,

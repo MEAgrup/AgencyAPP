@@ -589,6 +589,20 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
             <div>{client.link_toko || '—'}</div>
           </div>
           <div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              Link Riset Awal &middot; <span title="Diisi AM/CRO saat Submit riset awal">AM/CRO</span>
+            </div>
+            <div>
+              {client.link_riset_awal ? (
+                <a href={client.link_riset_awal} target="_blank" rel="noopener noreferrer">
+                  Buka Riset Awal
+                </a>
+              ) : (
+                '—'
+              )}
+            </div>
+          </div>
+          <div>
             <div className="muted" style={{ fontSize: 12 }}>Kategori</div>
             <div>{client.kategori || '—'}</div>
           </div>

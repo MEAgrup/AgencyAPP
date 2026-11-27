@@ -55,6 +55,32 @@ export const MSG_INVALID_FORMAT = '[format interview tidak valid]';
 export const MSG_INVALID_DURASI = '[durasi interview tidak valid]';
 export const MSG_RISET_AWAL_NOT_FOUND = '[riset awal tidak ditemukan]';
 export const MSG_RISET_AWAL_SUDAH_SUBMIT = '[riset awal sudah disubmit]';
+/** Link Riset Awal (opsional) diisi tetapi bukan tautan http/https yang sah — pola `MSG_LAMPIRAN_BUKAN_TAUTAN`. */
+export const MSG_LINK_RISET_AWAL_BUKAN_TAUTAN = '[link riset awal harus berupa tautan http/https]';
+/** Max length of `interview_riset_awal.link_riset_awal` (varchar(2048)). */
+export const LINK_RISET_AWAL_MAX = 2048;
+
+/**
+ * normalizeLinkRisetAwal — Link Riset Awal is OPTIONAL: absent/blank ⇒ null.
+ * When present it must be a parseable http(s) URL without whitespace and fit the
+ * column; anything else (incl. `javascript:`) ⇒ ValidationError. The DB CHECK
+ * `ck_riset_awal_link_http` is the second lock.
+ */
+export function normalizeLinkRisetAwal(link: string | null | undefined): string | null {
+  const t = (link ?? '').trim();
+  if (t === '') return null;
+  let ok = t.length <= LINK_RISET_AWAL_MAX && !/\s/.test(t);
+  if (ok) {
+    try {
+      const u = new URL(t);
+      ok = (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== '';
+    } catch {
+      ok = false;
+    }
+  }
+  if (!ok) throw new ValidationError(MSG_LINK_RISET_AWAL_BUKAN_TAUTAN);
+  return t;
+}
 export const MSG_RISET_AWAL_BELUM_LENGKAP =
   '[riset awal belum selesai — setiap platform aktif wajib punya baseline yang terkonfirmasi dan riset awal disubmit sebelum interview dimulai]';
 
@@ -197,6 +223,8 @@ export interface RisetAwal {
    * Mirrors `interview.retroaktif` (I19).
    */
   retroaktif: boolean;
+  /** Link dokumen Riset Awal (opsional, http/https) — diisi saat submit (2026-11-27). */
+  linkRisetAwal: string | null;
 }
 
 export interface InterviewDetail {
@@ -309,6 +337,7 @@ function rowToRisetAwal(r: Record<string, unknown>): RisetAwal {
     disubmitOleh: (r.disubmit_oleh as string | null) ?? null,
     durasiMenit: iv.durasiRisetAwalMenit(dimulaiPada, disubmitPada),
     retroaktif: r.retroaktif === true,
+    linkRisetAwal: (r.link_riset_awal as string | null | undefined) ?? null,
   };
 }
 
@@ -348,7 +377,8 @@ export async function getInterview(sql: Queryable, actor: Actor, id: string): Pr
   // adalah persis gejala "makin banyak field, makin lama".
   const [risetRows, jadwalRows, kualRows, answerRows] = await Promise.all([
     sql<Record<string, unknown>[]>`
-      select interview_id, status, dimulai_pada, dimulai_oleh, disubmit_pada, disubmit_oleh, retroaktif
+      select interview_id, status, dimulai_pada, dimulai_oleh, disubmit_pada, disubmit_oleh, retroaktif,
+             link_riset_awal
         from interview_riset_awal where interview_id = ${id}`,
     sql<Record<string, unknown>[]>`
       select tanggal_waktu, durasi_menit, format, lokasi_link, peserta_klien, peserta_mea,
@@ -1013,7 +1043,14 @@ async function runTransition(sql: Queryable, actor: Actor, id: string, to: strin
  * `interview_id` — `sm_transition` takes the id column as a parameter, so no
  * surrogate key is invented just to satisfy the engine.
  */
-export async function submitRisetAwal(sql: Sql, actor: Actor, id: string): Promise<RisetAwal> {
+export async function submitRisetAwal(
+  sql: Sql,
+  actor: Actor,
+  id: string,
+  opts: { linkRisetAwal?: string | null } = {},
+): Promise<RisetAwal> {
+  // Validated BEFORE any write — a bad link must not half-submit the step.
+  const linkRisetAwal = normalizeLinkRisetAwal(opts.linkRisetAwal);
   return withTransaction(sql, async (tx) => {
     const { ownerAm } = await loadScope(tx, id);
     if (!canWriteInterview(actor, ownerAm)) throw new ForbiddenError(MSG_FORBIDDEN);
@@ -1023,7 +1060,7 @@ export async function submitRisetAwal(sql: Sql, actor: Actor, id: string): Promi
     if (rows.length === 0) throw new NotFoundError(MSG_RISET_AWAL_NOT_FOUND);
     if (rows[0].status === iv.RISET_AWAL_STATES.Selesai) throw new ConflictError(MSG_RISET_AWAL_SUDAH_SUBMIT);
 
-    const stamped = await dbi.stampRisetAwalSubmit(tx, { interviewId: id, oleh: actor.employeeId });
+    const stamped = await dbi.stampRisetAwalSubmit(tx, { interviewId: id, oleh: actor.employeeId, linkRisetAwal });
     if (!stamped) throw new ConflictError(MSG_RISET_AWAL_SUDAH_SUBMIT);
 
     const res = await statemachine.transition(executors(tx).sm, {
@@ -1038,9 +1075,23 @@ export async function submitRisetAwal(sql: Sql, actor: Actor, id: string): Promi
     if (!res.ok) {
       throw res.code === 'role_denied' ? new ForbiddenError(res.message) : new ConflictError(res.message);
     }
+    // House rule #3 — the link is an input the AM typed, so it gets its own
+    // immutable audit row (the sm_transition row above only carries the status).
+    if (linkRisetAwal !== null) {
+      await executors(tx).audit.insertAudit({
+        entityType: RISET_AWAL_ENTITY,
+        entityId: id,
+        actorEmployeeId: actor.employeeId,
+        action: 'link_riset_awal',
+        beforeJson: null,
+        afterJson: { link_riset_awal: linkRisetAwal },
+        createdBy: actor.employeeId,
+      });
+    }
 
     const after = await tx<Record<string, unknown>[]>`
-      select interview_id, status, dimulai_pada, dimulai_oleh, disubmit_pada, disubmit_oleh, retroaktif
+      select interview_id, status, dimulai_pada, dimulai_oleh, disubmit_pada, disubmit_oleh, retroaktif,
+             link_riset_awal
         from interview_riset_awal where interview_id = ${id}`;
     return rowToRisetAwal(after[0]);
   });

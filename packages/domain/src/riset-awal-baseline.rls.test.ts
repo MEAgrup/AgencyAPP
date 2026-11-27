@@ -22,6 +22,7 @@ import { permission } from '@cdps/core';
 import { createClient, withClaims, type Sql } from '@cdps/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as interview from './interview';
+import { getClient } from './sales';
 import type { Actor } from './account';
 
 const URL = process.env.DATABASE_URL;
@@ -149,6 +150,30 @@ dDb('riset awal children scope: TS predicate == RLS (Account-only, never Sales)'
       expect(rows.length > 0).toBe(tsAllows);
     });
   }
+
+  // Link Riset Awal (2026-11-27) tampil di Client Record › Identitas & Baseline,
+  // tapi dibaca di bawah RLS riset awal — Sales yang boleh melihat kliennya
+  // TIDAK otomatis boleh melihat riset awalnya.
+  it('Link Riset Awal di getClient mengikuti RLS interview_riset_awal_sel per role', async () => {
+    const link = 'https://docs.google.com/document/d/riset-zzr';
+    await sql`update interview_riset_awal set link_riset_awal = ${link} where interview_id = ${ITV}`;
+    try {
+      const expected: Record<string, string | null> = {
+        'assigned AM (owner)': link,
+        'Account lead/SPV': link,
+        'OD (read-all)': link,
+        'Director (read-all)': link,
+        'Sales closing': null,
+      };
+      for (const { name, claim } of ROLES) {
+        if (!(name in expected)) continue;
+        const c = await withClaims(sql, claims(claim), (tx) => getClient(tx, CLI));
+        expect([name, c.linkRisetAwal]).toEqual([name, expected[name]]);
+      }
+    } finally {
+      await sql`update interview_riset_awal set link_riset_awal = null where interview_id = ${ITV}`;
+    }
+  });
 
   it('closing salesperson sees the VERDICT but NOT the baseline (analisa/isian/sumber)', async () => {
     const salesClaim = { employeeId: SALES_CLOSING, division: 'Sales', level: 'staff' };

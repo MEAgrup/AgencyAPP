@@ -129,12 +129,13 @@ export async function startRisetAwal(
  */
 export async function stampRisetAwalSubmit(
   sql: Queryable,
-  args: { interviewId: string; oleh: string; at?: Date },
+  args: { interviewId: string; oleh: string; at?: Date; linkRisetAwal?: string | null },
 ): Promise<boolean> {
   const rows = await sql<{ interview_id: string }[]>`
     update interview_riset_awal
        set disubmit_pada = ${args.at ?? new Date()},
-           disubmit_oleh = ${args.oleh}
+           disubmit_oleh = ${args.oleh},
+           link_riset_awal = ${args.linkRisetAwal ?? null}
      where interview_id = ${args.interviewId}
        and disubmit_pada is null
     returning interview_id`;

@@ -361,9 +361,9 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
 
   // Step 1 submit. On success the page moves the AM on to step 2 — that is the
   // next thing to do, and leaving them on a finished step reads as a dead end.
-  const submitRiset = () =>
+  const submitRiset = (linkRisetAwal: string) =>
     act(async () => {
-      await submitRisetAwal(id);
+      await submitRisetAwal(id, linkRisetAwal);
       setTab('interview');
     });
 
