@@ -640,6 +640,12 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
               </div>
             </div>
           )}
+          <div style={{ gridColumn: '1 / -1' }}>
+            <div className="muted" style={{ fontSize: 12 }}>
+              Catatan Closing &middot; <span title="Diisi Sales saat Closing">Sales</span>
+            </div>
+            <div style={{ whiteSpace: 'pre-wrap' }}>{client.catatan_closing?.trim() || '—'}</div>
+          </div>
         </div>
 
         {client.transaction_id && canAttachContract(role, employee?.employee_id, client) && (

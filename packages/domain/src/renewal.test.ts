@@ -141,6 +141,7 @@ async function closedClient(actor: Actor, svc: string): Promise<string> {
   await submitNegotiation(sql, actor, attempt.id, [], true);
   const res = await close(sql, actor, attempt.id, {
     contractAttachment: 'https://drive/spk-test.pdf',
+    catatanClosing: 'Catatan closing test',
     parties: { primarySalespersonId: actor.employeeId, allocations: [{ salespersonId: actor.employeeId, basisPoints: 10000 }] },
     paymentScheme: PAYMENT_SCHEME_LUNAS,
   });
