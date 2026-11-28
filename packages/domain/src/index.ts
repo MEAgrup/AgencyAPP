@@ -164,6 +164,8 @@ export * as adopsi from './adopsi';
 // Parallel to `sales.ts`'s attempt-anchored negotiation/closing, not a reuse
 // of it (nol LEAD-/PRSP- palsu). See renewal.ts's header + STATE_MACHINES §20.
 export * as renewal from './renewal';
+// Payment History per klien (Yulianti 2026-11-25) — riwayat turunan + refund/alih jasa (PAD-).
+export * as paymenthistory from './paymenthistory';
 // D-3 (Gelombang D) — kunci tutup buku per bulan: angka beku BERVERSI, dua
 // gerbang peran yang sengaja asimetris (menutup = Finance lead ATAU Director,
 // membuka = Director SAJA), dan jurnal koreksi sebagai satu-satunya jalan sah

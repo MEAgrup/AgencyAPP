@@ -195,6 +195,10 @@ export const PREFIXES = {
   // K12): satu deck per kontrak per siklus 90 hari; machine #39 `brand_deck`,
   // registered by 20261231010000_m22_brand_deck.sql.
   BDK: { entity: 'Brand Deck — Brand Analysis & Roadmap 90 Hari (per kontrak per siklus)', module: 'M22' },
+  // Payment History (Yulianti 2026-11-25): penyesuaian pembayaran refund /
+  // alih jasa per klien; machine #40 `payment_adjustment`, registered by
+  // 20261231080000_payment_history_penyesuaian.sql.
+  PAD: { entity: 'Penyesuaian Pembayaran (refund / alih jasa) — Payment History', module: 'M5 (Payment History)' },
 } as const satisfies Record<string, PrefixInfo>;
 
 /** A registered prefix string (e.g. 'CLI', 'TRX'). */

@@ -626,3 +626,15 @@ Jenis: `Top-up Saldo` (Ads → **Finance**, LT-11), `Contract Creator` (KOL → 
 - CHECK skema: `narasi_revisi` wajib bila status ≠ `[Draf]`; FK komposit (`kiriman_id`, `narasi_revisi`) → `brand_deck_narasi`.
 - Kolom pendamping (`narasi_revisi`, `diajukan_*`, `diterbitkan_*`, alasan) ditulis domain SEBELUM `sm_transition` dalam transaksi yang sama (pola M20 `pdt_laporan`).
 - OD dan Sales PIC: baca saja, nol tombol. Notifikasi katalog **v27** (+3, `notif_events` 98→101): `branddeck.diajukan` (Lead Account), `branddeck.dikembalikan` (pengaju), `branddeck.terbit` (pengaju + AM pemilik). Prefix `BDK-YYYYMM-NNNN` (`entity_prefix` 47→48).
+
+## 29. Penyesuaian Pembayaran `payment_adjustment` (`PAD-`, Payment History) — mesin #40 (`sm_machines` 39→40)
+`[Menunggu Verifikasi]` → `[Terverifikasi]` | `[Ditolak]`; keduanya terminal. Refund / alih jasa per klien yang dicatat Finance di panel Payment History (permintaan Yulianti 2026-11-25, keputusan `docs/decisions/2026-11-28-payment-history.md`). Migrasi `20261231080000_payment_history_penyesuaian.sql`.
+
+| # | From | To | Who | Effect |
+|---|---|---|---|---|
+| 1 | `[Menunggu Verifikasi]` | `[Terverifikasi]` | Finance (staff/lead) · Director — **bukan penginputnya** (`false`) | `diputus_oleh`/`diputus_pada`; refund mulai mengurangi Total Bersih |
+| 2 | `[Menunggu Verifikasi]` | `[Ditolak]` | idem | `alasan_tolak` wajib (`[alasan penolakan wajib diisi]`, domain + CHECK `ck_cpa_tolak`) |
+
+- Empat mata ditegakkan domain (`[penyesuaian harus diverifikasi oleh Finance lain, bukan penginputnya]`) DAN CHECK `ck_cpa_empat_mata` (`diputus_oleh <> created_by`); nol `require_lead`.
+- Kolom pemutus ditulis domain SEBELUM `sm_transition` dalam transaksi yang sama (pola M22/M20). Keputusan kedua atas baris terminal → 409 `[penyesuaian pembayaran ini sudah diputuskan]`.
+- Lima jenis lain di Payment History (awal, komisi, perpanjangan, cross-sell, termin) TIDAK punya mesin baru: diturunkan saat dibaca dari `transactions` / `payment_verifications` / `installments` / `renewal_requests`. Prefix `PAD-YYYYMM-NNNN` (`entity_prefix` 48→49). Nol event notifikasi.

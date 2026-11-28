@@ -63,6 +63,7 @@ import BoardCard from '../../board/BoardCard';
 import RenewalPanel from '@/components/clients/RenewalPanel';
 import { attachContract } from '@/lib/finance';
 import ContractSection from '@/components/clients/ContractSection';
+import PaymentHistoryPanel from '@/components/clients/PaymentHistoryPanel';
 import { canManageContractWindow } from '@/lib/contract';
 import ClientActivityLogPanel from '@/components/ClientActivityLogPanel';
 
@@ -423,7 +424,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
     try {
       const res = await setPaymentIntent(id, intentChoice);
       setClient(res.client);
-      setIntentMessage('Payment Intent berhasil disimpan.');
+      setIntentMessage('Skema pembayaran berhasil disimpan.');
     } catch (err) {
       setIntentError(errorMessage(err));
     } finally {
@@ -700,20 +701,23 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
           </form>
         )}
 
-        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--color-border)' }}>
-          <h3 style={{ fontSize: 14, marginBottom: 8 }}>Payment Intent</h3>
-          <p className="muted" style={{ marginBottom: 8 }}>
-            Nilai saat ini:{' '}
-            {client.payment_intent ? <span className="badge badge-blue">{client.payment_intent}</span> : '—'}
-          </p>
-          {paymentIntentLocked ? (
-            <p className="muted" style={{ fontSize: 13 }}>
-              Payment Intent terkunci — pembayaran sudah diverifikasi, transaksi sudah selesai.
-            </p>
-          ) : (
-            <form className="form" onSubmit={handleSetIntent}>
+        {/* Payment History (Yulianti 2026-11-25) menggantikan panel "Payment
+            Intent": skema lama kini tampil per transaksi di kolom Rujukan. Form
+            ubah skema tetap tersedia (dilipat) selama transaksi awal belum
+            diverifikasi Finance — endpoint & aturannya tidak berubah. */}
+        <PaymentHistoryPanel clientId={id} role={role} employeeId={employee?.employee_id} />
+        {!paymentIntentLocked && (
+          <details style={{ marginTop: 12 }}>
+            <summary className="muted" style={{ fontSize: 13, cursor: 'pointer' }}>
+              Ubah skema pembayaran transaksi awal (sebelum diverifikasi Finance)
+            </summary>
+            <form className="form" onSubmit={handleSetIntent} style={{ marginTop: 8 }}>
               {intentError && <div className="alert alertError" role="alert">{intentError}</div>}
               {intentMessage && <div className="alert alertSuccess" role="status">{intentMessage}</div>}
+              <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+                Skema saat ini:{' '}
+                {client.payment_intent ? <span className="badge badge-blue">{client.payment_intent}</span> : '—'}
+              </p>
               <div className="stack" style={{ gap: 6 }}>
                 {PAYMENT_INTENT_OPTIONS.map((opt) => (
                   <label key={opt} className="row" style={{ gap: 8, fontSize: 13 }}>
@@ -730,12 +734,12 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
               </div>
               <div>
                 <button type="submit" className="btn btnPrimary" disabled={intentSubmitting || !intentChoice}>
-                  {intentSubmitting ? 'Menyimpan...' : 'Simpan Payment Intent'}
+                  {intentSubmitting ? 'Menyimpan...' : 'Simpan Skema'}
                 </button>
               </div>
             </form>
-          )}
-        </div>
+          </details>
+        )}
       </section>
 
       <section className="card">
