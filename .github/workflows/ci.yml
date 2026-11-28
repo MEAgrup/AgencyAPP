@@ -308,13 +308,14 @@ jobs:
       # M22 FASE 6 (20261231030000_m22_notif_tenggat.sql): +2 event katalog v28
       # `branddeck.tenggat_mendekat` / `branddeck.lewat_tenggat` (101→103).
       # PAYMENT HISTORY (20261231080000_payment_history_penyesuaian.sql): +1 mesin #40
-      # `payment_adjustment` (39→40). Nol event.
-      - name: Verify migration seed counts (40 machines, 103 events, catalog registry consistent)
+      # `payment_adjustment` (39→40). 20261231090000_payment_history_notif.sql: +1
+      # event katalog v29 `m5.penyesuaian.menunggu_verifikasi` (103→104).
+      - name: Verify migration seed counts (40 machines, 104 events, catalog registry consistent)
         run: |
           psql -h 127.0.0.1 -U postgres -d cdps -v ON_ERROR_STOP=1 -c \
             "do \$\$ begin
                if (select count(*) from sm_machines) <> 40 then raise exception 'expected 40 machines'; end if;
-               if (select count(*) from notif_events) <> 103 then raise exception 'expected 103 events'; end if;
+               if (select count(*) from notif_events) <> 104 then raise exception 'expected 104 events'; end if;
                if (select count(*) from notif_events)
                   <> (select coalesce(sum(event_count), 0) from notif_catalog_versions)
                  then raise exception 'notif_events does not match the registered catalog versions'; end if;

@@ -11609,8 +11609,10 @@ export interface PaymentHistoryRowWire {
   jenis: string;
   sales_pic_id: string | null;
   sales_pic_nama: string | null;
-  nominal: string;
+  nominal: string | null;
   status: string;
+  /** 'cdps' | 'msdps' — 'msdps' = atestasi Bridge MEAGO, read-only, tidak dihitung di ringkasan. */
+  sumber: string;
   transaction_id: string | null;
   installment_id: string | null;
   skema: string | null;
@@ -11647,7 +11649,7 @@ export function paymentHistoryToWire(h: paymenthistory.PaymentHistory): PaymentH
     rows: h.rows.map((r) => ({
       key: r.key, tanggal: r.tanggal, jenis: r.jenis,
       sales_pic_id: r.salesPicId, sales_pic_nama: r.salesPicNama,
-      nominal: r.nominal, status: r.status,
+      nominal: r.nominal, status: r.status, sumber: r.sumber,
       transaction_id: r.transactionId, installment_id: r.installmentId, skema: r.skema,
       penyesuaian_id: r.penyesuaianId, catatan: r.catatan, bukti: r.bukti,
       alasan_tolak: r.alasanTolak, diinput_oleh: r.diinputOleh, diputus_oleh: r.diputusOleh,

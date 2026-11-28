@@ -38,6 +38,26 @@
  * Total Bersih; alih jasa dicatat dengan nominalnya tetapi netral terhadap
  * total (uang pindah layanan, bukan masuk/keluar) — keputusan terbuka di PR.
  *
+ * ## Klien Bridge MEAGO — atestasi MSDPS, read-only (keputusan Yohan butir d)
+ *
+ * Klien `sumber='meago'` tidak punya `TRX-` CDPS (disengaja, `bridge.ts`).
+ * Pembayaran awalnya SUDAH tercatat di CDPS sebagai atestasi imutabel
+ * `client_external_billing` yang ditulis `bridge.accept` dari payload MSDPS:
+ * nilai kontrak + persen/nominal terbayar SAAT DITERUSKAN + tanggal verifikasi
+ * MSDPS. Itu ditampilkan sebagai baris `awal`, `sumber = 'msdps'`, status
+ * `terverifikasi` (oleh MSDPS) — tanpa tombol apa pun. Pelunasan SESUDAH
+ * diteruskan tidak pernah dikirim MSDPS Fase 1, jadi tidak ada baris
+ * "menunggu" yang dikarang untuk sisanya. Baris MSDPS **tidak dihitung** di
+ * ringkasan: totalnya "terverifikasi Finance CDPS" (keputusan butir c), dan
+ * uangnya dikelola MSDPS — keputusan terbuka di PR.
+ *
+ * ## Notifikasi (keputusan Yohan butir f)
+ *
+ * `createPenyesuaian` memancarkan `m5.penyesuaian.menunggu_verifikasi` ke
+ * semua Finance aktif (staff/lead) + Director, tanpa penginputnya. Saat
+ * diputus, `verifikasiPenyesuaian` menandai terbaca SEMUA notifikasi event itu
+ * untuk PAD- tersebut (`mark_notification_read`, jalur UPDATE satu-satunya).
+ *
  * ## Totals hanya dari yang `terverifikasi`
  *
  * Yang menunggu atau ditolak belum/tidak pernah menjadi uang — menjumlahkannya
@@ -52,9 +72,9 @@
  * bagi Sales — pola `finance.spkLinkOfClient`), jadi gerbang TS ini DINDING
  * UTAMA dan diuji per role. Tulis/verifikasi penyesuaian = Finance/Director.
  */
-import { money, permission, statemachine, tz } from '@cdps/core';
+import { money, notification, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
-import { FINANCE_DIVISION, INST_TERVERIFIKASI, PAYMENT_LUNAS } from './finance';
+import { directorIds, FINANCE_DIVISION, INST_TERVERIFIKASI, PAYMENT_LUNAS } from './finance';
 
 export type Actor = permission.Actor;
 
@@ -81,6 +101,11 @@ export type JenisPembayaran =
   | typeof JENIS_TERMIN | typeof JENIS_ALIH_JASA | typeof JENIS_REFUND;
 
 export type StatusVerifikasi = 'menunggu' | 'terverifikasi' | 'ditolak';
+
+/** Asal baris: tabel uang CDPS, atau atestasi Bridge MSDPS (read-only). */
+export type SumberPembayaran = 'cdps' | 'msdps';
+export const SUMBER_CDPS: SumberPembayaran = 'cdps';
+export const SUMBER_MSDPS: SumberPembayaran = 'msdps';
 
 export const KEPUTUSAN_VERIFIKASI = 'terverifikasi';
 export const KEPUTUSAN_TOLAK = 'ditolak';
@@ -167,8 +192,11 @@ export interface PaymentHistoryRow {
   jenis: JenisPembayaran;
   salesPicId: string | null;
   salesPicNama: string | null;
-  nominal: string;
+  /** null hanya untuk baris MSDPS yang atestasinya tidak memuat nominal maupun nilai. */
+  nominal: string | null;
   status: StatusVerifikasi;
+  /** `msdps` = atestasi Bridge MEAGO, read-only, tidak dihitung di ringkasan. */
+  sumber: SumberPembayaran;
   /** TRX- asal (null untuk refund/alih jasa). */
   transactionId: string | null;
   /** INST- bila baris ini milik satu termin terjadwal. */
@@ -225,12 +253,14 @@ export function jenisDasar(renewalJenis: string | null): JenisPembayaran {
 /** Jenis yang menambah Total Pembayaran (semua jenis transaksi; bukan refund/alih jasa). */
 const JENIS_PEMBAYARAN = new Set<string>([JENIS_AWAL, JENIS_KOMISI, JENIS_PERPANJANGAN, JENIS_CROSS_SELL, JENIS_TERMIN]);
 
-/** ringkasan — pure: hanya baris `terverifikasi`; alih jasa netral. Diuji tanpa DB. */
-export function ringkasan(rows: readonly Pick<PaymentHistoryRow, 'jenis' | 'status' | 'nominal'>[]): PaymentHistoryRingkasan {
+/** ringkasan — pure: hanya baris `terverifikasi` CDPS; alih jasa netral; baris MSDPS tidak dihitung. Diuji tanpa DB. */
+export function ringkasan(
+  rows: readonly (Pick<PaymentHistoryRow, 'jenis' | 'status' | 'nominal'> & { sumber?: SumberPembayaran })[],
+): PaymentHistoryRingkasan {
   let bayar = 0n;
   let refund = 0n;
   for (const r of rows) {
-    if (r.status !== 'terverifikasi') continue;
+    if (r.status !== 'terverifikasi' || r.sumber === SUMBER_MSDPS || r.nominal === null) continue;
     if (JENIS_PEMBAYARAN.has(r.jenis)) bayar += money.parse(r.nominal);
     else if (r.jenis === JENIS_REFUND) refund += money.parse(r.nominal);
   }
@@ -308,7 +338,7 @@ export async function paymentHistory(sql: Queryable, actor: Actor, clientId: str
     const jenisKe = (): JenisPembayaran => (urutan++ === 0 ? dasar : JENIS_TERMIN);
     const tVers = vers.filter((v) => v.transaction_id === t.id);
     const tInsts = insts.filter((i) => i.transaction_id === t.id);
-    const base = { salesPicId: t.created_by, salesPicNama: null, transactionId: t.id, skema: t.scheme };
+    const base = { salesPicId: t.created_by, salesPicNama: null, transactionId: t.id, skema: t.scheme, sumber: SUMBER_CDPS };
 
     for (const v of tVers) {
       rows.push({
@@ -352,9 +382,23 @@ export async function paymentHistory(sql: Queryable, actor: Actor, clientId: str
       salesPicId: p.sales_pic_id, salesPicNama: null, nominal: money.decimal(money.parse(p.nominal)),
       status: statusPenyesuaian(p.status), transactionId: null, installmentId: null, skema: null,
       penyesuaianId: p.id, catatan: p.catatan, bukti: p.bukti, alasanTolak: p.alasan_tolak,
-      diinputOleh: p.created_by, diputusOleh: p.diputus_oleh,
+      diinputOleh: p.created_by, diputusOleh: p.diputus_oleh, sumber: SUMBER_CDPS,
     });
   }
+
+  // Bridge MEAGO — atestasi MSDPS (read-only, lihat header).
+  const cebs = await sql<{
+    id: string; external_deal_code: string; external_trx_ref: string; nilai: string | null;
+    diverifikasi_pada: Date; diverifikasi_oleh_external: string | null; dilaporkan_oleh: string;
+    persen: string | null; nominal: string | null;
+  }[]>`
+    select id::text as id, external_deal_code, external_trx_ref, nilai::text as nilai, diverifikasi_pada,
+           diverifikasi_oleh_external, dilaporkan_oleh,
+           persen_terbayar_saat_diteruskan::text as persen,
+           nominal_terbayar_saat_diteruskan::text as nominal
+      from client_external_billing
+     where client_id = ${clientId}`;
+  for (const b of cebs) rows.push(rowFromAtestasiMsdps(b));
 
   // Nama Sales PIC — satu lookup untuk semua baris.
   const picIds = [...new Set(rows.map((r) => r.salesPicId).filter((x): x is string => x !== null))];
@@ -367,6 +411,42 @@ export async function paymentHistory(sql: Queryable, actor: Actor, clientId: str
 
   rows.sort((a, b) => (a.tanggal === b.tanggal ? b.key.localeCompare(a.key) : b.tanggal.localeCompare(a.tanggal)));
   return { clientId, ringkasan: ringkasan(rows), rows };
+}
+
+/**
+ * rowFromAtestasiMsdps — satu baris `client_external_billing` → baris
+ * Payment History read-only. Nominal = terbayar saat diteruskan; bila snapshot
+ * itu kosong (order pra-MSDPS 0377) dipakai nilai kontrak, dan catatan
+ * menyebut dasar angkanya supaya tidak terbaca sebagai pelunasan.
+ */
+export function rowFromAtestasiMsdps(b: {
+  id: string; external_deal_code: string; external_trx_ref: string; nilai: string | null;
+  diverifikasi_pada: Date; diverifikasi_oleh_external: string | null; dilaporkan_oleh: string;
+  persen: string | null; nominal: string | null;
+}): PaymentHistoryRow {
+  const fmt = (v: string) => money.format(money.parse(v));
+  let nominal: string | null = null;
+  let dasar: string;
+  if (b.nominal !== null) {
+    nominal = money.decimal(money.parse(b.nominal));
+    const bagian: string[] = [];
+    if (b.persen !== null) bagian.push(`${String(Number(b.persen)).replace('.', ',')}%`);
+    if (b.nilai !== null) bagian.push(`dari ${fmt(b.nilai)}`);
+    dasar = `terbayar saat diteruskan${bagian.length > 0 ? ` (${bagian.join(' ')})` : ''}`;
+  } else if (b.nilai !== null) {
+    nominal = money.decimal(money.parse(b.nilai));
+    dasar = 'nilai kontrak (nominal terbayar tidak tercatat di atestasi)';
+  } else {
+    dasar = 'nominal tidak tercatat di atestasi';
+  }
+  const oleh = b.diverifikasi_oleh_external ? `, diverifikasi ${b.diverifikasi_oleh_external}` : '';
+  return {
+    key: `CEB-${b.id}`, tanggal: tz.dateString(b.diverifikasi_pada), jenis: JENIS_AWAL,
+    salesPicId: b.dilaporkan_oleh, salesPicNama: null, nominal, status: 'terverifikasi', sumber: SUMBER_MSDPS,
+    transactionId: null, installmentId: null, skema: null, penyesuaianId: null,
+    catatan: `Bridge MSDPS ${b.external_deal_code} (${b.external_trx_ref}) — ${dasar}${oleh}. Pelunasan sesudahnya hanya tercatat di MSDPS.`,
+    bukti: null, alasanTolak: null, diinputOleh: null, diputusOleh: null,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -388,6 +468,21 @@ export interface Penyesuaian {
   clientId: string;
   jenis: string;
   status: string;
+}
+
+/**
+ * verifikatorIds — semua karyawan aktif yang boleh memverifikasi penyesuaian:
+ * divisi Finance (staff/lead, cermin `canWritePenyesuaian`) + Director layered.
+ */
+export async function verifikatorIds(tx: Queryable): Promise<string[]> {
+  const fin = await tx<{ employee_id: string }[]>`
+    select e.employee_id
+      from employees e
+      join role_mappings rm on rm.divisi = e.divisi and rm.jabatan = e.jabatan
+     where rm.division = ${FINANCE_DIVISION} and rm.level in ('staff', 'lead') and e.status_aktif = true`;
+  const ids = new Set<string>(fin.map((r) => r.employee_id));
+  for (const d of await directorIds(tx)) ids.add(d);
+  return [...ids].sort();
 }
 
 /** createPenyesuaian — Finance/Director mencatat refund / alih jasa, lahir `[Menunggu Verifikasi]`. */
@@ -427,6 +522,14 @@ export async function createPenyesuaian(
       afterJson: { client_id: clientId, jenis, tanggal, nominal: money.decimal(nominal), status: STATUS_PAD_MENUNGGU },
       createdBy: actor.employeeId,
     });
+    // Butir f: bell in-app ke semua verifikator sah, atomik dengan INSERT di
+    // atas. `notifyActor: false` → penginput tidak ikut menerima.
+    await notification.emit(ex.notify, {
+      event: notification.EVENTS.PenyesuaianMenungguVerifikasi,
+      entityType: ENTITY, entityId: id, actor: actor.employeeId,
+      explicitRecipients: await verifikatorIds(tx), notifyActor: false,
+      deepLink: `/clients/${clientId}`,
+    });
     return { id, clientId, jenis, status: STATUS_PAD_MENUNGGU };
   });
 }
@@ -465,6 +568,14 @@ export async function verifikasiPenyesuaian(
     if (!res.ok) {
       throw res.code === 'role_denied' ? new ForbiddenError(res.message) : new ConflictError(res.message);
     }
+    // Butir f: notifikasi "menunggu verifikasi" selesai — tandai terbaca untuk
+    // SEMUA penerimanya lewat jalur UPDATE satu-satunya (`read_at`).
+    await tx`
+      select mark_notification_read(n.id, n.recipient_employee_id)
+        from notifications n
+       where n.entity_type = ${ENTITY} and n.entity_id = ${id}
+         and n.event_type = ${notification.EVENTS.PenyesuaianMenungguVerifikasi}
+         and n.read_at is null`;
     return { id, clientId: row.client_id, jenis: row.jenis, status: to };
   });
 }

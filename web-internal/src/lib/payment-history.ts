@@ -11,6 +11,8 @@ export type JenisPembayaran =
 
 export type StatusVerifikasi = 'menunggu' | 'terverifikasi' | 'ditolak';
 
+export type SumberPembayaran = 'cdps' | 'msdps';
+
 /** Label BI tiap jenis — urutan = urutan di permintaan. */
 export const JENIS_LABEL: Record<JenisPembayaran, string> = {
   awal: 'Awal',
@@ -34,8 +36,11 @@ export interface PaymentHistoryRow {
   jenis: JenisPembayaran;
   sales_pic_id: string | null;
   sales_pic_nama: string | null;
-  nominal: string;
+  /** null hanya untuk baris MSDPS yang atestasinya tidak memuat nominal. */
+  nominal: string | null;
   status: StatusVerifikasi;
+  /** `msdps` = atestasi Bridge MEAGO (read-only, tidak dihitung di total). */
+  sumber: SumberPembayaran;
   transaction_id: string | null;
   installment_id: string | null;
   /** Payment Intent lama (skema transaksi). */

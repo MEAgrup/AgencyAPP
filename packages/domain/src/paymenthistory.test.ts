@@ -7,8 +7,8 @@
  *   closing awal, verifikasi Finance, komisi, perpanjangan bertermin,
  *   cross-sell — plus siklus refund/alih jasa (input → verifikasi/tolak).
  */
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { permission } from '@cdps/core';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { notification, permission } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import { leads } from './index';
 import { verifyPayment } from './finance';
@@ -25,7 +25,9 @@ import {
   MSG_NOMINAL_TIDAK_VALID,
   paymentHistory,
   ringkasan,
+  rowFromAtestasiMsdps,
   ValidationError,
+  verifikatorIds,
   verifikasiPenyesuaian,
   type ClientOwners,
 } from './paymenthistory';
@@ -106,6 +108,41 @@ describe('ringkasan', () => {
   });
 });
 
+describe('ringkasan — baris Bridge MSDPS tidak dihitung', () => {
+  it('terverifikasi oleh MSDPS tidak menambah Total Pembayaran', () => {
+    expect(ringkasan([
+      { jenis: 'awal', status: 'terverifikasi', nominal: '5000000.00', sumber: 'msdps' },
+      { jenis: 'awal', status: 'terverifikasi', nominal: '1000000.00', sumber: 'cdps' },
+      { jenis: 'awal', status: 'terverifikasi', nominal: null, sumber: 'msdps' },
+    ]).totalPembayaran).toBe('1000000.00');
+  });
+});
+
+describe('rowFromAtestasiMsdps', () => {
+  const base = {
+    id: '7', external_deal_code: 'DEAL-9', external_trx_ref: 'TRX-EXT-1', diverifikasi_pada: new Date('2026-10-02T03:00:00Z'),
+    diverifikasi_oleh_external: 'BD Rina', dilaporkan_oleh: 'EMP-BRIDGE',
+  };
+  it('DP: nominal = terbayar saat diteruskan; catatan menyebut persen, total, dan bahwa pelunasan di MSDPS', () => {
+    const r = rowFromAtestasiMsdps({ ...base, nilai: '15000000.00', persen: '30.0', nominal: '4500000.00' });
+    expect(r).toMatchObject({
+      key: 'CEB-7', jenis: 'awal', status: 'terverifikasi', sumber: 'msdps', nominal: '4500000.00',
+      tanggal: '2026-10-02', salesPicId: 'EMP-BRIDGE', penyesuaianId: null, transactionId: null,
+    });
+    expect(r.catatan).toContain('DEAL-9');
+    expect(r.catatan).toContain('30%');
+    expect(r.catatan).toContain('Rp. 15.000.000,00');
+    expect(r.catatan).toContain('hanya tercatat di MSDPS');
+  });
+  it('pra-0377 (tanpa snapshot): pakai nilai kontrak dan bilang begitu; tanpa keduanya: nominal null', () => {
+    const a = rowFromAtestasiMsdps({ ...base, nilai: '9000000.00', persen: null, nominal: null });
+    expect(a.nominal).toBe('9000000.00');
+    expect(a.catatan).toContain('nilai kontrak');
+    const b = rowFromAtestasiMsdps({ ...base, nilai: null, persen: null, nominal: null });
+    expect(b.nominal).toBeNull();
+  });
+});
+
 describe('jenisDasar', () => {
   it('memetakan jenis renewal; tanpa RNW- = awal', () => {
     expect(jenisDasar(null)).toBe('awal');
@@ -164,12 +201,38 @@ async function closedClient(actor: Actor, svc: string): Promise<{ clientId: stri
   return { clientId: res.clientId, transactionId: res.transactionId };
 }
 
+/** Karyawan uji: dua Finance aktif (staff + head), satu Finance NONAKTIF, satu Sales. */
+const EMP = [
+  ['ZZ-PHFINA', 'Finance', 'Finance Staff', true],
+  ['ZZ-PHFINB', 'Finance', 'Finance Head', true],
+  ['ZZ-PHFINX', 'Finance', 'Finance Staff', false],
+  ['ZZ-PHBUDI', 'Sales', 'Sales Executive', true],
+] as const;
+
+beforeAll(async () => {
+  if (!sql) return;
+  for (const [id, divisi, jabatan, aktif] of EMP) {
+    await sql`
+      insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+      values (${id}, ${'Uji ' + id}, ${id.toLowerCase() + '@mea.id'}, ${divisi}, ${jabatan}, ${aktif}, 'ZZ-TEST')
+      on conflict (employee_id) do nothing`;
+  }
+});
+
 afterAll(async () => {
-  if (sql) await sql.end();
+  if (!sql) return;
+  await sql`alter table client_external_billing disable trigger trg_client_external_billing_frozen`;
+  await sql`delete from client_external_billing where dilaporkan_oleh like 'ZZ-PH%'`;
+  await sql`alter table client_external_billing enable trigger trg_client_external_billing_frozen`;
+  await sql`delete from employees where employee_id like 'ZZ-PH%' and created_by = 'ZZ-TEST'`;
+  await sql.end();
 });
 
 afterEach(async () => {
   if (!sql) return;
+  await sql`alter table client_external_billing disable trigger trg_client_external_billing_frozen`;
+  await sql`delete from client_external_billing where dilaporkan_oleh like 'ZZ-PH%'`;
+  await sql`alter table client_external_billing enable trigger trg_client_external_billing_frozen`;
   await sql`delete from client_payment_adjustments where created_by like 'ZZ-%'`;
   await sql`delete from renewal_proposal_lines where created_by like 'ZZ-%'`;
   await sql`delete from renewal_proposals where created_by like 'ZZ-%'`;
@@ -321,5 +384,78 @@ describeDb('refund & alih jasa — input Finance, verifikasi Finance lain', () =
     const p = await createPenyesuaian(sql, finA(), clientId, { jenis: 'refund', tanggal: '2026-11-25', nominal: '1', catatan: 'x' });
     await verifikasiPenyesuaian(sql, director(), p.id, 'ditolak', 'salah input');
     await expect(verifikasiPenyesuaian(sql, finB(), p.id, 'terverifikasi')).rejects.toBeInstanceOf(ConflictError);
+  });
+});
+
+describeDb('notifikasi refund / alih jasa menunggu verifikasi (butir f)', () => {
+  const EVENT = notification.EVENTS.PenyesuaianMenungguVerifikasi;
+  const notifs = (padId: string) => sql<{ recipient_employee_id: string; read_at: Date | null; deep_link: string }[]>`
+    select recipient_employee_id, read_at, deep_link from notifications
+     where entity_type = 'payment_adjustment' and entity_id = ${padId} and event_type = ${EVENT}
+     order by recipient_employee_id`;
+
+  it('verifikator = Finance aktif (staff+lead) + Director; Finance nonaktif & Sales tidak', async () => {
+    const ids = await verifikatorIds(sql);
+    expect(ids).toEqual(expect.arrayContaining(['ZZ-PHFINA', 'ZZ-PHFINB']));
+    expect(ids).not.toContain('ZZ-PHFINX');
+    expect(ids).not.toContain('ZZ-PHBUDI');
+    const dirs = await sql<{ employee_id: string }[]>`
+      select r.employee_id from employee_layered_roles r join employees e on e.employee_id = r.employee_id
+       where r.role = 'director' and r.enabled and e.status_aktif`;
+    for (const d of dirs) expect(ids).toContain(d.employee_id);
+  });
+
+  it('input → bell ke Finance lain + Director, TIDAK ke penginput; diputus → semua tertandai terbaca', async () => {
+    const svc = await seedService('MSV-ZZ-PH8');
+    const { clientId } = await closedClient(budi(), svc);
+    const p = await createPenyesuaian(sql, finA(), clientId, {
+      jenis: 'refund', tanggal: '2026-11-25', nominal: '250000', catatan: 'Refund ongkir',
+    });
+
+    let rows = await notifs(p.id);
+    const penerima = rows.map((r) => r.recipient_employee_id);
+    expect(penerima).toContain('ZZ-PHFINB');
+    expect(penerima).not.toContain('ZZ-PHFINA'); // penginput
+    expect(penerima).not.toContain('ZZ-PHFINX'); // nonaktif
+    expect(penerima).not.toContain('ZZ-PHBUDI'); // Sales
+    expect(rows.every((r) => r.read_at === null)).toBe(true);
+    expect(rows[0].deep_link).toBe(`/clients/${clientId}`);
+
+    await verifikasiPenyesuaian(sql, finB(), p.id, 'ditolak', 'dobel input');
+    rows = await notifs(p.id);
+    expect(rows.length).toBe(penerima.length); // tidak ada yang dihapus
+    expect(rows.every((r) => r.read_at !== null)).toBe(true);
+  });
+
+  it('input yang gagal validasi tidak memancarkan notifikasi', async () => {
+    const svc = await seedService('MSV-ZZ-PH9');
+    const { clientId } = await closedClient(budi(), svc);
+    const before = await sql<{ n: number }[]>`select count(*)::int as n from notifications where event_type = ${EVENT}`;
+    await expect(createPenyesuaian(sql, finA(), clientId, { jenis: 'refund', tanggal: '2026-11-25', nominal: '0', catatan: 'x' }))
+      .rejects.toBeInstanceOf(ValidationError);
+    const after = await sql<{ n: number }[]>`select count(*)::int as n from notifications where event_type = ${EVENT}`;
+    expect(after[0].n).toBe(before[0].n);
+  });
+});
+
+describeDb('klien Bridge MEAGO — atestasi MSDPS tampil read-only (butir d)', () => {
+  it('baris awal ber-sumber msdps muncul, tidak dihitung di total, tanpa tombol verifikasi', async () => {
+    const svc = await seedService('MSV-ZZ-PH10');
+    const { clientId } = await closedClient(budi(), svc);
+    await sql`
+      insert into client_external_billing
+        (client_id, sumber, external_deal_code, external_trx_ref, bentuk_kerjasama, nilai,
+         diverifikasi_pada, diverifikasi_oleh_external, dilaporkan_oleh,
+         persen_terbayar_saat_diteruskan, nominal_terbayar_saat_diteruskan)
+      values (${clientId}, 'meago', 'DEAL-ZZ-1', 'MSDPS-TRX-1', 'Berbayar', 15000000,
+              '2026-10-02T03:00:00Z', 'BD Rina', 'ZZ-PHFINA', 30, 4500000)`;
+
+    const h = await paymentHistory(sql, finA(), clientId);
+    const m = h.rows.filter((r) => r.sumber === 'msdps');
+    expect(m).toHaveLength(1);
+    expect(m[0]).toMatchObject({ jenis: 'awal', status: 'terverifikasi', nominal: '4500000.00', tanggal: '2026-10-02', penyesuaianId: null });
+    expect(h.ringkasan.totalPembayaran).toBe('0.00');
+    // Gerbang baca yang sama: Sales lain tetap ditolak.
+    await expect(paymentHistory(sql, andi(), clientId)).rejects.toBeInstanceOf(ForbiddenError);
   });
 });

@@ -148,7 +148,7 @@ export default function PaymentHistoryPanel({ clientId, role, employeeId }: Prop
       )}
       {data && (
         <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
-          Total hanya menghitung yang sudah terverifikasi Finance. Alih jasa dicatat sebagai riwayat dan tidak mengubah total.
+          Total hanya menghitung yang sudah terverifikasi Finance CDPS. Alih jasa dan baris Bridge MSDPS dicatat sebagai riwayat dan tidak mengubah total.
         </p>
       )}
 
@@ -210,6 +210,11 @@ export default function PaymentHistoryPanel({ clientId, role, employeeId }: Prop
                   <td style={{ textAlign: 'right' }}>{formatIDR(r.nominal)}</td>
                   <td>
                     <span className={STATUS_BADGE[r.status]}>{STATUS_LABEL[r.status]}</span>
+                    {r.sumber === 'msdps' && (
+                      <div className="muted" style={{ fontSize: 11 }} title="Diverifikasi di MSDPS (Bridge MEAGO), bukan Finance CDPS — tidak dihitung di total">
+                        oleh MSDPS
+                      </div>
+                    )}
                     {r.status === 'ditolak' && r.alasan_tolak && (
                       <div className="muted" style={{ fontSize: 11 }}>{r.alasan_tolak}</div>
                     )}

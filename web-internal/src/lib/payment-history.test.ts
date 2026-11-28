@@ -6,7 +6,7 @@ const role = (division: string, level: string, director = false): Role => ({ div
 
 const row = (over: Partial<PaymentHistoryRow> = {}): PaymentHistoryRow => ({
   key: 'PAD-202611-0001', tanggal: '2026-11-25', jenis: 'refund', sales_pic_id: 'S1', sales_pic_nama: 'Budi',
-  nominal: '1500000.00', status: 'menunggu', transaction_id: null, installment_id: null, skema: null,
+  nominal: '1500000.00', status: 'menunggu', sumber: 'cdps', transaction_id: null, installment_id: null, skema: null,
   penyesuaian_id: 'PAD-202611-0001', catatan: 'x', bukti: null, alasan_tolak: null,
   diinput_oleh: 'F1', diputus_oleh: null, ...over,
 });
