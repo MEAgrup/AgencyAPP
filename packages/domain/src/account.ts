@@ -210,10 +210,12 @@ export async function intakeQueue(sql: Queryable, actor: Actor): Promise<IntakeC
       services: { service_id: string; name: string }[] | null;
     }[]
   >`
+    -- SVC tagihan komisi (renewal jenis bayar_komisi) bukan layanan yang
+    -- dibeli/di-onboard — dikecualikan (Yulianti 2026-11-25). Jenis lain tetap.
     select c.id, c.nama_pic, c.toko, c.kota, c.kategori,
-           (select count(*) from services s where s.client_id = c.id) as service_count,
+           (select count(*) from services s where s.client_id = c.id and not s.tagihan_komisi) as service_count,
            (select json_agg(json_build_object('service_id', s.id, 'name', s.name) order by s.id)
-              from services s where s.client_id = c.id) as services,
+              from services s where s.client_id = c.id and not s.tagihan_komisi) as services,
            c.released_to_account_at
       from clients c
      where c.released_to_account_at is not null
@@ -1402,6 +1404,10 @@ function serviceQueueCols(sql: Queryable) {
  * RLS is the second wall, not the first: an Account lead only sees these rows at
  * all because of the division arms added in 20260805060000; before that this
  * read returned an empty list for the very role §3 Rule 1 puts in charge.
+ *
+ * Satu pengecualian yang BUKAN filter status: SVC `tagihan_komisi` (lahir dari
+ * renewal jenis `bayar_komisi`) adalah tagihan, bukan layanan yang di-onboard —
+ * ia tidak pernah masuk antrean ini (Yulianti 2026-11-25).
  */
 export async function serviceQueue(sql: Queryable, actor: Actor): Promise<ServiceQueueRow[]> {
   const cols = serviceQueueCols(sql);
@@ -1415,6 +1421,7 @@ export async function serviceQueue(sql: Queryable, actor: Actor): Promise<Servic
         join clients c on c.id = sv.client_id
         left join strategy_plans sp on sp.service_id = sv.id
        where c.released_to_account_at is not null
+         and not sv.tagihan_komisi
        order by c.released_to_account_at asc, sv.id asc`;
   } else if (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelStaff) {
     rows = await sql<ServiceQueueDbRow[]>`
@@ -1423,6 +1430,7 @@ export async function serviceQueue(sql: Queryable, actor: Actor): Promise<Servic
         join clients c on c.id = sv.client_id
         left join strategy_plans sp on sp.service_id = sv.id
        where c.assigned_am_id = ${actor.employeeId}
+         and not sv.tagihan_komisi
        order by c.released_to_account_at asc, sv.id asc`;
   } else {
     throw new ForbiddenError(MSG_SERVICE_QUEUE_FORBIDDEN);

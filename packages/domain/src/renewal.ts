@@ -708,6 +708,11 @@ export async function executeRenewal(
     //    name/requires_strategy_plan/plan_tier come from the MSL catalog
     //    (effectiveAt) — the proposal only ever pinned price/commission_rule,
     //    same enrichment sales.close() does via loadApprovedLines.
+    //
+    //    `tagihan_komisi` (Yulianti 2026-11-25): SVC tagihan komisi tetap
+    //    lahir (tutup buku D-KOM membacanya), tetapi ditandai supaya antrean
+    //    Account (`account.intakeQueue` / `serviceQueue`) tidak menyajikannya
+    //    sebagai layanan baru yang harus di-onboard. Jenis lain: false.
     const today = tz.dateString(now);
     for (const l of lines) {
       const view = await effectiveAt(tx, l.masterServiceId, today);
@@ -715,11 +720,11 @@ export async function executeRenewal(
       await tx`
         insert into services
           (id, client_id, contract_id, master_service_id, master_version_no, name, standard_price,
-           commission_rule, status, requires_strategy_plan, plan_tier, durasi_bulan, created_by)
+           commission_rule, status, requires_strategy_plan, plan_tier, durasi_bulan, tagihan_komisi, created_by)
         values
           (${svcId}, ${row.client_id}, ${contractId}, ${l.masterServiceId}, ${view.versionNo}, ${view.name}, ${l.proposedPrice},
            ${l.commissionRule}, ${SERVICE_STATUS_AWAITING_ONBOARDING}, ${view.requiresStrategyPlan}, ${view.planTier},
-           ${l.durasiBulan}, ${actor.employeeId})`;
+           ${l.durasiBulan}, ${tagihanSaja}, ${actor.employeeId})`;
     }
 
     // 3) Transaction (TRX-) born awaiting Finance verification.

@@ -10,7 +10,7 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { money, page, permission } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
-import { leads } from './index';
+import { account, leads } from './index';
 import {
   canReadRenewal,
   canWriteRenewal,
@@ -817,6 +817,103 @@ describeDb('bayar_komisi (FS-4)', () => {
     const alloc = await sql`
       select salesperson_id from client_sales_allocations where client_id = ${clientId}`;
     expect(alloc.map((r) => r.salesperson_id)).toEqual([andi().employeeId]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Yulianti (Head of Account) 2026-11-25 — pembayaran KOMISI tidak boleh masuk
+// Antrean Intake / Antrean Layanan Account sebagai layanan baru. SVC-nya tetap
+// lahir (tutup buku membacanya); yang berubah hanya antreannya. Jenis lain
+// (perpanjangan / cross_sell) TETAP masuk antrean seperti sebelumnya.
+// ---------------------------------------------------------------------------
+describeDb('bayar_komisi tidak masuk Antrean Intake (Yulianti 2026-11-25)', () => {
+  const accountLead = (): Actor => ({
+    employeeId: 'ZZ-RNALEAD', divisi: 'Account',
+    role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  });
+  const am = (): Actor => ({
+    employeeId: 'ZZ-RNAM', divisi: 'Account',
+    role: permission.makeRole({ division: 'Account', level: 'staff' }),
+  });
+
+  /** Klien yang sudah dirilis Finance ke Account (gerbang M5 §5), opsional dengan AM. */
+  async function releasedClient(svc: string, assignAm: boolean): Promise<string> {
+    const clientId = await closedClient(budi(), svc);
+    await sql`
+      update clients set released_to_account_at = now(), assigned_am_id = ${assignAm ? am().employeeId : null}
+       where id = ${clientId}`;
+    return clientId;
+  }
+
+  async function tagihKomisi(clientId: string, komisi: string): Promise<void> {
+    const rn = await proposeRenewal(sql, budi(), clientId, JENIS_BAYAR_KOMISI,
+      [{ masterServiceId: komisi, amount: '1500000' }], true);
+    await executeRenewal(sql, budi(), rn.id, {
+      parties: { primarySalespersonId: '', allocations: [] },
+      paymentScheme: PAYMENT_SCHEME_LUNAS,
+    });
+  }
+
+  it('SVC tagihan komisi TETAP lahir, tetapi ditandai tagihan_komisi', async () => {
+    const komisi = await seedKomisiService('MSV-ZZ-RNQ1');
+    const svc = await seedService('MSV-ZZ-RNQ1B');
+    const clientId = await releasedClient(svc, false);
+    await tagihKomisi(clientId, komisi);
+    const rows = await sql<{ master_service_id: string; tagihan_komisi: boolean }[]>`
+      select master_service_id, tagihan_komisi from services where client_id = ${clientId} order by id`;
+    expect(rows).toEqual([
+      { master_service_id: svc, tagihan_komisi: false },
+      { master_service_id: komisi, tagihan_komisi: true },
+    ]);
+  });
+
+  it('Antrean Intake (Layanan Dibeli) tidak menampilkan layanan Komisi hasil penagihan', async () => {
+    const komisi = await seedKomisiService('MSV-ZZ-RNQ2');
+    const svc = await seedService('MSV-ZZ-RNQ2B');
+    const clientId = await releasedClient(svc, false);
+    await tagihKomisi(clientId, komisi);
+
+    const row = (await account.intakeQueue(sql, accountLead())).find((r) => r.clientId === clientId)!;
+    expect(row).toBeDefined();
+    expect(row.serviceCount).toBe(1);
+    expect(row.services.map((s) => s.name)).toEqual(['Svc MSV-ZZ-RNQ2B']);
+  });
+
+  it('Antrean Layanan Klien (AM & SPV) tidak menampilkan SVC tagihan komisi', async () => {
+    const komisi = await seedKomisiService('MSV-ZZ-RNQ3');
+    const svc = await seedService('MSV-ZZ-RNQ3B');
+    const clientId = await releasedClient(svc, true);
+    await tagihKomisi(clientId, komisi);
+
+    const komisiSvc = await sql<{ id: string }[]>`
+      select id from services where client_id = ${clientId} and master_service_id = ${komisi}`;
+    for (const actor of [am(), accountLead()]) {
+      const ids = (await account.serviceQueue(sql, actor))
+        .filter((r) => r.clientId === clientId).map((r) => r.serviceId);
+      expect(ids.length).toBe(1);
+      expect(ids).not.toContain(komisiSvc[0].id);
+    }
+  });
+
+  it('perpanjangan / cross_sell TETAP masuk antrean (jenis lain tidak berubah)', async () => {
+    const svc = await seedService('MSV-ZZ-RNQ4');
+    const cross = await seedService('MSV-ZZ-RNQ4B');
+    const clientId = await releasedClient(svc, true);
+    const parties = {
+      primarySalespersonId: budi().employeeId,
+      allocations: [{ salespersonId: budi().employeeId, basisPoints: 10000 }],
+    };
+    for (const [jenis, line] of [[JENIS_PERPANJANGAN, svc], [JENIS_CROSS_SELL, cross]] as const) {
+      const rn = await proposeRenewal(sql, budi(), clientId, jenis, [standardLine(line)], true);
+      await executeRenewal(sql, budi(), rn.id, {
+        ...nextYearWindow(), durasiBulan: 12, parties, paymentScheme: PAYMENT_SCHEME_LUNAS,
+      });
+    }
+    const flags = await sql<{ tagihan_komisi: boolean }[]>`
+      select tagihan_komisi from services where client_id = ${clientId}`;
+    expect(flags.every((f) => f.tagihan_komisi === false)).toBe(true);
+    const queued = (await account.serviceQueue(sql, am())).filter((r) => r.clientId === clientId);
+    expect(queued.length).toBe(3);
   });
 });
 
