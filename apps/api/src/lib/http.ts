@@ -104,6 +104,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   OutstandingTotalError: 400, // finance.OutstandingTotalError
   OverVerificationError: 400, // finance.OverVerificationError
   PageCursorError: 400, // core page.PageCursorError — a cursor this server did not mint
+  PaymentHistoryValidationError: 400, // paymenthistory (Payment History, 2026-11-28)
   PdtValidationError: 400, // pdt.ValidationError (G1-09)
   PerformanceValidationError: 400, // performance.ValidationError
   ProductExchangeValidationError: 400, // productexchange.ValidationError (PX-M2a)
@@ -155,6 +156,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   PortalForbiddenError: 403, // portal.ForbiddenError
   ProductExchangeForbiddenError: 403, // productexchange.ForbiddenError (PX-M2a)
   ReqForbiddenError: 403, // req.ForbiddenError
+  PaymentHistoryForbiddenError: 403, // paymenthistory (Payment History, 2026-11-28)
   SalesForbiddenError: 403, // sales.ForbiddenError
   SalesPerfForbiddenError: 403, // salesperf.ForbiddenError
   ScsForbiddenError: 403, // scs.ForbiddenError (M19 separuh SCS)
@@ -191,6 +193,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   PerformanceNotFoundError: 404, // performance.NotFoundError
   ProductExchangeNotFoundError: 404, // productexchange.NotFoundError (PX-M2a)
   ReqNotFoundError: 404, // req.NotFoundError
+  PaymentHistoryNotFoundError: 404, // paymenthistory (Payment History, 2026-11-28)
   SalesNotFoundError: 404, // sales.NotFoundError
   ServiceNotFoundError: 404, // msl.ServiceNotFoundError
   ScsNotFoundError: 404, // scs.NotFoundError (M19 separuh SCS)
@@ -218,6 +221,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   IntentLockedError: 409, // client.IntentLockedError
   GrokTaskConflictError: 409, // grokbot.ConflictError
   GrokRunInactiveError: 409, // grokbot.RunInactiveError (MCP)
+  PaymentHistoryConflictError: 409, // paymenthistory (Payment History, 2026-11-28)
   InternalTaskConflictError: 409, // internaltask.ConflictError
   KolConflictError: 409, // kol.ConflictError
   LeadAlreadyResolvedError: 409, // leads.AlreadyResolvedError

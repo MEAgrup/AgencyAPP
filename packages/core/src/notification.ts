@@ -284,6 +284,12 @@ export const EVENTS = {
   BrandDeckTenggatMendekat: 'branddeck.tenggat_mendekat', // -> AM pemilik (H-3)
   BrandDeckLewatTenggat: 'branddeck.lewat_tenggat', // -> AM pemilik + Lead Account
 
+  // ----- catalog v29 (Payment History) — 1 event -----
+  // Emitter: packages/domain/src/paymenthistory.ts createPenyesuaian, dalam
+  // transaksi yang sama dengan INSERT baris PAD-. Ditandai terbaca untuk semua
+  // penerima saat refund/alih jasa diputus (verifikasiPenyesuaian).
+  PenyesuaianMenungguVerifikasi: 'm5.penyesuaian.menunggu_verifikasi', // -> Finance + Director (bukan penginput)
+
 } as const;
 
 /** A cataloged event type. */
@@ -498,6 +504,13 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
     eventCount: 2,
     decisionRef:
       'docs/DECISIONS.md 2026-11-26 (M22 Fase 6 — docs/decisions/2026-11-26-m22-notif-tenggat-brand-analysis.md, jawaban pemilik atas pertanyaan 2 & 3 laporan Fase 5)',
+  },
+  {
+    version: 29,
+    description:
+      'Payment History — 1 event (m5.penyesuaian.menunggu_verifikasi → Finance + Director, bukan penginput; ditandai terbaca saat diputus).',
+    eventCount: 1,
+    decisionRef: 'docs/DECISIONS.md 2026-11-28 (Payment History — docs/decisions/2026-11-28-payment-history.md, keputusan Yohan butir f)',
   },
 ] as const;
 
@@ -850,6 +863,12 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Tenggat Brand Analysis terlewat tanpa deck penuh terbit — ke AM pemilik klien dan Lead Account',
     resolver: 'explicitOrLeads',
     version: 28,
+  },
+  // --- v29 Payment History, 20261231090000_payment_history_notif.sql. ---
+  [EVENTS.PenyesuaianMenungguVerifikasi]: {
+    description: 'Refund / alih jasa baru menunggu verifikasi — ke Finance dan Director (bukan penginput)',
+    resolver: 'explicit',
+    version: 29,
   },
 };
 

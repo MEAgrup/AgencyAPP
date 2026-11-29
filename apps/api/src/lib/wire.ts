@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, branddeck, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, branddeck, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, paymenthistory, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -11595,4 +11595,76 @@ export function brandDeckPratinjauToWire(h: { payload: unknown; narasi: Record<s
     narasi: { ...h.narasi },
     qc: (payload.qc ?? []).map(brandDeckQcToWire),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Payment History per klien (Yulianti 2026-11-25) — pengganti panel Payment
+// Intent. Mirrors web-internal `payment-history.ts`.
+// ---------------------------------------------------------------------------
+
+/** One row — web-internal's `PaymentHistoryRow`. Every key always present (null, never omitted). */
+export interface PaymentHistoryRowWire {
+  key: string;
+  tanggal: string;
+  jenis: string;
+  sales_pic_id: string | null;
+  sales_pic_nama: string | null;
+  nominal: string | null;
+  status: string;
+  /** 'cdps' | 'msdps' — 'msdps' = atestasi Bridge MEAGO, read-only, tidak dihitung di ringkasan. */
+  sumber: string;
+  transaction_id: string | null;
+  installment_id: string | null;
+  skema: string | null;
+  penyesuaian_id: string | null;
+  catatan: string | null;
+  bukti: string | null;
+  alasan_tolak: string | null;
+  diinput_oleh: string | null;
+  diputus_oleh: string | null;
+}
+
+/** web-internal's `PaymentHistoryRingkasan`. */
+export interface PaymentHistoryRingkasanWire {
+  total_pembayaran: string;
+  total_refund: string;
+  total_bersih: string;
+}
+
+/** GET /clients/{id}/payment-history — web-internal's `PaymentHistory`. */
+export interface PaymentHistoryWire {
+  client_id: string;
+  ringkasan: PaymentHistoryRingkasanWire;
+  rows: PaymentHistoryRowWire[];
+}
+
+export function paymentHistoryToWire(h: paymenthistory.PaymentHistory): PaymentHistoryWire {
+  return {
+    client_id: h.clientId,
+    ringkasan: {
+      total_pembayaran: h.ringkasan.totalPembayaran,
+      total_refund: h.ringkasan.totalRefund,
+      total_bersih: h.ringkasan.totalBersih,
+    },
+    rows: h.rows.map((r) => ({
+      key: r.key, tanggal: r.tanggal, jenis: r.jenis,
+      sales_pic_id: r.salesPicId, sales_pic_nama: r.salesPicNama,
+      nominal: r.nominal, status: r.status, sumber: r.sumber,
+      transaction_id: r.transactionId, installment_id: r.installmentId, skema: r.skema,
+      penyesuaian_id: r.penyesuaianId, catatan: r.catatan, bukti: r.bukti,
+      alasan_tolak: r.alasanTolak, diinput_oleh: r.diinputOleh, diputus_oleh: r.diputusOleh,
+    })),
+  };
+}
+
+/** POST /clients/{id}/payment-history and /payment-adjustments/{id}/verify — web-internal's `Penyesuaian`. */
+export interface PenyesuaianWire {
+  id: string;
+  client_id: string;
+  jenis: string;
+  status: string;
+}
+
+export function penyesuaianToWire(p: paymenthistory.Penyesuaian): PenyesuaianWire {
+  return { id: p.id, client_id: p.clientId, jenis: p.jenis, status: p.status };
 }

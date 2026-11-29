@@ -34,9 +34,9 @@ describe('frozen catalog', () => {
     }
   });
 
-  it('is at version 28, and the versions are registered in order with no gaps', () => {
-    expect(CATALOG_VERSION).toBe(28);
-    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
+  it('is at version 29, and the versions are registered in order with no gaps', () => {
+    expect(CATALOG_VERSION).toBe(29);
+    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
     // A registry row with no decision reference is how an un-signed-off
     // amendment would sneak in looking legitimate.
     for (const v of CATALOG_VERSIONS) {
@@ -76,6 +76,12 @@ describe('frozen catalog', () => {
     expect(eventsOfVersion(28).sort()).toEqual(['branddeck.lewat_tenggat', 'branddeck.tenggat_mendekat']);
     expect(CATALOG['branddeck.tenggat_mendekat'].resolver).toBe('explicit');
     expect(CATALOG['branddeck.lewat_tenggat'].resolver).toBe('explicitOrLeads');
+  });
+
+  it('registers the one v29 event (Payment History — refund/alih jasa menunggu verifikasi)', () => {
+    // Literal: penerimanya dihitung domain (Finance aktif + Director), jadi resolvernya explicit.
+    expect(eventsOfVersion(29)).toEqual(['m5.penyesuaian.menunggu_verifikasi']);
+    expect(CATALOG['m5.penyesuaian.menunggu_verifikasi'].resolver).toBe('explicit');
   });
 
   it('registers the one v22 event (P7 — Laporan PDT siap terbit) by name and recipient', () => {
