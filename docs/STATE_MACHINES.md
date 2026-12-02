@@ -120,6 +120,7 @@ All else blocked: `[transisi status tidak diizinkan]`.
 ## 4. Transaction payment status (M5)
 `[Menunggu Verifikasi]` → `[Terverifikasi - Sebagian]` → (further verifications) → `[Lunas]` (terminal)
 - Lunas scheme: may jump `[Menunggu Verifikasi]` → `[Lunas]` in one verification.
+- **Selisih tidak ditagih (2026-12-02, `docs/decisions/2026-12-02-selisih-pembayaran-tidak-ditagih.md`).** A verification BELOW its bill (open remainder of the installment being verified, or of the transaction when there is none) must answer "Apakah transaksi ini perlu ditagihkan kembali?". *Ya* = unchanged. *Tidak* = the remainder is recorded on that verification row (`payment_verifications.selisih_tidak_ditagih`), the installment goes `[Terverifikasi]`, and `[Lunas]` is reached on **received + written-off ≥ total** (no new edge — the existing `→ [Lunas]` edges carry it). Amount Verified stays cash actually received.
 - `[Jatuh Tempo]` = parallel flag per overdue installment (not a status); clears on verification.
 - `[Bermasalah]` = dispute/reversal flag; resolution needs joint SPV Finance + SPV Account approval (M5-OA-5).
 - **Routing gate:** Client releases to Account on first transition into `[Terverifikasi - Sebagian]` or `[Lunas]`. Before that, record visible to Finance only.

@@ -352,6 +352,7 @@ describeDb('verifyPayment — Lunas', () => {
   it('a partial payment leaves the transaction open with the shortfall derived', async () => {
     const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_SEBAGIAN);
     const res = await verifyPayment(sql, financeStaff(), {
+      perluDitagihKembali: true,
       transactionId, amount: '4000000', receivedDate: '2026-06-03',
     });
     expect(res.paymentStatus).toBe('[Terverifikasi - Sebagian]');
@@ -424,6 +425,7 @@ describeDb('verifyPayment — Termin', () => {
   it('a short payment leaves its installment OPEN until the amount is covered', async () => {
     const { transactionId, installmentIds } = await closedDeal(sales.PAYMENT_SCHEME_TERMIN, schedule);
     const res = await verifyPayment(sql, financeStaff(), {
+      perluDitagihKembali: true,
       transactionId, installmentId: installmentIds[0], amount: '1000000', receivedDate: '2026-06-15',
     });
     expect(res.paymentStatus).toBe('[Terverifikasi - Sebagian]');
@@ -452,6 +454,7 @@ describeDb('verifyPayment — Termin', () => {
   it('keeps a short-paid overdue installment on the reminder dashboard', async () => {
     const { transactionId, installmentIds } = await closedDeal(sales.PAYMENT_SCHEME_TERMIN, schedule);
     await verifyPayment(sql, financeStaff(), {
+      perluDitagihKembali: true,
       transactionId, installmentId: installmentIds[0], amount: '1000000', receivedDate: '2026-06-15',
     });
     // Clock past installment 1's due date: it must still be chase-able.
@@ -465,7 +468,7 @@ describeDb('verifyPayment — Termin', () => {
     await verifyPayment(sql, financeStaff(), { transactionId, installmentId: installmentIds[0], amount: '3000000', receivedDate: '2026-06-15' });
     await verifyPayment(sql, financeStaff(), { transactionId, installmentId: installmentIds[1], amount: '3000000', receivedDate: '2026-07-15' });
     // Last installment short by Rp 1jt → still [Terverifikasi - Sebagian] (§4 Rule 3).
-    const r3 = await verifyPayment(sql, financeStaff(), { transactionId, installmentId: installmentIds[2], amount: '2000000', receivedDate: '2026-08-15' });
+    const r3 = await verifyPayment(sql, financeStaff(), { perluDitagihKembali: true, transactionId, installmentId: installmentIds[2], amount: '2000000', receivedDate: '2026-08-15' });
     expect(r3.paymentStatus).toBe('[Terverifikasi - Sebagian]');
     expect(money.parse(r3.amountOutstanding)).toBe(money.parse('1000000'));
 
@@ -666,7 +669,7 @@ describeDb('scanReminders + reminderDashboard (M5 §6 / §7)', () => {
 
     // A Bayar Sebagian remainder shows on the no-due list, not the overdue list.
     const partial = await closedDeal(sales.PAYMENT_SCHEME_SEBAGIAN);
-    await verifyPayment(sql, financeStaff(), { transactionId: partial.transactionId, amount: '4000000', receivedDate: '2026-06-15' });
+    await verifyPayment(sql, financeStaff(), { perluDitagihKembali: true, transactionId: partial.transactionId, amount: '4000000', receivedDate: '2026-06-15' });
     const dash2 = await reminderDashboard(sql, new Date('2026-06-15T03:00:00Z'));
     const open = dash2.outstandingNoDueDate.find((r) => r.transactionId === partial.transactionId);
     expect(open).toBeDefined();

@@ -27,6 +27,11 @@ export interface Transaction {
   total_agreed_value: string;
   amount_verified: string;
   amount_outstanding: string;
+  /**
+   * Σ selisih pembayaran yang diputuskan Finance TIDAK ditagih ulang
+   * (2026-12-02), IDR terformat. `Rp. 0,00` bila tidak ada.
+   */
+  selisih_tidak_ditagih: string;
   payment_status: string;
   bermasalah: boolean;
   contract_attachment: string;
@@ -181,6 +186,21 @@ export interface VerifyInput {
   amount: string;
   received_date: string;
   proof_of_payment: string;
+  /**
+   * "Apakah transaksi ini perlu ditagihkan kembali?" — wajib (server menolak
+   * tanpa jawaban) bila nominal kurang dari tagihan; `null` bila tidak relevan.
+   */
+  perlu_ditagih_kembali: boolean | null;
+}
+
+/**
+ * Formatted IDR ("Rp. 9.000.000,50") → number, cents kept. Only for the
+ * client-side "is this short?" hint on the verification form — the server
+ * recomputes the shortfall to the cent and is the one that enforces it.
+ */
+export function idrToAmount(formatted: string): number {
+  const [whole, cents = '0'] = formatted.replace(/[^\d,]/g, '').split(',');
+  return Number(`${whole.replace(/\D/g, '') || '0'}.${cents.replace(/\D/g, '') || '0'}`);
 }
 
 /**
