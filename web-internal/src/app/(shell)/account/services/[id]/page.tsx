@@ -9,6 +9,7 @@ import { useAuth } from '@/lib/auth-context';
 import PlanGatePanel from '@/components/PlanGatePanel';
 import {
   BRIEF_DIVISIONS,
+  briefDivisionLabel,
   GMV_ADJ_APPROVED,
   GMV_ADJ_PENDING,
   GMV_TOLERANCE,
@@ -953,7 +954,7 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
                   onChange={(e) => setBDivision(e.target.value)}
                 >
                   {BRIEF_DIVISIONS.map((div) => (
-                    <option key={div} value={div}>{div}</option>
+                    <option key={div} value={div}>{briefDivisionLabel(div)}</option>
                   ))}
                 </select>
               </div>
@@ -965,9 +966,9 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
                   ketiadaan yang diam tidak bisa dibedakan dari kerusakan — jadi
                   ketiadaan ini bersuara. */}
               <div className="field">
-                <label>PIC divisi {bDivision}</label>
+                <label>PIC divisi {briefDivisionLabel(bDivision)}</label>
                 <span className="muted" style={{ fontSize: 12 }}>
-                  Ditetapkan lead divisi {bDivision} setelah Brief diterima, bukan di sini.
+                  Ditetapkan lead divisi {briefDivisionLabel(bDivision)} setelah Brief diterima, bukan di sini.
                   Anda memilih divisi tujuannya; pembagian ke orangnya wewenang lead divisi itu.
                 </span>
               </div>
@@ -1130,7 +1131,7 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
                       <Link href={`/account/briefs/${b.id}`}>{b.id}</Link>
                     </td>
                     <td>{b.title}</td>
-                    <td>{b.assigned_division}</td>
+                    <td>{briefDivisionLabel(b.assigned_division)}</td>
                     <td>{b.deliverable_type}</td>
                     <td>{b.due_date || '—'}</td>
                     <td>{b.priority}</td>
