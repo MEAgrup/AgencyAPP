@@ -11,10 +11,12 @@ import { money, permission } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import { leads, paymenthistory, sales } from './index';
 import {
+  ForbiddenError,
   financeQueue,
   IncompleteError,
   loadTransactionAggregate,
   OverVerificationError,
+  rekapSelisihPembayaran,
   reminderDashboard,
   type Actor,
   verifyPayment,
@@ -23,6 +25,9 @@ import {
 const financeStaff = (): Actor => ({
   employeeId: 'ZZ-FIN', divisi: 'Finance',
   role: permission.makeRole({ division: 'Finance', level: 'staff' }),
+});
+const od = (): Actor => ({
+  employeeId: 'ZZ-OD', divisi: 'Management', role: permission.makeRole({ od: true }),
 });
 const budi = (): Actor => ({
   employeeId: 'ZZ-BUDI', divisi: 'Sales',
@@ -219,5 +224,38 @@ describeDb('verifyPayment — pertanyaan "perlu ditagihkan kembali?"', () => {
     await expect(ins(false, null)).rejects.toThrow(/ck_payver_selisih/);
     await expect(ins(true, '100')).rejects.toThrow(/ck_payver_selisih/);
     await expect(ins(null, '100')).rejects.toThrow(/ck_payver_selisih/);
+  });
+});
+
+describeDb('rekapSelisihPembayaran — Rekap Selisih Pembayaran per bulan', () => {
+  it('lists only "Tidak" rows of the month (by tanggal diterima) with the month total', async () => {
+    const a = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
+    const b = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
+    const c = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
+    const d = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
+    await verifyPayment(sql, financeStaff(), { transactionId: a.transactionId, amount: '8999000', receivedDate: '2026-11-03', perluDitagihKembali: false });
+    await verifyPayment(sql, financeStaff(), { transactionId: b.transactionId, amount: '8997500', receivedDate: '2026-11-28', perluDitagihKembali: false });
+    await verifyPayment(sql, financeStaff(), { transactionId: c.transactionId, amount: '8000000', receivedDate: '2026-11-10', perluDitagihKembali: true });
+    await verifyPayment(sql, financeStaff(), { transactionId: d.transactionId, amount: '8999999', receivedDate: '2026-10-31', perluDitagihKembali: false });
+
+    const r = await rekapSelisihPembayaran(sql, financeStaff(), '2026-11');
+    const mine = r.rows.filter((x) => [a, b, c, d].some((t) => t.transactionId === x.transactionId));
+    expect(mine.map((x) => x.transactionId)).toEqual([b.transactionId, a.transactionId]); // terbaru dulu
+    expect(money.parse(mine[1].selisih)).toBe(money.parse('1000'));
+    expect(money.parse(mine[1].tagihan)).toBe(money.parse('9000000'));
+    expect(money.parse(mine[1].diterima)).toBe(money.parse('8999000'));
+    expect(mine[1].diputuskanOleh).toBe('ZZ-FIN');
+    expect(mine[1].toko).toBe('Alpha Digital');
+    expect(r.periode).toBe('2026-11');
+    // Total = Σ selisih seluruh baris bulan itu (fixture lain di DB ikut terhitung).
+    const sum = r.rows.reduce((acc, x) => acc + money.parse(x.selisih), 0n);
+    expect(money.parse(r.totalSelisih)).toBe(sum);
+    expect(sum >= money.parse('3500')).toBe(true);
+  });
+
+  it('is readable by Finance and OD, 403 for Sales; a malformed month is a 400-class error', async () => {
+    await expect(rekapSelisihPembayaran(sql, od(), '2026-11')).resolves.toBeDefined();
+    await expect(rekapSelisihPembayaran(sql, budi(), '2026-11')).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(rekapSelisihPembayaran(sql, financeStaff(), '2026-13')).rejects.toThrow('[periode harus dalam bentuk YYYY-MM]');
   });
 });

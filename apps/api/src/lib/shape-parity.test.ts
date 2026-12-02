@@ -533,6 +533,8 @@ const WIRE_TO_FE: Record<string, string> = {
   ReminderRowWire: 'finance.ts::ReminderRow',
   OutstandingRowWire: 'finance.ts::OutstandingRow',
   RemindersWire: 'finance.ts::RemindersResponse',
+  SelisihPembayaranRowWire: 'finance.ts::SelisihPembayaranRow',
+  RekapSelisihPembayaranWire: 'finance.ts::RekapSelisihPembayaran',
   FinanceScanResultWire: 'finance.ts::ScanResult',
   SchemeChangeScheduleItemWire: 'finance.ts::SchemeChangeScheduleItem',
   SchemeChangeRequestWire: 'finance.ts::SchemeChangeRequest',

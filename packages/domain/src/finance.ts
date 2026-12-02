@@ -33,6 +33,7 @@
 import { bi, money, notification, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import { computeCommission, parseCommissionRule } from './sales';
+import { periodeKeTanggal } from './tutupbuku';
 
 /** Authenticated employee + resolved role (from @cdps/core permission). */
 export type Actor = permission.Actor;
@@ -2525,6 +2526,85 @@ function parseAmount(s: string): money.Money {
     throw new IncompleteError();
   }
   return amt;
+}
+
+// ---------------------------------------------------------------------------
+// Rekap Selisih Pembayaran (permintaan Syifa, 2026-12-01) — read-only.
+// ---------------------------------------------------------------------------
+
+/** Satu verifikasi yang selisihnya diputuskan TIDAK ditagih ulang. */
+export interface SelisihPembayaranRow {
+  verificationId: string;
+  transactionId: string;
+  clientId: string;
+  toko: string;
+  /** INST- bila verifikasi itu untuk satu termin; null bila langsung. */
+  installmentId: string | null;
+  installmentNo: number | null;
+  /** Tanggal uang diterima — sumbu bulan rekap (sama dengan tutup buku D-3). */
+  receivedDate: string;
+  /** Tagihan saat itu = diterima + selisih. */
+  tagihan: string;
+  diterima: string;
+  selisih: string;
+  diputuskanOleh: string;
+  diputuskanOlehNama: string | null;
+  diputuskanPada: Date;
+}
+
+export interface RekapSelisihPembayaran {
+  periode: string;
+  rows: SelisihPembayaranRow[];
+  /** Σ selisih bulan itu. "0" bila kosong — angka, bukan "—": nol selisih itu jawaban yang sah. */
+  totalSelisih: string;
+}
+
+/**
+ * rekapSelisihPembayaran — daftar selisih pembayaran yang tidak ditagih ulang
+ * untuk satu bulan `YYYY-MM`, berdasarkan TANGGAL DITERIMA (bulan yang sama
+ * dengan yang dibaca tutup buku untuk uang itu), terbaru dulu, plus total
+ * selisih bulan itu. Turunan murni dari `payment_verifications` — nol salinan.
+ * Gerbang = `canReadFinanceQueue` (Finance semua level, OD, Director).
+ */
+export async function rekapSelisihPembayaran(
+  sql: Queryable,
+  actor: Actor,
+  periode: string,
+): Promise<RekapSelisihPembayaran> {
+  if (!canReadFinanceQueue(actor)) {
+    throw new ForbiddenError();
+  }
+  const awal = periodeKeTanggal(periode);
+  const rows = await sql<{
+    id: string; transaction_id: string; client_id: string; toko: string; installment_id: string | null;
+    installment_no: number | null; received_date: Date; amount: string; selisih: string; verified_by: string;
+    nama: string | null; created_at: Date;
+  }[]>`
+    select pv.id::text as id, pv.transaction_id, t.client_id, c.toko, pv.installment_id, i.installment_no,
+           pv.received_date, pv.amount::text as amount, pv.selisih_tidak_ditagih::text as selisih,
+           pv.verified_by, e.nama, pv.created_at
+      from payment_verifications pv
+      join transactions t on t.id = pv.transaction_id
+      join clients c on c.id = t.client_id
+      left join installments i on i.id = pv.installment_id
+      left join employees e on e.employee_id = pv.verified_by
+     where pv.selisih_tidak_ditagih is not null
+       and pv.received_date >= ${awal}::date
+       and pv.received_date < (${awal}::date + interval '1 month')
+     order by pv.received_date desc, pv.id desc`;
+  let total = 0n;
+  const out = rows.map((r): SelisihPembayaranRow => {
+    const diterima = money.parse(r.amount);
+    const selisih = money.parse(r.selisih);
+    total += selisih;
+    return {
+      verificationId: r.id, transactionId: r.transaction_id, clientId: r.client_id, toko: r.toko,
+      installmentId: r.installment_id, installmentNo: r.installment_no, receivedDate: tz.dateString(r.received_date),
+      tagihan: money.decimal(diterima + selisih), diterima: money.decimal(diterima), selisih: money.decimal(selisih),
+      diputuskanOleh: r.verified_by, diputuskanOlehNama: r.nama, diputuskanPada: r.created_at,
+    };
+  });
+  return { periode: awal.slice(0, 7), rows: out, totalSelisih: money.decimal(total) };
 }
 
 function nullString(s: string | undefined): string | null {

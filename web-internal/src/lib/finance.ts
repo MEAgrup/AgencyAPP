@@ -295,6 +295,43 @@ export function voteBermasalah(id: string, decision: string, note: string): Prom
   return api.post<BermasalahStatus>(`/transactions/${id}/bermasalah/resolve`, { decision, note });
 }
 
+/**
+ * Satu baris Rekap Selisih Pembayaran (Syifa, 2026-12-01): verifikasi yang
+ * selisihnya diputuskan Finance TIDAK ditagih ulang. Nominal sudah ber-format
+ * IDR dari server.
+ */
+export interface SelisihPembayaranRow {
+  verification_id: string;
+  transaction_id: string;
+  client_id: string;
+  toko: string;
+  installment_id: string | null;
+  installment_no: number | null;
+  /** Tanggal uang diterima, YYYY-MM-DD — sumbu bulan rekap. */
+  received_date: string;
+  tagihan: string;
+  diterima: string;
+  selisih: string;
+  diputuskan_oleh: string;
+  diputuskan_oleh_nama: string | null;
+  /** ISO timestamp keputusan (= saat verifikasi disimpan). */
+  diputuskan_pada: string;
+}
+
+export interface RekapSelisihPembayaran {
+  /** YYYY-MM */
+  periode: string;
+  rows: SelisihPembayaranRow[];
+  total_selisih: string;
+  jumlah: number;
+}
+
+export function getRekapSelisihPembayaran(periode: string): Promise<{ data: RekapSelisihPembayaran }> {
+  return api.get<{ data: RekapSelisihPembayaran }>(
+    `/finance/selisih-pembayaran?periode=${encodeURIComponent(periode)}`,
+  );
+}
+
 export function getReminders(): Promise<RemindersResponse> {
   return api.get<RemindersResponse>('/finance/reminders');
 }

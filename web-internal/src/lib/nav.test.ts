@@ -117,6 +117,7 @@ describe('visibleNav — Sales', () => {
       '/livestream',
       '/finance',
       '/finance/reminders',
+      '/finance/selisih-pembayaran',
       '/finance/tutup-buku',
       '/marketing',
       '/marketing/performance',
@@ -629,6 +630,8 @@ describe('visibleNav — Marketing & Finance', () => {
     const seen = hrefs(role('Finance', 'staff'));
     expect(seen).toContain('/finance');
     expect(seen).toContain('/finance/reminders');
+    // Rekap Selisih Pembayaran: Finance semua level (cermin canReadFinanceQueue).
+    expect(seen).toContain('/finance/selisih-pembayaran');
     // D-3: TIDAK untuk staf. RLS `book_periods` hanya membuka bacaan untuk
     // read-all atau lead, jadi menu di sini akan menjanjikan halaman kosong.
     expect(seen).not.toContain('/finance/tutup-buku');
@@ -810,7 +813,7 @@ describe('Sidebar IA v3 — struktur 9 grup', () => {
       // '/tools/video-factory' + '/tools/am-copilot' SENGAJA tidak di sini:
       // keduanya pensiun 2026-09-21 ("PENSIUN-AMTOOLS") berikut rutenya, jadi
       // "masih terjangkau" tidak lagi berlaku untuk mereka.
-      '/finance', '/finance/reminders',
+      '/finance', '/finance/reminders', '/finance/selisih-pembayaran',
       '/penugasan', '/portal/team', '/performance',
       '/admin/employees', '/admin/role-mappings', '/admin/hari-libur',
       '/admin/vendor-accounts', '/admin/client-contacts', '/px/eligibility-policy',
@@ -949,7 +952,7 @@ describe('perilaku rail (Sidebar IA v3 §5)', () => {
     it('judul grup yang cocok mempertahankan SELURUH isinya', () => {
       // Mencari nama grup harus memperlihatkan isinya, bukan grup kosong.
       expect(titles('keuangan')).toEqual(['Keuangan']);
-      expect(labels('keuangan')).toEqual(['Finance', 'Reminder Pembayaran', 'Tutup Buku', 'Bridge MSDPS (MEAGO!)']);
+      expect(labels('keuangan')).toEqual(['Finance', 'Reminder Pembayaran', 'Rekap Selisih Pembayaran', 'Tutup Buku', 'Bridge MSDPS (MEAGO!)']);
     });
 
     it('mencari ke DALAM sub-grup, dan judul sub-grup yang cocok membawa seluruh papannya', () => {

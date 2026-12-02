@@ -3900,6 +3900,55 @@ export interface OutstandingRowWire {
 }
 
 /** The reminder dashboard as web-internal's `RemindersResponse` expects it. */
+/** Satu baris Rekap Selisih Pembayaran (2026-12-02) — web-internal `SelisihPembayaranRow`. */
+export interface SelisihPembayaranRowWire {
+  verification_id: string;
+  transaction_id: string;
+  client_id: string;
+  toko: string;
+  installment_id: string | null;
+  installment_no: number | null;
+  received_date: string;
+  tagihan: string;
+  diterima: string;
+  selisih: string;
+  diputuskan_oleh: string;
+  diputuskan_oleh_nama: string | null;
+  diputuskan_pada: string;
+}
+
+/** GET /finance/selisih-pembayaran — web-internal `RekapSelisihPembayaran`. */
+export interface RekapSelisihPembayaranWire {
+  periode: string;
+  rows: SelisihPembayaranRowWire[];
+  total_selisih: string;
+  jumlah: number;
+}
+
+/** Nominal dikirim sudah ber-format IDR (aturan rumah #7), seperti TransactionWire. */
+export function rekapSelisihPembayaranToWire(r: finance.RekapSelisihPembayaran): RekapSelisihPembayaranWire {
+  return {
+    periode: r.periode,
+    rows: r.rows.map((x) => ({
+      verification_id: x.verificationId,
+      transaction_id: x.transactionId,
+      client_id: x.clientId,
+      toko: x.toko,
+      installment_id: x.installmentId,
+      installment_no: x.installmentNo,
+      received_date: x.receivedDate,
+      tagihan: idr(x.tagihan),
+      diterima: idr(x.diterima),
+      selisih: idr(x.selisih),
+      diputuskan_oleh: x.diputuskanOleh,
+      diputuskan_oleh_nama: x.diputuskanOlehNama,
+      diputuskan_pada: x.diputuskanPada.toISOString(),
+    })),
+    total_selisih: idr(r.totalSelisih),
+    jumlah: r.rows.length,
+  };
+}
+
 export interface RemindersWire {
   reminders: ReminderRowWire[];
   outstanding_no_due_date: OutstandingRowWire[];
