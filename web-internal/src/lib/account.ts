@@ -270,7 +270,29 @@ export type { TransitionResult };
 // Divisions a Strategy can involve / a Brief can target (§4/§5). Live Stream is a
 // valid target but its Brief is dispatched straight to the vendor tracker (M10)
 // and never appears on the standard kanban.
-export const BRIEF_DIVISIONS = ['Creative', 'Ads', 'KOL', 'Live Stream'] as const;
+//
+// AI Optimizer (M17) dan Store Operation (M18) sudah `briefAssignable` di
+// registry (`packages/core/src/division.ts`) dan diterima `validateBrief`
+// server-side; daftar form ini saja yang ketinggalan (request Head of Account,
+// 4 Nov 2026). Antreannya: `/tasks?division=AI+Optimizer` dan `/store-ops`.
+// Nilai yang dikirim tetap label registry — label tampilan ada di
+// `BRIEF_DIVISION_LABEL`. Harus tetap himpunan bagian `DIVISI_KERJA`
+// (`lib/divisions.ts`); `account.test.ts` memakunya.
+export const BRIEF_DIVISIONS = ['Creative', 'Ads', 'KOL', 'Live Stream', 'AI Optimizer', 'Store Operation'] as const;
+
+// Label tampilan di picker Divisi Tujuan. "Administrative Assistant" adalah nama
+// operasional role Store Operation (keputusan pemilik 2026-11-24, rantai QC
+// Creative) — yang tersimpan di `briefs.assigned_division` tetap
+// `'Store Operation'`, karena itulah nama di `division_registry`,
+// `role_mappings.division`, dan antrean `/store-ops`.
+export const BRIEF_DIVISION_LABEL: Readonly<Record<string, string>> = {
+  'Store Operation': 'Administrative Assistant (Store Operation)',
+};
+
+/** Label tampilan satu divisi Brief; default = nama divisinya sendiri. */
+export function briefDivisionLabel(division: string): string {
+  return BRIEF_DIVISION_LABEL[division] ?? division;
+}
 
 // Divisions whose queue renders on the standard kanban board (§7). Live Stream
 // is intentionally excluded (Brief born [Dispatched to Vendor], routed to M10).

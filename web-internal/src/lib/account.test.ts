@@ -8,7 +8,10 @@
  * packages/domain/src/account.ts). If those move, this file should fail.
  */
 import { describe, expect, it } from 'vitest';
+import { DIVISI_KERJA } from './divisions';
 import {
+  BRIEF_DIVISIONS,
+  briefDivisionLabel,
   SERVICE_AWAITING_ONBOARDING,
   SERVICE_BRIEFED,
   SERVICE_IN_EXECUTION,
@@ -311,5 +314,24 @@ describe('groupServiceQueueByClient — Antrean Layanan Klien grouping', () => {
 
   it('returns an empty list for an empty queue', () => {
     expect(groupServiceQueueByClient([])).toEqual([]);
+  });
+});
+
+// Request Head of Account 4 Nov 2026 — picker Divisi Tujuan di form Buat Brief.
+describe('BRIEF_DIVISIONS (picker Divisi Tujuan)', () => {
+  it('memuat AI Optimizer dan Store Operation (Administrative Assistant)', () => {
+    expect(BRIEF_DIVISIONS).toContain('AI Optimizer');
+    expect(BRIEF_DIVISIONS).toContain('Store Operation');
+  });
+
+  it('himpunan bagian DIVISI_KERJA — tak menawarkan divisi yang ditolak server', () => {
+    const kerja = new Set<string>(DIVISI_KERJA);
+    for (const d of BRIEF_DIVISIONS) expect(kerja.has(d)).toBe(true);
+  });
+
+  it('label Store Operation = Administrative Assistant; nilainya tetap nama registry', () => {
+    expect(briefDivisionLabel('Store Operation')).toBe('Administrative Assistant (Store Operation)');
+    expect(briefDivisionLabel('AI Optimizer')).toBe('AI Optimizer');
+    expect(briefDivisionLabel('Creative')).toBe('Creative');
   });
 });

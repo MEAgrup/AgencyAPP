@@ -16,6 +16,7 @@ import {
   requestBriefRevision,
   reviewBrief,
   type Brief,
+  briefDivisionLabel,
 } from '@/lib/account';
 import StatusBadge from '@/components/StatusBadge';
 import { briefDisplayStatus } from '@/lib/brief';
@@ -163,7 +164,7 @@ export default function BriefDetailPage({ params }: { params: Promise<{ id: stri
           </div>
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Divisi Tujuan</div>
-            <div>{brief.assigned_division}</div>
+            <div>{briefDivisionLabel(brief.assigned_division)}</div>
           </div>
           <div>
             <div className="muted" style={{ fontSize: 12 }}>PIC</div>
