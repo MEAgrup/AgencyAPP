@@ -301,9 +301,10 @@ export async function paymentHistory(sql: Queryable, actor: Actor, clientId: str
   const vers = trxIds.length === 0 ? [] : await sql<{
     id: string; transaction_id: string; installment_id: string | null; amount: string;
     received_date: Date; proof_of_payment: string | null; verified_by: string;
+    selisih_tidak_ditagih: string | null;
   }[]>`
     select id::text as id, transaction_id, installment_id, amount::text as amount, received_date,
-           proof_of_payment, verified_by
+           proof_of_payment, verified_by, selisih_tidak_ditagih::text as selisih_tidak_ditagih
       from payment_verifications
      where transaction_id = any(${trxIds})
      order by received_date, id`;
@@ -345,6 +346,11 @@ export async function paymentHistory(sql: Queryable, actor: Actor, clientId: str
         ...blank, ...base, key: `PV-${v.id}`, tanggal: tz.dateString(v.received_date), jenis: jenisKe(),
         nominal: money.decimal(money.parse(v.amount)), status: 'terverifikasi', installmentId: v.installment_id,
         bukti: v.proof_of_payment, diputusOleh: v.verified_by,
+        // Selisih tidak ditagih ulang (2026-12-02): nominal baris tetap uang yang
+        // DITERIMA — total tidak berubah — tetapi keputusannya terbaca di sini.
+        catatan: v.selisih_tidak_ditagih
+          ? `Selisih ${money.format(money.parse(v.selisih_tidak_ditagih))} tidak ditagih ulang (keputusan Finance)`
+          : null,
       });
     }
 

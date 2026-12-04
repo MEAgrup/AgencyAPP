@@ -845,6 +845,7 @@ describe('M5 transactionToWire (Finance #1 — antrean menyebut nama toko)', () 
     totalAgreedValue: '9000000.00',
     amountVerified: '4000000.00',
     amountOutstanding: '5000000.00',
+    selisihTidakDitagih: '0',
     paymentStatus: '[Terverifikasi - Sebagian]',
     bermasalah: false,
     contractAttachment: null,
@@ -852,6 +853,11 @@ describe('M5 transactionToWire (Finance #1 — antrean menyebut nama toko)', () 
     releasedToAccountAt: null,
     installments: [],
   };
+
+  it('sends selisih_tidak_ditagih as formatted IDR, never a missing key (selisih pembayaran 2026-12-02)', () => {
+    expect(transactionToWire(trx).selisih_tidak_ditagih).toBe('Rp. 0,00');
+    expect(transactionToWire({ ...trx, selisihTidakDitagih: '1500.00' }).selisih_tidak_ditagih).toBe('Rp. 1.500,00');
+  });
 
   it('carries the "Belum SPK" flag explicitly, both ways (SPK opsional 2026-11-06)', () => {
     expect(transactionToWire(trx).belum_spk).toBe(true);

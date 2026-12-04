@@ -302,6 +302,19 @@ async function sumVerified(q: Queryable, transactionId: string): Promise<money.M
   return money.parse(rows[0].total ?? '0');
 }
 
+/**
+ * Σ selisih pembayaran yang diputuskan TIDAK ditagih ulang (2026-12-02,
+ * permintaan Syifa). Bagian tagihan yang sudah dihapus-tagih: tidak masuk Amount
+ * Verified (uang itu tidak pernah diterima), tetapi juga tidak lagi Amount
+ * Outstanding.
+ */
+async function sumSelisih(q: Queryable, transactionId: string): Promise<money.Money> {
+  const rows = await q<{ total: string | null }[]>`
+    select coalesce(sum(selisih_tidak_ditagih), 0)::text as total
+    from payment_verifications where transaction_id = ${transactionId}`;
+  return money.parse(rows[0].total ?? '0');
+}
+
 /** Σ verified against ONE installment — how much of its own amount is covered. */
 async function sumVerifiedForInstallment(q: Queryable, installmentId: string): Promise<money.Money> {
   const rows = await q<{ total: string | null }[]>`
@@ -322,6 +335,14 @@ export interface VerifyInput {
   amount: string;
   receivedDate: string; // YYYY-MM-DD
   proofOfPayment?: string;
+  /**
+   * "Apakah transaksi ini perlu ditagihkan kembali?" — WAJIB dijawab bila
+   * nominal ini kurang dari tagihan (sisa termin yang diverifikasi, atau sisa
+   * transaksi bila tanpa termin); diabaikan bila tidak. `true` = perilaku lama
+   * (sisa tetap ditagih). `false` = sisa dicatat sebagai selisih pembayaran dan
+   * tidak ditagih ulang (docs/decisions/2026-12-02-selisih-pembayaran-tidak-ditagih.md).
+   */
+  perluDitagihKembali?: boolean | null;
   // No contract link here any more: SPK/MoU is Sales' input at Closing (wajib)
   // and Finance only reads it — docs/decisions/2026-11-12-link-kontrak-diisi-sales-saat-closing.md.
 }
@@ -332,6 +353,8 @@ export interface VerifyResult {
   paymentStatus: string;
   amountVerified: string;
   amountOutstanding: string;
+  /** Selisih yang diputuskan tidak ditagih ulang pada verifikasi INI; null bila tidak ada. */
+  selisihTidakDitagih: string | null;
   /** true when THIS verification was the first — the client just released to Account. */
   releasedToAccount: boolean;
 }
@@ -405,9 +428,13 @@ export async function verifyPayment(
     }
 
     // Over-verification guard (§3 Rule 4): Amount Verified may not exceed total.
+    // A shortfall already written off (selisih tidak ditagih) is no longer
+    // billable, so it counts against the total too — otherwise a later payment
+    // could push "received + written off" past what the client ever owed.
     const current = await sumVerified(tx, trx.id);
+    const selisihSebelumnya = await sumSelisih(tx, trx.id);
     const newTotal = current + amount;
-    if (newTotal > trx.totalAgreed) {
+    if (newTotal + selisihSebelumnya > trx.totalAgreed) {
       throw new OverVerificationError();
     }
 
@@ -416,19 +443,45 @@ export async function verifyPayment(
     // installment used to mark it [Terverifikasi] in full, which silently erased
     // the shortfall from the schedule and from the reminder dashboard.
     const instVerified = inst ? await sumVerifiedForInstallment(tx, inst.id) : 0n;
-    const instSettled = inst !== null && instVerified + amount >= inst.amount;
+
+    // Selisih pembayaran (2026-12-02). "Tagihan" = what THIS payment is
+    // answering: the open remainder of the installment being verified, or the
+    // transaction's remaining billable amount when there is no installment.
+    // Below it, Finance MUST say whether the remainder is billed again; at or
+    // above it, the question does not apply and any answer is ignored.
+    const tagihan = inst ? inst.amount - instVerified : trx.totalAgreed - current - selisihSebelumnya;
+    const kurang = amount < tagihan;
+    let perluDitagihKembali: boolean | null = null;
+    if (kurang) {
+      if (typeof input.perluDitagihKembali !== 'boolean') {
+        throw new IncompleteError();
+      }
+      perluDitagihKembali = input.perluDitagihKembali;
+    }
+    const selisih = perluDitagihKembali === false ? tagihan - amount : 0n;
+
+    // "Tidak" closes the installment as if paid in full: the remainder is not
+    // collected, so it must not keep surfacing as an open/overdue termin.
+    const instSettled = inst !== null && (instVerified + amount >= inst.amount || selisih > 0n);
 
     // Target Payment Status. Scheduled schemes reach [Lunas] only when EVERY
-    // installment is [Terverifikasi] (§4 Rule 3); Lunas / Sebagian are amount-based.
-    const target = await computeTarget(tx, trx, newTotal, instSettled ? inst : null, scheduled);
+    // installment is [Terverifikasi] (§4 Rule 3); Lunas / Sebagian are amount-based
+    // — on received + written-off, so a "Tidak" exits the Finance queue.
+    const target = await computeTarget(
+      tx, trx, newTotal + selisihSebelumnya + selisih, instSettled ? inst : null, scheduled,
+    );
 
     // 1) Append the immutable verification event (one proof per event, §7 Rule 1).
+    //    The "tidak ditagih" decision lives on the same row: who = verified_by,
+    //    when = created_at, how much = selisih_tidak_ditagih.
     await tx`
       insert into payment_verifications
-        (transaction_id, installment_id, amount, received_date, proof_of_payment, verified_by, created_by)
+        (transaction_id, installment_id, amount, received_date, proof_of_payment, verified_by, created_by,
+         perlu_ditagih_kembali, selisih_tidak_ditagih)
       values
         (${trx.id}, ${inst ? inst.id : null}, ${money.decimal(amount)}, ${input.receivedDate},
-         ${nullString(input.proofOfPayment)}, ${actor.employeeId}, ${actor.employeeId})`;
+         ${nullString(input.proofOfPayment)}, ${actor.employeeId}, ${actor.employeeId},
+         ${perluDitagihKembali}, ${selisih > 0n ? money.decimal(selisih) : null})`;
 
     // 2) Installment → [Terverifikasi] (engine) + its verified fields, but ONLY
     //    once its own amount is fully covered. A short payment leaves the row
@@ -446,7 +499,9 @@ export async function verifyPayment(
         where id = ${inst.id}`;
 
       // F-5 (2026-09-14, DECISIONS.md) — the termin just settled for a total
-      // (instVerified + amount) that differs from its planned `amount`.
+      // (instVerified + amount) that differs from its planned `amount`. This
+      // includes a "Tidak" (selisih tidak ditagih): Sales still hears that the
+      // termin closed short.
       // payment_verifications already lets Finance type any received nominal
       // per event (the "Jumlah Diterima" field is free-typed, never locked to
       // the plan); nothing told Sales/Finance the two numbers had drifted
@@ -499,6 +554,8 @@ export async function verifyPayment(
         amount: money.decimal(amount), installment_id: inst ? inst.id : null,
         installment_settled: inst ? instSettled : null,
         amount_verified: money.decimal(newTotal), payment_status: target,
+        perlu_ditagih_kembali: perluDitagihKembali,
+        selisih_tidak_ditagih: selisih > 0n ? money.decimal(selisih) : null,
       },
       createdBy: actor.employeeId,
     });
@@ -507,7 +564,8 @@ export async function verifyPayment(
       transactionId: trx.id,
       paymentStatus: target,
       amountVerified: money.decimal(newTotal),
-      amountOutstanding: money.decimal(trx.totalAgreed - newTotal),
+      amountOutstanding: money.decimal(trx.totalAgreed - newTotal - selisihSebelumnya - selisih),
+      selisihTidakDitagih: selisih > 0n ? money.decimal(selisih) : null,
       releasedToAccount: routed,
     };
   });
@@ -522,6 +580,7 @@ export async function verifyPayment(
 async function computeTarget(
   tx: Queryable,
   trx: TransactionInfo,
+  /** received + written-off (selisih tidak ditagih), after this verification. */
   newTotal: money.Money,
   inst: InstallmentInfo | null,
   scheduled: boolean,
@@ -1744,7 +1803,7 @@ async function applySchemeChange(
 /** Amount Outstanding right now, refusing a Transaction with nothing left to move. */
 async function outstandingOf(tx: Queryable, trx: TransactionInfo): Promise<money.Money> {
   const verified = await sumVerified(tx, trx.id);
-  const outstanding = trx.totalAgreed - verified;
+  const outstanding = trx.totalAgreed - verified - (await sumSelisih(tx, trx.id));
   if (outstanding <= 0n || trx.paymentStatus === PAYMENT_LUNAS) {
     throw new SchemeLockedError();
   }
@@ -1952,6 +2011,12 @@ export interface TransactionAggregate {
   totalAgreedValue: string;
   amountVerified: string;
   amountOutstanding: string;
+  /**
+   * Σ selisih pembayaran yang diputuskan Finance TIDAK ditagih ulang
+   * (2026-12-02). DERIVED dari `payment_verifications.selisih_tidak_ditagih`;
+   * "0" bila tidak ada. Total = Verified + Outstanding + selisih ini.
+   */
+  selisihTidakDitagih: string;
   paymentStatus: string;
   bermasalah: boolean;
   contractAttachment: string | null;
@@ -2023,6 +2088,7 @@ function selectInstallments(sql: Queryable, transactionId: string): Promise<Inst
 async function hydrateAggregate(sql: Queryable, r: TransactionDbRow): Promise<TransactionAggregate> {
   const total = money.parse(r.total_agreed_value);
   const verified = await sumVerified(sql, r.id);
+  const selisih = await sumSelisih(sql, r.id);
   const instRows = await selectInstallments(sql, r.id);
   return {
     id: r.id,
@@ -2031,7 +2097,10 @@ async function hydrateAggregate(sql: Queryable, r: TransactionDbRow): Promise<Tr
     scheme: r.payment_intent_scheme,
     totalAgreedValue: money.decimal(total),
     amountVerified: money.decimal(verified),
-    amountOutstanding: money.decimal(total - verified),
+    // Outstanding = what is still BILLABLE: a shortfall Finance decided not to
+    // bill again (selisih tidak ditagih) is neither verified nor outstanding.
+    amountOutstanding: money.decimal(total - verified - selisih),
+    selisihTidakDitagih: money.decimal(selisih),
     paymentStatus: r.payment_status,
     bermasalah: r.bermasalah,
     contractAttachment: r.contract_attachment,

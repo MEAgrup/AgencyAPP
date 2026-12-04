@@ -3733,6 +3733,8 @@ export interface TransactionWire {
   total_agreed_value: string;
   amount_verified: string;
   amount_outstanding: string;
+  /** Σ selisih pembayaran yang tidak ditagih ulang (2026-12-02), IDR terformat; `Rp. 0,00` bila tidak ada. */
+  selisih_tidak_ditagih: string;
   payment_status: string;
   bermasalah: boolean;
   contract_attachment: string;
@@ -3758,6 +3760,7 @@ export function transactionToWire(t: finance.TransactionAggregate): TransactionW
     total_agreed_value: idr(t.totalAgreedValue),
     amount_verified: idr(t.amountVerified),
     amount_outstanding: idr(t.amountOutstanding),
+    selisih_tidak_ditagih: idr(t.selisihTidakDitagih),
     payment_status: t.paymentStatus,
     bermasalah: t.bermasalah,
     contract_attachment: t.contractAttachment ?? '',
