@@ -409,6 +409,9 @@ const KEUANGAN: NavNode[] = [
   // catatan pra-verifikasi "visible to Finance only".
   { href: '/finance', label: 'Finance', access: ownedBy(FINANCE) },
   { href: '/finance/reminders', label: 'Reminder Pembayaran', access: ownedBy(FINANCE) },
+  // Rekap selisih pembayaran yang tidak ditagih ulang (Syifa, 2026-12-01).
+  // Gerbang sama dengan antrean Finance (`finance.canReadFinanceQueue`).
+  { href: '/finance/selisih-pembayaran', label: 'Rekap Selisih Pembayaran', access: ownedBy(FINANCE) },
   // D-3 tutup buku. Gerbangnya SENGAJA lebih sempit dari `ownedBy(FINANCE)`:
   // RLS `book_periods` hanya membuka bacaan untuk read-all atau LEAD, jadi
   // staf Finance yang melihat menunya akan mendarat di halaman kosong — menu
