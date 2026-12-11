@@ -845,13 +845,13 @@ export async function portfolio(sql: Queryable, actor: Actor): Promise<Portfolio
                 where s.client_id = c.id and s.status = '[On Hold]')
        and not exists (select 1 from services s
                         where s.client_id = c.id
-                          and s.status not in ('Done', '[Cancelled — Service Voided]', '[On Hold]'))
+                          and s.status not in ('Done', '[Cancelled — Service Voided]', '[Cancelled — Service Refunded]', '[On Hold]'))
       ) as all_services_on_hold
     from clients c
     where exists (
       select 1 from services s
        where s.client_id = c.id
-         and s.status not in ('Done', '[Cancelled — Service Voided]'))
+         and s.status not in ('Done', '[Cancelled — Service Voided]', '[Cancelled — Service Refunded]'))
       and (${ownerScope} = '' or c.assigned_am_id = ${ownerScope})
     order by c.toko asc, c.id asc`;
   return rows

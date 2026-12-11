@@ -183,9 +183,9 @@ check() { # nama · sql · harapan
   if [[ "$got" == "$3" ]]; then printf '   ✓ %-28s %s\n' "$1" "$got"
   else printf '   ✗ %-28s %s (harusnya %s)\n' "$1" "$got" "$3"; fail=1; fi
 }
-check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "210"
-check "entity_prefix"    "select count(*) from entity_prefix"    "49"
-check "sm_machines"      "select count(*) from sm_machines"      "40"
+check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "211"
+check "entity_prefix"    "select count(*) from entity_prefix"    "50"
+check "sm_machines"      "select count(*) from sm_machines"      "41"
 # --- BRIEF-KEMBALI-SIKLUS (20261213010000): +1 tabel brief_kirim_ulang (186→187),
 #     +1 event katalog v21 m16.brief.dikirim_ulang (82→83). ADS-PERIODE-IKLAN-AKTUAL
 #     (20261213020000) hanya kolom — gate tetap.
@@ -216,7 +216,9 @@ check "sm_machines"      "select count(*) from sm_machines"      "40"
 #     branddeck.tenggat_mendekat / branddeck.lewat_tenggat (101→103). Nol tabel/prefix/mesin baru.
 # LSEB-28 (20261231150000): +1 tabel script_review_langkah (209→210), +2 event
 #     katalog v30 m7.script.* (104→106). Nol prefix/mesin baru (posisi review = log).
-check "notif_events"     "select count(*) from notif_events"     "106"
+# REFUND LAYANAN (20261231160000): +1 tabel service_refund_requests (210→211),
+#     +1 prefix RFD (49→50), +1 mesin #41 service_refund (40→41), +3 event katalog v31 m5.refund.* (106→109).
+check "notif_events"     "select count(*) from notif_events"     "109"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------
 # notif_events 79→82: +3 event katalog v20 (service_void_requested/
 #       service_voided/service_void_rejected). Nol tabel baru, nol mesin baru

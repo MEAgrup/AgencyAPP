@@ -45,6 +45,8 @@ export interface SalesPerfRow {
   // distinct-set trio). klien = klien_count, kept unrenamed.
   klien: string;
   klien_void: string;
+  /** Refund layanan (2026-12-11) — klien_bersih = klien − klien_void − klien_refund. */
+  klien_refund: string;
   klien_bersih: string;
   // "Total Sales" (pemilik 2026-09-10) — jumlah deal per orang, bilangan bulat
   // dan TIDAK dibobot alokasi: deal yang dijual berdua bernilai 1 untuk
@@ -58,6 +60,9 @@ export interface SalesPerfRow {
   omzet_kotor_idr: string;
   nilai_void: string;
   nilai_void_idr: string;
+  /** Refund (2026-12-11) — omzet_bersih = omzet_kotor − nilai_refund (Void tidak mengurangi). */
+  nilai_refund: string;
+  nilai_refund_idr: string;
   omzet_bersih: string;
   omzet_bersih_idr: string;
   // Feedback 27-10 — Kotor dipecah per status rilis Finance (dibobot
@@ -123,6 +128,8 @@ export interface SalesReportRow {
   // SalesPerfRow's). klien = klien_count, kept unrenamed.
   klien: string;
   klien_void: string;
+  /** Refund layanan (2026-12-11) — klien_bersih = klien − klien_void − klien_refund. */
+  klien_refund: string;
   klien_bersih: string;
   omzet: string;
   omzet_idr: string;
@@ -131,6 +138,9 @@ export interface SalesReportRow {
   omzet_kotor_idr: string;
   nilai_void: string;
   nilai_void_idr: string;
+  /** Refund (2026-12-11) — omzet_bersih = omzet_kotor − nilai_refund (Void tidak mengurangi). */
+  nilai_refund: string;
+  nilai_refund_idr: string;
   omzet_bersih: string;
   omzet_bersih_idr: string;
   // Feedback 27-10 — Kotor dipecah per status rilis Finance (dibobot
@@ -159,6 +169,7 @@ export interface SalesReportTotal {
   // salesperf.SalesReportTotal's own header for why this differs from the
   // row-level trio above).
   klien_void: number;
+  klien_refund: number;
   klien_bersih: number;
   omzet: string;
   omzet_idr: string;
@@ -167,6 +178,9 @@ export interface SalesReportTotal {
   omzet_kotor_idr: string;
   nilai_void: string;
   nilai_void_idr: string;
+  /** Refund (2026-12-11) — omzet_bersih = omzet_kotor − nilai_refund (Void tidak mengurangi). */
+  nilai_refund: string;
+  nilai_refund_idr: string;
   omzet_bersih: string;
   omzet_bersih_idr: string;
   // Feedback 27-10 — DISTINCT: klien Menunggu Finance = punya ≥1 deal belum
@@ -208,6 +222,7 @@ export interface SalesReportClientRow {
   jenis: string;
   layanan: string[];
   layanan_void: string[];
+  layanan_refund: string[];
   nilai_deal: string;
   nilai_deal_idr: string;
   omzet: string;

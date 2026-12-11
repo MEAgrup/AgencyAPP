@@ -51,6 +51,10 @@ export interface PaymentHistoryRow {
   alasan_tolak: string | null;
   diinput_oleh: string | null;
   diputus_oleh: string | null;
+  /** Refund layanan (2026-12-11): RFD- asal + layanan yang direfund (kolom Rujukan); null selain itu. */
+  refund_id: string | null;
+  refund_service_id: string | null;
+  refund_service_nama: string | null;
 }
 
 export interface PaymentHistoryRingkasan {

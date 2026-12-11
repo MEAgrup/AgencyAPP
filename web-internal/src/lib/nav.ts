@@ -408,6 +408,10 @@ const KEUANGAN: NavNode[] = [
   // M5 §8.1: hanya Finance yang menetapkan Payment Status otoritatif, dan
   // catatan pra-verifikasi "visible to Finance only".
   { href: '/finance', label: 'Finance', access: ownedBy(FINANCE) },
+  // Refund layanan (Yulianti 2026-12-06, keputusan 2026-12-11): pengajuan dari
+  // tombol Refund / Ajukan Refund di Delivery Klien. Gerbang = `refund.
+  // canViewRefundQueue` (Finance semua level + OD/Director).
+  { href: '/finance/refund', label: 'Antrean Refund', access: ownedBy(FINANCE) },
   { href: '/finance/reminders', label: 'Reminder Pembayaran', access: ownedBy(FINANCE) },
   // Rekap selisih pembayaran yang tidak ditagih ulang (Syifa, 2026-12-01).
   // Gerbang sama dengan antrean Finance (`finance.canReadFinanceQueue`).

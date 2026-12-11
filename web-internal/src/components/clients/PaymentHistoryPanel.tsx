@@ -205,11 +205,16 @@ export default function PaymentHistoryPanel({ clientId, role, employeeId }: Prop
               {data.rows.map((r) => (
                 <tr key={r.key}>
                   <td>{r.tanggal}</td>
-                  <td>{JENIS_LABEL[r.jenis] ?? r.jenis}</td>
+                  <td>{r.jenis === 'refund' ? <strong>{JENIS_LABEL[r.jenis]}</strong> : (JENIS_LABEL[r.jenis] ?? r.jenis)}</td>
                   <td>{r.sales_pic_nama ?? r.sales_pic_id ?? '—'}</td>
-                  <td style={{ textAlign: 'right' }}>{formatIDR(r.nominal)}</td>
+                  {/* Refund = uang keluar: tampil bertanda minus, merah (Yulianti 2026-12-06). */}
+                  <td style={{ textAlign: 'right', ...(r.jenis === 'refund' ? { color: '#b91c1c', fontWeight: 600 } : {}) }}>
+                    {r.jenis === 'refund' && r.nominal !== null ? `– ${formatIDR(r.nominal)}` : formatIDR(r.nominal)}
+                  </td>
                   <td>
-                    <span className={STATUS_BADGE[r.status]}>{STATUS_LABEL[r.status]}</span>
+                    <span className={STATUS_BADGE[r.status]}>
+                      {r.jenis === 'refund' && r.status === 'terverifikasi' ? 'Refund Diproses' : STATUS_LABEL[r.status]}
+                    </span>
                     {r.sumber === 'msdps' && (
                       <div className="muted" style={{ fontSize: 11 }} title="Diverifikasi di MSDPS (Bridge MEAGO), bukan Finance CDPS — tidak dihitung di total">
                         oleh MSDPS
@@ -220,7 +225,12 @@ export default function PaymentHistoryPanel({ clientId, role, employeeId }: Prop
                     )}
                   </td>
                   <td style={{ fontSize: 12 }}>
-                    {r.transaction_id ?? r.penyesuaian_id ?? '—'}
+                    {r.refund_id ?? r.transaction_id ?? r.penyesuaian_id ?? '—'}
+                    {r.refund_service_id && (
+                      <div className="muted" style={{ fontSize: 11 }}>
+                        {r.refund_service_id}{r.refund_service_nama ? ` · ${r.refund_service_nama}` : ''}
+                      </div>
+                    )}
                     {r.skema && <div className="muted" style={{ fontSize: 11 }}>{r.skema}</div>}
                     {r.catatan && <div className="muted" style={{ fontSize: 11 }}>{r.catatan}</div>}
                     {r.bukti && (

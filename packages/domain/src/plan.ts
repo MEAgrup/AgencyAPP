@@ -3345,6 +3345,8 @@ const PLAN_SATUAN_DORMAN = 'Dorman';
 // of these states.
 const SERVICE_DONE = 'Done';
 const SERVICE_VOIDED = '[Cancelled — Service Voided]';
+/** Refund (2026-12-11) — terminal, bukan layanan hidup. */
+const SERVICE_REFUNDED = '[Cancelled — Service Refunded]';
 
 export type PlanSatuanStatus = 'Aktif' | 'Dorman';
 
@@ -3611,7 +3613,7 @@ async function planSatuanHasLiveService(sql: Queryable, clientId: string): Promi
       join services s on s.id = spg.service_id
       join plan p on p.id = spg.plan_id
      where p.lingkup = 'klien' and p.client_id = ${clientId}
-       and s.status not in (${SERVICE_DONE}, ${SERVICE_VOIDED})
+       and s.status not in (${SERVICE_DONE}, ${SERVICE_VOIDED}, ${SERVICE_REFUNDED})
      limit 1`;
   return rows.length > 0;
 }

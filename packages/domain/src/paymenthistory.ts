@@ -210,6 +210,11 @@ export interface PaymentHistoryRow {
   alasanTolak: string | null;
   diinputOleh: string | null;
   diputusOleh: string | null;
+  /** Refund layanan (2026-12-11): RFD- asal baris refund ini, bila lahir dari Antrean Refund. */
+  refundId: string | null;
+  /** Layanan yang direfund (SVC-) dan namanya — kolom RUJUKAN. */
+  refundServiceId: string | null;
+  refundServiceNama: string | null;
 }
 
 export interface PaymentHistoryRingkasan {
@@ -322,15 +327,20 @@ export async function paymentHistory(sql: Queryable, actor: Actor, clientId: str
     id: string; jenis: string; tanggal: Date; nominal: string; sales_pic_id: string | null;
     catatan: string; bukti: string | null; status: string; alasan_tolak: string | null;
     diputus_oleh: string | null; created_by: string;
+    refund_id: string | null; refund_service_id: string | null; refund_service_nama: string | null;
   }[]>`
-    select id, jenis, tanggal, nominal::text as nominal, sales_pic_id, catatan, bukti, status,
-           alasan_tolak, diputus_oleh, created_by
-      from client_payment_adjustments
-     where client_id = ${clientId}`;
+    select p.id, p.jenis, p.tanggal, p.nominal::text as nominal, p.sales_pic_id, p.catatan, p.bukti, p.status,
+           p.alasan_tolak, p.diputus_oleh, p.created_by,
+           r.id as refund_id, r.service_id as refund_service_id, s.name as refund_service_nama
+      from client_payment_adjustments p
+      left join service_refund_requests r on r.payment_adjustment_id = p.id
+      left join services s on s.id = r.service_id
+     where p.client_id = ${clientId}`;
 
   const rows: PaymentHistoryRow[] = [];
   const blank = {
     penyesuaianId: null, catatan: null, bukti: null, alasanTolak: null, diinputOleh: null, diputusOleh: null,
+    refundId: null, refundServiceId: null, refundServiceNama: null,
   } as const;
 
   for (const t of trxs) {
@@ -389,6 +399,7 @@ export async function paymentHistory(sql: Queryable, actor: Actor, clientId: str
       status: statusPenyesuaian(p.status), transactionId: null, installmentId: null, skema: null,
       penyesuaianId: p.id, catatan: p.catatan, bukti: p.bukti, alasanTolak: p.alasan_tolak,
       diinputOleh: p.created_by, diputusOleh: p.diputus_oleh, sumber: SUMBER_CDPS,
+      refundId: p.refund_id, refundServiceId: p.refund_service_id, refundServiceNama: p.refund_service_nama,
     });
   }
 
@@ -452,6 +463,7 @@ export function rowFromAtestasiMsdps(b: {
     transactionId: null, installmentId: null, skema: null, penyesuaianId: null,
     catatan: `Bridge MSDPS ${b.external_deal_code} (${b.external_trx_ref}) — ${dasar}${oleh}. Pelunasan sesudahnya hanya tercatat di MSDPS.`,
     bukti: null, alasanTolak: null, diinputOleh: null, diputusOleh: null,
+    refundId: null, refundServiceId: null, refundServiceNama: null,
   };
 }
 

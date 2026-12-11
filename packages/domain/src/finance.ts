@@ -852,6 +852,8 @@ interface DealServiceRow {
 
 /** Status Service yang dibatalkan (M4-OA-5) — cermin `client.SERVICE_VOIDED`. Salinan lokal, pola yang sama dengan setiap file lain yang menyentuh status ini (`salesperf.ts`, `kol.ts`, `creative.ts`, `tutupbuku.ts`). */
 const SERVICE_VOIDED = '[Cancelled — Service Voided]';
+/** Refund layanan (keputusan 2026-12-11 `refund-layanan`) — cermin `client.SERVICE_REFUNDED`. Dana dikembalikan ⇒ tidak ada komisi, sama seperti layanan void. */
+const SERVICE_REFUNDED = '[Cancelled — Service Refunded]';
 
 /** One row of `dealServiceRows` — a Service, its deal (`transactionId`), and enough to compute commission (`dealServices`) OR Void value (`salesperf.loadDealFacts`) from the SAME set. */
 export interface DealServiceFullRow {
@@ -910,12 +912,12 @@ export async function dealServiceRows(sql: Queryable, transactionIds: readonly s
   }));
 }
 
-/** dealServices — commission's own view of `dealServiceRows`: the same predicate, filtered to non-voided rows (M4-OA-5: no commission for undelivered work). */
+/** dealServices — commission's own view of `dealServiceRows`: the same predicate, filtered to non-voided rows (M4-OA-5: no commission for undelivered work) and non-refunded rows (keputusan 2026-12-11 `refund-layanan`: dana dikembalikan, tidak ada komisi). */
 async function dealServices(sql: Queryable, transactionIds: readonly string[]): Promise<Map<string, DealServiceRow[]>> {
   const out = new Map<string, DealServiceRow[]>();
   const rows = await dealServiceRows(sql, transactionIds);
   for (const r of rows) {
-    if (r.status === SERVICE_VOIDED) continue;
+    if (r.status === SERVICE_VOIDED || r.status === SERVICE_REFUNDED) continue;
     const list = out.get(r.transactionId) ?? [];
     list.push({ standard_price: r.standardPrice, commission_rule: r.commissionRule });
     out.set(r.transactionId, list);

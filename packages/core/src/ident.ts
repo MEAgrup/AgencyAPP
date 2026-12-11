@@ -199,6 +199,10 @@ export const PREFIXES = {
   // alih jasa per klien; machine #40 `payment_adjustment`, registered by
   // 20261231080000_payment_history_penyesuaian.sql.
   PAD: { entity: 'Penyesuaian Pembayaran (refund / alih jasa) — Payment History', module: 'M5 (Payment History)' },
+  // Refund layanan (Yulianti 2026-12-06): pengajuan refund dari Delivery
+  // Klien ke Antrean Refund Finance; machine #41 `service_refund`, registered
+  // by 20261231160000_refund_layanan.sql.
+  RFD: { entity: 'Pengajuan Refund Layanan — Delivery Klien → Antrean Refund Finance', module: 'M5 (Refund)' },
 } as const satisfies Record<string, PrefixInfo>;
 
 /** A registered prefix string (e.g. 'CLI', 'TRX'). */

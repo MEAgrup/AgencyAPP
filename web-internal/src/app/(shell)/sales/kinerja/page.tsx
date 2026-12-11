@@ -284,14 +284,21 @@ export default function KinerjaSalesPage() {
                 Finance&quot; begitu Finance memverifikasi pembayaran pertamanya. Satu klien dihitung
                 Menunggu Finance bila salah satu deal-nya di periode ini belum dirilis.
               </p>
+              <p className="muted">
+                <strong>Klien Refund</strong> (jumlah klien yang di-refund) dan <strong>Nilai Refund</strong>{' '}
+                (total nominal refund) dihitung pada <strong>bulan refund disetujui Finance</strong>, mengikuti
+                periode dan filter sales yang dipilih. <strong>Omzet Bersih = Omzet Kotor − Nilai Refund</strong>;
+                Klien Bersih = Klien − Klien Void − Klien Refund. Klien Void &amp; Nilai Void ditampilkan sebagai
+                informasi dan <strong>tidak</strong> mengurangi Omzet Bersih (void = batal tanpa pengembalian dana).
+              </p>
               <div className="table-wrap">
                 <table className="table">
                   <thead>
                     <tr>
                       <th>Sales</th><th>Level</th><th>Total Sales (deal)</th>
                       <th>Klien Baru</th><th>Perpanjangan</th><th>Cross Sell</th>
-                      <th>Klien</th><th>Klien Void</th><th>Klien Bersih</th>
-                      <th>Omzet Kotor</th><th>Nilai Void</th><th>Omzet Bersih</th>
+                      <th>Klien</th><th>Klien Void</th><th>Klien Refund<span className="badge badge-blue" style={{ marginLeft: 4, fontSize: 10 }}>BARU</span></th><th>Klien Bersih</th>
+                      <th>Omzet Kotor</th><th>Nilai Void</th><th>Nilai Refund<span className="badge badge-blue" style={{ marginLeft: 4, fontSize: 10 }}>BARU</span></th><th>Omzet Bersih</th>
                       <th>Klien Disetujui Finance</th><th>Omzet Disetujui Finance</th>
                       <th>Klien Menunggu Finance</th><th>Omzet Menunggu Finance</th>
                       <th>Komisi Kontrak</th><th>Komisi Diakui</th>
@@ -308,9 +315,11 @@ export default function KinerjaSalesPage() {
                         <td>{r.klien_cross_sell}</td>
                         <td>{r.klien}</td>
                         <td>{r.klien_void}</td>
+                        <td>{r.klien_refund}</td>
                         <td>{r.klien_bersih}</td>
                         <td>{r.omzet_kotor_idr}</td>
                         <td>{r.nilai_void_idr}</td>
+                        <td>{r.nilai_refund_idr}</td>
                         <td>{r.omzet_bersih_idr}</td>
                         <td>{r.klien_dirilis}</td>
                         <td>{r.omzet_dirilis_idr}</td>
@@ -336,9 +345,11 @@ export default function KinerjaSalesPage() {
                       <th colSpan={3}></th>
                       <th>{report.total.klien_count}</th>
                       <th>{report.total.klien_void}</th>
+                      <th>{report.total.klien_refund}</th>
                       <th>{report.total.klien_bersih}</th>
                       <th>{report.total.omzet_kotor_idr}</th>
                       <th>{report.total.nilai_void_idr}</th>
+                      <th>{report.total.nilai_refund_idr}</th>
                       <th>{report.total.omzet_bersih_idr}</th>
                       <th>{report.total.klien_dirilis}</th>
                       <th>{report.total.omzet_dirilis_idr}</th>
@@ -409,6 +420,9 @@ export default function KinerjaSalesPage() {
                             {c.layanan_void.length > 0 && (
                               <div className="muted">Void: {c.layanan_void.join(', ')}</div>
                             )}
+                            {c.layanan_refund.length > 0 && (
+                              <div className="muted">Refund: {c.layanan_refund.join(', ')}</div>
+                            )}
                           </td>
                           <td>{c.nilai_deal_idr}</td>
                           <td>{c.omzet_idr}</td>
@@ -441,8 +455,8 @@ export default function KinerjaSalesPage() {
                     <th>Follow Up</th><th>Visit</th><th>Online Meeting</th>
                     <th>Total Sales (deal)</th>
                     <th>Klien Baru</th><th>Perpanjangan</th><th>Cross Sell</th>
-                    <th>Klien</th><th>Klien Void</th><th>Klien Bersih</th>
-                    <th>Omzet Kotor</th><th>Nilai Void</th><th>Omzet Bersih</th>
+                    <th>Klien</th><th>Klien Void</th><th>Klien Refund<span className="badge badge-blue" style={{ marginLeft: 4, fontSize: 10 }}>BARU</span></th><th>Klien Bersih</th>
+                    <th>Omzet Kotor</th><th>Nilai Void</th><th>Nilai Refund<span className="badge badge-blue" style={{ marginLeft: 4, fontSize: 10 }}>BARU</span></th><th>Omzet Bersih</th>
                     <th>Klien Disetujui Finance</th><th>Omzet Disetujui Finance</th>
                     <th>Klien Menunggu Finance</th><th>Omzet Menunggu Finance</th>
                     <th>Komisi Kontrak</th><th>Komisi Diakui</th>
@@ -474,9 +488,11 @@ export default function KinerjaSalesPage() {
                       <td>{r.klien_cross_sell}</td>
                       <td>{r.klien}</td>
                       <td>{r.klien_void}</td>
+                      <td>{r.klien_refund}</td>
                       <td>{r.klien_bersih}</td>
                       <td>{r.omzet_kotor_idr}</td>
                       <td>{r.nilai_void_idr}</td>
+                      <td>{r.nilai_refund_idr}</td>
                       <td>{r.omzet_bersih_idr}</td>
                       <td>{r.klien_dirilis}</td>
                       <td>{r.omzet_dirilis_idr}</td>
@@ -506,8 +522,8 @@ export default function KinerjaSalesPage() {
                   <tr>
                     <th>Periode</th><th>Sales</th><th>Closing</th><th>Closing Rate</th>
                     <th>Deal Cycle (hari)</th>
-                    <th>Klien</th><th>Klien Void</th><th>Klien Bersih</th>
-                    <th>Omzet Kotor</th><th>Nilai Void</th><th>Omzet Bersih</th>
+                    <th>Klien</th><th>Klien Void</th><th>Klien Refund<span className="badge badge-blue" style={{ marginLeft: 4, fontSize: 10 }}>BARU</span></th><th>Klien Bersih</th>
+                    <th>Omzet Kotor</th><th>Nilai Void</th><th>Nilai Refund<span className="badge badge-blue" style={{ marginLeft: 4, fontSize: 10 }}>BARU</span></th><th>Omzet Bersih</th>
                     <th>Komisi Diakui</th><th>Pencapaian</th><th>MoM</th>
                   </tr>
                 </thead>
@@ -521,9 +537,11 @@ export default function KinerjaSalesPage() {
                       <td>{dash(r.avg_deal_cycle_days)}</td>
                       <td>{r.klien}</td>
                       <td>{r.klien_void}</td>
+                      <td>{r.klien_refund}</td>
                       <td>{r.klien_bersih}</td>
                       <td>{r.omzet_kotor_idr}</td>
                       <td>{r.nilai_void_idr}</td>
+                      <td>{r.nilai_refund_idr}</td>
                       <td>{r.omzet_bersih_idr}</td>
                       <td>{r.komisi_diakui_idr}</td>
                       <td>{dash(r.pencapaian_pct === null ? null : `${r.pencapaian_pct}%`)}</td>

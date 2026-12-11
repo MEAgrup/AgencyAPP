@@ -228,6 +228,12 @@ const SVC_IN_EXECUTION = '[In Execution]';
 const SVC_ON_HOLD = '[On Hold]';
 const SVC_DONE = 'Done';
 const SVC_VOID = '[Cancelled — Service Voided]';
+/**
+ * Refund (keputusan 2026-12-11 `refund-layanan`) — layanan berhenti diakui
+ * pendapatannya sejak tanggal refund disetujui, sama seperti Void. Uang yang
+ * dikembalikan tercatat di Payment History, bukan di skedul accrual.
+ */
+const SVC_REFUNDED = '[Cancelled — Service Refunded]';
 
 interface BarisLayanan {
   id: string;
@@ -370,7 +376,7 @@ export async function hitungAngkaPeriode(sql: Queryable, periode: string): Promi
         tanggalSelesai: pertamaKe(t, SVC_DONE),
         bulanPenjualan: tz.dateString(l.created_at).slice(0, 7),
         holds: turunkanHold(t),
-        tanggalVoid: pertamaKe(t, SVC_VOID),
+        tanggalVoid: pertamaKe(t, SVC_VOID) ?? pertamaKe(t, SVC_REFUNDED),
       });
     } catch (e) {
       // Masukan yang MUSTAHIL, bukan yang kosong — mesin membedakan keduanya.

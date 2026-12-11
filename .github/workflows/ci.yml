@@ -312,12 +312,14 @@ jobs:
       # event katalog v29 `m5.penyesuaian.menunggu_verifikasi` (103→104).
       # LSEB-28 (20261231150000_lseb28_*.sql): +2 event katalog v30 `m7.script.*`
       # (104→106). sm_machines TETAP 40 — posisi review script adalah log.
-      - name: Verify migration seed counts (40 machines, 106 events, catalog registry consistent)
+      # REFUND LAYANAN (20261231160000_refund_layanan.sql): +1 mesin #41
+      # `service_refund` (40→41) + 3 event katalog v31 `m5.refund.*` (106→109).
+      - name: Verify migration seed counts (41 machines, 109 events, catalog registry consistent)
         run: |
           psql -h 127.0.0.1 -U postgres -d cdps -v ON_ERROR_STOP=1 -c \
             "do \$\$ begin
-               if (select count(*) from sm_machines) <> 40 then raise exception 'expected 40 machines'; end if;
-               if (select count(*) from notif_events) <> 106 then raise exception 'expected 106 events'; end if;
+               if (select count(*) from sm_machines) <> 41 then raise exception 'expected 41 machines'; end if;
+               if (select count(*) from notif_events) <> 109 then raise exception 'expected 109 events'; end if;
                if (select count(*) from notif_events)
                   <> (select coalesce(sum(event_count), 0) from notif_catalog_versions)
                  then raise exception 'notif_events does not match the registered catalog versions'; end if;
@@ -600,12 +602,13 @@ jobs:
       # PAYMENT HISTORY (20261231080000): 209 = 208 + client_payment_adjustments.
       # LSEB-28 (20261231150000): 210 = 209 + script_review_langkah (log append-only
       #       review script Account/Store Ops). View v_script_review_posisi BUKAN base table.
-      - name: Verify table count (expect 210)
+      # REFUND LAYANAN (20261231160000): 211 = 210 + service_refund_requests.
+      - name: Verify table count (expect 211)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc \
             "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE';")
           echo "public base tables: $n"
-          test "$n" -eq 210
+          test "$n" -eq 211
       # M6A §7: the prefix registry is the DB half of a two-mechanism guarantee —
       # 26 as-built prefixes + STRG/PLAN/VND + CTR (O57) + ITV (Interview). The TS
       # half (PREFIXES in packages/core/src/ident.ts) is asserted against this
@@ -642,7 +645,7 @@ jobs:
       # TAHAP CREATIVE PR-B: 47 = 46 + CTT (20261230040000_creative_tahap_tugas.sql).
       # M22 BRAND DECK: 48 = 47 + BDK (20261231010000_m22_brand_deck.sql).
       # PAYMENT HISTORY: 49 = 48 + PAD (20261231080000_payment_history_penyesuaian.sql).
-      - name: Verify entity_prefix registry (expect 49)
+      - name: Verify entity_prefix registry (expect 50)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc "select count(*) from entity_prefix;")
           echo "entity_prefix rows: $n"
@@ -651,7 +654,7 @@ jobs:
           # sejak F-6 Daily Activity (DACT) di atas.
           # Naikkan KEDUA gate (di sini dan di scripts/db-rebuild.sh) dalam
           # satu commit — persis pelajaran PR #170/#335. 46 sejak M21 (GBT).
-          test "$n" -eq 49
+          test "$n" -eq 50
       - name: Invariant — ID generator (gap-free, WIB period)
         run: psql -h 127.0.0.1 -U postgres -d cdps -v ON_ERROR_STOP=1 -q -f supabase/tests/ident_checks.sql
       - name: Invariant — append-only history (immutability)

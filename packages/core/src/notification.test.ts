@@ -34,9 +34,9 @@ describe('frozen catalog', () => {
     }
   });
 
-  it('is at version 30, and the versions are registered in order with no gaps', () => {
-    expect(CATALOG_VERSION).toBe(30);
-    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]);
+  it('is at version 31, and the versions are registered in order with no gaps', () => {
+    expect(CATALOG_VERSION).toBe(31);
+    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]);
     // A registry row with no decision reference is how an un-signed-off
     // amendment would sneak in looking legitimate.
     for (const v of CATALOG_VERSIONS) {
@@ -83,6 +83,11 @@ describe('frozen catalog', () => {
     expect(eventsOfVersion(29)).toEqual(['m5.penyesuaian.menunggu_verifikasi']);
     expect(CATALOG['m5.penyesuaian.menunggu_verifikasi'].resolver).toBe('explicit');
   });
+  it('registers the three v31 events (Refund layanan)', () => {
+    expect(eventsOfVersion(31)).toEqual(['m5.refund.diajukan', 'm5.refund.disetujui', 'm5.refund.ditolak']);
+    for (const e of eventsOfVersion(31)) expect(CATALOG[e].resolver).toBe('explicit');
+  });
+
 
   it('registers the two v30 events (LSEB-28 — review script Account / Store Ops)', () => {
     expect(eventsOfVersion(30).sort()).toEqual(['m7.script.diteruskan_store_ops', 'm7.script.lolos_qc_store_ops']);

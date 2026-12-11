@@ -296,6 +296,13 @@ export const EVENTS = {
   ScriptDiteruskanStoreOps: 'm7.script.diteruskan_store_ops', // -> Store Operation
   ScriptLolosQcStoreOps: 'm7.script.lolos_qc_store_ops', // -> AM/CRO pemilik klien
 
+  // ----- catalog v31 (Refund layanan) — 3 event -----
+  // Emitter: packages/domain/src/refund.ts, dalam transaksi yang sama dengan
+  // tulisan RFD-. `diajukan` ditandai terbaca untuk semua penerima saat diputus.
+  RefundDiajukan: 'm5.refund.diajukan', // -> Finance + Director (bukan pengaju)
+  RefundDisetujui: 'm5.refund.disetujui', // -> pengaju + Sales PIC
+  RefundDitolak: 'm5.refund.ditolak', // -> pengaju + Sales PIC
+
 } as const;
 
 /** A cataloged event type. */
@@ -524,6 +531,13 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
       'Review script Account — 2 event (m7.script.diteruskan_store_ops → Store Operation; m7.script.lolos_qc_store_ops → AM/CRO pemilik klien).',
     eventCount: 2,
     decisionRef: 'docs/DECISIONS.md 2026-12-11 (LSEB-28 — docs/decisions/2026-12-11-lseb28-jenis-kebutuhan-creative-review-script.md)',
+  },
+  {
+    version: 31,
+    description:
+      'Refund layanan — 3 event (m5.refund.diajukan → Finance + Director; m5.refund.disetujui / m5.refund.ditolak → pengaju + Sales PIC).',
+    eventCount: 3,
+    decisionRef: 'docs/DECISIONS.md 2026-12-11 (Refund layanan — docs/decisions/2026-12-11-refund-layanan.md)',
   },
 ] as const;
 
@@ -893,6 +907,22 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Script lolos QC Store Operation, siap diputus — ke AM/CRO pemilik klien',
     resolver: 'explicit',
     version: 30,
+  },
+  // --- v31 Refund layanan, 20261231160000_refund_layanan.sql. ---
+  [EVENTS.RefundDiajukan]: {
+    description: 'Pengajuan refund layanan baru menunggu verifikasi — ke Finance dan Director (bukan pengaju)',
+    resolver: 'explicit',
+    version: 31,
+  },
+  [EVENTS.RefundDisetujui]: {
+    description: 'Refund layanan disetujui dan diproses Finance — ke pengaju (AM/CRO) dan Sales PIC',
+    resolver: 'explicit',
+    version: 31,
+  },
+  [EVENTS.RefundDitolak]: {
+    description: 'Pengajuan refund layanan ditolak Finance (dengan Catatan Finance) — ke pengaju dan Sales PIC',
+    resolver: 'explicit',
+    version: 31,
   },
 };
 
