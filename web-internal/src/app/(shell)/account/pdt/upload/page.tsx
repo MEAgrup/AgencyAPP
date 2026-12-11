@@ -555,6 +555,18 @@ function UploadPdtWorkspace() {
                 </div>
               </section>
 
+              {preview.berkas_kurang.length > 0 && (
+                <div className="alert alertError" role="alert">
+                  <strong>Berkas yang kurang untuk rekonsiliasi</strong> — tanpa berkas ini batch akan berhenti di
+                  status Parsing (tidak bisa Verified):
+                  <ul style={{ margin: '6px 0 0 18px' }}>
+                    {preview.berkas_kurang.map((k) => (
+                      <li key={k.modul_kode} style={{ fontSize: 12 }}>{k.pesan}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <section className="card">
                 <h2>3. Identitas &amp; Periode</h2>
                 <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
@@ -580,6 +592,9 @@ function UploadPdtWorkspace() {
                     )}
                     {preview.identitas.pesan && (
                       <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>{preview.identitas.pesan}</p>
+                    )}
+                    {preview.identitas.peringatan && (
+                      <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>⚠ {preview.identitas.peringatan}</p>
                     )}
                   </div>
                   <div>
@@ -640,6 +655,12 @@ function UploadPdtWorkspace() {
                     {commitResult.alasan_ditolak && (
                       <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>{commitResult.alasan_ditolak}</p>
                     )}
+                    {commitResult.identitas.peringatan && (
+                      <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>⚠ {commitResult.identitas.peringatan}</p>
+                    )}
+                    {commitResult.berkas_kurang.map((k) => (
+                      <p key={k.modul_kode} className="muted" style={{ fontSize: 12, marginTop: 4 }}>{k.pesan}</p>
+                    ))}
                     {/* G1-KEMBALI — sesudah batch tersimpan, kerjanya di halaman
                         ini SELESAI. Sebelum ini tidak ada satu pun jalan keluar
                         di kartu hasil: AM harus menebak lewat menu samping atau

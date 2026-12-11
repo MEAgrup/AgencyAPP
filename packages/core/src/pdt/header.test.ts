@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { hitungKolomDipanenBaru, temukanBarisHeader } from './header';
+import { hitungKolomDipanenBaru, kanonkanHeaderAoa, temukanBarisHeader } from './header';
+import { detectPdtModule } from './detect';
+import { PDT_KOLOM_ALIAS, PDT_MODULES } from './modules';
+import { validasiKolomWajib } from './parsestatus';
 
 describe('temukanBarisHeader (Rule 7 — dicari, bukan diasumsikan)', () => {
   it('hint yang sudah benar tetap dipakai', () => {
@@ -82,5 +85,62 @@ describe('hitungKolomDipanenBaru (Rule 8)', () => {
   it('header kosong ⇒ jumlahDipanen 0, kolomBaru kosong', () => {
     const hasil = hitungKolomDipanenBaru([], ['Kode Produk']);
     expect(hasil).toEqual({ jumlahDipanen: 0, kolomBaru: [] });
+  });
+});
+
+describe('kanonkanHeaderAoa + deteksi sadar-alias (2026-12-11, header ekspor versi baru)', () => {
+  const modul = (kode: string) => PDT_MODULES.find((m) => m.kode === kode)!;
+  const aliasModul = (kode: string): Record<string, string[]> => {
+    const r: Record<string, string[]> = {};
+    for (const a of PDT_KOLOM_ALIAS) if (a.modulKode === kode) (r[a.kolomKanonik] ??= []).push(a.alias);
+    return r;
+  };
+  const kanonkan = (kode: string, aoa: unknown[][]) => {
+    const m = modul(kode);
+    return kanonkanHeaderAoa(aoa, [...m.kolomDipanen, ...(m.tandaTanganKolom.must ?? [])], aliasModul(kode));
+  };
+
+  it('shopee_shop_stats: "Total Penjualan(IDR)" dengan NBSP/tanpa spasi & "Total Penjualan (Rp)" → kanonik, lolos kolom wajib', () => {
+    for (const varian of ['Total Penjualan(IDR)', 'Total Penjualan  (IDR)', 'Total Penjualan (Rp)']) {
+      const aoa = kanonkan('shopee_shop_stats', [[varian, 'Total Pengunjung'], [1, 2]]);
+      expect(aoa[0][0]).toBe('Total Penjualan (IDR)');
+      expect(aoa[1]).toEqual([1, 2]);
+    }
+  });
+
+  it('shopee_live: "Informasi Live Streaming" → "Informasi Streaming" dan modul terdeteksi', () => {
+    const rows = [['Informasi Live Streaming', 'Waktu Mulai', 'Pengunjung', 'Penjualan (Pesanan Siap Dikirim)(Rp)']];
+    expect(detectPdtModule(rows, PDT_MODULES.filter((m) => m.platform === 'shopee')).kode).toBe('shopee_live');
+    const aoa = kanonkan('shopee_live', rows);
+    const m = modul('shopee_live');
+    expect(validasiKolomWajib(aoa[0], m.kolomDipanen, aliasModul('shopee_live'))).toEqual([]);
+    expect(aoa[0][0]).toBe('Informasi Streaming');
+  });
+
+  it('tt_shop_analytics: "Pelanggan"/"Jumlah pesanan" → "Pembeli"/"Pesanan" di header DAN baris Data harian', () => {
+    const aoa = kanonkan('tt_shop_analytics', [
+      ['GMV', 'Jumlah pesanan', 'Pelanggan'],
+      ['10', '2', '1'],
+      ['Data harian'],
+      ['Tanggal', 'GMV', 'Jumlah pesanan', 'Pelanggan'],
+    ]);
+    expect(aoa[0]).toEqual(['GMV', 'Pesanan', 'Pembeli']);
+    expect(aoa[3]).toEqual(['Tanggal', 'GMV', 'Pesanan', 'Pembeli']);
+  });
+
+  it('alias TIDAK menimpa bila kolom kanonik sudah ada di baris yang sama', () => {
+    const aoa = kanonkan('tt_shop_analytics', [['Pembeli', 'Pelanggan']]);
+    expect(aoa[0]).toEqual(['Pembeli', 'Pelanggan']);
+  });
+
+  it('tt_ads_product_kampanye: "ID Kampanye" → terdeteksi + dikanonkan ke "ID Campaign"', () => {
+    const rows = [['ID Kampanye', 'Nama kampanye', 'Biaya', 'Pesanan SKU', 'Pendapatan kotor', 'Anggaran harian']];
+    expect(detectPdtModule(rows, PDT_MODULES.filter((m) => m.platform === 'tiktok')).matches).toContain('tt_ads_product_kampanye');
+    expect(kanonkan('tt_ads_product_kampanye', rows)[0][0]).toBe('ID Campaign');
+  });
+
+  it('tanpa perubahan ⇒ referensi aoa yang sama', () => {
+    const aoa = [['GMV', 'Pesanan']];
+    expect(kanonkan('tt_shop_analytics', aoa)).toBe(aoa);
   });
 });

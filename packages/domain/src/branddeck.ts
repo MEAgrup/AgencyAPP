@@ -461,6 +461,17 @@ function filterToko(sql: Queryable, ch: bd.Channel) {
 
 const awalBulan = (bulan: string): string => `${bulan}-01`;
 
+/**
+ * 2026-12-11 — fakta PDT hanya dibaca dari batch `verified` (bukan `ditolak`/`parsing`/
+ * `digantikan`). Baris `pdt_fact_*` di-upsert per (toko, periode) dan membawa `batch_id`
+ * penulis TERAKHIRNYA; tanpa saringan ini Brand Deck ikut membaca data batch yang ditolak.
+ */
+function dariBatchVerified(sql: Queryable, kolom: 'batch_id' | 'a.batch_id' = 'batch_id') {
+  return kolom === 'a.batch_id'
+    ? sql`a.batch_id in (select id from pdt_upload_batch where status = 'verified')`
+    : sql`batch_id in (select id from pdt_upload_batch where status = 'verified')`;
+}
+
 /** Laporan satu bulan: kiriman bulanan `[Terbit]` terbaru bila ada (bulan penuh), selain itu dirakit tanpa menulis kuadran (K13). */
 async function laporanBulan(
   sql: Queryable, cpId: number, ch: bd.Channel, bulan: string, bolehKiriman: boolean, now: Date,
@@ -512,11 +523,11 @@ async function kpiTerpotong(sql: Queryable, cpId: number, ch: bd.Channel, bulan:
            count(pembeli)::int as pembeli_n, coalesce(sum(pembeli), 0) as pembeli,
            count(produk_diklik)::int as diklik_n, coalesce(sum(produk_diklik), 0) as diklik
       from pdt_fact_shop_daily
-     where client_platform_id = ${cpId} and ${filterToko(sql, ch)}
+     where client_platform_id = ${cpId} and ${filterToko(sql, ch)} and ${dariBatchVerified(sql)}
        and tanggal >= ${awalBulan(bulan)}::date and tanggal <= ${sampai}::date`;
   const [h] = await sql<{ hari: number }[]>`
     select count(distinct tanggal)::int as hari from pdt_fact_shop_daily
-     where client_platform_id = ${cpId} and ${filterToko(sql, ch)}
+     where client_platform_id = ${cpId} and ${filterToko(sql, ch)} and ${dariBatchVerified(sql)}
        and tanggal >= ${awalBulan(bulan)}::date and tanggal <= ${sampai}::date`;
   const kpi = pdtCore.bangunKpiRingkas(r.n === 0 ? null : {
     gmv: Number(r.gmv), pesanan: Number(r.pesanan), pengunjung: Number(r.pengunjung),
@@ -536,7 +547,7 @@ async function pembeliBulan(sql: Queryable, cpId: number, ch: bd.Channel, bulan:
     select count(pembeli)::int as pn, coalesce(sum(pembeli), 0) as p,
            count(pembeli_baru)::int as bn, coalesce(sum(pembeli_baru), 0) as b
       from pdt_fact_shop_daily
-     where client_platform_id = ${cpId} and ${filterToko(sql, ch)}
+     where client_platform_id = ${cpId} and ${filterToko(sql, ch)} and ${dariBatchVerified(sql)}
        and tanggal >= ${awalBulan(bulan)}::date and tanggal <= ${sampai}::date`;
   return { pembeli: r.pn === 0 ? null : Number(r.p), pembeliBaru: r.bn === 0 ? null : Number(r.b) };
 }
@@ -554,7 +565,7 @@ async function iklanRinci(sql: Queryable, cpId: number, ch: bd.Channel, bulan: s
     select a.sumber, a.kampanye_id, a.tipe_kampanye_sumber as tipe, a.biaya, a.gmv, a.klik, a.tayangan,
            a.pesanan_sku, m.platform_product_id as ppid
       from pdt_fact_ads a left join pdt_sku_master m on m.id = a.sku_id
-     where a.client_platform_id = ${cpId}
+     where a.client_platform_id = ${cpId} and ${dariBatchVerified(sql, 'a.batch_id')}
        and a.periode = ${awalBulan(bulan)}::date
        and a.sumber = any(${sumber as unknown as string[]})`;
   const dasar = rows.map((r) => ({ ...r, kampanyeId: r.kampanye_id, tipeKampanyeSumber: r.tipe }));
@@ -658,7 +669,8 @@ export function tanggalEfektif(toko: string, lain: (string | null)[], bulanBerja
 
 async function muatChannelPdt(sql: Queryable, cpId: number, ch: bd.Channel, now: Date): Promise<bd.InputChannel | null> {
   const [maks] = await sql<{ t: string | null }[]>`
-    select max(tanggal)::text as t from pdt_fact_shop_daily where client_platform_id = ${cpId} and ${filterToko(sql, ch)}`;
+    select max(tanggal)::text as t from pdt_fact_shop_daily
+     where client_platform_id = ${cpId} and ${filterToko(sql, ch)} and ${dariBatchVerified(sql)}`;
   if (!maks?.t) return null;
   const tokoAsli = maks.t;
   const { tigaBulan, berjalan } = bd.bulanDeck(tokoAsli);
@@ -682,7 +694,7 @@ async function muatChannelPdt(sql: Queryable, cpId: number, ch: bd.Channel, now:
       from pdt_usulan u
       join pdt_usulan_katalog k on k.kode = u.kode_aksi
       join pdt_upload_batch b on b.id = u.batch_id
-     where b.client_platform_id = ${cpId} and u.dievaluasi_pada is null and k.aktif
+     where b.client_platform_id = ${cpId} and b.status = 'verified' and u.dievaluasi_pada is null and k.aktif
      order by u.id`;
   return {
     channel: ch,

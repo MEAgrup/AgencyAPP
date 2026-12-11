@@ -9794,11 +9794,23 @@ export interface PdtPreviewBerkasWire {
   bytes: number | null;
 }
 
-/** `usulan` terisi hanya saat `status==='usulkan_ikat'`; `pesan` hanya saat `'tolak'`/`'tidak_dapat_divalidasi'` — kunci lain SELALU ada (null), bukan hilang (aturan rumah #4/O43). */
+/** `usulan` terisi hanya saat `status==='usulkan_ikat'`; `pesan` hanya saat `'tolak'`/`'tidak_dapat_divalidasi'`; `peringatan` hanya saat `'cocok'` non-blocking (TikTok, 2026-12-11) — kunci lain SELALU ada (null), bukan hilang (aturan rumah #4/O43). */
 export interface PdtPreviewIdentitasWire {
   status: string; // 'cocok' | 'usulkan_ikat' | 'tolak' | 'tidak_dapat_divalidasi'
   usulan: string | null;
   pesan: string | null;
+  peringatan: string | null;
+}
+
+/** Pasangan berkas rekonsiliasi yang belum ikut/gagal diparse (2026-12-11). */
+export interface PdtBerkasKurangWire {
+  modul_kode: string;
+  modul_nama: string;
+  pesan: string;
+}
+
+function pdtBerkasKurangToWire(b: readonly pdt.PdtBerkasKurang[]): PdtBerkasKurangWire[] {
+  return b.map((x) => ({ modul_kode: x.modulKode, modul_nama: x.modulNama, pesan: x.pesan }));
 }
 
 export interface PdtPreviewPeriodeWire {
@@ -9821,6 +9833,7 @@ export interface PdtPreviewBatchWire {
   /** `null` HANYA bila nol berkas ber-status 'ok' sama sekali — beda dari `{status:'tolak'}` (ada berkas 'ok', tapi tak satu pun membawa periode terbaca). */
   periode: PdtPreviewPeriodeWire | null;
   module_options: PdtModuleOptionWire[];
+  berkas_kurang: PdtBerkasKurangWire[];
 }
 
 function pdtPreviewIdentitasToWire(i: pdt.PdtPreviewIdentitas): PdtPreviewIdentitasWire {
@@ -9828,6 +9841,7 @@ function pdtPreviewIdentitasToWire(i: pdt.PdtPreviewIdentitas): PdtPreviewIdenti
     status: i.status,
     usulan: i.status === 'usulkan_ikat' ? i.usulan : null,
     pesan: i.status === 'tolak' || i.status === 'tidak_dapat_divalidasi' ? i.pesan : null,
+    peringatan: i.status === 'cocok' ? (i.peringatan ?? null) : null,
   };
 }
 
@@ -9858,6 +9872,7 @@ export function pdtPreviewBatchToWire(h: pdt.PdtPreviewBatchHasil): PdtPreviewBa
     identitas: pdtPreviewIdentitasToWire(h.identitas),
     periode: pdtPreviewPeriodeToWire(h.periode),
     module_options: h.moduleOptions.map((m) => ({ kode: m.kode, nama_tampilan: m.namaTampilan })),
+    berkas_kurang: pdtBerkasKurangToWire(h.berkasKurang),
   };
 }
 
@@ -9904,6 +9919,7 @@ export interface PdtCommitBatchWire {
   identitas: PdtPreviewIdentitasWire;
   /** G1-12 (Rule 36) — batch `verified` LAMA yang baru saja digantikan oleh commit ini, `null` bila bukan supersede. */
   menggantikan_batch_id: number | null;
+  berkas_kurang: PdtBerkasKurangWire[];
 }
 
 export function pdtCommitBatchToWire(h: pdt.PdtCommitPersiapan): PdtCommitBatchWire {
@@ -9940,6 +9956,7 @@ export function pdtCommitBatchToWire(h: pdt.PdtCommitPersiapan): PdtCommitBatchW
     })),
     identitas: pdtPreviewIdentitasToWire(h.identitas),
     menggantikan_batch_id: h.menggantikanBatchId,
+    berkas_kurang: pdtBerkasKurangToWire(h.berkasKurang),
   };
 }
 

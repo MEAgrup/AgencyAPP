@@ -859,12 +859,13 @@ describeDb('previewUploadBatch (G1-09) — identitas (Rule 2-4) + periode (Rule 
     expect(hasil.identitas.status).toBe('tidak_dapat_divalidasi');
   });
 
-  it('TikTok, akun_konten_toko belum terikat ⇒ usulkan_ikat dari ID Kreator terbanyak', async () => {
+  it('TikTok, akun_konten_toko belum terikat ⇒ cocok + peringatan (NON-blocking sejak 2026-12-11, bukan usulkan_ikat)', async () => {
     const clientId = nextClientId();
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, null);
     const hasil = await previewUploadBatch(sql, ownerActor(), cpId, [ttVideoBerkas('v.xlsx', 'kreator-a')]);
-    expect(hasil.identitas).toEqual({ status: 'usulkan_ikat', usulan: 'kreator-a' });
+    expect(hasil.identitas.status).toBe('cocok');
+    expect((hasil.identitas as { peringatan?: string }).peringatan).toContain('kreator-a');
   });
 
   it('TikTok, ID Kreator terdaftar di akun_konten_toko ⇒ cocok', async () => {
@@ -1216,6 +1217,112 @@ function ttProductAnalyticsBerkas(nama: string, gmvTotal: number, pesananSkuTota
   };
 }
 
+// ---------------------------------------------------------------------------
+// 2026-12-11 — identitas TikTok non-blocking + pengaman salah-toko ketat
+// (`docs/decisions/2026-12-11-pdt-identitas-tiktok-non-blocking.md`).
+// ---------------------------------------------------------------------------
+describeDb('2026-12-11 — TikTok: afiliasi terbanyak tidak menolak; salah-toko (ID produk / ZIP) tetap ditolak', () => {
+  async function tokoTiktok(akun: string[] | null): Promise<number> {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    return insertClientPlatform(clientId, 'TikTok Shop', null, akun);
+  }
+  function produk(idProduk: string): PdtPreviewBerkasInput {
+    return ttProductAnalyticsBerkasBaris('product-analytics.xlsx', [[idProduk, '1000000', '0', '0', '0', '100', '0%', '0%', '0', '0']]);
+  }
+  /** Video: afiliasi 323 baris, akun toko 291 baris (kasus nyata `CLI-202608-0008` Medikam Hijamah). */
+  function videoMedikam(): PdtPreviewBerkasInput {
+    const baris = [
+      ...Array.from({ length: 323 }, (_, i) => ['kangdahlan.rsa1', `VA${i}`, '100', '10', '2', '5', '0'] as [string, string, string, string, string, string, string]),
+      ...Array.from({ length: 291 }, (_, i) => ['medikam.hijamah', `VT${i}`, '100', '10', '2', '5', '0'] as [string, string, string, string, string, string, string]),
+    ];
+    return ttVideoBerkasLengkap('video.xlsx', '01/07/2026 - 31/07/2026', baris);
+  }
+
+  it('afiliasi berbaris LEBIH BANYAK dari akun toko ⇒ verified (bukan ditolak), afiliasi is_akun_toko=false', async () => {
+    const cpId = await tokoTiktok(['medikam.hijamah']);
+    const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [
+      videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(`PMED-${cpId}`),
+    ], [], new Date(), { rawSha256: `zip-medikam-${cpId}` });
+    expect(persiapan.status).toBe('verified');
+    expect(persiapan.alasanDitolak).toBeNull();
+    expect(persiapan.identitas.status).toBe('cocok');
+    expect((persiapan.identitas as { peringatan?: string }).peringatan).toContain('kangdahlan.rsa1');
+    const rows = await loadFactContent(cpId);
+    expect(rows.filter((r) => r.creator_platform_id === 'kangdahlan.rsa1').every((r) => r.is_akun_toko === false)).toBe(true);
+    expect(rows.filter((r) => r.creator_platform_id === 'medikam.hijamah').every((r) => r.is_akun_toko === true)).toBe(true);
+    // Official vs afiliasi level toko dari kolom atribusi tt_shop_analytics tersimpan di identitas_sumber.
+    const row = await loadBatch(persiapan.batchId);
+    expect((row.identitas_sumber as { atribusi_resmi?: unknown }).atribusi_resmi).not.toBeNull();
+  });
+
+  it('ID produk tt_product_analytics milik client_platform TikTok aktif LAIN ⇒ ditolak, NOL fakta ditulis', async () => {
+    const cpLain = await tokoTiktok(['toko-lain']);
+    const idProduk = `PX-${cpLain}`;
+    await sql`insert into pdt_sku_master (client_platform_id, platform_product_id) values (${cpLain}, ${idProduk})`;
+    const cpId = await tokoTiktok(['medikam.hijamah']);
+    const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [
+      videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(idProduk),
+    ], []);
+    expect(persiapan.status).toBe('ditolak');
+    expect(persiapan.alasanDitolak).toContain(idProduk);
+    expect(persiapan.alasanDitolak).toContain('salah toko');
+    expect(await loadFactContent(cpId)).toHaveLength(0);
+    expect(await loadFactShopDaily(cpId)).toHaveLength(0);
+    // Retensi 120 hari juga untuk batch ditolak (bisa diproses ulang).
+    const b = await loadBatch(persiapan.batchId);
+    expect(b.retensi_alasan).toBe('ditolak');
+  });
+
+  it('preview juga menandai ID produk milik toko lain sebagai tolak (sebelum disimpan)', async () => {
+    const cpLain = await tokoTiktok(['toko-lain']);
+    const idProduk = `PY-${cpLain}`;
+    await sql`insert into pdt_sku_master (client_platform_id, platform_product_id) values (${cpLain}, ${idProduk})`;
+    const cpId = await tokoTiktok(['medikam.hijamah']);
+    const hasil = await previewUploadBatch(sql, ownerActor(), cpId, [videoMedikam(), produk(idProduk)]);
+    expect(hasil.identitas.status).toBe('tolak');
+  });
+
+  it('paket ZIP (sha256) yang sama sudah diunggah untuk client_platform aktif LAIN ⇒ ditolak', async () => {
+    const zip = `zip-dup-${Date.now()}`;
+    const cpA = await tokoTiktok(['medikam.hijamah']);
+    const a = await commitUploadBatch(sql, ownerActor(), cpA, [videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(`PA-${cpA}`)], []);
+    expect(a.status).toBe('verified');
+    await sql`update pdt_upload_batch set raw_sha256 = ${zip} where id = ${a.batchId}`;
+
+    const cpB = await tokoTiktok(['medikam.hijamah']);
+    const b = await commitUploadBatch(sql, ownerActor(), cpB, [videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(`PB-${cpB}`)], [], new Date(), { rawSha256: zip });
+    expect(b.status).toBe('ditolak');
+    expect(b.alasanDitolak).toContain(`batch #${a.batchId}`);
+  });
+
+  it('ZIP sama yang di toko lain BERSTATUS ditolak tidak memblokir unggahan ke toko yang benar', async () => {
+    const zip = `zip-salah-${Date.now()}`;
+    const cpSalah = await tokoTiktok(['x']);
+    const s1 = await commitUploadBatch(sql, ownerActor(), cpSalah, [videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(`PS-${cpSalah}`)], []);
+    await sql`update pdt_upload_batch set raw_sha256 = ${zip}, status = 'ditolak', alasan_ditolak = '[uji]' where id = ${s1.batchId}`;
+    const cpBenar = await tokoTiktok(['medikam.hijamah']);
+    const s2 = await commitUploadBatch(sql, ownerActor(), cpBenar, [videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(`PS2-${cpBenar}`)], [], new Date(), { rawSha256: zip });
+    expect(s2.status).toBe('verified');
+  });
+
+  it('rekonsiliasi gagal ⇒ ditolak DAN nol fakta ditulis (tidak menimpa fakta periode yang sama)', async () => {
+    const cpId = await tokoTiktok(['medikam.hijamah']);
+    const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [
+      videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), ttProductAnalyticsBerkasBaris('p.xlsx', [[`PR-${cpId}`, '10', '0', '0', '0', '1', '0%', '0%', '0', '0']]),
+    ], []);
+    expect(persiapan.status).toBe('ditolak');
+    expect(await loadFactContent(cpId)).toHaveLength(0);
+  });
+
+  it('preview menampilkan berkas pasangan rekonsiliasi yang kurang', async () => {
+    const cpId = await tokoTiktok(['medikam.hijamah']);
+    const hasil = await previewUploadBatch(sql, ownerActor(), cpId, [videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100)]);
+    expect(hasil.berkasKurang.map((k) => k.modulKode)).toEqual(['tt_product_analytics']);
+    expect(hasil.berkasKurang[0].pesan).toContain('Parsing');
+  });
+});
+
 describeDb('commitUploadBatch (G1-07-TIKTOK-REKONSILIASI DITUTUP) — rekonsiliasi TikTok', () => {
   async function fixtureCocok(): Promise<number> {
     const clientId = nextClientId();
@@ -1274,7 +1381,7 @@ describeDb('commitUploadBatch (G1-07-TIKTOK-REKONSILIASI DITUTUP) — rekonsilia
     expect(persiapan.reconcileDeltaPct).toBeNull();
   });
 
-  it("identitas 'usulkan_ikat' (akun_konten_toko belum terikat) ⇒ rekonsiliasi TIDAK dicoba meski berkas lengkap (identitas gate lebih dulu)", async () => {
+  it('akun_konten_toko belum terikat ⇒ TIDAK lagi berhenti di identitas_belum_terikat: rekonsiliasi jalan ⇒ verified (2026-12-11)', async () => {
     const clientId = nextClientId();
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, null); // akun_konten_toko belum terikat
@@ -1284,8 +1391,8 @@ describeDb('commitUploadBatch (G1-07-TIKTOK-REKONSILIASI DITUTUP) — rekonsilia
       ttProductAnalyticsBerkas('product-analytics.xlsx', 1_000_000, 100),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('identitas_belum_terikat');
-    expect(persiapan.reconcileDeltaPct).toBeNull();
+    expect(persiapan.status).toBe('verified');
+    expect(persiapan.identitas.status).toBe('cocok');
   });
 
   it('batch verified KEDUA untuk (toko, periode) yang sama ⇒ G1-12 supersede otomatis (Rule 36), bukan ValidationError', async () => {
@@ -1442,7 +1549,10 @@ describeDb('commitUploadBatch (sesi 34) — tt_shop_analytics → pdt_fact_shop_
       ]),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('identitas_belum_terikat');
+    // 2026-12-11: TikTok tidak lagi berhenti di identitas_belum_terikat; pasangan rekonsiliasi
+    // belum lengkap (tanpa Product Analytics) ⇒ 'parsing', fakta tetap ditulis.
+    expect(persiapan.status).toBe('parsing');
+    expect(persiapan.berkasKurang.map((k) => k.modulKode)).toEqual(['tt_product_analytics']);
     expect(await loadFactShopDaily(cpId)).toHaveLength(1);
   });
 
@@ -1925,7 +2035,7 @@ describeDb('commitUploadBatch (G4-03 aksi 4) — shopee_diskon/shopee_flash_sale
 });
 
 describeDb('commitUploadBatch (G1-09 sub-langkah 2a) — retensi (Rule 45)', () => {
-  it('status ditolak ⇒ retensi_sampai = +30 hari; status lain ⇒ +120 hari (dari `now` yang disuntik)', async () => {
+  it('status ditolak ⇒ retensi_sampai = +120 hari (disamakan 2026-12-11, dulu 30); status lain ⇒ +120 hari (dari `now` yang disuntik)', async () => {
     const now = new Date('2026-07-15T03:00:00Z');
 
     // Dua client TERPISAH — uq_client_platforms_active_platform mengizinkan hanya SATU
@@ -1934,7 +2044,10 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2a) — retensi (Rule 45)', () 
     await insertClient(clientDitolak, OWNER_AM);
     const cpDitolak = await insertClientPlatform(clientDitolak, 'Shopee', 'SHOP-LAMA');
     const ditolak = await commitUploadBatch(sql, ownerActor(), cpDitolak, [shopeeAdsCpcBerkas('a.xlsx', '938284780', '01/07/2026 - 31/07/2026')], [], now);
-    expect(ymd((await loadBatch(ditolak.batchId)).retensi_sampai)).toBe('2026-08-14');
+    // Shopee shop_id TIDAK cocok TETAP ditolak (pengaman shop_id tidak dilonggarkan, 2026-12-11).
+    expect(ditolak.status).toBe('ditolak');
+    expect(ditolak.alasanDitolak).toContain('SHOP-LAMA');
+    expect(ymd((await loadBatch(ditolak.batchId)).retensi_sampai)).toBe('2026-11-12');
 
     const clientOk = nextClientId();
     await insertClient(clientOk, OWNER_AM);
@@ -3040,14 +3153,14 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul kedua) — baris f
     expect(Number(rows[0].gmv)).toBe(2500000);
   });
 
-  it("identitas 'tolak' (ID Kreator video tidak terdaftar di akun_konten_toko) ⇒ NOL baris fakta ditulis", async () => {
+  it("ID Kreator tidak terdaftar di akun_konten_toko ⇒ TIDAK ditolak (2026-12-11), fakta tetap ditulis", async () => {
     const cpId = await fixture(['KR-LAIN']);
     const berkas = ttVideoBerkasLengkap('video.xlsx', '01/07/2026 - 31/07/2026', [
       ['KR-1', 'V1', '1000', '50', '5', '10', '2000000'],
     ]);
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [berkas], []);
-    expect(persiapan.status).toBe('ditolak');
-    expect(await loadFactContent(cpId)).toHaveLength(0);
+    expect(persiapan.status).not.toBe('ditolak');
+    expect((await loadFactContent(cpId)).length).toBeGreaterThan(0);
   });
 });
 
@@ -3230,15 +3343,15 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul KETIGA) — tt_ord
     expect(await loadSkuMaster(cpId)).toHaveLength(1);
   });
 
-  it("identitas 'tolak' (ID Kreator tidak terdaftar) ⇒ NOL baris pdt_sku_master ditulis", async () => {
+  it("ID Kreator tidak terdaftar ⇒ TIDAK ditolak (2026-12-11), pdt_sku_master tetap ditulis", async () => {
     const cpId = await fixture(['KR-LAIN']);
     const berkas = [
       ttVideoBerkasLengkap('video.xlsx', '01/07/2026 - 31/07/2026', [['KR-1', 'V1', '100', '10', '1', '5', '200000']]),
       ttOrdersBerkas('orders.xlsx', [['SKU-1', 'SLR-1', 'Kaos Polos', 'Merah / L', '50.000', 'Fashion Pria']]),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('ditolak');
-    expect(await loadSkuMaster(cpId)).toHaveLength(0);
+    expect(persiapan.status).not.toBe('ditolak');
+    expect((await loadSkuMaster(cpId)).length).toBeGreaterThan(0);
   });
 });
 
@@ -3549,15 +3662,15 @@ describeDb('commitUploadBatch (PDT-TIKET-TT-ORDERS-FAKTA-DIBAYAR) — tt_orders 
     expect(Number(rows[0].gmv)).toBe(15000);
   });
 
-  it("identitas 'tolak' (ID Kreator tidak terdaftar) ⇒ NOL baris fakta ditulis (tt_orders)", async () => {
+  it("ID Kreator tidak terdaftar ⇒ TIDAK ditolak (2026-12-11), fakta tt_orders tetap ditulis", async () => {
     const cpId = await fixture(['KR-LAIN']);
     const berkas = [
       ttVideoBerkasDenganPeriode('video.xlsx', 'KR-1', '01/07/2026 - 31/07/2026'),
       ttOrdersFaktaBerkas('orders.xlsx', [['SKU-1', '1', '10.000', 'Completed', '']]),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('ditolak');
-    expect(await loadFactSkuPeriod(cpId)).toHaveLength(0);
+    expect(persiapan.status).not.toBe('ditolak');
+    expect((await loadFactSkuPeriod(cpId)).length).toBeGreaterThan(0);
   });
 });
 
@@ -3652,15 +3765,15 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul KEEMPAT) — tt_tr
     expect(rows[0].pesanan_teratribusi).toBe(8);
   });
 
-  it("identitas 'tolak' (ID Kreator video tidak terdaftar di akun_konten_toko) ⇒ NOL baris fakta ditulis", async () => {
+  it("ID Kreator tidak terdaftar di akun_konten_toko ⇒ TIDAK ditolak (2026-12-11), fakta tetap ditulis", async () => {
     const cpId = await fixture(['KR-LAIN']);
     const berkas = [
       ttVideoBerkasLengkap('video.xlsx', '01/07/2026 - 31/07/2026', [['KR-1', 'V1', '100', '10', '1', '5', '200000']]),
       ttTransactionCreatorBerkas('creator.xlsx', [['Kreator A', '1000000', '0', '0', '5', '0', '1']]),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('ditolak');
-    expect(await loadFactCreatorPeriod(cpId)).toHaveLength(0);
+    expect(persiapan.status).not.toBe('ditolak');
+    expect((await loadFactCreatorPeriod(cpId)).length).toBeGreaterThan(0);
   });
 });
 
@@ -4242,7 +4355,7 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul KESEPULUH) — tt_
     expect((await loadFactContent(cpId)).filter((r) => r.jenis === 'live')).toHaveLength(0);
   });
 
-  it("identitas 'tolak' (ID Kreator tt_video tidak terdaftar) ⇒ NOL baris fakta ditulis (tt_live)", async () => {
+  it("ID Kreator tt_video tidak terdaftar ⇒ TIDAK ditolak (2026-12-11), tt_live ditulis is_akun_toko=false", async () => {
     const clientId = nextClientId();
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, ['KR-LAIN-YANG-TERDAFTAR']);
@@ -4251,8 +4364,10 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul KESEPULUH) — tt_
       ttLiveBerkas('live.xlsx', [['KR-1', 'Toko', '2026/07/31/ 19:06', '0h 5min', '100', '0', '10', '0%']]),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('ditolak');
-    expect(await loadFactContent(cpId)).toHaveLength(0);
+    expect(persiapan.status).not.toBe('ditolak');
+    const rows = await loadFactContent(cpId);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.is_akun_toko === false)).toBe(true);
   });
 });
 
@@ -7977,7 +8092,10 @@ describeDb('konfirmasiIdentitasBatch (G1-09-KONFIRMASI-IDENTITAS) — Rule 2/4, 
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, null);
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [ttVideoBerkasDenganPeriode('v.xlsx', 'kreator-a', '01/07/2026 - 31/07/2026')], []);
-    expect(persiapan.status).toBe('identitas_belum_terikat');
+    // Sejak 2026-12-11 commit TikTok tidak lagi menghasilkan `identitas_belum_terikat` (non-blocking).
+    // Batch LAMA di produksi masih bisa berada di status itu — disimulasikan langsung.
+    expect(persiapan.status).toBe('parsing');
+    await sql`update pdt_upload_batch set status = 'identitas_belum_terikat' where id = ${persiapan.batchId}`;
 
     const hasil = await konfirmasiIdentitasBatch(sql, ownerActor(), persiapan.batchId);
     expect(hasil.nilaiDiikat).toBe('kreator-a');
@@ -8028,23 +8146,23 @@ describeDb('P8/RC-6 F1 — ID Kreator terbanyak LINTAS berkas TikTok (bukan berk
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, null);
     const aff = ttAffiliateVideoBerkas('[aff]-video.xlsx', Array.from({ length: 300 }, (_, i) => barisAffiliate({ 5: `kreator-aff-${i % 3}`, 12: `VA-${i}` })));
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [ttLiveBanyak('live.xlsx', 'A', 5), ttVideoBanyak('video.xlsx', 'B', 200), aff], []);
-    expect(persiapan.identitas).toEqual({ status: 'usulkan_ikat', usulan: 'B' });
+    expect(persiapan.identitas.status).toBe('cocok'); // non-blocking sejak 2026-12-11
+    expect((persiapan.identitas as { peringatan?: string }).peringatan).toContain('B');
     const row = await loadBatch(persiapan.batchId);
-    expect(row.identitas_sumber).toEqual({ id_kreator: 'B', jumlah_baris: 200, jumlah_berkas: 1 });
+    expect(row.identitas_sumber).toMatchObject({ id_kreator: 'B', jumlah_baris: 200, jumlah_berkas: 1 });
   });
 
-  it('Medikam: tt_video 242 + tt_live 49 baris ber-ID baru vs akun terikat lama ⇒ ditolak, usulan tersimpan', async () => {
+  it('Medikam: tt_video 242 + tt_live 49 baris ber-ID baru vs akun terikat lama ⇒ TIDAK ditolak lagi (2026-12-11), peringatan + usulan tersimpan', async () => {
     const clientId = nextClientId();
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, [ID_TERIKAT_LAMA]);
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [ttVideoBanyak('[bisnis]-Video.xlsx', ID_BERKAS, 242), ttLiveBanyak('[bisnis]-Live.xlsx', ID_BERKAS, 49)], []);
-    expect(persiapan.status).toBe('ditolak');
+    expect(persiapan.status).toBe('parsing'); // tanpa pasangan rekonsiliasi; BUKAN ditolak
     const row = await loadBatch(persiapan.batchId);
-    expect(row.alasan_ditolak).toBe(`[ID Kreator di berkas (${ID_BERKAS}) tidak terdaftar di akun_konten_toko klien (${ID_TERIKAT_LAMA})]`);
-    expect(row.identitas_sumber).toEqual({ id_kreator: ID_BERKAS, jumlah_baris: 291, jumlah_berkas: 2 });
-
-    const riwayat = await listRiwayatBatchPdt(sql, ownerActor(), cpId);
-    expect(riwayat[0].koreksiIdentitas).toEqual({ usulan: ID_BERKAS, akunKontenToko: [ID_TERIKAT_LAMA] });
+    expect(row.alasan_ditolak).toBeNull();
+    expect(row.identitas_sumber).toMatchObject({ id_kreator: ID_BERKAS, jumlah_baris: 291, jumlah_berkas: 2 });
+    expect(String((row.identitas_sumber as { peringatan?: string }).peringatan)).toContain(ID_TERIKAT_LAMA);
+    expect((await loadFactContent(cpId)).every((r) => r.is_akun_toko === false)).toBe(true);
   });
 
   it('berkas tt_affiliate_video saja tidak memberi sinyal identitas (kreator lain)', async () => {
@@ -8065,7 +8183,13 @@ describeDb('P8/RC-6 F2 — koreksi akun_konten_toko dari batch ditolak-identitas
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, [ID_TERIKAT_LAMA]);
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [ttVideoBanyak('[bisnis]-Video.xlsx', ID_BERKAS, 242), ttLiveBanyak('[bisnis]-Live.xlsx', ID_BERKAS, 49)], []);
-    expect(persiapan.status).toBe('ditolak');
+    // Sejak 2026-12-11 batch seperti ini TIDAK lagi ditolak. 15 batch LAMA di produksi masih
+    // `ditolak` dengan pesan ini — disimulasikan supaya jalur koreksi untuk mereka tetap teruji.
+    await sql`
+      update pdt_upload_batch
+         set status = 'ditolak',
+             alasan_ditolak = ${`[ID Kreator di berkas (${ID_BERKAS}) tidak terdaftar di akun_konten_toko klien (${ID_TERIKAT_LAMA})]`}
+       where id = ${persiapan.batchId}`;
     return { cpId, batchId: Number(persiapan.batchId) }; // bigint datang sebagai string dari driver
   }
 
@@ -8744,10 +8868,13 @@ describeDb('commitUploadBatch + rakitLaporanShopee (2026-11-12) — Meta CPAS, V
 
   it('Meta TIDAK mengubah angka iklan Shopee yang sudah ada: kampanye/bacaFaktaAds mengecualikannya, bagian metaCpas & kanal memuatnya', async () => {
     const cpId = await fixture();
-    await commitUploadBatch(sql, ownerActor(), cpId, [
+    const batch = await commitUploadBatch(sql, ownerActor(), cpId, [
       shopeeAdsCpcBerkas('ads.xlsx', '938284780', '01/07/2026 - 31/07/2026'),
       metaAdsBerkas('meta.xlsx', [['2026-07-01 - 2026-07-07', 'CPAS A', 200_000, 800_000, 20_000, 200]]),
     ], []);
+    // Pembaca prefill hanya membaca fakta batch `verified` (2026-12-11); batch uji ini berhenti di
+    // 'parsing' (tanpa pasangan rekonsiliasi), jadi ditandai verified untuk menguji pemilahan Meta.
+    await sql`update pdt_upload_batch set status = 'verified' where id = ${batch.batchId}`;
     const laporan = await rakitLaporanShopee(sql, cpId, '2026-07-01');
     expect(laporan.kampanye?.top.some((k) => k.sumber === 'meta_ads') ?? false).toBe(false);
     expect(laporan.iklan?.items.some((i) => i.kode === 'meta_ads') ?? false).toBe(false);

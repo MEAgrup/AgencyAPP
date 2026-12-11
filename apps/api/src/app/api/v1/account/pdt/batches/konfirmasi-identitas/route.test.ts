@@ -198,7 +198,10 @@ describeDb('POST /pdt/batches/konfirmasi-identitas — real DB', () => {
     stubStorage(await ttVideoZip('kreator-a'));
     const resCommit = await COMMIT(reqCommit(owner, { client_platform_id: cpId, storage_path: STORAGE_PATH }));
     const bodyCommit = await resCommit.json();
-    expect(bodyCommit.status).toBe('identitas_belum_terikat');
+    // Sejak 2026-12-11 commit TikTok tidak lagi berhenti di identitas_belum_terikat (non-blocking);
+    // batch LAMA di produksi masih bisa berada di status itu — disimulasikan langsung.
+    expect(bodyCommit.status).toBe('parsing');
+    await sql`update pdt_upload_batch set status = 'identitas_belum_terikat' where id = ${bodyCommit.batch_id}`;
 
     const res = await POST(req(otherAm, { batch_id: bodyCommit.batch_id }));
     expect(res.status).toBe(403);
@@ -229,8 +232,12 @@ describeDb('POST /pdt/batches/konfirmasi-identitas — real DB', () => {
 
     const resCommit = await COMMIT(reqCommit(owner, { client_platform_id: cpId, storage_path: STORAGE_PATH }));
     const bodyCommit = await resCommit.json();
-    expect(bodyCommit.status).toBe('identitas_belum_terikat');
-    expect(bodyCommit.identitas).toMatchObject({ status: 'usulkan_ikat', usulan: 'kreator-a' });
+    expect(bodyCommit.identitas).toMatchObject({ status: 'cocok', usulan: null });
+    expect(bodyCommit.identitas.peringatan).toContain('kreator-a');
+    // Sejak 2026-12-11 commit TikTok tidak lagi berhenti di identitas_belum_terikat (non-blocking);
+    // batch LAMA di produksi masih bisa berada di status itu — disimulasikan langsung.
+    expect(bodyCommit.status).toBe('parsing');
+    await sql`update pdt_upload_batch set status = 'identitas_belum_terikat' where id = ${bodyCommit.batch_id}`;
 
     // Route ini mengunduh balik ZIP yang SAMA dari path FINAL (bukan staging) untuk reparse —
     // stub tetap membalas buffer yang sama pada GET apa pun, pola sama batches/route.test.ts.
@@ -273,7 +280,14 @@ describeDb('POST /pdt/batches/konfirmasi-identitas — koreksi (mode/alasan)', (
     stubStorage(zipBuf);
     const resCommit = await COMMIT(reqCommit(owner, { client_platform_id: cpId, storage_path: STORAGE_PATH }));
     const bodyCommit = await resCommit.json();
-    expect(bodyCommit.status).toBe('ditolak');
+    // Sejak 2026-12-11 batch ini TIDAK ditolak lagi; 15 batch LAMA produksi masih `ditolak` dengan pesan
+    // ini — disimulasikan supaya jalur koreksi untuk mereka tetap teruji.
+    expect(bodyCommit.status).toBe('parsing');
+    await sql`
+      update pdt_upload_batch
+         set status = 'ditolak',
+             alasan_ditolak = '[ID Kreator di berkas (7494549916237546503) tidak terdaftar di akun_konten_toko klien (7329668450138162177)]'
+       where id = ${bodyCommit.batch_id}`;
     return { cpId, batchId: bodyCommit.batch_id, zipBuf };
   }
 
