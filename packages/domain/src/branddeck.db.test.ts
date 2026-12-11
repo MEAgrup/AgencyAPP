@@ -233,6 +233,47 @@ dDb('kecocokan PDT (§6.8.6) dan tanggal potong seragam', () => {
     expect(payload.qc.filter((q) => q.id === 'QC-2' && q.hasil === 'gagal')).toEqual([]);
   });
 
+  it('fakta dari batch DITOLAK tidak pernah terbaca Brand Deck (muatChannelPdt/kpiTerpotong/iklan, 2026-12-11)', async () => {
+    const [r] = await sql<{ id: number }[]>`
+      insert into pdt_upload_batch (client_id, client_platform_id, platform, periode_mulai, periode_selesai,
+        status, alasan_ditolak, parser_versi, retensi_sampai, dibuat_oleh)
+      values (${CLIENT}, ${cpShopee}, 'shopee', '2026-11-01', '2026-11-30', 'ditolak', '[uji ditolak]', 1, '2099-01-01', 'ZBD-AM')
+      returning id::int as id`;
+    // Tanggal 26..30 HANYA ada di batch ditolak; tanggal 1..24 DITIMPA batch ditolak (upsert per tanggal
+    // memindah batch_id) — keduanya harus hilang dari deck, bukan terbaca dengan gmv 99 juta.
+    for (let d = 1; d <= 30; d++) {
+      const tgl = `2026-11-${String(d).padStart(2, '0')}`;
+      if (d <= 25) {
+        await sql`update pdt_fact_shop_daily set batch_id = ${r.id}, gmv = 99000000
+          where client_platform_id = ${cpShopee} and tanggal = ${tgl}::date and basis = 'siap_dikirim' and tanggal > '2026-11-20'`;
+      } else {
+        await sql`insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, pesanan, pengunjung, pembeli, pembeli_baru)
+          values (${cpShopee}, ${tgl}::date, 'siap_dikirim', 'shopee', ${r.id}, 1, 99000000, 10, 1000, 8, 4)`;
+      }
+    }
+    await sql`insert into pdt_fact_ads (client_platform_id, sumber, kampanye_id, periode, batch_id, parser_versi, biaya, gmv, klik, tayangan, tujuan)
+      values (${cpShopee}, 'shopee_ads_cpc', 'KAMP-DITOLAK', '2026-11-01', ${r.id}, 1, '99000000.00', '1.00', 1, 1, 'lower')`;
+    try {
+      const { payload } = await pratinjauDeck(sql, AM, deckId, 'penuh');
+      // max(tanggal) toko dari batch verified = 20 (21..25 dipindah ke batch ditolak) — 26..30 tidak terbaca.
+      expect(payload.meta.tanggalPotong.shopee?.toko).toBe('2026-11-20');
+      const b1 = payload.slides.find((x) => x.kode === 'B1' && x.channel === 'shopee')!.data as Record<string, Record<string, Record<string, bdCore.Nilai>>>;
+      expect(b1.tabel['2026-11'].gmv.nilai).toBe(20 * 1_200_000);
+      // Pembaca prefill juga hanya batch verified.
+      const toko = await bacaFaktaShopDaily(sql, cpShopee, '2026-11-01', 'siap_dikirim');
+      expect(toko!.gmv).toBe(20 * 1_200_000);
+      const ads = await bacaFaktaAds(sql, cpShopee, '2026-11-01', ['shopee_ads_cpc']);
+      expect(ads.some((a) => a.kampanyeId === 'KAMP-DITOLAK')).toBe(false);
+    } finally {
+      await sql`delete from pdt_fact_ads where batch_id = ${r.id}`;
+      await sql`delete from pdt_fact_shop_daily where batch_id = ${r.id} and tanggal > '2026-11-25'`;
+      const bNovToko = await sql<{ id: number }[]>`select id::int as id from pdt_upload_batch
+        where client_id = ${CLIENT} and periode_mulai = '2026-11-01' and periode_selesai = '2026-11-25'`;
+      await sql`update pdt_fact_shop_daily set batch_id = ${bNovToko[0].id}, gmv = 1200000 where batch_id = ${r.id}`;
+      await sql`delete from pdt_upload_batch where id = ${r.id}`;
+    }
+  });
+
   it('K13: perakit tanpa menulis kuadran = payload yang sama dengan perilaku bawaan bila kuadran sudah tersimpan', async () => {
     await sql`insert into pdt_sku_master (client_platform_id, platform_product_id) values (${cpShopee}, 'P-1'), (${cpShopee}, 'P-2')`;
     const [bOkt] = await sql<{ id: number }[]>`select id::int as id from pdt_upload_batch where client_id = ${CLIENT} and periode_mulai = '2026-10-01'`;

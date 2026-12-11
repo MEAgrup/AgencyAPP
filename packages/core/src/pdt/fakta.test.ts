@@ -2094,10 +2094,15 @@ describe('invarian alias (sesi 43) — setiap modul ber-alias WAJIB punya ekstra
     const DILAYANI_SUBSTRING = new Set([
       'shopee_video_ringkasan', // `ekstrakVideoPeriodeShopee` → `parseVideo`: 'penonton efektif' cocok ke kedua ejaan
     ]);
+    // 2026-12-11 — header dikanonkan di HULU (`kanonkanHeaderAoa`, dipanggil `@cdps/domain`
+    // `bangunSatuPreviewBerkas` begitu modul diketahui): seluruh sel header — termasuk baris
+    // "Data harian" dan setiap sheet tambahan — sudah ditulis ulang ke ejaan kanonik SEBELUM
+    // ekstraktor exact-match mana pun berjalan. Dibuktikan tes `kanonkanHeaderAoa` (header.test.ts).
+    const DILAYANI_KANONISASI_HULU = new Set(['shopee_shop_stats', 'shopee_live', 'tt_shop_analytics', 'tt_ads_product', 'tt_ads_live', 'tt_ads_product_kampanye', 'tt_ads_live_kampanye']);
     const modulBerAlias = new Set(PDT_KOLOM_ALIAS.map((a) => a.modulKode));
     for (const kode of modulBerAlias) {
       expect(
-        DILAYANI_PENCARI_KOLOM.has(kode) || TANPA_KONSUMEN_EKSTRAKTOR.has(kode) || DILAYANI_SUBSTRING.has(kode),
+        DILAYANI_PENCARI_KOLOM.has(kode) || TANPA_KONSUMEN_EKSTRAKTOR.has(kode) || DILAYANI_SUBSTRING.has(kode) || DILAYANI_KANONISASI_HULU.has(kode),
         `modul '${kode}' punya alias tapi tidak terdaftar di salah satu himpunan — ` +
           'tambahkan `pencariKolom` di ekstraktornya, atau catat di sini kenapa ia tidak punya konsumen',
       ).toBe(true);

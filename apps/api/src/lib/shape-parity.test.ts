@@ -848,6 +848,7 @@ const WIRE_TO_FE: Record<string, string> = {
   PdtPreviewIdentitasWire: 'pdt.ts::PdtPreviewIdentitas',
   PdtPreviewPeriodeWire: 'pdt.ts::PdtPreviewPeriode',
   PdtModuleOptionWire: 'pdt.ts::PdtModuleOption',
+  PdtBerkasKurangWire: 'pdt.ts::PdtBerkasKurang',
   // PDT G1-09-BODY-BESAR — siapkan unggah (signed upload URL), mendahului langkah 2.
   PdtUploadUrlWire: 'pdt.ts::PdtUploadUrl',
   // PDT G1-09 sub-langkah 2a — commit (menulis pdt_upload_batch/pdt_file sungguhan).

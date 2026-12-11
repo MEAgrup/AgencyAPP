@@ -119,3 +119,85 @@ export function hitungKolomDipanenBaru(
 
   return { jumlahDipanen, kolomBaru };
 }
+
+/**
+ * Normalisasi LONGGAR nama kolom (2026-12-11, perbaikan macet `parsing` di
+ * produksi): ekspor platform versi baru kerap menggeser hal kecil yang tidak
+ * mengubah makna — NBSP/zero-width space, spasi ganda, spasi di sekitar kurung
+ * (`Total Penjualan(IDR)` vs `Total Penjualan (IDR)`), huruf besar-kecil.
+ * Dipakai `kanonkanHeaderAoa` dan pencocok tanda tangan (`detect.ts`) — BUKAN
+ * pencocokan fuzzy: dua nama yang beda kata tetap beda.
+ */
+export function normHeaderLonggar(s: unknown): string {
+  return String(s ?? '')
+    .normalize('NFKC')
+    .replace(/[ ​‌‍﻿]/g, ' ')
+    .replace(/\s*\(\s*/g, '(')
+    .replace(/\s*\)\s*/g, ')')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Tulis ulang sel header yang cocok (longgar) dengan nama kolom kanonik modul
+ * ATAU alias-nya (`PDT_KOLOM_ALIAS`, Rule 9) menjadi ejaan KANONIK persis.
+ *
+ * Kenapa di hulu, bukan di tiap ekstraktor: puluhan `ekstrakBaris*`/parser
+ * rekonsiliasi memakai `findIndex(exact)` atas nama kanonik. Menambah alias
+ * hanya di `validasiKolomWajib` membuat gerbang hijau TAPI kolomnya terbaca
+ * kosong (kegagalan senyap, lihat docblock `pencariKolom` `fakta.ts`).
+ * Mengkanonkan header SEKALI begitu modul diketahui membuat seluruh pipeline
+ * (validasi, rekonsiliasi, ekstraksi fakta) melihat ejaan yang sama.
+ *
+ * Alias TIDAK menimpa bila baris yang sama sudah memuat ejaan kanonik — kolom
+ * kanonik asli tetap pemenang, tidak ada header ganda yang lahir dari sini.
+ * Sel non-string (angka/tanggal data) tidak pernah disentuh. Mengembalikan
+ * `aoa` yang SAMA (referensi) bila tidak ada satu sel pun yang berubah.
+ */
+export function kanonkanHeaderAoa(
+  aoa: readonly (readonly unknown[])[],
+  namaKanonik: readonly string[],
+  aliasPerKolom: Readonly<Record<string, readonly string[]>> = {},
+): readonly (readonly unknown[])[] {
+  const kanonik = new Map<string, string>();
+  for (const k of namaKanonik) kanonik.set(normHeaderLonggar(k), k);
+  const alias = new Map<string, string>();
+  for (const [k, daftar] of Object.entries(aliasPerKolom)) {
+    kanonik.set(normHeaderLonggar(k), k);
+    for (const a of daftar) {
+      const n = normHeaderLonggar(a);
+      if (!kanonik.has(n)) alias.set(n, k);
+    }
+  }
+  let berubah = false;
+  const hasil = aoa.map((row) => {
+    if (!row || row.length === 0) return row;
+    const adaKanonik = new Set<string>();
+    for (const c of row) if (typeof c === 'string') {
+      const n = normHeaderLonggar(c);
+      if (kanonik.has(n)) adaKanonik.add(kanonik.get(n) as string);
+    }
+    let barisBerubah = false;
+    const baru = row.map((c) => {
+      if (typeof c !== 'string') return c;
+      const n = normHeaderLonggar(c);
+      const k = kanonik.get(n);
+      if (k != null) {
+        if (k !== c) barisBerubah = true;
+        return k;
+      }
+      const ka = alias.get(n);
+      if (ka != null && !adaKanonik.has(ka)) {
+        adaKanonik.add(ka);
+        barisBerubah = true;
+        return ka;
+      }
+      return c;
+    });
+    if (!barisBerubah) return row;
+    berubah = true;
+    return baru;
+  });
+  return berubah ? hasil : aoa;
+}

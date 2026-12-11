@@ -116,7 +116,10 @@ export async function POST(request: Request): Promise<Response> {
 
       const parseHasil = await parsePdtZipEntries(zipHasil.diekstrak, PDT_MODULES);
       const inputs = bangunPreviewBerkasInputs(zipHasil, parseHasil);
-      const persiapan = await pdtDomain.commitUploadBatch(db(), actor, clientPlatformId, inputs, overrides);
+      // `rawSha256` — pengaman salah-toko TikTok: paket ZIP identik yang sudah dipakai toko lain ditolak.
+      const persiapan = await pdtDomain.commitUploadBatch(db(), actor, clientPlatformId, inputs, overrides, new Date(), {
+        rawSha256: zipHasil.sha256Paket,
+      });
 
       await unggahPdtRawObjek(persiapan.rawPath, buf);
       await pdtDomain.markRawStored(db(), persiapan.batchId, persiapan.rawPath, hitungPdtCommitRawMeta(zipHasil, buf));

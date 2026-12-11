@@ -15,6 +15,7 @@ import {
   resolvePeriodeBatch,
   validasiIdentitasShopee,
   validasiIdentitasTiktok,
+  ekstrakAtribusiResmiTiktok,
 } from './identitas';
 
 describe('parseTanggalId', () => {
@@ -352,16 +353,50 @@ describe('validasiIdentitasTiktok (Rule 3-4)', () => {
     expect(validasiIdentitasTiktok('CR-001', ['CR-001', 'CR-002'])).toEqual({ status: 'cocok' });
   });
 
-  it('usulkan_ikat bila akun_konten_toko masih kosong', () => {
-    expect(validasiIdentitasTiktok('CR-001', null)).toEqual({ status: 'usulkan_ikat', usulan: 'CR-001' });
-    expect(validasiIdentitasTiktok('CR-001', [])).toEqual({ status: 'usulkan_ikat', usulan: 'CR-001' });
+  it('akun_konten_toko kosong ⇒ cocok + peringatan (NON-blocking sejak 2026-12-11, bukan lagi usulkan_ikat)', () => {
+    for (const akun of [null, []]) {
+      const v = validasiIdentitasTiktok('CR-001', akun);
+      expect(v.status).toBe('cocok');
+      expect((v as { peringatan?: string }).peringatan).toContain('CR-001');
+    }
   });
 
-  it('tolak + menyebut KEDUA nilai bila tidak terdaftar', () => {
-    const verdict = validasiIdentitasTiktok('CR-999', ['CR-001', 'CR-002']);
-    expect(verdict.status).toBe('tolak');
-    expect((verdict as { pesan: string }).pesan).toContain('CR-999');
-    expect((verdict as { pesan: string }).pesan).toContain('CR-001');
+  it('afiliasi berbaris terbanyak ≠ akun toko ⇒ TIDAK ditolak, cocok + peringatan menyebut KEDUA nilai (kasus Medikam Hijamah)', () => {
+    const verdict = validasiIdentitasTiktok('kangdahlan.rsa1', ['medikam.hijamah']);
+    expect(verdict.status).toBe('cocok');
+    const p = (verdict as { peringatan?: string }).peringatan ?? '';
+    expect(p).toContain('kangdahlan.rsa1');
+    expect(p).toContain('medikam.hijamah');
+  });
+
+  it('ID Kreator tidak ada sama sekali ⇒ tetap tolak', () => {
+    expect(validasiIdentitasTiktok(null, ['x']).status).toBe('tolak');
+  });
+});
+
+describe('validasiIdentitasShopee — pengaman shop_id TIDAK dilonggarkan (2026-12-11)', () => {
+  const pre = (idToko: string | null) => ({ idToko, username: null, namaToko: null, periode: null });
+  it('shop_id tidak cocok ⇒ tolak', () => {
+    const v = validasiIdentitasShopee(pre('111'), '222');
+    expect(v.status).toBe('tolak');
+  });
+  it('ID Toko tidak ada di preamble ⇒ tolak', () => {
+    expect(validasiIdentitasShopee(pre(null), '222').status).toBe('tolak');
+  });
+});
+
+describe('ekstrakAtribusiResmiTiktok — Official vs Afiliasi level toko', () => {
+  it('membaca baris total tepat di bawah header, dua generasi ejaan', () => {
+    const aoa = [
+      ['GMV', 'GMV dari LIVE akun tertaut', 'GMV video penjual', 'GMV dari LIVE kreator', 'GMV dari video afiliasi'],
+      ['1000', '300', '200', '100', '400'],
+    ];
+    expect(ekstrakAtribusiResmiTiktok(aoa, 1)).toEqual({
+      gmvLiveResmi: 300, gmvVideoResmi: 200, gmvLiveAfiliasi: 100, gmvVideoAfiliasi: 400, gmvResmi: 500, gmvAfiliasi: 500,
+    });
+  });
+  it('null bila tidak ada kolom atribusi', () => {
+    expect(ekstrakAtribusiResmiTiktok([['GMV'], ['1']], 1)).toBeNull();
   });
 });
 

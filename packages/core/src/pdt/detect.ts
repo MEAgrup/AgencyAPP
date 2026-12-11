@@ -12,6 +12,19 @@
  * berkas tidak pernah masuk fungsi ini.
  */
 import type { PdtMatchGroup, PdtModuleDef, PdtSignature } from './types';
+import { normHeaderLonggar } from './header';
+import { PDT_KOLOM_ALIAS } from './modules';
+
+/**
+ * Alias per modul → per kolom kanonik (Rule 9) untuk pencocok tanda tangan
+ * (2026-12-11): ekspor versi baru yang mengganti satu nama kolom tanda tangan
+ * (mis. `ID Campaign` → `ID Kampanye`) sebelumnya jatuh ke "tidak dikenali" dan
+ * pasangan rekonsiliasinya diam-diam hilang — batch macet di `parsing`.
+ */
+function aliasUntuk(modulKode: string | undefined, kolom: string): readonly string[] {
+  if (modulKode == null) return [];
+  return PDT_KOLOM_ALIAS.filter((a) => a.modulKode === modulKode && a.kolomKanonik === kolom).map((a) => a.alias);
+}
 
 /**
  * Setiap baris sheet diratakan jadi satu string huruf-kecil (sel digabung
@@ -22,27 +35,29 @@ import type { PdtMatchGroup, PdtModuleDef, PdtSignature } from './types';
  * yang posisinya berbeda antar modul.
  */
 function rowsToHaystack(rows: readonly (readonly unknown[])[]): string[] {
-  return rows.map((row) => (row ?? []).map((c) => (c == null ? '' : String(c)).trim().toLowerCase()).join(' ␟ '));
+  return rows.map((row) => (row ?? []).map((c) => (c == null ? '' : normHeaderLonggar(c))).join(' ␟ '));
 }
 
-const norm = (s: string): string => s.trim().toLowerCase();
+const norm = (s: string): string => normHeaderLonggar(s);
 
 const containsSomewhere = (haystack: readonly string[], needle: string): boolean => {
   const n = norm(needle);
   return haystack.some((row) => row.includes(n));
 };
 
-function matchesGroup(haystack: readonly string[], group: PdtMatchGroup): boolean {
+function matchesGroup(haystack: readonly string[], group: PdtMatchGroup, modulKode?: string): boolean {
   const must = group.must ?? [];
   const mustNot = group.mustNot ?? [];
-  return must.every((m) => containsSomewhere(haystack, m)) && mustNot.every((m) => !containsSomewhere(haystack, m));
+  // `must` boleh dipenuhi lewat alias modul itu; `mustNot` TIDAK diperluas (negasi tetap persis).
+  const adaMust = (m: string): boolean => [m, ...aliasUntuk(modulKode, m)].some((n) => containsSomewhere(haystack, n));
+  return must.every(adaMust) && mustNot.every((m) => !containsSomewhere(haystack, m));
 }
 
-/** Cocokkan satu tanda tangan terhadap isi sheet (array-of-arrays mentah). */
-export function matchesSignature(rows: readonly (readonly unknown[])[], sig: PdtSignature): boolean {
+/** Cocokkan satu tanda tangan terhadap isi sheet (array-of-arrays mentah). `modulKode` (opsional) menyalakan alias `PDT_KOLOM_ALIAS` modul itu untuk kolom `must`. */
+export function matchesSignature(rows: readonly (readonly unknown[])[], sig: PdtSignature, modulKode?: string): boolean {
   const haystack = rowsToHaystack(rows);
-  if (!matchesGroup(haystack, sig)) return false;
-  if (sig.anyOf && sig.anyOf.length > 0) return sig.anyOf.some((g) => matchesGroup(haystack, g));
+  if (!matchesGroup(haystack, sig, modulKode)) return false;
+  if (sig.anyOf && sig.anyOf.length > 0) return sig.anyOf.some((g) => matchesGroup(haystack, g, modulKode));
   return true;
 }
 
@@ -67,7 +82,7 @@ export interface DetectPdtModuleResult {
  * `docs/handoff/UAT_SHOPEE_FIM_MOTOR_20260903.md` §3).
  */
 export function detectPdtModule(rows: readonly (readonly unknown[])[], modules: readonly PdtModuleDef[]): DetectPdtModuleResult {
-  const matches = modules.filter((m) => matchesSignature(rows, m.tandaTanganKolom)).map((m) => m.kode);
+  const matches = modules.filter((m) => matchesSignature(rows, m.tandaTanganKolom, m.kode)).map((m) => m.kode);
   if (matches.length === 1) return { kode: matches[0], ambiguous: false, matches };
   return { kode: null, ambiguous: matches.length > 1, matches };
 }
@@ -105,7 +120,7 @@ export function detectPdtModuleAntarSheet(
     if (namaSheet == null) continue;
     const rows = sheets.get(namaSheet);
     if (!rows) continue; // workbook tidak punya sheet ini — modul ini tidak mungkin cocok
-    if (matchesSignature(rows, m.tandaTanganKolom)) {
+    if (matchesSignature(rows, m.tandaTanganKolom, m.kode)) {
       matches.push(m.kode);
       aoaPemenang = rows;
     }

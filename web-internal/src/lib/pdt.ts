@@ -55,6 +55,15 @@ export interface PdtPreviewIdentitas {
   status: string; // 'cocok' | 'usulkan_ikat' | 'tolak' | 'tidak_dapat_divalidasi'
   usulan: string | null;
   pesan: string | null;
+  // Catatan NON-blocking (TikTok: kreator terbanyak bukan akun toko / akun toko belum diisi) — 2026-12-11.
+  peringatan: string | null;
+}
+
+// Pasangan berkas rekonsiliasi yang belum ikut/gagal diparse — tanpa ini batch berhenti di 'parsing'.
+export interface PdtBerkasKurang {
+  modul_kode: string;
+  modul_nama: string;
+  pesan: string;
 }
 
 export interface PdtPreviewPeriode {
@@ -76,6 +85,7 @@ export interface PdtPreviewBatch {
   identitas: PdtPreviewIdentitas;
   periode: PdtPreviewPeriode | null;
   module_options: PdtModuleOption[];
+  berkas_kurang: PdtBerkasKurang[];
 }
 
 // G1-09-BODY-BESAR — siapkan unggah (POST /account/pdt/batches/upload-url),
@@ -112,6 +122,7 @@ export interface PdtCommitBatch {
   // G1-12 (Rule 36) — batch verified LAMA yang baru saja digantikan oleh commit ini
   // (supersede otomatis, bukan pilihan AM — lihat docblock commitUploadBatch), null bila bukan supersede.
   menggantikan_batch_id: number | null;
+  berkas_kurang: PdtBerkasKurang[];
 }
 
 // G1-09 sub-langkah 3 — halaman upload. Tiga panggilan berurutan (Flow A
