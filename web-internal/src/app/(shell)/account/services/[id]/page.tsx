@@ -381,17 +381,18 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
 
   async function handleOpenInterview() {
     if (!service) return;
-    // Opening Kelola Klien STARTS riset awal (langkah 1); the call resumes this
-    // service's open session if there is one, so the clock is never reset.
-    if (!window.confirm('Mulai Riset & Interview untuk layanan ini? Riset awal mulai terhitung sejak sekarang.')) {
+    // Opening Kelola Klien STARTS riset awal (langkah 1); the call resumes the
+    // CLIENT's open session if there is one, so the clock is never reset.
+    // Amandemen O57 (2026-12-11): one Interview per client, covering every
+    // Service/platform — not one per Service.
+    if (!window.confirm('Mulai Riset & Interview untuk klien ini (satu sesi untuk semua layanan)? Riset awal mulai terhitung sejak sekarang.')) {
       return;
     }
     setInterviewError(null);
     setCreatingInterview(true);
     try {
-      // Link the interview to this Service (and its client). Only client_id +
-      // service_id are set; the contract is not required to open one.
-      const detail = await createInterview({ client_id: service.client_id, service_id: id });
+      // Client-level session (service_id = null): the form is multi-service.
+      const detail = await createInterview({ client_id: service.client_id, service_id: null });
       router.push(`/account/interview/${detail.interview.id}`);
     } catch (err) {
       setInterviewError(errorMessage(err));

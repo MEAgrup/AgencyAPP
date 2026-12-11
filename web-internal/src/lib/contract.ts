@@ -19,6 +19,8 @@ export interface Contract {
   /** R-01: `baru` | `perpanjangan` | `cross_sell`. */
   jenis: string;
   contract_sebelumnya_id: string | null;
+  /** Amandemen O57 — kontrak payung (akar) klien; null = kontrak ini payung. */
+  payung_contract_id: string | null;
   /**
    * O76 — floor GMV bulanan kontraktual, dikunci Sales saat closing.
    * `null` = deal ini tidak punya komitmen GMV (sah). Read-only di sini —

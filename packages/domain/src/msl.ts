@@ -995,7 +995,7 @@ async function repinUnstartedServices(
          and sv.plan_tier <> ${norm.planTier}
          and not exists (select 1 from service_plan_gate g where g.service_id = sv.id)
          and not exists (select 1 from strategy_plans sp where sp.service_id = sv.id)
-         and not exists (select 1 from strategi s where s.contract_id = sv.contract_id)
+         and not exists (select 1 from strategi s where s.contract_id = payung_contract_of(sv.contract_id))
        for update of sv
     )
     update services sv

@@ -55,6 +55,12 @@ export const MSG_INVALID_FORMAT = '[format interview tidak valid]';
 export const MSG_INVALID_DURASI = '[durasi interview tidak valid]';
 export const MSG_RISET_AWAL_NOT_FOUND = '[riset awal tidak ditemukan]';
 export const MSG_RISET_AWAL_SUDAH_SUBMIT = '[riset awal sudah disubmit]';
+/**
+ * Amandemen O57 (2026-12-11): satu sesi Interview terbuka per KLIEN. Ditegakkan
+ * index `uq_interview_aktif_per_klien`; ini pesan BI-nya.
+ */
+export const MSG_INTERVIEW_TERBUKA_SUDAH_ADA =
+  '[klien ini sudah memiliki sesi interview yang masih berjalan, lanjutkan sesi tersebut]';
 /** Link Riset Awal (opsional) diisi tetapi bukan tautan http/https yang sah — pola `MSG_LAMPIRAN_BUKAN_TAUTAN`. */
 export const MSG_LINK_RISET_AWAL_BUKAN_TAUTAN = '[link riset awal harus berupa tautan http/https]';
 /** Max length of `interview_riset_awal.link_riset_awal` (varchar(2048)). */
@@ -699,6 +705,13 @@ export async function createInterview(sql: Sql, actor: Actor, input: CreateInter
     if (clientRows.length === 0) throw new NotFoundError(MSG_NOT_FOUND);
     const ownerAm = clientRows[0].assigned_am_id;
     if (!canWriteInterview(actor, ownerAm)) throw new ForbiddenError(MSG_FORBIDDEN);
+    const terbuka = await tx<{ id: string }[]>`
+      select id from interview
+       where client_id = ${input.clientId}
+         and status not in (${iv.INTERVIEW_STATES.Selesai}, ${iv.INTERVIEW_STATES.SelesaiDenganCatatan},
+                            ${iv.INTERVIEW_STATES.Dibatalkan})
+       limit 1`;
+    if (terbuka.length > 0) throw new ConflictError(MSG_INTERVIEW_TERBUKA_SUDAH_ADA);
 
     const newId = await dbi.createInterview(tx, {
       clientId: input.clientId,
@@ -750,9 +763,12 @@ export async function createInterview(sql: Sql, actor: Actor, input: CreateInter
  * also stops the blank-ITV accumulation that made the log filter necessary in the
  * first place.
  *
- * "Open" = a non-terminal interview for the same client and the same service
- * (`serviceId` null and a specific service are different sessions; a client can
- * have one per service). Newest wins if history left more than one.
+ * "Open" = a non-terminal interview for the same CLIENT. Since amandemen O57
+ * (2026-12-11) the session is client-level: one Interview covers every Service
+ * and platform the client bought (the form already handles `service_id = null`
+ * as multi-service). A `serviceId` sent by an older caller is ignored for both
+ * the lookup and the new row, and `uq_interview_aktif_per_klien` is the wall.
+ * A legacy per-service session that is still open is resumed, not duplicated.
  */
 export async function openKelolaKlien(sql: Sql, actor: Actor, input: CreateInterviewInput): Promise<InterviewDetail> {
   if (!input.clientId || input.clientId.trim() === '') throw new ValidationError(MSG_INCOMPLETE);
@@ -762,18 +778,16 @@ export async function openKelolaKlien(sql: Sql, actor: Actor, input: CreateInter
   if (clientRows.length === 0) throw new NotFoundError(MSG_NOT_FOUND);
   if (!canWriteInterview(actor, clientRows[0].assigned_am_id)) throw new ForbiddenError(MSG_FORBIDDEN);
 
-  const serviceId = input.serviceId ?? null;
   const open = await sql<{ id: string }[]>`
     select id from interview
      where client_id = ${input.clientId}
-       and service_id is not distinct from ${serviceId}
        and status not in (${iv.INTERVIEW_STATES.Selesai}, ${iv.INTERVIEW_STATES.SelesaiDenganCatatan},
                           ${iv.INTERVIEW_STATES.Dibatalkan})
-     order by created_at desc, id desc
+     order by (service_id is null) desc, created_at desc, id desc
      limit 1`;
   if (open.length > 0) return getInterview(sql, actor, open[0].id);
 
-  return createInterview(sql, actor, input);
+  return createInterview(sql, actor, { ...input, serviceId: null, contractId: null });
 }
 
 // ---------------------------------------------------------------------------
