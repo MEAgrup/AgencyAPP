@@ -34,6 +34,8 @@ export { ForbiddenError, NotFoundError, ValidationError };
 
 const ENTITY = 'interview_pertanyaan_template';
 const VOIDED_SERVICE = '[Cancelled — Service Voided]';
+/** Refund (2026-12-11) — terminal, diperlakukan sama dengan Voided. */
+const REFUNDED_SERVICE = '[Cancelled — Service Refunded]';
 
 // ---------------------------------------------------------------------------
 // Pesan BI (CLAUDE.md §5)
@@ -346,7 +348,7 @@ export async function getInterviewForm(sql: Queryable, actor: Actor, interviewId
     select id, master_service_id, name
       from services
      where client_id = ${clientId}
-       and (status <> ${VOIDED_SERVICE} or id = ${serviceId})
+       and (status not in (${VOIDED_SERVICE}, ${REFUNDED_SERVICE}) or id = ${serviceId})
      order by (id = ${serviceId}) desc nulls last, created_at, id`;
   if (services.length === 0) return [];
 

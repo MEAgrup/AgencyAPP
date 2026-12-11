@@ -34,9 +34,9 @@ describe('frozen catalog', () => {
     }
   });
 
-  it('is at version 29, and the versions are registered in order with no gaps', () => {
-    expect(CATALOG_VERSION).toBe(29);
-    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
+  it('is at version 30, and the versions are registered in order with no gaps', () => {
+    expect(CATALOG_VERSION).toBe(30);
+    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]);
     // A registry row with no decision reference is how an un-signed-off
     // amendment would sneak in looking legitimate.
     for (const v of CATALOG_VERSIONS) {
@@ -83,6 +83,11 @@ describe('frozen catalog', () => {
     expect(eventsOfVersion(29)).toEqual(['m5.penyesuaian.menunggu_verifikasi']);
     expect(CATALOG['m5.penyesuaian.menunggu_verifikasi'].resolver).toBe('explicit');
   });
+  it('registers the three v30 events (Refund layanan)', () => {
+    expect(eventsOfVersion(30)).toEqual(['m5.refund.diajukan', 'm5.refund.disetujui', 'm5.refund.ditolak']);
+    for (const e of eventsOfVersion(30)) expect(CATALOG[e].resolver).toBe('explicit');
+  });
+
 
   it('registers the one v22 event (P7 — Laporan PDT siap terbit) by name and recipient', () => {
     // Asserted by literal, same reason as v15: the web inbox names this event by

@@ -290,6 +290,13 @@ export const EVENTS = {
   // penerima saat refund/alih jasa diputus (verifikasiPenyesuaian).
   PenyesuaianMenungguVerifikasi: 'm5.penyesuaian.menunggu_verifikasi', // -> Finance + Director (bukan penginput)
 
+  // ----- catalog v30 (Refund layanan) — 3 event -----
+  // Emitter: packages/domain/src/refund.ts, dalam transaksi yang sama dengan
+  // tulisan RFD-. `diajukan` ditandai terbaca untuk semua penerima saat diputus.
+  RefundDiajukan: 'm5.refund.diajukan', // -> Finance + Director (bukan pengaju)
+  RefundDisetujui: 'm5.refund.disetujui', // -> pengaju + Sales PIC
+  RefundDitolak: 'm5.refund.ditolak', // -> pengaju + Sales PIC
+
 } as const;
 
 /** A cataloged event type. */
@@ -511,6 +518,13 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
       'Payment History — 1 event (m5.penyesuaian.menunggu_verifikasi → Finance + Director, bukan penginput; ditandai terbaca saat diputus).',
     eventCount: 1,
     decisionRef: 'docs/DECISIONS.md 2026-11-28 (Payment History — docs/decisions/2026-11-28-payment-history.md, keputusan Yohan butir f)',
+  },
+  {
+    version: 30,
+    description:
+      'Refund layanan — 3 event (m5.refund.diajukan → Finance + Director; m5.refund.disetujui / m5.refund.ditolak → pengaju + Sales PIC).',
+    eventCount: 3,
+    decisionRef: 'docs/DECISIONS.md 2026-12-11 (Refund layanan — docs/decisions/2026-12-11-refund-layanan.md)',
   },
 ] as const;
 
@@ -869,6 +883,22 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Refund / alih jasa baru menunggu verifikasi — ke Finance dan Director (bukan penginput)',
     resolver: 'explicit',
     version: 29,
+  },
+  // --- v30 Refund layanan, 20261231150000_refund_layanan.sql. ---
+  [EVENTS.RefundDiajukan]: {
+    description: 'Pengajuan refund layanan baru menunggu verifikasi — ke Finance dan Director (bukan pengaju)',
+    resolver: 'explicit',
+    version: 30,
+  },
+  [EVENTS.RefundDisetujui]: {
+    description: 'Refund layanan disetujui dan diproses Finance — ke pengaju (AM/CRO) dan Sales PIC',
+    resolver: 'explicit',
+    version: 30,
+  },
+  [EVENTS.RefundDitolak]: {
+    description: 'Pengajuan refund layanan ditolak Finance (dengan Catatan Finance) — ke pengaju dan Sales PIC',
+    resolver: 'explicit',
+    version: 30,
   },
 };
 

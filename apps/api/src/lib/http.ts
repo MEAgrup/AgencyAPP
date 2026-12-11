@@ -105,6 +105,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   OverVerificationError: 400, // finance.OverVerificationError
   PageCursorError: 400, // core page.PageCursorError — a cursor this server did not mint
   PaymentHistoryValidationError: 400, // paymenthistory (Payment History, 2026-11-28)
+  RefundValidationError: 400, // refund (Refund layanan, 2026-12-11)
   PdtValidationError: 400, // pdt.ValidationError (G1-09)
   PerformanceValidationError: 400, // performance.ValidationError
   ProductExchangeValidationError: 400, // productexchange.ValidationError (PX-M2a)
@@ -157,6 +158,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   ProductExchangeForbiddenError: 403, // productexchange.ForbiddenError (PX-M2a)
   ReqForbiddenError: 403, // req.ForbiddenError
   PaymentHistoryForbiddenError: 403, // paymenthistory (Payment History, 2026-11-28)
+  RefundForbiddenError: 403, // refund (Refund layanan, 2026-12-11)
   SalesForbiddenError: 403, // sales.ForbiddenError
   SalesPerfForbiddenError: 403, // salesperf.ForbiddenError
   ScsForbiddenError: 403, // scs.ForbiddenError (M19 separuh SCS)
@@ -194,6 +196,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   ProductExchangeNotFoundError: 404, // productexchange.NotFoundError (PX-M2a)
   ReqNotFoundError: 404, // req.NotFoundError
   PaymentHistoryNotFoundError: 404, // paymenthistory (Payment History, 2026-11-28)
+  RefundNotFoundError: 404, // refund (Refund layanan, 2026-12-11)
   SalesNotFoundError: 404, // sales.NotFoundError
   ServiceNotFoundError: 404, // msl.ServiceNotFoundError
   ScsNotFoundError: 404, // scs.NotFoundError (M19 separuh SCS)
@@ -222,6 +225,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   GrokTaskConflictError: 409, // grokbot.ConflictError
   GrokRunInactiveError: 409, // grokbot.RunInactiveError (MCP)
   PaymentHistoryConflictError: 409, // paymenthistory (Payment History, 2026-11-28)
+  RefundConflictError: 409, // refund (Refund layanan, 2026-12-11)
   InternalTaskConflictError: 409, // internaltask.ConflictError
   KolConflictError: 409, // kol.ConflictError
   LeadAlreadyResolvedError: 409, // leads.AlreadyResolvedError

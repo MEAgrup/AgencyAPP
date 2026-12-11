@@ -32,7 +32,7 @@ import { type Queryable } from '@cdps/db';
 import * as board from './board';
 import {
   SERVICE_CLOSURE_REQUESTED, SERVICE_DONE, SERVICE_HOLD_REQUESTED, SERVICE_IN_EXECUTION, SERVICE_ON_HOLD,
-  SERVICE_VOID_REQUESTED, SERVICE_VOIDED,
+  SERVICE_VOID_REQUESTED, SERVICE_VOIDED, SERVICE_REFUNDED,
 } from './client';
 import * as health from './health';
 import * as performance from './performance';
@@ -234,7 +234,7 @@ export const SALES_DIVISION = 'Sales';
 
 /**
  * Urutan kolom board = urutan mesin Service (STATE_MACHINES §6). Service yang
- * di-void tidak ditampilkan; status di luar daftar ini (tidak terduga) tetap
+ * di-void atau di-refund (2026-12-11) tidak ditampilkan; status di luar daftar ini (tidak terduga) tetap
  * dikirim dan dikelompokkan FE ke kolom "Lainnya", bukan dibuang diam-diam.
  */
 export const SALES_BOARD_STATUSES: readonly string[] = [
@@ -287,7 +287,7 @@ export async function salesServiceBoard(sql: Queryable, actor: Actor): Promise<S
               from client_sales_allocations csa where csa.client_id = c.id) as sales_nama
       from services s
       join clients c on c.id = s.client_id
-     where s.status <> ${SERVICE_VOIDED}
+     where s.status not in (${SERVICE_VOIDED}, ${SERVICE_REFUNDED})
        and (${salesBoardSeesAll(actor)} or c.sales_pic_id = ${actor.employeeId})
      order by c.toko, c.id, s.id`;
   return {

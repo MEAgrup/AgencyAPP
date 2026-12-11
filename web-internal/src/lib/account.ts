@@ -421,6 +421,8 @@ export const SERVICE_STRATEGY_APPROVED = '[Strategy Approved]';
 export const SERVICE_BRIEFED = '[Briefed]';
 export const SERVICE_IN_EXECUTION = '[In Execution]';
 export const SERVICE_VOIDED = '[Cancelled — Service Voided]';
+/** Refund layanan (keputusan 2026-12-11) — terminal, sejajar Voided. */
+export const SERVICE_REFUNDED = '[Cancelled — Service Refunded]';
 
 /**
  * What the AM has to do next on one Service. Derived, never stored — and derived
@@ -484,6 +486,9 @@ function strategiOnboardingStep(status: string | null): OnboardingStep {
 export function nextOnboardingStep(s: ServiceQueueRow): OnboardingStep {
   if (s.status === SERVICE_VOIDED) {
     return { kind: 'none', label: 'Service di-void' };
+  }
+  if (s.status === SERVICE_REFUNDED) {
+    return { kind: 'none', label: 'Service di-refund' };
   }
   if (s.status === SERVICE_AWAITING_ONBOARDING) {
     // M6C Rule 1 comes FIRST: a `ditentukan_am` Service nobody has answered is

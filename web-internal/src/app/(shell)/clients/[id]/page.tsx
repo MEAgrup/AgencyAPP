@@ -66,6 +66,16 @@ import ContractSection from '@/components/clients/ContractSection';
 import PaymentHistoryPanel from '@/components/clients/PaymentHistoryPanel';
 import { canManageContractWindow } from '@/lib/contract';
 import ClientActivityLogPanel from '@/components/ClientActivityLogPanel';
+import {
+  SERVICE_REFUNDED,
+  STATUS_RFD_DISETUJUI,
+  STATUS_RFD_MENUNGGU,
+  bisaDirefund,
+  labelTombolRefund,
+  listClientRefunds,
+  requestRefund,
+  type RefundRequest,
+} from '@/lib/refund';
 
 const VOIDED_STATUS = '[Cancelled — Service Voided]';
 const ON_HOLD_STATUS = '[On Hold]';
@@ -74,6 +84,11 @@ const IN_EXECUTION_STATUS = '[In Execution]';
 const CLOSURE_REQUESTED_STATUS = '[Closure Requested]';
 const VOID_REQUESTED_STATUS = '[Void Requested]';
 const DONE_STATUS = 'Done';
+const REFUNDED_STATUS = SERVICE_REFUNDED;
+/** Banner persetujuan refund tampil selama 7 hari sejak Finance memutus. */
+const BANNER_REFUND_MS = 7 * 24 * 3600 * 1000;
+/** Tombol Refund — outline amber (mockup Yulianti 2026-12-06). */
+const REFUND_BUTTON_STYLE = { background: '#fff', color: '#b45309', border: '1px solid #f59e0b' } as const;
 
 // Void Service two-step (T-2d, docs/DECISIONS.md 2026-09-28 "VOID-DUA-LANGKAH
 // DIPUTUS") origins. The THREE pre-execution states are explicitly OUT OF
@@ -146,6 +161,18 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
   const canRequestVoid = isAccountStaff(role) || isAccountLead(role) || !!role?.director;
   const canApproveVoid = isAccountLead(role) || !!role?.director;
   const [voidTwoStepPendingId, setVoidTwoStepPendingId] = useState<string | null>(null);
+
+  // Refund layanan (keputusan 2026-12-11 `refund-layanan`). Pengaju = AM
+  // pemilik (AM/CRO) / Account lead / Director — cermin `refund.canRequestRefund`
+  // (server memeriksa kepemilikan). Pengajuan masuk ke Antrean Refund Finance.
+  const canRequestRefund = isAccountStaff(role) || isAccountLead(role) || !!role?.director;
+  const [refundPendingId, setRefundPendingId] = useState<string | null>(null);
+  const [refunds, setRefunds] = useState<RefundRequest[]>([]);
+  const refundMenunggu = new Map(
+    refunds.filter((r) => r.status === STATUS_RFD_MENUNGGU).map((r) => [r.service_id, r] as const),
+  );
+  // Dihitung saat memuat (bukan saat render — `Date.now` tidak murni).
+  const [refundBaruDisetujui, setRefundBaruDisetujui] = useState<RefundRequest[]>([]);
 
   // Payment Intent
   const [intentChoice, setIntentChoice] = useState<string>('');
@@ -230,10 +257,61 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
     }
   }, [id, canManageInterview, isSalesViewer]);
 
+  // Pengajuan refund klien ini — badge "Menunggu Verifikasi Finance" + banner
+  // persetujuan. Panel sekunder: 403 (peran tanpa akses Payment History klien
+  // ini) atau galat lain tidak boleh mengosongkan halaman.
+  const loadRefunds = useCallback(async () => {
+    try {
+      const res = await listClientRefunds(id);
+      setRefunds(res.data);
+      const sekarang = Date.now();
+      setRefundBaruDisetujui(res.data.filter(
+        (r) => r.status === STATUS_RFD_DISETUJUI && r.decided_at !== null &&
+          sekarang - new Date(r.decided_at).getTime() < BANNER_REFUND_MS,
+      ));
+    } catch {
+      setRefunds([]);
+      setRefundBaruDisetujui([]);
+    }
+  }, [id]);
+
   useEffect(() => {
     load();
     loadInterviews();
-  }, [load, loadInterviews]);
+    loadRefunds();
+  }, [load, loadInterviews, loadRefunds]);
+
+  async function handleRefund(serviceId: string, serviceName: string, harga: string, status: string) {
+    const label = labelTombolRefund(status);
+    const alasan = window.prompt(
+      `${label} — ${serviceId} · ${serviceName} · ${harga}\n\nAlasan refund (wajib):`,
+    );
+    if (alasan === null) return;
+    if (alasan.trim() === '') {
+      setVoidError('[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]');
+      return;
+    }
+    const nilai = window.prompt(
+      `Nilai refund yang diajukan (Rp, angka saja). Kosongkan = nilai layanan (${harga}). ` +
+        'Tidak boleh melebihi nominal yang sudah terverifikasi dibayar.',
+      '',
+    );
+    if (nilai === null) return;
+    setVoidError(null);
+    setVoidMessage(null);
+    setRefundPendingId(serviceId);
+    try {
+      const res = await requestRefund(serviceId, alasan.trim(), nilai.replace(/[^0-9]/g, ''));
+      setVoidMessage(
+        `Refund ${res.id} untuk ${serviceId} diajukan — menunggu verifikasi Finance (Antrean Refund).`,
+      );
+      await Promise.all([load(), loadRefunds()]);
+    } catch (err) {
+      setVoidError(errorMessage(err));
+    } finally {
+      setRefundPendingId(null);
+    }
+  }
 
   async function handleVoid(serviceId: string, serviceName: string) {
     const reason = window.prompt(
@@ -948,10 +1026,16 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
         <p className="muted" style={{ fontSize: 12, marginBottom: 10 }}>
           Satu baris per jasa (SVC-) yang lahir dari closing atau renewal. <strong>Kelola Klien</strong>{' '}
           membuka hub layanan &mdash; tentukan kebutuhan Plan, susun Strategy &amp; Plan, lalu buat
-          Brief. Di sini juga pengajuan Hold dan Void.
+          Brief. Di sini juga pengajuan Hold, Void, dan Refund (diverifikasi Finance).
         </p>
         {voidError && <div className="alert alertError" role="alert">{voidError}</div>}
         {voidMessage && <div className="alert alertSuccess" role="status">{voidMessage}</div>}
+        {refundBaruDisetujui.map((r) => (
+          <div key={r.id} className="alert alertSuccess" role="status">
+            Refund {r.id} disetujui dan diproses Finance. Status layanan {r.service_id} berubah menjadi{' '}
+            {REFUNDED_STATUS}.
+          </div>
+        ))}
         {/* The Service ID is not decoration: every M6 §4/§5 door is keyed by it
             (Strategy & Plan, Brief breakdown, the plan-flag override). It was in
             the payload all along but never rendered, so the AM had a status to
@@ -1004,7 +1088,15 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                       </td>
                     )}
                     <td>
-                      <div className="row" style={{ gap: 8 }}>
+                      {s.status === VOIDED_STATUS || s.status === REFUNDED_STATUS ? (
+                        <span className="muted">Tidak ada aksi</span>
+                      ) : (
+                      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                        {refundMenunggu.has(s.id) && (
+                          <span className="badge badge-amber" title={`${refundMenunggu.get(s.id)?.id} — Void/Hold/Selesai diblok sampai Finance memutus`}>
+                            Refund diajukan · Menunggu Verifikasi Finance
+                          </span>
+                        )}
                         {canOpenServiceHub && s.status !== VOIDED_STATUS && (
                           <Link
                             href={`/account/services/${encodeURIComponent(s.id)}`}
@@ -1013,7 +1105,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                             Kelola Klien
                           </Link>
                         )}
-                        {canRequestHold && s.status === IN_EXECUTION_STATUS && (
+                        {canRequestHold && s.status === IN_EXECUTION_STATUS && !refundMenunggu.has(s.id) && (
                           <button
                             type="button"
                             className="btn btnSecondary btnSm"
@@ -1058,7 +1150,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                             {holdPendingId === s.id ? 'Memproses...' : 'Resume Service'}
                           </button>
                         )}
-                        {canRequestClosure && s.status === IN_EXECUTION_STATUS && (
+                        {canRequestClosure && s.status === IN_EXECUTION_STATUS && !refundMenunggu.has(s.id) && (
                           <button
                             type="button"
                             className="btn btnSecondary btnSm"
@@ -1096,7 +1188,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                         {/* Void Service dua-langkah (T-2d): hanya dua origin
                             [In Execution]/[On Hold]. Tiga state pra-eksekusi
                             di bawah TETAP instan (voidService lama). */}
-                        {canRequestVoid &&
+                        {canRequestVoid && !refundMenunggu.has(s.id) &&
                           (s.status === IN_EXECUTION_STATUS || s.status === ON_HOLD_STATUS) && (
                             <button
                               type="button"
@@ -1136,7 +1228,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                             lama, tidak disentuh T-2d). Digerbang canApproveVoid
                             (== canVoidService server-side: Account Lead/Director)
                             supaya tombol ini tidak tampil untuk semua peran. */}
-                        {canApproveVoid && PRE_EXECUTION_STATUSES.has(s.status) && (
+                        {canApproveVoid && PRE_EXECUTION_STATUSES.has(s.status) && !refundMenunggu.has(s.id) && (
                           <button
                             type="button"
                             className="btn btnDanger btnSm"
@@ -1146,7 +1238,23 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                             {voidPendingId === s.id ? 'Memproses...' : 'Void Service'}
                           </button>
                         )}
+                        {/* Refund (2026-12-11): pra-eksekusi → "Refund", berjalan
+                            ([In Execution]/[On Hold]) → "Ajukan Refund". Nonaktif
+                            selama ada pengajuan menunggu (tidak boleh dobel). */}
+                        {canRequestRefund && bisaDirefund(s.status) && (
+                          <button
+                            type="button"
+                            className="btn btnSm"
+                            style={REFUND_BUTTON_STYLE}
+                            disabled={refundPendingId !== null || refundMenunggu.has(s.id)}
+                            title={refundMenunggu.has(s.id) ? 'Sudah ada pengajuan refund yang menunggu verifikasi Finance' : undefined}
+                            onClick={() => handleRefund(s.id, s.name, s.standard_price, s.status)}
+                          >
+                            {refundPendingId === s.id ? 'Memproses...' : labelTombolRefund(s.status)}
+                          </button>
+                        )}
                       </div>
+                      )}
                     </td>
                   </tr>
                 ))}

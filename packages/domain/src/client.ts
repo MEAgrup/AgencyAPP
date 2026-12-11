@@ -484,6 +484,29 @@ export function isEditableField(key: string): boolean {
 /** Terminal Service statuses (a voided/done Service cannot be re-voided). */
 export const SERVICE_VOIDED = '[Cancelled — Service Voided]';
 export const SERVICE_DONE = 'Done';
+/**
+ * Refund layanan (keputusan 2026-12-11 `refund-layanan`) — terminal, sejajar
+ * Voided. Ditulis HANYA oleh `refund.approveRefund` (Finance/Director).
+ */
+export const SERVICE_REFUNDED = '[Cancelled — Service Refunded]';
+/** Status pengajuan RFD yang masih terbuka — cermin `refund.STATUS_RFD_MENUNGGU`. */
+const RFD_MENUNGGU = '[Menunggu Verifikasi]';
+export const MSG_REFUND_PENDING =
+  '[layanan ini sedang dalam pengajuan refund, tunggu keputusan Finance]';
+
+/**
+ * assertNoPendingRefund — selama ada RFD `[Menunggu Verifikasi]` untuk layanan
+ * ini, Void (instan maupun dua-langkah), Hold, dan Selesai diblok supaya status
+ * layanan tidak berpindah di bawah pengajuan yang sedang ditinjau Finance
+ * (keputusan 2026-12-11 `refund-layanan` §Hold). Dipanggil SESUDAH baris
+ * layanan dikunci `FOR UPDATE`, jadi tidak balapan dengan `refund.requestRefund`
+ * (yang mengunci baris yang sama).
+ */
+async function assertNoPendingRefund(tx: Queryable, serviceId: string): Promise<void> {
+  const rows = await tx<{ id: string }[]>`
+    select id from service_refund_requests where service_id = ${serviceId} and status = ${RFD_MENUNGGU} limit 1`;
+  if (rows.length > 0) throw new ServiceStateError(MSG_REFUND_PENDING);
+}
 /** A Brief already [Approved] is NOT cascade-cancelled (STATE_MACHINES §6). */
 export const BRIEF_APPROVED = '[Approved]';
 
@@ -520,7 +543,7 @@ export interface VoidResult {
  * the exact same cascade — pure extraction, no behavior change. Cascade only
  * runs at the moment a Service really becomes Voided, never at request time.
  */
-async function cascadeVoidBriefs(
+export async function cascadeVoidBriefs(
   ex: ReturnType<typeof executors>, tx: Queryable, serviceId: string, actor: Actor,
 ): Promise<{ voidedBriefs: string[]; skippedApprovedBriefs: string[] }> {
   const briefs = await tx<{ id: string; status: string }[]>`
@@ -583,9 +606,10 @@ export async function voidService(sql: Sql, actor: Actor, serviceId: string, rea
     if (svc.length === 0) {
       throw new NotFoundError('service not found');
     }
-    if (svc[0].status === SERVICE_VOIDED || svc[0].status === SERVICE_DONE) {
+    if (svc[0].status === SERVICE_VOIDED || svc[0].status === SERVICE_DONE || svc[0].status === SERVICE_REFUNDED) {
       throw new LockedFieldError(); // already terminal — nothing to void
     }
+    await assertNoPendingRefund(tx, serviceId);
 
     const sres = await statemachine.transition(ex.sm, {
       machine: 'service', entityType: 'service', table: 'services', entityId: serviceId, to: SERVICE_VOIDED, actor,
@@ -677,6 +701,7 @@ export async function requestHold(sql: Sql, actor: Actor, serviceId: string, rea
     const ex = executors(tx);
     const svc = await lockServiceWithOwner(tx, serviceId);
     if (!canRequestHold(actor, svc.ownerAm)) throw new ForbiddenError(bi.TRANSITION_ROLE_DENIED);
+    await assertNoPendingRefund(tx, serviceId);
     if (svc.status !== SERVICE_IN_EXECUTION) throw new ServiceStateError();
     await moveService(ex, serviceId, SERVICE_HOLD_REQUESTED, actor);
     await ex.audit.insertAudit({
@@ -922,6 +947,7 @@ export async function requestVoid(sql: Sql, actor: Actor, serviceId: string, rea
     const ex = executors(tx);
     const svc = await lockServiceWithOwner(tx, serviceId);
     if (!canRequestVoid(actor, svc.ownerAm)) throw new ForbiddenError(bi.TRANSITION_ROLE_DENIED);
+    await assertNoPendingRefund(tx, serviceId);
     if (svc.status !== SERVICE_IN_EXECUTION && svc.status !== SERVICE_ON_HOLD) throw new ServiceStateError();
     await moveService(ex, serviceId, SERVICE_VOID_REQUESTED, actor);
     await ex.audit.insertAudit({
@@ -1157,6 +1183,7 @@ export async function requestClosure(sql: Sql, actor: Actor, serviceId: string, 
     const ex = executors(tx);
     const svc = await lockServiceWithOwner(tx, serviceId);
     if (!canRequestClosure(actor, svc.ownerAm)) throw new ForbiddenError(bi.TRANSITION_ROLE_DENIED);
+    await assertNoPendingRefund(tx, serviceId);
     if (svc.status !== SERVICE_IN_EXECUTION) throw new ServiceStateError();
     await assertBriefsCloseable(tx, serviceId);
     await moveService(ex, serviceId, SERVICE_CLOSURE_REQUESTED, actor);

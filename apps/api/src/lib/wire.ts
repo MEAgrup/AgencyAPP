@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, branddeck, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, paymenthistory, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, branddeck, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, paymenthistory, pdt, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -8065,6 +8065,8 @@ export interface SalesPerfRowWire {
   /** Paket V (`VOID-KURANGI-CLOSING DIPUTUS`, 2026-09-28) — additive trio, fraction-weighted like `klien_count` above (NOT `SalesReportTotalWire`'s distinct-set trio). `klien` = `klien_count`, kept unrenamed. */
   klien: string;
   klien_void: string;
+  /** Refund (2026-12-11) — klien_bersih = klien − klien_void − klien_refund. */
+  klien_refund: string;
   klien_bersih: string;
   /** "Total Sales" (pemilik 2026-09-10) — jumlah deal per orang, tidak dibobot. Jangan dijumlahkan ke bawah; total agensi ada di `SalesReportTotalWire.total_deal`. */
   total_deal: number;
@@ -8075,6 +8077,9 @@ export interface SalesPerfRowWire {
   omzet_kotor_idr: string;
   nilai_void: string;
   nilai_void_idr: string;
+  /** Refund (2026-12-11) — Nilai Refund Disetujui di bulan disetujui; omzet_bersih = omzet_kotor − nilai_refund. */
+  nilai_refund: string;
+  nilai_refund_idr: string;
   omzet_bersih: string;
   omzet_bersih_idr: string;
   /** Feedback 27-10 — Kotor dipecah per status rilis Finance (dibobot alokasi); Σ Dirilis + Menunggu = Kotor persis. */
@@ -8111,11 +8116,12 @@ export function salesPerfRowToWire(r: salesperf.SalesPerfRow): SalesPerfRowWire 
     avg_deal_cycle_days: r.avgDealCycleDays,
     effort_follow_up: r.effortFollowUp, effort_visit: r.effortVisit, effort_online_meeting: r.effortOnlineMeeting,
     klien_baru: r.klienBaru, klien_perpanjangan: r.klienPerpanjangan, klien_cross_sell: r.klienCrossSell, klien_count: r.klienCount,
-    klien: r.klien, klien_void: r.klienVoid, klien_bersih: r.klienBersih,
+    klien: r.klien, klien_void: r.klienVoid, klien_refund: r.klienRefund, klien_bersih: r.klienBersih,
     total_deal: r.totalDeal,
     omzet: r.omzet, omzet_idr: r.omzetIdr,
     omzet_kotor: r.omzetKotor, omzet_kotor_idr: r.omzetKotorIdr,
     nilai_void: r.nilaiVoid, nilai_void_idr: r.nilaiVoidIdr,
+    nilai_refund: r.nilaiRefund, nilai_refund_idr: r.nilaiRefundIdr,
     omzet_bersih: r.omzetBersih, omzet_bersih_idr: r.omzetBersihIdr,
     klien_dirilis: r.klienDirilis, klien_menunggu_finance: r.klienMenungguFinance,
     omzet_dirilis: r.omzetDirilis, omzet_dirilis_idr: r.omzetDirilisIdr,
@@ -8217,6 +8223,7 @@ export interface SalesReportRowWire {
   /** Paket V — additive trio, fraction-weighted (same convention as `SalesPerfRowWire`'s). `klien` = `klien_count`, kept unrenamed. */
   klien: string;
   klien_void: string;
+  klien_refund: string;
   klien_bersih: string;
   omzet: string;
   omzet_idr: string;
@@ -8225,6 +8232,8 @@ export interface SalesReportRowWire {
   omzet_kotor_idr: string;
   nilai_void: string;
   nilai_void_idr: string;
+  nilai_refund: string;
+  nilai_refund_idr: string;
   omzet_bersih: string;
   omzet_bersih_idr: string;
   /** Feedback 27-10 — Kotor dipecah per status rilis Finance (dibobot alokasi); Σ Dirilis + Menunggu = Kotor persis. */
@@ -8247,6 +8256,7 @@ export interface SalesReportTotalWire {
   klien_count: number;
   /** Paket V — DISTINCT-set trio at TOTAL level (not fraction-weighted — see `salesperf.SalesReportTotal`'s own header). */
   klien_void: number;
+  klien_refund: number;
   klien_bersih: number;
   omzet: string;
   omzet_idr: string;
@@ -8255,6 +8265,8 @@ export interface SalesReportTotalWire {
   omzet_kotor_idr: string;
   nilai_void: string;
   nilai_void_idr: string;
+  nilai_refund: string;
+  nilai_refund_idr: string;
   omzet_bersih: string;
   omzet_bersih_idr: string;
   /** Feedback 27-10 — DISTINCT di level TOTAL: klien Menunggu = punya ≥1 deal belum dirilis; klien_dirilis + klien_menunggu_finance = klien_count. */
@@ -8293,6 +8305,8 @@ export interface SalesReportClientRowWire {
   jenis: string;
   layanan: string[];
   layanan_void: string[];
+  /** Refund (2026-12-11) — layanan deal ini yang di-refund. */
+  layanan_refund: string[];
   nilai_deal: string;
   nilai_deal_idr: string;
   omzet: string;
@@ -8316,10 +8330,11 @@ export function salesReportRowToWire(r: salesperf.SalesReportRow): SalesReportRo
     total_deal: r.totalDeal,
     klien_baru: r.klienBaru, klien_perpanjangan: r.klienPerpanjangan,
     klien_cross_sell: r.klienCrossSell, klien_count: r.klienCount,
-    klien: r.klien, klien_void: r.klienVoid, klien_bersih: r.klienBersih,
+    klien: r.klien, klien_void: r.klienVoid, klien_refund: r.klienRefund, klien_bersih: r.klienBersih,
     omzet: r.omzet, omzet_idr: r.omzetIdr,
     omzet_kotor: r.omzetKotor, omzet_kotor_idr: r.omzetKotorIdr,
     nilai_void: r.nilaiVoid, nilai_void_idr: r.nilaiVoidIdr,
+    nilai_refund: r.nilaiRefund, nilai_refund_idr: r.nilaiRefundIdr,
     omzet_bersih: r.omzetBersih, omzet_bersih_idr: r.omzetBersihIdr,
     klien_dirilis: r.klienDirilis, klien_menunggu_finance: r.klienMenungguFinance,
     omzet_dirilis: r.omzetDirilis, omzet_dirilis_idr: r.omzetDirilisIdr,
@@ -8336,10 +8351,11 @@ export function salesReportToWire(r: salesperf.SalesReport): SalesReportWire {
       salesperson_count: r.total.salespersonCount,
       total_deal: r.total.totalDeal,
       klien_count: r.total.klienCount,
-      klien_void: r.total.klienVoid, klien_bersih: r.total.klienBersih,
+      klien_void: r.total.klienVoid, klien_refund: r.total.klienRefund, klien_bersih: r.total.klienBersih,
       omzet: r.total.omzet, omzet_idr: r.total.omzetIdr,
       omzet_kotor: r.total.omzetKotor, omzet_kotor_idr: r.total.omzetKotorIdr,
       nilai_void: r.total.nilaiVoid, nilai_void_idr: r.total.nilaiVoidIdr,
+      nilai_refund: r.total.nilaiRefund, nilai_refund_idr: r.total.nilaiRefundIdr,
       omzet_bersih: r.total.omzetBersih, omzet_bersih_idr: r.total.omzetBersihIdr,
       klien_dirilis: r.total.klienDirilis, klien_menunggu_finance: r.total.klienMenungguFinance,
       omzet_dirilis: r.total.omzetDirilis, omzet_dirilis_idr: r.total.omzetDirilisIdr,
@@ -8354,7 +8370,7 @@ export function salesReportToWire(r: salesperf.SalesReport): SalesReportWire {
     clients: r.clients.map((c) => ({
       transaction_id: c.transactionId, client_id: c.clientId, nama_klien: c.namaKlien,
       sales_pic: c.salesPic.map((p) => ({ salesperson_id: p.salespersonId, nama: p.nama, basis_points: p.basisPoints })),
-      jenis: c.jenis, layanan: c.layanan, layanan_void: c.layananVoid,
+      jenis: c.jenis, layanan: c.layanan, layanan_void: c.layananVoid, layanan_refund: c.layananRefund,
       nilai_deal: c.nilaiDeal, nilai_deal_idr: c.nilaiDealIdr,
       omzet: c.omzet, omzet_idr: c.omzetIdr,
       tanggal_closing: c.tanggalClosing, status_rilis: c.statusRilis,
@@ -11694,6 +11710,10 @@ export interface PaymentHistoryRowWire {
   alasan_tolak: string | null;
   diinput_oleh: string | null;
   diputus_oleh: string | null;
+  /** Refund layanan (2026-12-11): rujukan RFD-/SVC- untuk baris refund dari Antrean Refund; null selain itu. */
+  refund_id: string | null;
+  refund_service_id: string | null;
+  refund_service_nama: string | null;
 }
 
 /** web-internal's `PaymentHistoryRingkasan`. */
@@ -11725,6 +11745,7 @@ export function paymentHistoryToWire(h: paymenthistory.PaymentHistory): PaymentH
       transaction_id: r.transactionId, installment_id: r.installmentId, skema: r.skema,
       penyesuaian_id: r.penyesuaianId, catatan: r.catatan, bukti: r.bukti,
       alasan_tolak: r.alasanTolak, diinput_oleh: r.diinputOleh, diputus_oleh: r.diputusOleh,
+      refund_id: r.refundId, refund_service_id: r.refundServiceId, refund_service_nama: r.refundServiceNama,
     })),
   };
 }
@@ -11739,4 +11760,80 @@ export interface PenyesuaianWire {
 
 export function penyesuaianToWire(p: paymenthistory.Penyesuaian): PenyesuaianWire {
   return { id: p.id, client_id: p.clientId, jenis: p.jenis, status: p.status };
+}
+
+// ---------------------------------------------------------------------------
+// Refund layanan (Yulianti 2026-12-06, keputusan 2026-12-11 `refund-layanan`)
+// ---------------------------------------------------------------------------
+
+/** One RFD- row — Antrean Refund, Delivery Klien badge, detail Verifikasi Refund. */
+export interface RefundWire {
+  id: string;
+  client_id: string;
+  client_toko: string | null;
+  service_id: string;
+  service_nama: string;
+  service_status: string;
+  service_status_awal: string;
+  nilai_layanan: string;
+  transaction_id: string | null;
+  sales_pic_id: string | null;
+  sales_pic_nama: string | null;
+  status: string;
+  alasan: string;
+  requested_amount: string;
+  requested_by: string;
+  requested_by_nama: string | null;
+  requested_at: string;
+  approved_amount: string | null;
+  refund_date: string | null;
+  client_bank_account: string | null;
+  transfer_proof_url: string | null;
+  finance_note: string | null;
+  decided_by: string | null;
+  decided_by_nama: string | null;
+  decided_at: string | null;
+  payment_adjustment_id: string | null;
+}
+
+export function refundToWire(r: refund.RefundRequest): RefundWire {
+  return {
+    id: r.id, client_id: r.clientId, client_toko: r.clientToko, service_id: r.serviceId,
+    service_nama: r.serviceNama, service_status: r.serviceStatus, service_status_awal: r.serviceStatusAwal,
+    nilai_layanan: r.nilaiLayanan, transaction_id: r.transactionId, sales_pic_id: r.salesPicId,
+    sales_pic_nama: r.salesPicNama, status: r.status, alasan: r.alasan, requested_amount: r.requestedAmount,
+    requested_by: r.requestedBy, requested_by_nama: r.requestedByNama, requested_at: r.requestedAt.toISOString(),
+    approved_amount: r.approvedAmount, refund_date: r.refundDate, client_bank_account: r.clientBankAccount,
+    transfer_proof_url: r.transferProofUrl, finance_note: r.financeNote, decided_by: r.decidedBy,
+    decided_by_nama: r.decidedByNama, decided_at: r.decidedAt === null ? null : r.decidedAt.toISOString(),
+    payment_adjustment_id: r.paymentAdjustmentId,
+  };
+}
+
+export interface RefundDetailWire extends RefundWire {
+  maksimal_refund: string;
+  boleh_diputus: boolean;
+}
+
+export function refundDetailToWire(r: refund.RefundDetail): RefundDetailWire {
+  return { ...refundToWire(r), maksimal_refund: r.maksimalRefund, boleh_diputus: r.bolehDiputus };
+}
+
+/** POST /services/{id}/refund, /finance/refunds/{id}/approve|reject. */
+export interface RefundResultWire {
+  id: string;
+  status: string;
+  service_id: string;
+  service_status: string;
+  payment_adjustment_id: string | null;
+  voided_briefs: string[];
+  skipped_approved_briefs: string[];
+}
+
+export function refundResultToWire(r: refund.RefundMutationResult): RefundResultWire {
+  return {
+    id: r.id, status: r.status, service_id: r.serviceId, service_status: r.serviceStatus,
+    payment_adjustment_id: r.paymentAdjustmentId, voided_briefs: r.voidedBriefs,
+    skipped_approved_briefs: r.skippedApprovedBriefs,
+  };
 }

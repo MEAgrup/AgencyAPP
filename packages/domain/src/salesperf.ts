@@ -177,6 +177,12 @@ export interface SalesPerfRow {
    */
   klien: string;
   klienVoid: string;
+  /**
+   * Refund layanan (keputusan 2026-12-11 `refund-layanan`) — Σ fraksi alokasi
+   * deal yang punya ≥1 refund DISETUJUI Finance di bulan bucket ini (bulan
+   * disetujui, bukan bulan closing). `klienBersih` = `hitungKlienBersih`.
+   */
+  klienRefund: string;
   klienBersih: string;
   /**
    * "Total Sales" pada permintaan pemilik 2026-09-10 — jumlah DEAL yang orang
@@ -201,6 +207,9 @@ export interface SalesPerfRow {
   omzetKotorIdr: string;
   nilaiVoid: string;
   nilaiVoidIdr: string;
+  /** Refund (2026-12-11) — Σ Nilai Refund Disetujui di bulan disetujui. `omzetBersih` = `hitungOmzetBersih` (Kotor − Refund; Void TIDAK mengurangi). */
+  nilaiRefund: string;
+  nilaiRefundIdr: string;
   omzetBersih: string;
   omzetBersihIdr: string;
   /**
@@ -608,6 +617,10 @@ interface Accumulator {
   nilaiVoid: money.Money;
   /** Paket V — Σ alloc fraction of a deal whose LAST remaining service was voided in THIS bucket's month (Q-V3). Fraction-weighted, same convention as `klienBaruFrac` et al — NOT the distinct-client count `SalesReportTotal` uses (see that type's own header). */
   klienVoidFrac: number;
+  /** Refund (2026-12-11) — Σ Nilai Refund Disetujui yang dibuku ke bulan DISETUJUI (bukan bulan closing). */
+  nilaiRefund: money.Money;
+  /** Refund — Σ fraksi alokasi deal dengan ≥1 refund disetujui di bulan bucket ini. */
+  klienRefundFrac: number;
   /** Feedback 27-10 — bagian `omzet`/klien dari deal yang `released_to_account_at`-nya masih NULL. Bagian Dirilis = total − ini, jadi keduanya tidak bisa menyimpang dari omzet. */
   omzetMenungguFinance: money.Money;
   klienMenungguFinanceFrac: number;
@@ -621,7 +634,7 @@ function emptyAcc(): Accumulator {
     effortFollowUp: 0, effortVisit: 0, effortOnlineMeeting: 0,
     klienBaruFrac: 0, klienPerpanjanganFrac: 0, klienCrossSellFrac: 0, totalDeal: 0,
     omzet: 0n, komisiKontrak: 0n, komisiDiakui: 0n,
-    nilaiVoid: 0n, klienVoidFrac: 0,
+    nilaiVoid: 0n, klienVoidFrac: 0, nilaiRefund: 0n, klienRefundFrac: 0,
     omzetMenungguFinance: 0n, klienMenungguFinanceFrac: 0,
   };
 }
@@ -788,7 +801,51 @@ async function gather(
     }
   }
 
+  // --- Refund pass (2026-12-11 `refund-layanan`) — dibuku ke bulan refund
+  // DISETUJUI Finance, gerbang periode terpisah dari bulan closing (pola yang
+  // sama dengan Void pass di atas). Uang: Σ Nilai Refund Disetujui pro-rata
+  // alokasi. Klien: satu kali per (deal, bulan) yang punya ≥1 refund.
+  for (const d of facts.deals) {
+    for (const [bulan, nilai] of d.refundPerBulan) {
+      if (!inPeriodStr(filter.period, bulan)) continue;
+      for (const alloc of d.allocs) {
+        if (!ids.includes(alloc.salespersonId)) continue;
+        const a = getByPeriod(alloc.salespersonId, bulan);
+        a.nilaiRefund += money.proRata(nilai, BigInt(alloc.basisPoints), 10000n);
+        a.klienRefundFrac += alloc.basisPoints / 10000;
+      }
+    }
+  }
+
   return acc;
+}
+
+/**
+ * hitungKlienBersih — SATU tempat rumus Klien Bersih (keputusan 2026-12-11
+ * `refund-layanan`): Klien − Klien Void − Klien Refund. Mockup Yulianti
+ * menampilkan Klien Bersih tidak berkurang oleh refund; teks emailnya meminta
+ * "jumlah closing PIC Sales otomatis berkurang" — yang dipakai teks email,
+ * ditandai perlu konfirmasi. Mengubahnya cukup di sini.
+ */
+export function hitungKlienBersih(klien: number, klienVoid: number, klienRefund: number): number {
+  return klien - klienVoid - klienRefund;
+}
+
+/**
+ * hitungOmzetBersih — SATU tempat rumus Omzet Bersih (keputusan 2026-12-11
+ * `refund-layanan`, catatan Yulianti): Omzet Kotor − Nilai Refund. Nilai Void
+ * TIDAK mengurangi — void = batal tanpa pengembalian dana, uangnya tetap
+ * diterima (menggantikan butir Q-V2 bagian omzet dari VOID-KURANGI-CLOSING
+ * 2026-09-28). Parameter void sengaja tetap ada supaya keputusan ini terbaca
+ * di tanda tangan fungsi, bukan hilang diam-diam.
+ */
+export function hitungOmzetBersih(omzetKotor: money.Money, _nilaiVoid: money.Money, nilaiRefund: money.Money): money.Money {
+  return omzetKotor - nilaiRefund;
+}
+
+/** omzetUntukTarget — angka closing yang dibaca Target/OKR: Kotor − Refund (bukan − Void). */
+function omzetUntukTarget(a: Accumulator): money.Money {
+  return hitungOmzetBersih(a.omzet, a.nilaiVoid, a.nilaiRefund);
 }
 
 // ---------------------------------------------------------------------------
@@ -885,7 +942,7 @@ interface DealFact {
   /** `transactions.released_to_account_at` — `null` = "Menunggu Finance" (feedback 27-10, lihat header berkas). */
   releasedAt: Date | null;
   /** Layanan deal ini lewat predikat `finance.dealServiceRows` (sama dengan komisi & Paket V), untuk rekap per klien. */
-  services: readonly { name: string; voided: boolean }[];
+  services: readonly { name: string; voided: boolean; refunded: boolean }[];
   totalAgreedValue: money.Money;
   totalDealCommission: money.Money;
   /** Komisi diakui per salesperson — sudah dibobot alokasi oleh `commissionAchievementBatch`. */
@@ -909,6 +966,12 @@ interface DealFact {
    * kosong TIDAK dianggap "semua void").
    */
   bulanSemuaVoid: string | null;
+  /**
+   * Refund (2026-12-11) — Σ Nilai Refund Disetujui per BULAN DISETUJUI
+   * ("YYYYMM", WIB `decided_at`), dari `service_refund_requests` yang
+   * menunjuk transaksi ini.
+   */
+  refundPerBulan: ReadonlyMap<string, money.Money>;
 }
 
 interface DealFacts {
@@ -964,6 +1027,7 @@ async function loadDealFacts(sql: Queryable, ids: readonly string[]): Promise<De
   }
   const voidedServiceIds = svcRows.filter((r) => r.status === SERVICE_STATUS_VOIDED).map((r) => r.serviceId);
   const voidTsByService = await loadVoidTimestamps(sql, voidedServiceIds);
+  const refundByTxn = await loadApprovedRefunds(sql, txnIds);
 
   return {
     deals: dealRows.map((d) => {
@@ -1002,13 +1066,16 @@ async function loadDealFacts(sql: Queryable, ids: readonly string[]): Promise<De
         jenis: d.jenis,
         at: d.at,
         releasedAt: d.released_at,
-        services: svcs.map((s) => ({ name: s.name, voided: s.status === SERVICE_STATUS_VOIDED })),
+        services: svcs.map((s) => ({
+          name: s.name, voided: s.status === SERVICE_STATUS_VOIDED, refunded: s.status === SERVICE_STATUS_REFUNDED,
+        })),
         totalAgreedValue,
         totalDealCommission: ach === undefined ? 0n : money.parse(ach.totalDealCommission),
         recognized: new Map((ach?.shares ?? []).map((sh) => [sh.salespersonId, money.parse(sh.recognizedCommission)])),
         allocs: allocByClient.get(d.client_id) ?? [],
         nilaiVoidPerBulan,
         bulanSemuaVoid: allVoided && latestVoidAt !== null ? tz.period(latestVoidAt) : null,
+        refundPerBulan: refundByTxn.get(d.transaction_id) ?? new Map<string, money.Money>(),
       };
     }),
   };
@@ -1036,6 +1103,29 @@ async function loadVoidTimestamps(sql: Queryable, serviceIds: readonly string[])
        and after_json ->> 'status' = ${SERVICE_STATUS_VOIDED}
      group by entity_id`;
   for (const r of rows) out.set(r.entity_id, r.voided_at);
+  return out;
+}
+
+/**
+ * loadApprovedRefunds — Σ `approved_amount` refund DISETUJUI per transaksi per
+ * bulan disetujui (WIB). Batched (P2 §7). `decided_at` adalah stempel yang
+ * sama dengan transisi `[Disetujui]` di audit_log (ditulis di transaksi yang
+ * sama oleh `refund.approveRefund`).
+ */
+async function loadApprovedRefunds(sql: Queryable, txnIds: readonly string[]): Promise<Map<string, Map<string, money.Money>>> {
+  const out = new Map<string, Map<string, money.Money>>();
+  if (txnIds.length === 0) return out;
+  const rows = await sql<{ transaction_id: string; approved_amount: string; decided_at: Date }[]>`
+    select transaction_id, approved_amount::text as approved_amount, decided_at
+      from service_refund_requests
+     where status = ${REFUND_STATUS_DISETUJUI}
+       and transaction_id = any(${[...txnIds]})`;
+  for (const r of rows) {
+    const m = out.get(r.transaction_id) ?? new Map<string, money.Money>();
+    const bulan = tz.period(r.decided_at);
+    m.set(bulan, (m.get(bulan) ?? 0n) + money.parse(r.approved_amount));
+    out.set(r.transaction_id, m);
+  }
   return out;
 }
 
@@ -1074,7 +1164,8 @@ function finalizeRow(salespersonId: string, roster: ReadonlyMap<string, RosterEn
     klienCount: fmtFrac(a.klienBaruFrac + a.klienPerpanjanganFrac + a.klienCrossSellFrac),
     klien: fmtFrac(a.klienBaruFrac + a.klienPerpanjanganFrac + a.klienCrossSellFrac),
     klienVoid: fmtFrac(a.klienVoidFrac),
-    klienBersih: fmtFrac(a.klienBaruFrac + a.klienPerpanjanganFrac + a.klienCrossSellFrac - a.klienVoidFrac),
+    klienRefund: fmtFrac(a.klienRefundFrac),
+    klienBersih: fmtFrac(hitungKlienBersih(a.klienBaruFrac + a.klienPerpanjanganFrac + a.klienCrossSellFrac, a.klienVoidFrac, a.klienRefundFrac)),
     totalDeal: a.totalDeal,
     omzet: money.decimal(a.omzet),
     omzetIdr: money.format(a.omzet),
@@ -1082,8 +1173,10 @@ function finalizeRow(salespersonId: string, roster: ReadonlyMap<string, RosterEn
     omzetKotorIdr: money.format(a.omzet),
     nilaiVoid: money.decimal(a.nilaiVoid),
     nilaiVoidIdr: money.format(a.nilaiVoid),
-    omzetBersih: money.decimal(a.omzet - a.nilaiVoid),
-    omzetBersihIdr: money.format(a.omzet - a.nilaiVoid),
+    nilaiRefund: money.decimal(a.nilaiRefund),
+    nilaiRefundIdr: money.format(a.nilaiRefund),
+    omzetBersih: money.decimal(hitungOmzetBersih(a.omzet, a.nilaiVoid, a.nilaiRefund)),
+    omzetBersihIdr: money.format(hitungOmzetBersih(a.omzet, a.nilaiVoid, a.nilaiRefund)),
     ...rilisSplit(a.klienBaruFrac + a.klienPerpanjanganFrac + a.klienCrossSellFrac, a.klienMenungguFinanceFrac, a.omzet, a.omzetMenungguFinance),
     komisiKontrak: money.decimal(a.komisiKontrak),
     komisiKontrakIdr: money.format(a.komisiKontrak),
@@ -1137,7 +1230,7 @@ export async function bySalesperson(sql: Queryable, actor: Actor, f: SalesPerfFi
   for (const id of ids) {
     const a = acc.get(id) ?? emptyAcc();
     const base = finalizeRow(id, rosterMap, a);
-    const okr = single === null ? null : await okrFields(sql, id, single, a.omzet);
+    const okr = single === null ? null : await okrFields(sql, id, single, omzetUntukTarget(a));
     rows.push({ ...base, ...(okr ?? nullOkr()) });
   }
   return rows;
@@ -1156,7 +1249,7 @@ export async function byMonth(sql: Queryable, actor: Actor, f: SalesPerfFilter):
   for (const [key, a] of acc) {
     const [salespersonId, period] = key.split('|');
     const base = finalizeRow(salespersonId, rosterMap, a);
-    const okr = await okrFields(sql, salespersonId, period, a.omzet);
+    const okr = await okrFields(sql, salespersonId, period, omzetUntukTarget(a));
     rows.push({ ...base, ...okr, period });
   }
   rows.sort((x, y) => (x.salespersonId === y.salespersonId ? x.period.localeCompare(y.period) : x.salespersonId.localeCompare(y.salespersonId)));
@@ -1355,6 +1448,10 @@ export async function bySource(sql: Queryable, actor: Actor, f: SalesPerfFilter)
 
 /** Status Service yang dibatalkan — dikecualikan dari rekap, cermin `commissionAchievementBatch`. */
 const SERVICE_STATUS_VOIDED = '[Cancelled — Service Voided]';
+/** Refund (2026-12-11) — cermin `client.SERVICE_REFUNDED`; dikecualikan dari rekap layanan terjual seperti Voided. */
+const SERVICE_STATUS_REFUNDED = '[Cancelled — Service Refunded]';
+/** Cermin `refund.STATUS_RFD_DISETUJUI` (salinan lokal — salesperf tidak mengimpor modul refund). */
+const REFUND_STATUS_DISETUJUI = '[Disetujui]';
 
 export interface SalesReportRow {
   salespersonId: string;
@@ -1369,6 +1466,8 @@ export interface SalesReportRow {
   /** Paket V — fraction-weighted trio, sama konvensi dengan `SalesPerfRow`'s (lihat header field itu). `klien` = `klienCount` di atas, dipertahankan tanpa berganti nama. */
   klien: string;
   klienVoid: string;
+  /** Refund (2026-12-11) — sama konvensi dengan `SalesPerfRow.klienRefund`. */
+  klienRefund: string;
   klienBersih: string;
   omzet: string;
   omzetIdr: string;
@@ -1377,6 +1476,8 @@ export interface SalesReportRow {
   omzetKotorIdr: string;
   nilaiVoid: string;
   nilaiVoidIdr: string;
+  nilaiRefund: string;
+  nilaiRefundIdr: string;
   omzetBersih: string;
   omzetBersihIdr: string;
   /** Feedback 27-10 — sama persis dengan pecahan rilis pada `SalesPerfRow` (dibobot alokasi; Σ = `klien`/`omzetKotor`). */
@@ -1410,6 +1511,8 @@ export interface SalesReportTotal {
    * hanya void tanpa closing baru yang mengimbangi (sama seperti omzet).
    */
   klienVoid: number;
+  /** Refund (2026-12-11) — klien DISTINCT dengan ≥1 refund disetujui di periode filter (bulan disetujui). */
+  klienRefund: number;
   klienBersih: number;
   /** Total GMV — Σ omzet per orang, aman karena sudah pro-rata Σ basis_points = 10000. */
   omzet: string;
@@ -1419,6 +1522,8 @@ export interface SalesReportTotal {
   omzetKotorIdr: string;
   nilaiVoid: string;
   nilaiVoidIdr: string;
+  nilaiRefund: string;
+  nilaiRefundIdr: string;
   omzetBersih: string;
   omzetBersihIdr: string;
   /**
@@ -1473,6 +1578,8 @@ export interface SalesReportClientRow {
   jenis: string;
   layanan: string[];
   layananVoid: string[];
+  /** Refund (2026-12-11) — layanan deal ini yang berstatus `[Cancelled — Service Refunded]`. */
+  layananRefund: string[];
   nilaiDeal: string;
   nilaiDealIdr: string;
   omzet: string;
@@ -1534,12 +1641,15 @@ export async function salesReport(sql: Queryable, actor: Actor, f: SalesPerfFilt
     omzet: money.Money; komisiKontrak: money.Money; komisiDiakui: money.Money;
     nilaiVoid: money.Money;
     klienVoidFrac: number;
+    nilaiRefund: money.Money;
+    klienRefundFrac: number;
     omzetMenungguFinance: money.Money;
     klienMenungguFinanceFrac: number;
   }
   const emptyBucket = (): Bucket => ({
     totalDeal: 0, baru: 0, perpanjangan: 0, crossSell: 0, omzet: 0n, komisiKontrak: 0n, komisiDiakui: 0n,
-    nilaiVoid: 0n, klienVoidFrac: 0, omzetMenungguFinance: 0n, klienMenungguFinanceFrac: 0,
+    nilaiVoid: 0n, klienVoidFrac: 0, nilaiRefund: 0n, klienRefundFrac: 0,
+    omzetMenungguFinance: 0n, klienMenungguFinanceFrac: 0,
   });
   const per = new Map<string, Bucket>();
   const bucket = (id: string): Bucket => {
@@ -1562,6 +1672,8 @@ export async function salesReport(sql: Queryable, actor: Actor, f: SalesPerfFilt
   // (atau di luar filter sama sekali) — Nilai Void/klien-void dibuku ke
   // bulan VOID-nya sendiri, bukan bulan closing (Q-V2).
   const distinctVoidedClients = new Set<string>();
+  // Refund — klien DISTINCT dengan ≥1 refund disetujui di periode (bulan disetujui).
+  const distinctRefundedClients = new Set<string>();
   // Feedback 27-10 — klien DISTINCT yang punya ≥1 deal belum dirilis di periode ini.
   const distinctPendingClients = new Set<string>();
   const clientRows: (Omit<SalesReportClientRow, 'namaKlien'> & { at: Date })[] = [];
@@ -1571,6 +1683,7 @@ export async function salesReport(sql: Queryable, actor: Actor, f: SalesPerfFilt
   let totalKomisiKontrak = 0n;
   let totalKomisiDiakui = 0n;
   let totalNilaiVoid = 0n;
+  let totalNilaiRefund = 0n;
   for (const d of facts.deals) {
     if (!inPeriod(f.period, d.at)) continue;
     let counted = false;
@@ -1611,8 +1724,9 @@ export async function salesReport(sql: Queryable, actor: Actor, f: SalesPerfFilt
           salespersonId: a.salespersonId, nama: rosterMap.get(a.salespersonId)?.nama ?? a.salespersonId, basisPoints: a.basisPoints,
         })),
         jenis: d.jenis,
-        layanan: d.services.filter((s) => !s.voided).map((s) => s.name),
+        layanan: d.services.filter((s) => !s.voided && !s.refunded).map((s) => s.name),
         layananVoid: d.services.filter((s) => s.voided).map((s) => s.name),
+        layananRefund: d.services.filter((s) => s.refunded).map((s) => s.name),
         nilaiDeal: money.decimal(d.totalAgreedValue),
         nilaiDealIdr: money.format(d.totalAgreedValue),
         omzet: money.decimal(dealOmzet),
@@ -1651,6 +1765,21 @@ export async function salesReport(sql: Queryable, actor: Actor, f: SalesPerfFilt
       }
       if (anyAlloc) distinctVoidedClients.add(d.clientId);
     }
+    // Refund pass — dibuku ke bulan DISETUJUI (pola sama dengan `gather`).
+    for (const [bulan, nilai] of d.refundPerBulan) {
+      if (!inPeriodStr(f.period, bulan)) continue;
+      let anyAlloc = false;
+      for (const alloc of d.allocs) {
+        if (!idSet.has(alloc.salespersonId)) continue;
+        const b = bucket(alloc.salespersonId);
+        const share = money.proRata(nilai, BigInt(alloc.basisPoints), 10000n);
+        b.nilaiRefund += share;
+        b.klienRefundFrac += alloc.basisPoints / 10000;
+        totalNilaiRefund += share;
+        anyAlloc = true;
+      }
+      if (anyAlloc) distinctRefundedClients.add(d.clientId);
+    }
   }
 
   const rows: SalesReportRow[] = ids.map((id) => {
@@ -1668,15 +1797,18 @@ export async function salesReport(sql: Queryable, actor: Actor, f: SalesPerfFilt
       klienCount: fmtFrac(klien),
       klien: fmtFrac(klien),
       klienVoid: fmtFrac(b.klienVoidFrac),
-      klienBersih: fmtFrac(klien - b.klienVoidFrac),
+      klienRefund: fmtFrac(b.klienRefundFrac),
+      klienBersih: fmtFrac(hitungKlienBersih(klien, b.klienVoidFrac, b.klienRefundFrac)),
       omzet: money.decimal(b.omzet),
       omzetIdr: money.format(b.omzet),
       omzetKotor: money.decimal(b.omzet),
       omzetKotorIdr: money.format(b.omzet),
       nilaiVoid: money.decimal(b.nilaiVoid),
       nilaiVoidIdr: money.format(b.nilaiVoid),
-      omzetBersih: money.decimal(b.omzet - b.nilaiVoid),
-      omzetBersihIdr: money.format(b.omzet - b.nilaiVoid),
+      nilaiRefund: money.decimal(b.nilaiRefund),
+      nilaiRefundIdr: money.format(b.nilaiRefund),
+      omzetBersih: money.decimal(hitungOmzetBersih(b.omzet, b.nilaiVoid, b.nilaiRefund)),
+      omzetBersihIdr: money.format(hitungOmzetBersih(b.omzet, b.nilaiVoid, b.nilaiRefund)),
       ...rilisSplit(klien, b.klienMenungguFinanceFrac, b.omzet, b.omzetMenungguFinance),
       komisiKontrak: money.decimal(b.komisiKontrak),
       komisiKontrakIdr: money.format(b.komisiKontrak),
@@ -1696,15 +1828,18 @@ export async function salesReport(sql: Queryable, actor: Actor, f: SalesPerfFilt
       totalDeal: distinctDeals.size,
       klienCount: distinctClients.size,
       klienVoid: distinctVoidedClients.size,
-      klienBersih: distinctClients.size - distinctVoidedClients.size,
+      klienRefund: distinctRefundedClients.size,
+      klienBersih: hitungKlienBersih(distinctClients.size, distinctVoidedClients.size, distinctRefundedClients.size),
       omzet: money.decimal(totalOmzet),
       omzetIdr: money.format(totalOmzet),
       omzetKotor: money.decimal(totalOmzet),
       omzetKotorIdr: money.format(totalOmzet),
       nilaiVoid: money.decimal(totalNilaiVoid),
       nilaiVoidIdr: money.format(totalNilaiVoid),
-      omzetBersih: money.decimal(totalOmzet - totalNilaiVoid),
-      omzetBersihIdr: money.format(totalOmzet - totalNilaiVoid),
+      nilaiRefund: money.decimal(totalNilaiRefund),
+      nilaiRefundIdr: money.format(totalNilaiRefund),
+      omzetBersih: money.decimal(hitungOmzetBersih(totalOmzet, totalNilaiVoid, totalNilaiRefund)),
+      omzetBersihIdr: money.format(hitungOmzetBersih(totalOmzet, totalNilaiVoid, totalNilaiRefund)),
       klienDirilis: distinctClients.size - distinctPendingClients.size,
       klienMenungguFinance: distinctPendingClients.size,
       omzetDirilis: money.decimal(totalOmzet - totalOmzetMenunggu),
@@ -1752,7 +1887,7 @@ async function serviceRecap(sql: Queryable, clientIds: readonly string[]): Promi
            coalesce(sum(s.standard_price), 0)::text as nilai
       from services s
      where s.client_id = any(${[...clientIds]})
-       and s.status <> ${SERVICE_STATUS_VOIDED}
+       and s.status not in (${SERVICE_STATUS_VOIDED}, ${SERVICE_STATUS_REFUNDED})
      group by s.master_service_id
      order by sum(s.standard_price) desc, s.master_service_id`;
   return rows.map((r) => ({
@@ -1842,7 +1977,7 @@ async function computeMetricActualsBatch(sql: Queryable, rows: readonly TargetSo
     for (const r of bucket.rows) {
       const a = acc.get(r.salesperson_id) ?? emptyAcc();
       const val = r.metric_key === 'omzet'
-        ? money.decimal(a.omzet)
+        ? money.decimal(omzetUntukTarget(a))
         : (a.qualified === 0 ? null : roundPct(a.closedSuccess, a.qualified).toFixed(2));
       result.set(targetRowKey(r.salesperson_id, r.metric_key), val);
     }

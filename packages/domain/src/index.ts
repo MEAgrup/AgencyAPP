@@ -166,6 +166,9 @@ export * as adopsi from './adopsi';
 export * as renewal from './renewal';
 // Payment History per klien (Yulianti 2026-11-25) — riwayat turunan + refund/alih jasa (PAD-).
 export * as paymenthistory from './paymenthistory';
+// Refund layanan (Yulianti 2026-12-06): RFD- Delivery Klien → Antrean Refund
+// Finance → Payment History (PAD- refund) + [Cancelled — Service Refunded].
+export * as refund from './refund';
 // D-3 (Gelombang D) — kunci tutup buku per bulan: angka beku BERVERSI, dua
 // gerbang peran yang sengaja asimetris (menutup = Finance lead ATAU Director,
 // membuka = Director SAJA), dan jurnal koreksi sebagai satu-satunya jalan sah
