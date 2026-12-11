@@ -290,6 +290,12 @@ export const EVENTS = {
   // penerima saat refund/alih jasa diputus (verifikasiPenyesuaian).
   PenyesuaianMenungguVerifikasi: 'm5.penyesuaian.menunggu_verifikasi', // -> Finance + Director (bukan penginput)
 
+  // ----- catalog v30 (LSEB-28 review script Account) — 2 event -----
+  // Emitter: packages/domain/src/creative-tahap.ts aksiTahapBatch. Satu emisi
+  // per Brief per batch. Revisi memakai m7.tahap.revisi, loloskan m7.tahap.selesai.
+  ScriptDiteruskanStoreOps: 'm7.script.diteruskan_store_ops', // -> Store Operation
+  ScriptLolosQcStoreOps: 'm7.script.lolos_qc_store_ops', // -> AM/CRO pemilik klien
+
 } as const;
 
 /** A cataloged event type. */
@@ -511,6 +517,13 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
       'Payment History — 1 event (m5.penyesuaian.menunggu_verifikasi → Finance + Director, bukan penginput; ditandai terbaca saat diputus).',
     eventCount: 1,
     decisionRef: 'docs/DECISIONS.md 2026-11-28 (Payment History — docs/decisions/2026-11-28-payment-history.md, keputusan Yohan butir f)',
+  },
+  {
+    version: 30,
+    description:
+      'Review script Account — 2 event (m7.script.diteruskan_store_ops → Store Operation; m7.script.lolos_qc_store_ops → AM/CRO pemilik klien).',
+    eventCount: 2,
+    decisionRef: 'docs/DECISIONS.md 2026-12-11 (LSEB-28 — docs/decisions/2026-12-11-lseb28-jenis-kebutuhan-creative-review-script.md)',
   },
 ] as const;
 
@@ -869,6 +882,17 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Refund / alih jasa baru menunggu verifikasi — ke Finance dan Director (bukan penginput)',
     resolver: 'explicit',
     version: 29,
+  },
+  // --- v30 LSEB-28 review script Account, 20261231150000_lseb28_*.sql. ---
+  [EVENTS.ScriptDiteruskanStoreOps]: {
+    description: 'Script diteruskan AM/CRO ke QC Store Operation — ke Store Operation',
+    resolver: 'explicit',
+    version: 30,
+  },
+  [EVENTS.ScriptLolosQcStoreOps]: {
+    description: 'Script lolos QC Store Operation, siap diputus — ke AM/CRO pemilik klien',
+    resolver: 'explicit',
+    version: 30,
   },
 };
 

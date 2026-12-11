@@ -663,6 +663,7 @@ async function resolveAssetPic(tx: Queryable, actor: Actor, assignedPic?: string
  */
 async function insertAsset(
   tx: Queryable, actor: Actor, briefId: string, assetType: string, sequenceNo: number, picId: string, now: Date,
+  via?: string,
 ): Promise<Asset> {
   const ex = executors(tx);
   const id = await ex.ident.identNext('AST', now);
@@ -672,7 +673,10 @@ async function insertAsset(
   await ex.audit.insertAudit({
     entityType: 'asset', entityId: id, actorEmployeeId: actor.employeeId, action: 'create',
     beforeJson: null,
-    afterJson: { status: STATUS_TODO, brief_id: briefId, sequence_no: sequenceNo, asset_type: assetType },
+    afterJson: {
+      status: STATUS_TODO, brief_id: briefId, sequence_no: sequenceNo, asset_type: assetType,
+      ...(via ? { via } : {}),
+    },
     createdBy: actor.employeeId,
   });
   return {
@@ -680,6 +684,50 @@ async function insertAsset(
     outputLink: '', status: STATUS_TODO, slaTargetHours: null, revisionSlaHours: null, hoursLogged: null,
     attributedGmv: null, revisionCount: 0, revisionFlagged: false, createdBy: actor.employeeId, createdAt: now,
   };
+}
+
+/**
+ * LSEB-28 — penanda asal aset yang dibuat OTOMATIS saat Content Guideline Brief
+ * ber-jenis `script` lolos QC Leader. Tercatat di audit `create` aset
+ * (`after_json.via`) supaya antrean "Output yang Belum Punya Penulis Script"
+ * bisa menunjukkan asal barisnya tanpa kolom tersimpan baru.
+ */
+export const ASSET_VIA_CG_LOLOS = 'content_guideline_lolos_qc';
+
+/**
+ * ensureBriefOutputs — LSEB-28 Bug 1. Melengkapi output (Asset) sebuah Brief
+ * Creative sampai Quantity/Target, mengisi Sequence # yang MASIH KOSONG saja.
+ * Idempoten: dipanggil ulang (retry, klik ganda, atau Brief yang sebagian
+ * asetnya sudah dibreakdown manual) tidak pernah membuat aset dobel — nomor
+ * urut yang sudah dipakai dilewati dan `uq` sequence per Brief tetap dinding
+ * terakhirnya.
+ *
+ * Aksi SISTEM di dalam transaksi pemanggil (`creative-tahap.aksiTahapBatch`,
+ * yang sudah menggerbang aktornya: Leader Creative / Director). Tidak menggerbang
+ * peran di sini; aset lahir tanpa PIC — PIC penulis script tetap dipilih Leader
+ * (OD: "sistem tidak memilih PIC"). Brief yang sudah [Approved] / void tidak
+ * disentuh. Mengembalikan id aset yang baru dibuat.
+ */
+export async function ensureBriefOutputs(tx: Queryable, actor: Actor, briefId: string, via: string): Promise<string[]> {
+  const rows = await tx<{ assigned_division: string; status: string; deliverable_type: string; quantity_target: number }[]>`
+    select assigned_division, status, deliverable_type, quantity_target from briefs where id = ${briefId} for update`;
+  if (rows.length === 0) {
+    throw new NotFoundError(MSG_BRIEF_NOT_FOUND);
+  }
+  const b = rows[0];
+  if (b.assigned_division !== CREATIVE_DIVISION || b.status === STATUS_APPROVED || b.status === SERVICE_VOIDED) {
+    return [];
+  }
+  const taken = await tx<{ sequence_no: number }[]>`select sequence_no from assets where brief_id = ${briefId}`;
+  const used = new Set(taken.map((r) => Number(r.sequence_no)));
+  const now = new Date();
+  const out: string[] = [];
+  for (let n = 1; n <= Number(b.quantity_target); n += 1) {
+    if (used.has(n)) continue;
+    const a = await insertAsset(tx, actor, briefId, b.deliverable_type, n, '', now, via);
+    out.push(a.id);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

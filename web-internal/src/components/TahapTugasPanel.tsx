@@ -11,8 +11,8 @@ import Link from 'next/link';
 import { errorMessage } from '@/lib/api';
 import { isHttpUrl } from '@/lib/url';
 import {
-  AKSI_LABEL, aksiTahapBatch, aksiTersedia, canActTahap, cekBarisAksi, listTahapTugas, statusBadgeClass,
-  TAHAP_LABEL, toAksiRows, type TahapAksi, type TahapAksiReport, type TahapFilter, type TahapTugas,
+  AKSI_CREATIVE, AKSI_LABEL, aksiTahapBatch, aksiTersedia, canActTahap, cekBarisAksi, listTahapTugas,
+  REVIEW_POSISI_LABEL, statusBadgeClass, TAHAP_LABEL, toAksiRows, type TahapAksi, type TahapAksiReport, type TahapFilter, type TahapTugas,
 } from '@/lib/creative-tahap';
 import type { Role } from '@/lib/types';
 
@@ -26,6 +26,13 @@ interface Props {
   linkLabel?: string;
   /** Naikkan untuk memuat ulang dari luar (mis. sesudah assign). */
   reloadKey?: number;
+  /**
+   * LSEB-28 — aksi yang ditawarkan panel ini. Bawaan: aksi sisi Creative saja;
+   * panel review Account/Store Ops mengirim subset-nya sendiri.
+   */
+  aksiHanya?: readonly TahapAksi[];
+  /** Dipanggil sesudah aksi sukses (mis. muat ulang data halaman). */
+  onChanged?: () => void;
 }
 
 function linkCell(url: string | null) {
@@ -33,7 +40,10 @@ function linkCell(url: string | null) {
   return isHttpUrl(url) ? <a href={url} target="_blank" rel="noreferrer">Lihat</a> : url;
 }
 
-export default function TahapTugasPanel({ title, description, filter, role, emptyText, linkLabel, reloadKey }: Props) {
+export default function TahapTugasPanel({
+  title, description, filter, role, emptyText, linkLabel, reloadKey, aksiHanya, onChanged,
+}: Props) {
+  const izin = aksiHanya ?? AKSI_CREATIVE;
   const [rows, setRows] = useState<TahapTugas[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
@@ -58,13 +68,13 @@ export default function TahapTugasPanel({ title, description, filter, role, empt
   const selected = useMemo(() => (rows ?? []).filter((r) => checked[r.id]), [rows, checked]);
   const aksiPilihan = useMemo(() => {
     const s = new Set<TahapAksi>();
-    for (const r of selected) for (const a of aksiTersedia(r)) s.add(a);
+    for (const r of selected) for (const a of aksiTersedia(r, izin)) s.add(a);
     return [...s];
-  }, [selected]);
+  }, [selected, izin]);
   const bisaAksi = canActTahap(role);
 
   async function jalankan(aksi: TahapAksi) {
-    const target = selected.filter((r) => aksiTersedia(r).includes(aksi));
+    const target = selected.filter((r) => aksiTersedia(r, izin).includes(aksi));
     const pesan = cekBarisAksi(aksi, target, notes, links);
     if (pesan) {
       setError(pesan);
@@ -80,6 +90,7 @@ export default function TahapTugasPanel({ title, description, filter, role, empt
         setChecked({});
         setNotes({});
         setLinks({});
+        onChanged?.();
       }
       await load();
     } catch (err) {
@@ -151,7 +162,12 @@ export default function TahapTugasPanel({ title, description, filter, role, empt
                         {r.due_efektif ?? '—'}
                         {r.overdue && <span className="badge badge-red" style={{ marginLeft: 6 }}>Terlambat</span>}
                       </td>
-                      <td><span className={statusBadgeClass(r.status_efektif)}>{r.status_efektif}</span></td>
+                      <td>
+                        <span className={statusBadgeClass(r.status_efektif)}>{r.status_efektif}</span>
+                        {r.review_posisi && (
+                          <div className="muted" style={{ fontSize: 11 }}>{REVIEW_POSISI_LABEL[r.review_posisi]}</div>
+                        )}
+                      </td>
                       <td>
                         {linkCell(r.referensi_link)}
                         {r.instruksi && <div className="muted" style={{ fontSize: 11 }}>{r.instruksi}</div>}

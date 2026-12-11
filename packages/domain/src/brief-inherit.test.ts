@@ -445,6 +445,7 @@ describeDb('RAB-17 — manual STR- Brief coexists (plan_row_id NULL)', () => {
       quantityTarget: 5,
       dueDate: '2026-09-30',
       priority: 'Low',
+      creativeNeedType: 'content_idea',
     });
     expect(brief.serviceId).toBe(serviceId);
     expect(brief.strategyId).toBe(''); // Direct: no STR- strategy either
