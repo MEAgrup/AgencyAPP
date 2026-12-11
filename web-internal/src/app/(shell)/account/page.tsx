@@ -1,27 +1,30 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { LEVEL_STAFF, useAssignableEmployees } from '@/lib/directory';
 import EmployeePicker from '@/components/EmployeePicker';
+import { TablePager, TableSearchBox, useTableControls } from '@/components/TablePager';
+import { noSearchMatchMessage, normalizeSearch, paginate } from '@/lib/table-pager';
 import {
   ACCOUNT_DIVISION,
   assignAM,
   canManageAssignment,
   canReadIntake,
-  groupServiceQueueByClient,
+  filterServiceQueueGroups,
   listIntake,
   listServiceQueue,
   listStrategies,
   listWorkload,
-  needsOnboarding,
+  matchesIntakeSearch,
   nextOnboardingStep,
   reassignAM,
   STRATEGY_SUBMITTED,
   type AMWorkload,
+  type ServiceQueueFilter,
   type IntakeClient,
   type ServiceQueueRow,
   type Strategy,
@@ -71,7 +74,11 @@ export default function AccountWorkspacePage() {
   const [services, setServices] = useState<ServiceQueueRow[] | null>(null);
   const [servicesLoading, setServicesLoading] = useState(true);
   const [servicesError, setServicesError] = useState<string | null>(null);
-  const [serviceFilter, setServiceFilter] = useState<'onboarding' | 'all'>('onboarding');
+  const [serviceFilter, setServiceFilter] = useState<ServiceQueueFilter>('onboarding');
+  // Search + pagination (feedback Yulianti 6 Des 2026) — client-side; kedua
+  // endpoint sudah mengembalikan daftar penuh yang ter-scope per role.
+  const serviceTable = useTableControls('cdps.account.serviceQueue.pageSize');
+  const intakeTable = useTableControls('cdps.account.intake.pageSize');
 
   // Strategies
   const [strategies, setStrategies] = useState<Strategy[] | null>(null);
@@ -263,8 +270,27 @@ export default function AccountWorkspacePage() {
       ? strategiQueue.filter((s) => s.status === 'Diajukan')
       : strategiQueue;
 
-  const visibleServices =
-    services && serviceFilter === 'onboarding' ? services.filter(needsOnboarding) : services;
+  // Urutan wajib: toggle → search (level klien) → grup → halaman (per GRUP klien,
+  // jadi klien multi-layanan tidak pernah terbelah di dua halaman).
+  const serviceGroups = useMemo(
+    () => (services ? filterServiceQueueGroups(services, serviceFilter, serviceTable.query) : null),
+    [services, serviceFilter, serviceTable.query],
+  );
+  const servicePage = serviceGroups ? paginate(serviceGroups, serviceTable.page, serviceTable.pageSize) : null;
+  const serviceSearching = normalizeSearch(serviceTable.query) !== '';
+
+  const filteredIntake = useMemo(
+    () => (intake ? intake.filter((c) => matchesIntakeSearch(c, intakeTable.query)) : null),
+    [intake, intakeTable.query],
+  );
+  const intakePage = filteredIntake ? paginate(filteredIntake, intakeTable.page, intakeTable.pageSize) : null;
+  const intakeSearching = normalizeSearch(intakeTable.query) !== '';
+
+  /** Ganti toggle ⇒ kembali ke halaman 1; kata kunci tetap dipertahankan. */
+  function changeServiceFilter(next: ServiceQueueFilter) {
+    setServiceFilter(next);
+    serviceTable.resetPage();
+  }
 
   /**
    * Per-AM workload note inside the picker (§3 Rule 5): the count is a REFERENCE,
@@ -312,14 +338,14 @@ export default function AccountWorkspacePage() {
             <button
               type="button"
               className={`btn btnSm ${serviceFilter === 'onboarding' ? 'btnPrimary' : 'btnSecondary'}`}
-              onClick={() => setServiceFilter('onboarding')}
+              onClick={() => changeServiceFilter('onboarding')}
             >
               Perlu Dikelola
             </button>
             <button
               type="button"
               className={`btn btnSm ${serviceFilter === 'all' ? 'btnPrimary' : 'btnSecondary'}`}
-              onClick={() => setServiceFilter('all')}
+              onClick={() => changeServiceFilter('all')}
             >
               Semua
             </button>
@@ -331,16 +357,22 @@ export default function AccountWorkspacePage() {
           wajib punya Strategy &amp; Plan yang disetujui SPV sebelum Brief bisa dibuat (M6 §4 Rule 5),
           layanan <em>Direct</em> langsung ke Brief (§5 Rule 3).
         </p>
+        <div style={{ marginBottom: 8 }}>
+          <TableSearchBox id="service-queue-search" controls={serviceTable} />
+        </div>
         {servicesLoading && <p className="muted">Memuat...</p>}
         {servicesError && <div className="alert alertError" role="alert">{servicesError}</div>}
-        {!servicesLoading && !servicesError && visibleServices && visibleServices.length === 0 && (
+        {!servicesLoading && !servicesError && servicePage && servicePage.total === 0 && (
           <div className="emptyState">
-            {serviceFilter === 'onboarding'
-              ? 'Tidak ada layanan yang menunggu dikelola.'
-              : 'Belum ada layanan klien yang terlihat untuk peran Anda.'}
+            {serviceSearching
+              ? noSearchMatchMessage(serviceTable.query)
+              : serviceFilter === 'onboarding'
+                ? 'Tidak ada layanan yang menunggu dikelola.'
+                : 'Belum ada layanan klien yang terlihat untuk peran Anda.'}
           </div>
         )}
-        {!servicesLoading && !servicesError && visibleServices && visibleServices.length > 0 && (
+        {!servicesLoading && !servicesError && servicePage && servicePage.total > 0 && (
+          <>
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -356,7 +388,7 @@ export default function AccountWorkspacePage() {
                 </tr>
               </thead>
               <tbody>
-                {groupServiceQueueByClient(visibleServices).map((group, groupIdx) => (
+                {servicePage.items.map((group, groupIdx) => (
                   <Fragment key={group.clientId}>
                     {group.rows.map((s, idx) => {
                       const step = nextOnboardingStep(s);
@@ -412,6 +444,14 @@ export default function AccountWorkspacePage() {
               </tbody>
             </table>
           </div>
+          <TablePager
+            id="service-queue-pager"
+            view={servicePage}
+            pageSize={serviceTable.pageSize}
+            onPageChange={serviceTable.setPage}
+            onPageSizeChange={serviceTable.setPageSize}
+          />
+          </>
         )}
       </section>
 
@@ -512,12 +552,20 @@ export default function AccountWorkspacePage() {
               </div>
             </div>
           )}
+          <div style={{ marginBottom: 8 }}>
+            <TableSearchBox id="intake-search" controls={intakeTable} />
+          </div>
           {intakeLoading && <p className="muted">Memuat...</p>}
           {intakeError && <div className="alert alertError" role="alert">{intakeError}</div>}
-          {!intakeLoading && !intakeError && intake && intake.length === 0 && (
-            <div className="emptyState">Tidak ada klien yang menunggu penunjukan AM.</div>
+          {!intakeLoading && !intakeError && intakePage && intakePage.total === 0 && (
+            <div className="emptyState">
+              {intakeSearching
+                ? noSearchMatchMessage(intakeTable.query)
+                : 'Tidak ada klien yang menunggu penunjukan AM.'}
+            </div>
           )}
-          {!intakeLoading && !intakeError && intake && intake.length > 0 && (
+          {!intakeLoading && !intakeError && intakePage && intakePage.total > 0 && (
+            <>
             <div className="table-wrap">
               <table className="table">
                 <thead>
@@ -532,7 +580,7 @@ export default function AccountWorkspacePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {intake.map((c) => (
+                  {intakePage.items.map((c) => (
                     <tr key={c.client_id}>
                       <td>{c.nama_pic || '—'}</td>
                       <td>{c.toko || '—'}</td>
@@ -573,6 +621,14 @@ export default function AccountWorkspacePage() {
                 </tbody>
               </table>
             </div>
+            <TablePager
+              id="intake-pager"
+              view={intakePage}
+              pageSize={intakeTable.pageSize}
+              onPageChange={intakeTable.setPage}
+              onPageSizeChange={intakeTable.setPageSize}
+            />
+            </>
           )}
         </section>
       )}
