@@ -381,7 +381,7 @@ describe('M6 account wire mappers', () => {
       // A-req-1/2/3 — nol omitempty di sini, jadi keempatnya SELALU terkirim:
       // `''`/`null`/`0` adalah jawaban ("belum diisi"), kunci yang hilang bukan.
       tanggal_mulai: '', tanggal_akhir: '', budget: null,
-      source_creative_brief_id: null, jumlah_anak: 0, intake_state: 'menunggu',
+      source_creative_brief_id: null, creative_need_type: null, jumlah_anak: 0, intake_state: 'menunggu',
     });
   });
 
