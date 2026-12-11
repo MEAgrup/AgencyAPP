@@ -366,6 +366,7 @@ describe('M6 account wire mappers', () => {
     tanggalAkhir: '',
     budget: null,
     sourceCreativeBriefId: null,
+    creativeNeedType: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
     };
@@ -397,6 +398,7 @@ describe('M6 account wire mappers', () => {
     tanggalAkhir: '',
     budget: null,
     sourceCreativeBriefId: null,
+    creativeNeedType: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
     };
@@ -417,6 +419,7 @@ describe('M6 account wire mappers', () => {
       // A-req-1/2 — default aman: '' / null berarti "tidak diisi", dan
       // `validateBrief` yang memutuskan apakah itu sah untuk Brief ini.
       tanggalMulai: '', tanggalAkhir: '', budget: null, sourceCreativeBriefId: null,
+      creativeNeedType: null,
     });
   });
 

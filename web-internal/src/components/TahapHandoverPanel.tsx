@@ -13,10 +13,11 @@ import { errorMessage } from '@/lib/api';
 import { isHttpUrl } from '@/lib/url';
 import { listPeranPic, type PeranPicRow } from '@/lib/creative-qc';
 import {
-  assignTahap, canAssignTahap, canSeeHandover, listHandover, PERAN_PIC_TAHAP, TAHAP_LABEL,
+  asalLabel, assignTahap, canAssignTahap, canSeeHandover, listHandover, PERAN_PIC_TAHAP, TAHAP_LABEL,
   type HandoverQueues, type Tahap, type TahapHandoverItem,
 } from '@/lib/creative-tahap';
 import type { Role } from '@/lib/types';
+import { creativeNeedLabel } from '@/lib/brief';
 
 interface Props {
   title: string;
@@ -124,7 +125,10 @@ export default function TahapHandoverPanel({ title, queue, tahap, role, onAssign
           <div className="table-wrap">
             <table className="table">
               <thead>
-                <tr>{canAssign && <th aria-label="Pilih" />}<th>Brief</th><th>Klien</th><th>Output</th><th>Rujukan</th><th>Deadline Brief</th></tr>
+                <tr>
+                  {canAssign && <th aria-label="Pilih" />}<th>Brief</th><th>Klien</th><th>Output</th>
+                  <th>Asal</th><th>Divisi / Jenis Kebutuhan</th><th>Rujukan</th><th>Deadline Brief</th>
+                </tr>
               </thead>
               <tbody>
                 {items.map((i) => (
@@ -133,9 +137,23 @@ export default function TahapHandoverPanel({ title, queue, tahap, role, onAssign
                       <td><input type="checkbox" aria-label={`Pilih ${keyOf(i)}`} checked={!!checked[keyOf(i)]}
                         onChange={(e) => setChecked((p) => ({ ...p, [keyOf(i)]: e.target.checked }))} /></td>
                     )}
-                    <td><Link href={`/creative/briefs/${i.brief_id}`}>{i.brief_title}</Link></td>
+                    <td>
+                      <Link href={`/creative/briefs/${i.brief_id}`}>{i.brief_title}</Link>
+                      <div className="muted" style={{ fontSize: 11 }}>{i.brief_id}</div>
+                    </td>
                     <td>{i.client_nama}</td>
                     <td>{i.asset_id ? <>{i.asset_id} <span className="muted">#{i.asset_sequence_no}</span></> : <span className="muted">Level Brief</span>}</td>
+                    {/* LSEB-28 poin 3 — asal baris supaya mudah ditelusuri. */}
+                    <td style={{ fontSize: 12 }}>
+                      {asalLabel(i)}
+                      <div className="muted" style={{ fontSize: 11 }}>
+                        CG: {i.status_guideline ?? '—'} · Content Idea: {i.status_idea ?? '—'}
+                      </div>
+                    </td>
+                    <td style={{ fontSize: 12 }}>
+                      {i.divisi_tujuan}
+                      <div className="muted" style={{ fontSize: 11 }}>{creativeNeedLabel(i.jenis_kebutuhan, i.divisi_tujuan)}</div>
+                    </td>
                     <td>{i.link_referensi ? (isHttpUrl(i.link_referensi) ? <a href={i.link_referensi} target="_blank" rel="noreferrer">Lihat</a> : i.link_referensi) : '—'}</td>
                     <td>{i.due_brief ?? '—'}</td>
                   </tr>

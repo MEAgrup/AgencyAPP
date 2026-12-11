@@ -101,7 +101,7 @@ async function fixture(amId = 'ZZ-STG-AM'): Promise<{ clientId: string; svcId: s
 
 const creativeBrief = (): BriefInput => ({
   title: 'Konten Promo', assignedDivision: 'Creative', deliverableType: 'Video',
-  quantityTarget: 3, dueDate: '2026-09-15', priority: 'High',
+  quantityTarget: 3, dueDate: '2026-09-15', priority: 'High', creativeNeedType: 'script',
 });
 const kolBrief = (): BriefInput => ({
   title: 'Campaign KOL', assignedDivision: 'KOL', deliverableType: 'Campaign',

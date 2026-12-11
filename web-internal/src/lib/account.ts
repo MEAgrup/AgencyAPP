@@ -218,6 +218,8 @@ export interface BriefInput {
   budget?: string | null;
   /** A-req-2 (K-3) — Brief Creative sumber; picker aset Ads menyaring ke situ. */
   source_creative_brief_id?: string | null;
+  /** LSEB-28 — wajib bila assigned_division = Creative; jangan dikirim untuk divisi lain. */
+  creative_need_type?: string;
   strategy_id: string; // "" for Direct-path service; STR-id for plan-gated
   assigned_division: string;
   assigned_pic?: string;

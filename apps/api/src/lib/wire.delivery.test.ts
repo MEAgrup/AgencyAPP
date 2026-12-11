@@ -207,6 +207,7 @@ describe('M6 briefToWire (Brief entity — creative.ts/tasks.ts Brief)', () => {
     tanggalAkhir: '',
     budget: null,
     sourceCreativeBriefId: null,
+    creativeNeedType: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
   };
@@ -245,6 +246,7 @@ describe('M6 briefToWire (Brief entity — creative.ts/tasks.ts Brief)', () => {
       tanggal_akhir: '',
       budget: null,
       source_creative_brief_id: null,
+      creative_need_type: null,
       jumlah_anak: 0,
       intake_state: 'menunggu',
     });

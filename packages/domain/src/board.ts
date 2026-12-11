@@ -571,6 +571,39 @@ export function briefTaskUniversal(status: string): string {
 }
 
 /**
+ * creativeBriefUniversal — LSEB-28 Bug 2. Kolom Universal sebuah Brief CREATIVE
+ * dengan memperhitungkan tugas tahap (mesin #38), bukan hanya status roll-up
+ * aset (yang tetap [To Do] selama aset belum dikerjakan — script yang menunggu
+ * review Account dulu tampil di "To Do" tanpa aksi).
+ *
+ *   1. Brief Done tetap Done.
+ *   2. Ada script [Menunggu Approval AM] (termasuk posisi Store Ops) ⇒ Awaiting Review.
+ *   3. Roll-up aset sudah Awaiting Review / Blocked/Revision ⇒ dipertahankan.
+ *   4. Ada tugas tahap [Revisi] ⇒ Blocked/Revision.
+ *   5. Roll-up masih To Do tapi sudah ada tugas tahap ⇒ In Progress.
+ *   6. Selain itu: roll-up aset apa adanya.
+ *
+ * Pure. `tugas` = pasangan tahap + status efektif (`private.brief_tahap_ringkas`).
+ */
+export function creativeBriefUniversal(nativeStatus: string, tugas: readonly { tahap: string; status: string }[]): string {
+  const uc = briefTaskUniversal(nativeStatus);
+  if (uc === UC_DONE) return uc;
+  if (tugas.some((t) => t.tahap === 'script' && t.status === '[Menunggu Approval AM]')) return UC_AWAITING_REV;
+  if (uc === UC_AWAITING_REV || uc === UC_BLOCKED_REV) return uc;
+  if (tugas.some((t) => t.status === '[Revisi]')) return UC_BLOCKED_REV;
+  if (uc === UC_TODO && tugas.length > 0) return UC_IN_PROGRESS;
+  return uc;
+}
+
+/** Parse `tahap|status` dari `private.brief_tahap_ringkas`. */
+function parseTahapRingkas(rows: readonly string[] | null): { tahap: string; status: string }[] {
+  return (rows ?? []).map((r) => {
+    const i = r.indexOf('|');
+    return { tahap: r.slice(0, i), status: r.slice(i + 1) };
+  });
+}
+
+/**
  * kolUniversal maps a set of Creator Booking statuses to a Universal Column via the
  * §5.2 KOL roll-up rules (worst-case, §2 Rule 3). [Dropped] bookings are excluded;
  * an all-Dropped brief maps to To Do defensively.
@@ -735,7 +768,13 @@ async function fillBriefCard(sql: Queryable, c: Card, today: string): Promise<vo
       c.universalColumn = lsBriefUniversal(statuses);
       break;
     }
-    default: // Creative / Ads — brief.status already reflects the Asset roll-up.
+    case 'Creative': {
+      // LSEB-28 — roll-up aset + tugas tahap (script menunggu review Account).
+      const r = await sql<{ ringkas: string[] | null }[]>`select private.brief_tahap_ringkas(${c.briefId}) as ringkas`;
+      c.universalColumn = creativeBriefUniversal(c.nativeStatus, parseTahapRingkas(r[0]?.ringkas ?? null));
+      break;
+    }
+    default: // Ads — brief.status already reflects the roll-up.
       c.universalColumn = briefTaskUniversal(c.nativeStatus);
   }
   // Overdue vs Brief due date (§5.3 / §6.5): due date passed (WIB) and the Brief is not Done.

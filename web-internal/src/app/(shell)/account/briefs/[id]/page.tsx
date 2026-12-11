@@ -19,7 +19,7 @@ import {
   briefDivisionLabel,
 } from '@/lib/account';
 import StatusBadge from '@/components/StatusBadge';
-import { briefDisplayStatus } from '@/lib/brief';
+import { briefDisplayStatus, creativeNeedLabel } from '@/lib/brief';
 import StageTimelinePanel from '@/components/StageTimelinePanel';
 import BriefRevisiPanel from '@/components/BriefRevisiPanel';
 import { transitionTo } from '@/lib/transition';
@@ -174,6 +174,12 @@ export default function BriefDetailPage({ params }: { params: Promise<{ id: stri
             <div className="muted" style={{ fontSize: 12 }}>Deliverable Type</div>
             <div>{brief.deliverable_type}</div>
           </div>
+          {brief.assigned_division === 'Creative' && (
+            <div>
+              <div className="muted" style={{ fontSize: 12 }}>Jenis Kebutuhan Creative</div>
+              <div>{creativeNeedLabel(brief.creative_need_type, brief.assigned_division)}</div>
+            </div>
+          )}
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Quantity / Target</div>
             <div>{brief.quantity_target}</div>

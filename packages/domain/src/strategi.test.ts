@@ -5623,6 +5623,7 @@ describeDb('A-3 — approval → Brief, the seam (Account #5)', () => {
     quantityTarget: 12,
     dueDate: '2026-08-15',
     priority: 'High',
+    creativeNeedType: 'script',
   });
 
   const statusOf = async (serviceId: string): Promise<string> =>

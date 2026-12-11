@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  aksiTersedia, bottleneckTerbesar, canActTahap, canAssignTahap, canSeeHandover, canSeeOverview, cekBarisAksi,
+  AKSI_CREATIVE, AKSI_REVIEW_AM, AKSI_REVIEW_STORE_OPS, aksiTersedia, asalLabel, bottleneckTerbesar, canActTahap, canAssignTahap, canSeeHandover, canSeeOverview, cekBarisAksi,
   MSG_CATATAN_TAHAP_WAJIB, MSG_LINK_PUBLIKASI_WAJIB, MSG_LINK_WAJIB, persenSelesai, ST_BELUM, ST_MENUNGGU_AM,
   ST_MENUNGGU_QC, ST_REVISI, ST_SEDANG, ST_SELESAI, statusAsalAksi, tahapQuery, toAksiRows,
 } from './creative-tahap';
@@ -14,7 +14,8 @@ describe('creative-tahap — aksi per status (cermin edgeForAksi server)', () =>
     expect(aksiTersedia({ tahap: 'script', status_efektif: ST_BELUM })).toEqual(['mulai']);
     expect(aksiTersedia({ tahap: 'script', status_efektif: ST_SEDANG })).toEqual(['submit']);
     expect(aksiTersedia({ tahap: 'script', status_efektif: ST_MENUNGGU_QC })).toEqual(['qc_lolos', 'qc_revisi']);
-    expect(aksiTersedia({ tahap: 'script', status_efektif: ST_MENUNGGU_AM })).toEqual(['am_approve', 'am_revisi']);
+    expect(aksiTersedia({ tahap: 'script', status_efektif: ST_MENUNGGU_AM }))
+      .toEqual(['am_approve', 'am_revisi', 'am_teruskan_store_ops']);
     expect(aksiTersedia({ tahap: 'script', status_efektif: ST_REVISI })).toEqual(['kerjakan_ulang']);
     expect(aksiTersedia({ tahap: 'script', status_efektif: ST_SELESAI })).toEqual([]);
   });
@@ -28,6 +29,37 @@ describe('creative-tahap — aksi per status (cermin edgeForAksi server)', () =>
     for (const st of [ST_BELUM, ST_SEDANG, ST_MENUNGGU_QC, ST_REVISI]) {
       expect(aksiTersedia({ tahap: 'editing', status_efektif: st })).toEqual([]);
     }
+  });
+});
+
+describe('creative-tahap — review script Account / Store Ops (LSEB-28)', () => {
+  const menunggu = (review_posisi: 'am_review' | 'store_ops_qc' | 'am_final' | null) =>
+    ({ tahap: 'script' as const, status_efektif: ST_MENUNGGU_AM, review_posisi });
+  it('posisi am_review: AM/CRO bisa Loloskan, Revisi, Teruskan ke Store Ops', () => {
+    expect(aksiTersedia(menunggu('am_review'), AKSI_REVIEW_AM)).toEqual(['am_approve', 'am_revisi', 'am_teruskan_store_ops']);
+    expect(aksiTersedia(menunggu(null), AKSI_REVIEW_AM)).toEqual(['am_approve', 'am_revisi', 'am_teruskan_store_ops']);
+    expect(aksiTersedia(menunggu('am_review'), AKSI_REVIEW_STORE_OPS)).toEqual([]);
+  });
+  it('posisi store_ops_qc: hanya Store Ops yang memutus', () => {
+    expect(aksiTersedia(menunggu('store_ops_qc'), AKSI_REVIEW_AM)).toEqual([]);
+    expect(aksiTersedia(menunggu('store_ops_qc'), AKSI_REVIEW_STORE_OPS)).toEqual(['store_ops_lolos', 'store_ops_revisi']);
+  });
+  it('posisi am_final: AM/CRO memutus akhir, tidak bisa meneruskan lagi', () => {
+    expect(aksiTersedia(menunggu('am_final'), AKSI_REVIEW_AM)).toEqual(['am_approve', 'am_revisi']);
+  });
+  it('panel Creative tidak menawarkan keputusan Account (penyebab penolakan "hanya Account Manager…")', () => {
+    expect(aksiTersedia(menunggu('am_review'), AKSI_CREATIVE)).toEqual([]);
+  });
+  it('revisi Store Ops wajib catatan', () => {
+    expect(cekBarisAksi('store_ops_revisi', [{ id: 'a', tahap: 'script', output_link: null }], {}, {})).toBe(MSG_CATATAN_TAHAP_WAJIB);
+    expect(cekBarisAksi('am_revisi', [{ id: 'a', tahap: 'script', output_link: null }], {}, {})).toBe(MSG_CATATAN_TAHAP_WAJIB);
+  });
+  it('label asal antrean penulis script', () => {
+    expect(asalLabel({ asal: 'content_guideline', aset_dibuat_oleh: null })).toBe('Otomatis — Content Guideline lolos QC');
+    expect(asalLabel({ asal: 'breakdown_manual', aset_dibuat_oleh: 'BOY' })).toBe('Breakdown Asset manual oleh BOY');
+  });
+  it('tahapQuery membawa review_posisi', () => {
+    expect(tahapQuery({ review_posisi: ['am_review', 'am_final'] })).toBe('?review_posisi=am_review%2Cam_final');
   });
 });
 

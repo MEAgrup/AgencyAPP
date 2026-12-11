@@ -1,7 +1,8 @@
 /**
  * GET /api/v1/creative/tahap-tugas — daftar tugas tahap lintas Brief (PR-B),
  * ber-scope peran (cermin RLS creative_tahap_tugas_select). Query:
- * `tahap=script,content_guideline`, `status=[Menunggu QC]`, `saya=1`, `brief_id=`.
+ * `tahap=script,content_guideline`, `status=[Menunggu QC]`, `saya=1`, `brief_id=`,
+ * `review_posisi=am_review,am_final` (LSEB-28).
  * Service-role + gerbang SQL eksplisit (pola listMyAssets / O52).
  */
 import { creativeTahap } from '@cdps/domain';
@@ -22,6 +23,7 @@ export async function GET(request: Request): Promise<Response> {
       tahap,
       status: list(q.get('status')),
       saya: q.get('saya') === '1',
+      reviewPosisi: list(q.get('review_posisi')),
     });
     return json({ data: rows.map(tahapTugasToWire) });
   });
