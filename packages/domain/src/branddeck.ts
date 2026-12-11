@@ -1010,8 +1010,12 @@ export function akhirSiklus(mulai: string): string {
 }
 
 /** Buat deck siklus berikutnya untuk kontrak (§2.1.1, §2.1.4). */
-export async function buatDeck(sql: Sql, actor: Actor, contractId: unknown, now: Date = new Date()): Promise<DeckDetail> {
-  if (typeof contractId !== 'string' || contractId.trim() === '') throw new ValidationError(bd.MSG_INCOMPLETE);
+export async function buatDeck(sql: Sql, actor: Actor, contractIdMasuk: unknown, now: Date = new Date()): Promise<DeckDetail> {
+  if (typeof contractIdMasuk !== 'string' || contractIdMasuk.trim() === '') throw new ValidationError(bd.MSG_INCOMPLETE);
+  // Amandemen O57 (2026-12-11): satu Brand Deck per siklus per KLIEN — deck
+  // selalu menggantung di kontrak payung, apa pun kontrak deal yang dikirim.
+  const [pc] = await sql<{ p: string | null }[]>`select payung_contract_of(${contractIdMasuk}) as p`;
+  const contractId: string = pc?.p ?? contractIdMasuk;
   const [ctr] = await sql<{ client_id: string; assigned_am_id: string | null; sales_pic_id: string | null }[]>`
     select ct.client_id, c.assigned_am_id, c.sales_pic_id
       from contracts ct join clients c on c.id = ct.client_id where ct.id = ${contractId}`;

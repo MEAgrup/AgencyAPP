@@ -115,6 +115,12 @@ export interface Contract {
   /** Rantai perpanjangan: `CTR-` sebelumnya pada klien yang sama, atau null. */
   contractSebelumnyaId: string | null;
   /**
+   * Amandemen O57 (2026-12-11) — kontrak payung (akar) klien yang sama, atau
+   * null bila kontrak ini sendiri payung. Strategi/Plan/Brand Deck selalu
+   * menggantung di payung. Diisi trigger `trg_contracts_payung` saat lahir.
+   */
+  payungContractId: string | null;
+  /**
    * O76 — floor GMV bulanan kontraktual, dikunci Sales saat closing
    * (`sales.close`, `ClosingInput.targetGmvBulanan`). `null` = deal ini tidak
    * punya komitmen GMV (sah). Read-only DI SINI dengan sengaja: modul ini tidak
@@ -147,6 +153,7 @@ interface ContractRow {
   catatan: string | null;
   jenis: string;
   contract_sebelumnya_id: string | null;
+  payung_contract_id: string | null;
   target_gmv_bulanan: string | null;
   created_at: string | Date;
   updated_at: string | Date;
@@ -168,6 +175,7 @@ function rowToContract(r: ContractRow): Contract {
     catatan: r.catatan,
     jenis: r.jenis,
     contractSebelumnyaId: r.contract_sebelumnya_id,
+    payungContractId: r.payung_contract_id ?? null,
     targetGmvBulanan: r.target_gmv_bulanan,
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
@@ -347,7 +355,38 @@ export async function targetGmvBulananOfContract(
   const rows = await sql<{ target_gmv_bulanan: string | null }[]>`
     select target_gmv_bulanan from contracts where id = ${contractId}`;
   if (rows.length === 0) throw new NotFoundError(MSG_CONTRACT_NOT_FOUND);
-  return rows[0].target_gmv_bulanan;
+  // Amandemen O57 (2026-12-11): klien dengan >1 kontrak AKTIF di bawah satu
+  // payung punya satu Strategi, jadi floor-nya adalah JUMLAH komitmen GMV
+  // kontrak-kontrak aktif itu. Kontrak tanpa komitmen (NULL) tidak menambah
+  // apa pun; semua NULL ⇒ null (tidak ada floor kontraktual, sah). Kalau tidak
+  // ada satu pun yang aktif lagi, angka kontrak payung itu sendiri yang dipakai.
+  const sum = await sql<{ total: string | null; n_aktif: number }[]>`
+    select sum(ct.target_gmv_bulanan)::text as total, count(*)::int as n_aktif
+      from contracts ct
+     where payung_contract_of(ct.id) = payung_contract_of(${contractId})
+       and ct.tanggal_akhir >= (now() at time zone 'Asia/Jakarta')::date`;
+  if (Number(sum[0]?.n_aktif ?? 0) === 0) return rows[0].target_gmv_bulanan;
+  return sum[0].total;
+}
+
+/**
+ * payungOf (amandemen O57) — kontrak payung (akar) sebuah kontrak. Satu
+ * definisi dengan fungsi SQL `payung_contract_of`, dipanggil lewat SQL supaya
+ * TS dan RLS tidak pernah menyimpang.
+ */
+export async function payungOf(sql: Queryable, contractId: string): Promise<string> {
+  const rows = await sql<{ p: string | null }[]>`select payung_contract_of(${contractId}) as p`;
+  if (rows.length === 0 || rows[0].p === null) throw new NotFoundError(MSG_CONTRACT_NOT_FOUND);
+  return rows[0].p;
+}
+
+/**
+ * kontrakJangkarAktif (amandemen O57) — kontrak payung aktif klien, atau null.
+ * Cermin `public.kontrak_jangkar_aktif`.
+ */
+export async function kontrakJangkarAktif(sql: Queryable, clientId: string): Promise<string | null> {
+  const rows = await sql<{ id: string | null }[]>`select kontrak_jangkar_aktif(${clientId}) as id`;
+  return rows[0]?.id ?? null;
 }
 
 async function loadContractRow(sql: Queryable, id: string, forUpdate = false): Promise<Contract> {
@@ -497,10 +536,14 @@ export async function updateContract(
   });
 }
 
-/** hasStrategi reports whether any Strategi version hangs off the agreement. */
+/**
+ * hasStrategi reports whether any Strategi version covers the agreement —
+ * since amandemen O57 that is a Strategi on its PAYUNG (a child contract never
+ * carries its own).
+ */
 export async function hasStrategi(sql: Queryable, contractId: string): Promise<boolean> {
   const rows = await sql<{ n: number }[]>`
-    select count(*)::int as n from strategi where contract_id = ${contractId}`;
+    select count(*)::int as n from strategi where contract_id = payung_contract_of(${contractId})`;
   return Number(rows[0]?.n ?? 0) > 0;
 }
 
@@ -585,14 +628,17 @@ export async function detachService(sql: Sql, actor: Actor, serviceId: string): 
 }
 
 /**
- * ensureContractForService resolves the agreement covering a Service, creating a
- * 1:1 one if the Service has none.
+ * ensureContractForService resolves the agreement whose Strategi covers a
+ * Service — since amandemen O57 (2026-12-11) that is always the client's
+ * PAYUNG contract, never a child deal contract.
  *
- * This is the seam that keeps `POST /services/{id}/strategi` working unchanged.
- * An AM who has not grouped Services yet still gets a Contract — the same shape
- * the old AM-declared window produced — and an AM who has grouped them gets the
- * agreement, with the supplied window checked against it rather than quietly
- * ignored.
+ * - Service already under a contract: the payung of that contract. The window
+ *   the AM sends must match either the Service's own deal contract (what the
+ *   hub shows) or the payung — anything else is MSG_WINDOW_MISMATCH.
+ * - Service without a contract, client already has an active payung: the
+ *   Service is attached to that payung (audit `attach_service`) — no new 1:1
+ *   `CTR-` is minted, so the client keeps ONE Strategi.
+ * - Otherwise: a 1:1 contract is minted from the typed window, as before.
  */
 export async function ensureContractForService(
   tx: TransactionSql,
@@ -603,20 +649,36 @@ export async function ensureContractForService(
   input: ContractInput,
 ): Promise<string> {
   const sql = tx;
+  const ex = executors(sql);
   if (existingContractId !== null) {
     const current = await loadContractRow(sql, existingContractId);
+    const payungId = current.payungContractId ?? current.id;
+    const payung = payungId === current.id ? current : await loadContractRow(sql, payungId);
     const head = normalizeInput(input);
-    if (
-      head.durasiBulan !== current.durasiBulan ||
-      head.tanggalMulai !== current.tanggalMulai ||
-      head.tanggalAkhir !== current.tanggalAkhir
-    ) {
+    const cocok = (c: Contract) =>
+      head.durasiBulan === c.durasiBulan &&
+      head.tanggalMulai === c.tanggalMulai &&
+      head.tanggalAkhir === c.tanggalAkhir;
+    if (!cocok(current) && !cocok(payung)) {
       throw new ConflictError(MSG_WINDOW_MISMATCH);
     }
-    return existingContractId;
+    return payungId;
+  }
+  const jangkar = await kontrakJangkarAktif(sql, clientId);
+  if (jangkar !== null) {
+    await sql`update services set contract_id = ${jangkar} where id = ${serviceId}`;
+    await ex.audit.insertAudit({
+      entityType: ENTITY_CONTRACT,
+      entityId: jangkar,
+      actorEmployeeId: actor.employeeId,
+      action: 'attach_service',
+      beforeJson: { service_id: serviceId, contract_id: null },
+      afterJson: { service_id: serviceId, contract_id: jangkar, alasan: 'kontrak payung klien (amandemen O57)' },
+      createdBy: actor.employeeId,
+    });
+    return jangkar;
   }
   const head = normalizeInput(input);
-  const ex = executors(sql);
   const id = await ident.nextId(ex.ident, 'CTR', new Date());
   await sql`
     insert into contracts

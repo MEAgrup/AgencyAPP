@@ -42,13 +42,13 @@
    `pdt_upload_batch.identitas_sumber.atribusi_resmi`. (Pemakaian angka ini di skor/laporan = tindak lanjut.)
 4. **Header ekspor baru.** Header dikanonkan SEKALI begitu modul diketahui (`kanonkanHeaderAoa`):
    normalisasi longgar (NBSP, spasi ganda, spasi di sekitar kurung, huruf besar-kecil) + alias
-   `PDT_KOLOM_ALIAS` (Rule 9, append-only; migrasi `20261231110000`). Pencocok tanda tangan juga
+   `PDT_KOLOM_ALIAS` (Rule 9, append-only; migrasi `20261231130000`). Pencocok tanda tangan juga
    sadar-alias untuk kolom `must`. Preview & commit menampilkan **berkas pasangan rekonsiliasi yang kurang**
    (`berkasKurang`), supaya batch tidak diam-diam berhenti di `parsing`.
    ⚠ Ejaan alias kata-beda adalah variasi yang masuk akal, BELUM diverifikasi ke berkas produksi yang gagal —
    bila masih ada yang gagal, tambahkan alias persis dari `pdt_file.kolom_baru` batch itu.
 5. **Retensi & isolasi batch `ditolak`.** Retensi paket mentah batch `ditolak` = 120 hari (sama default;
-   `retensi_alasan` tetap `ditolak`). Migrasi `20261231120000` memperpanjang batch `ditolak` lama yang
+   `retensi_alasan` tetap `ditolak`). Migrasi `20261231140000` memperpanjang batch `ditolak` lama yang
    paketnya belum dipurge (Rule 45: hanya diperpanjang). Batch `ditolak` (identitas, salah-toko, atau
    rekonsiliasi) **tidak menulis baris fakta**. Pembaca: Brand Deck (`branddeck.ts`) dan prefill
    (`pdt-prefill.ts`) hanya membaca fakta batch `verified`; pembaca Laporan/skor/verdict (`pdt.ts`)

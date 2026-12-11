@@ -5087,6 +5087,8 @@ export interface ContractWire {
   /** R-01: `baru` | `perpanjangan` | `cross_sell`. */
   jenis: string;
   contract_sebelumnya_id: string | null;
+  /** Amandemen O57 — kontrak payung (akar) klien; null = kontrak ini payung. */
+  payung_contract_id: string | null;
   /** O76 — floor GMV bulanan kontraktual, dikunci Sales saat closing. Read-only. */
   target_gmv_bulanan: string | null;
   created_by: string;
@@ -5104,6 +5106,7 @@ export function contractToWire(c: contract.Contract): ContractWire {
     catatan: c.catatan,
     jenis: c.jenis,
     contract_sebelumnya_id: c.contractSebelumnyaId,
+    payung_contract_id: c.payungContractId,
     target_gmv_bulanan: c.targetGmvBulanan,
     created_by: c.createdBy,
     created_at: c.createdAt,

@@ -1383,9 +1383,9 @@ function serviceQueueCols(sql: Queryable) {
     (select g.keputusan_am from service_plan_gate g where g.service_id = sv.id) as gate_decision,
     c.assigned_am_id,
     sp.id as strategy_id, sp.status as strategy_status,
-    (select s.id from strategi s where s.contract_id = sv.contract_id
+    (select s.id from strategi s where s.contract_id = payung_contract_of(sv.contract_id)
       order by (s.status = 'Aktif') desc, s.versi_no desc limit 1) as strategi_id,
-    (select s.status from strategi s where s.contract_id = sv.contract_id
+    (select s.status from strategi s where s.contract_id = payung_contract_of(sv.contract_id)
       order by (s.status = 'Aktif') desc, s.versi_no desc limit 1) as strategi_status,
     (select count(*) from briefs b where b.service_id = sv.id) as brief_count,
     c.target_gmv as client_target_gmv,
@@ -1510,7 +1510,7 @@ export async function guardBriefCreation(sql: Queryable, serviceId: string): Pro
            sv.plan_tier, g.keputusan_am,
            exists (
              select 1 from strategi s
-              where s.contract_id = sv.contract_id and s.status = 'Aktif'
+              where s.contract_id = payung_contract_of(sv.contract_id) and s.status = 'Aktif'
            ) as strategi_aktif
       from services sv
       left join service_plan_gate g on g.service_id = sv.id
@@ -1607,7 +1607,7 @@ export async function setStrategyRequirement(
     // detach the Service from a Plan someone is reviewing or has agreed. A bare
     // Draft does not bind yet; it is named in the audit so nobody loses it.
     const strategi = svc.contract_id === null ? [] : await tx<{ id: string; status: string }[]>`
-      select id, status from strategi where contract_id = ${svc.contract_id} order by id`;
+      select id, status from strategi where contract_id = payung_contract_of(${svc.contract_id}) order by id`;
     // strategi.STRATEGI_DIAJUKAN / Aktif / STRATEGI_DRAFT_REVISI (account never imports strategi).
     if (strategi.some((r) => ['Diajukan', 'Aktif', 'Draft Revisi'].includes(r.status))) {
       throw new ConflictError(MSG_STRATEGI_EXISTS);
@@ -2366,7 +2366,7 @@ async function resolveBriefStrategy(
     // the original defensive throw still applies.
     const strg = await tx<{ ada: boolean }[]>`
       select exists (
-        select 1 from services sv join strategi s on s.contract_id = sv.contract_id
+        select 1 from services sv join strategi s on s.contract_id = payung_contract_of(sv.contract_id)
          where sv.id = ${serviceId} and s.status = 'Aktif'
       ) as ada`;
     if (!strg[0]?.ada) {

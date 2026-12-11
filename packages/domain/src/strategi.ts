@@ -3321,7 +3321,7 @@ export async function listStrategiForService(
            ct.target_gmv_bulanan as target_gmv_kontrak_bulanan
       from strategi s
       join contracts ct on ct.id = s.contract_id
-      join services sv on sv.contract_id = s.contract_id
+      join services sv on payung_contract_of(sv.contract_id) = s.contract_id
      where sv.id = ${serviceId}
      order by s.versi_no desc`;
   return rows.map(rowToStrategi);
@@ -3336,7 +3336,7 @@ export async function activeStrategi(sql: Queryable, serviceId: string): Promise
            ct.target_gmv_bulanan as target_gmv_kontrak_bulanan
       from strategi s
       join contracts ct on ct.id = s.contract_id
-      join services sv on sv.contract_id = s.contract_id
+      join services sv on payung_contract_of(sv.contract_id) = s.contract_id
      where sv.id = ${serviceId} and s.status = ${STRATEGI_AKTIF}`;
   return rows.length === 0 ? null : rowToStrategi(rows[0]);
 }
@@ -7828,7 +7828,7 @@ async function driveServicesToStrategyApproved(
            sv.plan_tier, g.keputusan_am
       from services sv
       left join service_plan_gate g on g.service_id = sv.id
-     where sv.contract_id = ${contractId}
+     where payung_contract_of(sv.contract_id) = ${contractId}
        and sv.status = ${SERVICE_STATUS_AWAITING_ONBOARDING}
      order by sv.id asc
        for update of sv`;
