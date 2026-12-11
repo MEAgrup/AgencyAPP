@@ -1897,6 +1897,23 @@ export interface BriefInput {
    * satu baris pun berubah di jalur baca.
    */
   sourceCreativeBriefId?: string | null;
+  /**
+   * LSEB-28 — "Jenis Kebutuhan Creative" (`script` | `content_idea`). WAJIB
+   * di form Buat Brief bila Divisi Tujuan = Creative; ditolak untuk divisi
+   * lain. Jalur pewarisan Plan (M6B) tidak mengisinya ⇒ NULL = perilaku lama.
+   */
+  creativeNeedType?: string | null;
+}
+
+/** LSEB-28 — nilai sah "Jenis Kebutuhan Creative". */
+export const CREATIVE_NEED_TYPES = ['script', 'content_idea'] as const;
+export type CreativeNeedType = (typeof CREATIVE_NEED_TYPES)[number];
+export const CREATIVE_NEED_LABEL: Record<CreativeNeedType, string> = { script: 'Script', content_idea: 'Content Idea' };
+export const MSG_JENIS_KEBUTUHAN_CREATIVE_TIDAK_VALID = '[Jenis Kebutuhan Creative tidak valid, pilih Script atau Content Idea]';
+export const MSG_JENIS_KEBUTUHAN_CREATIVE_BUKAN_CREATIVE = '[Jenis Kebutuhan Creative hanya untuk Brief divisi Creative]';
+
+export function isCreativeNeedType(v: string): v is CreativeNeedType {
+  return (CREATIVE_NEED_TYPES as readonly string[]).includes(v);
 }
 
 /** A Brief record (BRF-). */
@@ -1944,6 +1961,8 @@ export interface Brief {
   budget: string | null;
   /** A-req-2 — Brief Creative sumber (K-3); `null` kalau tidak ditunjuk. */
   sourceCreativeBriefId: string | null;
+  /** LSEB-28 — Jenis Kebutuhan Creative; `null` = Brief lama / divisi lain. */
+  creativeNeedType: CreativeNeedType | null;
   /**
    * A-req-3 — jumlah unit kerja anak (Asset / Campaign / Booking / Sesi Live),
    * pada SETIAP baca Brief termasuk baris antrean divisi. Dihitung lewat
@@ -2096,6 +2115,28 @@ function validateBrief(input: BriefInput): void {
   }
 }
 
+/**
+ * validateCreativeNeedType — LSEB-28: form Buat Brief (jalur manual
+ * `createBrief`) WAJIB memilih Jenis Kebutuhan Creative bila Divisi Tujuan =
+ * Creative, dan menolaknya untuk divisi lain (ditolak, bukan dibuang diam-diam —
+ * pola K-1 `assignedPic`). Dipanggil HANYA dari `createBrief`: jalur pewarisan
+ * Plan (M6B) tidak punya field ini dan Brief-nya lahir NULL (= perilaku lama).
+ */
+export function validateCreativeNeedType(input: BriefInput): void {
+  const v = (input.creativeNeedType ?? '').trim();
+  if ((input.assignedDivision ?? '').trim() !== 'Creative') {
+    if (v !== '') throw new ValidationError(MSG_JENIS_KEBUTUHAN_CREATIVE_BUKAN_CREATIVE);
+    return;
+  }
+  if (v === '') throw new ValidationError(bi.INCOMPLETE_DATA);
+  if (!isCreativeNeedType(v)) throw new ValidationError(MSG_JENIS_KEBUTUHAN_CREATIVE_TIDAK_VALID);
+}
+
+function needTypeOrNull(v: string | null | undefined): CreativeNeedType | null {
+  const t = (v ?? '').trim();
+  return isCreativeNeedType(t) ? t : null;
+}
+
 /** orNull stores an empty/absent optional string as SQL NULL. */
 function orNull(s: string | null | undefined): string | null {
   return s && s.trim() !== '' ? s.trim() : null;
@@ -2143,19 +2184,22 @@ export async function insertBrief(
        quantity_target, due_date, priority, recurring, recurring_frequency, recurring_count,
        recurring_end_date, instructions, reference_attachments, title, status, created_by,
        stage_pipeline_code, production_stage,
-       tanggal_mulai, tanggal_akhir, budget, source_creative_brief_id)
+       tanggal_mulai, tanggal_akhir, budget, source_creative_brief_id, creative_need_type)
     values (${id}, ${serviceId}, ${strategyId}, ${planRowId}, ${input.assignedDivision}, ${orNull(input.assignedPic)},
       ${input.deliverableType}, ${input.quantityTarget}, ${input.dueDate.trim()}, ${input.priority}, ${recurring},
       ${orNull(input.recurringFrequency)}, ${recCount}, ${orNull(input.recurringEndDate)},
       ${orNull(input.instructions)}, ${orNull(input.referenceAttachments)}, ${input.title.trim()}, ${birth},
       ${actor.employeeId}, ${pipeline?.code ?? null}, ${pipeline?.initialState ?? null},
       ${orNull(input.tanggalMulai)}, ${orNull(input.tanggalAkhir)},
-      ${budgetOrNull(input.budget)}, ${orNull(input.sourceCreativeBriefId)})`;
+      ${budgetOrNull(input.budget)}, ${orNull(input.sourceCreativeBriefId)},
+      ${input.assignedDivision === 'Creative' ? needTypeOrNull(input.creativeNeedType) : null})`;
   await ex.audit.insertAudit({
     entityType: 'brief', entityId: id, actorEmployeeId: actor.employeeId, action: 'create',
     beforeJson: null,
     afterJson: {
       status: birth, service_id: serviceId, assigned_division: input.assignedDivision,
+      ...(input.assignedDivision === 'Creative' && needTypeOrNull(input.creativeNeedType) !== null
+        ? { creative_need_type: needTypeOrNull(input.creativeNeedType) } : {}),
       ...(planRowId !== null ? { plan_row_id: planRowId } : {}),
     },
     createdBy: actor.employeeId,
@@ -2191,6 +2235,7 @@ export async function insertBrief(
     tanggalAkhir: (input.tanggalAkhir ?? '').trim(),
     budget: budgetOrNull(input.budget),
     sourceCreativeBriefId: orNull(input.sourceCreativeBriefId),
+    creativeNeedType: input.assignedDivision === 'Creative' ? needTypeOrNull(input.creativeNeedType) : null,
     // Brief yang baru lahir belum punya anak — nol, bukan hasil query.
     jumlahAnak: 0,
     // Brief yang baru lahir belum dinilai divisi.
@@ -2260,6 +2305,7 @@ export async function advanceServiceToBriefed(tx: Queryable, actor: Actor, servi
  */
 export async function createBrief(sql: Sql, actor: Actor, serviceId: string, input: BriefInput): Promise<Brief> {
   validateBrief(input);
+  validateCreativeNeedType(input);
   const now = new Date();
 
   return withTransaction(sql, async (tx) => {
@@ -2785,6 +2831,7 @@ interface BriefRow {
   tanggal_akhir: string | Date | null;
   budget: string | null;
   source_creative_brief_id: string | null;
+  creative_need_type: string | null;
   jumlah_anak: number | string | null;
   intake_state: string | null;
 }
@@ -2811,7 +2858,7 @@ function briefCols(sql: Queryable) {
     b.quantity_target, b.due_date, b.priority, b.recurring, b.recurring_frequency, b.recurring_count,
     b.recurring_end_date, b.instructions, b.reference_attachments, b.title, b.status, b.created_by, b.created_at,
     b.stage_pipeline_code, b.production_stage,
-    b.tanggal_mulai, b.tanggal_akhir, b.budget, b.source_creative_brief_id,
+    b.tanggal_mulai, b.tanggal_akhir, b.budget, b.source_creative_brief_id, b.creative_need_type,
     private.brief_jumlah_anak(b.id) as jumlah_anak,
     private.brief_intake_state(b.id) as intake_state,
     private.brief_client_id(b.id) as client_id,
@@ -2840,6 +2887,7 @@ function rowToBrief(r: BriefRow): Brief {
     tanggalAkhir: r.tanggal_akhir === null ? '' : dateStr(r.tanggal_akhir),
     budget: r.budget,
     sourceCreativeBriefId: r.source_creative_brief_id,
+    creativeNeedType: needTypeOrNull(r.creative_need_type),
     jumlahAnak: Number(r.jumlah_anak ?? 0),
     intakeState: toIntakeState(r.intake_state),
   };

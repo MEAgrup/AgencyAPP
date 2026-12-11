@@ -27,12 +27,14 @@ import {
   type Brief,
 } from '@/lib/creative';
 import StatusBadge from '@/components/StatusBadge';
-import { briefDisplayStatus } from '@/lib/brief';
+import { briefDisplayStatus, creativeNeedLabel } from '@/lib/brief';
 import StageTimelinePanel from '@/components/StageTimelinePanel';
 import RollupBlockerPanel from '@/components/RollupBlockerPanel';
 import PicInstruksiPanel from '@/components/PicInstruksiPanel';
 import QcMassalPanel from '@/components/QcMassalPanel';
 import TahapMatrixPanel from '@/components/TahapMatrixPanel';
+import TahapTugasPanel from '@/components/TahapTugasPanel';
+import { AKSI_REVIEW_AM, ST_MENUNGGU_AM } from '@/lib/creative-tahap';
 import { getPeranSaya, hanyaPeranNonProduksi } from '@/lib/creative-qc';
 
 /**
@@ -380,6 +382,12 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
             <div className="muted" style={{ fontSize: 12 }}>Deliverable Type</div>
             <div>{brief.deliverable_type}</div>
           </div>
+          {brief.assigned_division === 'Creative' && (
+            <div>
+              <div className="muted" style={{ fontSize: 12 }}>Jenis Kebutuhan Creative</div>
+              <div>{creativeNeedLabel(brief.creative_need_type, brief.assigned_division)}</div>
+            </div>
+          )}
           <div>
             <div className="muted" style={{ fontSize: 12 }}>PIC Brief</div>
             <div>
@@ -596,6 +604,21 @@ export default function CreativeBriefDetailPage({ params }: { params: Promise<{ 
 
       <QcMassalPanel briefId={brief.id} assets={assets ?? []} role={role} peran={peran} onChanged={load} />
       <TahapMatrixPanel briefId={brief.id} assets={assets ?? []} role={role} />
+      {/* LSEB-28 Bug 2 — script yang lolos QC Content Strategist menunggu
+          putusan Account di sini (kartu Unified Board → halaman ini). AM/CRO
+          pemilik klien: Loloskan (→ antrean Shooting) · Revisi (→ penulis &
+          Leader Video, catatan wajib) · Teruskan ke Store Ops. Server tetap
+          memutuskan siapa boleh menekan apa. */}
+      <TahapTugasPanel
+        title="Review Script (Account)"
+        role={role}
+        filter={{ brief_id: brief.id, tahap: ['script'], status: [ST_MENUNGGU_AM] }}
+        aksiHanya={isAccountRole(role) || isDirector(role) ? AKSI_REVIEW_AM : []}
+        description="Script yang sudah lolos QC Content Strategist. Loloskan → lanjut ke Shooting & Editing; Revisi → kembali ke Leader Video/penulis (catatan wajib); Teruskan ke Store Ops → ditinjau Store Operation, hasilnya kembali ke sini."
+        linkLabel="Link Script"
+        emptyText="Tidak ada script yang menunggu review Account."
+        onChanged={load}
+      />
 
       {canSelfClaim && (
         <section className="card">

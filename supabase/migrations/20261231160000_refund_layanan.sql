@@ -26,8 +26,9 @@
 --    mata PAD tetap utuh: `created_by` = pengaju RFD, `diputus_oleh` = Finance.
 --    `payment_adjustment_id` di RFD menunjuk baris itu.
 --
--- Gate: +1 tabel (209→210), +1 prefix RFD (49→50), +1 mesin (40→41),
---       +3 event katalog v30 (104→107).
+-- Gate: +1 tabel (210→211), +1 prefix RFD (49→50), +1 mesin (40→41),
+--       +3 event katalog v31 (106→109). (Direnomor dari 20261231150000/v30
+--       setelah LSEB-28 memakai 20261231150000 + katalog v30.)
 -- ============================================================================
 
 -- 1. Registry prefix — house rule #1.
@@ -126,9 +127,9 @@ USING (jwt_can_read_all()
        OR (jwt_is_lead() AND private.jwt_division_owns_client(client_id))
        OR (jwt_is_lead() AND jwt_division() = 'Sales'));
 
--- 6. Katalog notifikasi v30 (+3 event): 104 → 107.
+-- 6. Katalog notifikasi v31 (+3 event): 106 → 109.
 INSERT INTO notif_catalog_versions (version, description, event_count, decision_ref) VALUES
-    (30,
+    (31,
      'Refund layanan — 3 event (m5.refund.diajukan → Finance + Director; m5.refund.disetujui / m5.refund.ditolak → pengaju + Sales PIC).',
      3,
      'docs/DECISIONS.md 2026-12-11 (Refund layanan — docs/decisions/2026-12-11-refund-layanan.md)');
@@ -136,13 +137,13 @@ INSERT INTO notif_catalog_versions (version, description, event_count, decision_
 INSERT INTO notif_events (event_type, description, resolver, catalog_version) VALUES
     ('m5.refund.diajukan',
      'Pengajuan refund layanan baru menunggu verifikasi — ke Finance dan Director (bukan pengaju)',
-     'explicit', 30),
+     'explicit', 31),
     ('m5.refund.disetujui',
      'Refund layanan disetujui dan diproses Finance — ke pengaju (AM/CRO) dan Sales PIC',
-     'explicit', 30),
+     'explicit', 31),
     ('m5.refund.ditolak',
      'Pengajuan refund layanan ditolak Finance (dengan Catatan Finance) — ke pengaju dan Sales PIC',
-     'explicit', 30);
+     'explicit', 31);
 
 -- 7. Job rekap mingguan (WRR) — layanan refunded TIDAK dihitung aktif, sama
 --    seperti Voided/Done. Definisi disalin utuh dari versi terakhir

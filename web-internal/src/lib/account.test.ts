@@ -21,11 +21,15 @@ import {
   STRATEGY_DRAFTING,
   STRATEGY_SUBMITTED,
   canEditClientProfile,
+  filterServiceQueueGroups,
   groupServiceQueueByClient,
+  matchesIntakeSearch,
   needsOnboarding,
   nextOnboardingStep,
+  type IntakeClient,
   type ServiceQueueRow,
 } from './account';
+import { paginate } from './table-pager';
 import type { Role } from './types';
 
 function role(over: Partial<Role> = {}): Role {
@@ -333,5 +337,130 @@ describe('BRIEF_DIVISIONS (picker Divisi Tujuan)', () => {
     expect(briefDivisionLabel('Store Operation')).toBe('Administrative Assistant (Store Operation)');
     expect(briefDivisionLabel('AI Optimizer')).toBe('AI Optimizer');
     expect(briefDivisionLabel('Creative')).toBe('Creative');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Search + pagination antrean /account (feedback Yulianti, 6 Des 2026)
+// ---------------------------------------------------------------------------
+
+function intakeRow(over: Partial<IntakeClient> = {}): IntakeClient {
+  return {
+    client_id: 'CLI-202610-0001',
+    nama_pic: 'TJE HIAN',
+    toko: '@sajira_shop',
+    kota: 'Tangerang',
+    kategori: 'Fashion',
+    service_count: 1,
+    services: [{ service_id: 'SVC-202609-0012', name: 'Komisi' }],
+    released_to_account_at: null,
+    ...over,
+  };
+}
+
+describe('matchesIntakeSearch — Antrean Intake (Belum Ditugaskan)', () => {
+  const c = intakeRow();
+  it('cocok ke toko dan nama PIC, case-insensitive + trim', () => {
+    expect(matchesIntakeSearch(c, 'SAJIRA')).toBe(true);
+    expect(matchesIntakeSearch(c, '  tje hian ')).toBe(true);
+  });
+  it('bonus: Client ID dan Service ID yang ditempel', () => {
+    expect(matchesIntakeSearch(c, 'cli-202610-0001')).toBe(true);
+    expect(matchesIntakeSearch(c, 'SVC-202609-0012')).toBe(true);
+  });
+  it('tidak cocok ke kota/kategori (bukan nama klien)', () => {
+    expect(matchesIntakeSearch(c, 'tangerang')).toBe(false);
+  });
+  it('kata kunci kosong = semua', () => {
+    expect(matchesIntakeSearch(c, '')).toBe(true);
+  });
+});
+
+describe('filterServiceQueueGroups — Antrean Layanan Klien', () => {
+  const linda1 = svc({
+    service_id: 'SVC-202608-0013',
+    client_id: 'CLI-L',
+    toko: 'lindahijab.id',
+    nama_pic: 'Linda',
+    name: 'GMV Max',
+    status: SERVICE_AWAITING_ONBOARDING,
+  });
+  const linda2 = svc({
+    service_id: 'SVC-202609-0024',
+    client_id: 'CLI-L',
+    toko: 'lindahijab.id',
+    nama_pic: 'Linda',
+    name: 'SHOPEE BOOSTER BASIC',
+    status: SERVICE_IN_EXECUTION,
+  });
+  const radja = svc({
+    service_id: 'SVC-202609-0030',
+    client_id: 'CLI-R',
+    toko: 'radjakolam',
+    nama_pic: 'Radja',
+    name: 'Komisi',
+    status: SERVICE_VOIDED,
+  });
+  const rows = [linda1, linda2, radja];
+
+  it('urutan: toggle dulu — Perlu Dikelola membuang layanan yang tinggal dipantau', () => {
+    const groups = filterServiceQueueGroups(rows, 'onboarding', '');
+    expect(groups.map((g) => g.clientId)).toEqual(['CLI-L']);
+    expect(groups[0].rows.map((r) => r.service_id)).toEqual(['SVC-202608-0013']);
+  });
+
+  it('Semua + tanpa kata kunci = semua klien, tergrup', () => {
+    const groups = filterServiceQueueGroups(rows, 'all', '');
+    expect(groups.map((g) => [g.clientId, g.rows.length])).toEqual([
+      ['CLI-L', 2],
+      ['CLI-R', 1],
+    ]);
+  });
+
+  it('cocok di LEVEL KLIEN: satu layanan cocok ⇒ seluruh layanan klien itu (yang lolos toggle) ikut', () => {
+    const groups = filterServiceQueueGroups(rows, 'all', 'shopee booster');
+    expect(groups).toHaveLength(1);
+    expect(groups[0].rows.map((r) => r.service_id)).toEqual(['SVC-202608-0013', 'SVC-202609-0024']);
+  });
+
+  it('search berlaku BERSAMA toggle: layanan yang tidak lolos toggle tidak dimunculkan lagi', () => {
+    // "booster" hanya ada di layanan In Execution, yang tidak lolos "Perlu Dikelola".
+    expect(filterServiceQueueGroups(rows, 'onboarding', 'booster')).toEqual([]);
+    expect(filterServiceQueueGroups(rows, 'onboarding', 'radja')).toEqual([]);
+    expect(filterServiceQueueGroups(rows, 'all', 'radja').map((g) => g.clientId)).toEqual(['CLI-R']);
+  });
+
+  it('cocok ke toko, PIC, Client ID, Service ID', () => {
+    expect(filterServiceQueueGroups(rows, 'all', 'LINDAHIJAB')).toHaveLength(1);
+    expect(filterServiceQueueGroups(rows, 'all', 'radja')[0].clientId).toBe('CLI-R');
+    expect(filterServiceQueueGroups(rows, 'all', 'cli-r')[0].clientId).toBe('CLI-R');
+    expect(filterServiceQueueGroups(rows, 'all', 'SVC-202609-0030')[0].clientId).toBe('CLI-R');
+  });
+
+  it('pagination per GRUP klien: klien multi-layanan tidak terbelah di dua halaman', () => {
+    // 12 klien; klien ke-10 punya 3 layanan. Dengan 10/halaman, halaman 1 = 10 GRUP
+    // (12 baris layanan), dan ketiga layanan klien ke-10 ada utuh di halaman 1.
+    const many: ServiceQueueRow[] = [];
+    for (let i = 1; i <= 12; i++) {
+      const n = i === 10 ? 3 : 1;
+      for (let j = 1; j <= n; j++) {
+        many.push(
+          svc({
+            client_id: `CLI-${i}`,
+            toko: `Toko ${i}`,
+            service_id: `SVC-${i}-${j}`,
+            status: SERVICE_AWAITING_ONBOARDING,
+          }),
+        );
+      }
+    }
+    const groups = filterServiceQueueGroups(many, 'all', '');
+    const p1 = paginate(groups, 1, 10);
+    expect(p1.items).toHaveLength(10);
+    expect(p1.total).toBe(12);
+    expect(p1.items[9].clientId).toBe('CLI-10');
+    expect(p1.items[9].rows).toHaveLength(3);
+    const p2 = paginate(groups, 2, 10);
+    expect(p2.items.map((g) => g.clientId)).toEqual(['CLI-11', 'CLI-12']);
   });
 });

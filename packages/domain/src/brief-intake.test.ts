@@ -76,7 +76,7 @@ const adsBrief = (): BriefInput => ({
 });
 const creativeBrief = (): BriefInput => ({
   title: 'Konten Promo', assignedDivision: 'Creative', deliverableType: 'Video',
-  quantityTarget: 3, dueDate: '2026-10-15', priority: 'High',
+  quantityTarget: 3, dueDate: '2026-10-15', priority: 'High', creativeNeedType: 'script',
 });
 
 afterAll(async () => {

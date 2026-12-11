@@ -163,7 +163,7 @@ async function main() {
   // --- Brief #1 — Creative, WITH children (Assets) ---------------------------
   const briefCreative = await createBrief(sql, director(), svc2, {
     title: 'Konten Feed Bulanan', assignedDivision: 'Creative', deliverableType: 'Video',
-    quantityTarget: 12, dueDate: '2026-10-15', priority: 'High',
+    quantityTarget: 12, dueDate: '2026-10-15', priority: 'High', creativeNeedType: 'script',
   });
   console.error('brief (Creative, split):', briefCreative.id);
   for (let i = 0; i < 3; i++) {
@@ -173,7 +173,7 @@ async function main() {
   // --- Brief #2 — Creative, WITHOUT children ("belum dipecah" badge) ---------
   const briefUnsplit = await createBrief(sql, director(), svc2, {
     title: 'Desain Banner Promo Akhir Tahun', assignedDivision: 'Creative', deliverableType: 'Desain',
-    quantityTarget: 4, dueDate: '2026-11-01', priority: 'Medium',
+    quantityTarget: 4, dueDate: '2026-11-01', priority: 'Medium', creativeNeedType: 'content_idea',
   });
   console.error('brief (Creative, unsplit):', briefUnsplit.id);
 

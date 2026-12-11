@@ -251,7 +251,7 @@ const divisionStaff = (division: string, id: string): Actor => ({
 
 const goodBrief = (): BriefInput => ({
   title: 'Konten Promo Lebaran', assignedDivision: 'Creative', deliverableType: 'Video',
-  quantityTarget: 12, dueDate: '2026-08-15', priority: 'High',
+  quantityTarget: 12, dueDate: '2026-08-15', priority: 'High', creativeNeedType: 'script',
 });
 
 /** released client + owner AM + Direct awaiting service (no plan gate). */
@@ -1073,13 +1073,13 @@ describeDb('createBrief (§5)', () => {
       select action from audit_log where entity_type='brief' and entity_id=${b.id}`).map((r) => r.action);
     expect(actions).toEqual(['create']);
     // A second Brief leaves the service already [Briefed] (idempotent §5 Flow 2).
-    await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), assignedDivision: 'Ads' });
+    await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads' });
     expect(await svcStatus(svcId)).toBe('[Briefed]');
   });
 
   it('a Live Stream Brief is born off-machine ([Dispatched to Vendor], §6 Rule 2)', async () => {
     const { svcId, amId } = await directFixture();
-    const b = await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), assignedDivision: 'Live Stream' });
+    const b = await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Live Stream' });
     expect(b.status).toBe('[Dispatched to Vendor]');
   });
 
@@ -1107,7 +1107,7 @@ describeDb('createBrief (§5)', () => {
     const staff = accountStaff(amId);
     await expect(createBrief(sql, staff, svcId, { ...goodBrief(), title: '  ' })).rejects.toBeInstanceOf(ValidationError);
     await expect(createBrief(sql, staff, svcId, { ...goodBrief(), quantityTarget: 0 })).rejects.toBeInstanceOf(ValidationError);
-    await expect(createBrief(sql, staff, svcId, { ...goodBrief(), assignedDivision: 'Finance' })).rejects.toBeInstanceOf(ValidationError);
+    await expect(createBrief(sql, staff, svcId, { ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Finance' })).rejects.toBeInstanceOf(ValidationError);
     await expect(createBrief(sql, staff, svcId, { ...goodBrief(), priority: 'Urgent' })).rejects.toBeInstanceOf(ValidationError);
     await expect(createBrief(sql, staff, svcId, { ...goodBrief(), recurring: true })).rejects.toBeInstanceOf(ValidationError);
   });
@@ -1247,7 +1247,7 @@ describeDb('brief review edges (§6/§7)', () => {
    */
   it('approveBrief is unaffected on a non-Creative division (Ads) with zero Assets', async () => {
     const { svcId, amId } = await directFixture();
-    const b = await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), assignedDivision: 'Ads' });
+    const b = await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads' });
     await driveBrief(b.id, '[In Progress]', divisionStaff('Ads', 'ZZ-ADS'));
     await driveBrief(b.id, '[Submitted]', divisionStaff('Ads', 'ZZ-ADS'));
     await reviewBrief(sql, accountStaff(amId), b.id);
@@ -1501,7 +1501,7 @@ describeDb('A-req-1/A-req-2 — jendela, budget, dan Brief Creative sumber', () 
       ...goodBrief(), title: 'Aset Lebaran', assignedDivision: 'Creative',
     });
     const ads = await createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), title: 'GMV Max Lebaran', assignedDivision: 'Ads',
+      ...goodBrief(), creativeNeedType: undefined, title: 'GMV Max Lebaran', assignedDivision: 'Ads',
       sourceCreativeBriefId: creative.id,
     });
     expect(ads.sourceCreativeBriefId).toBe(creative.id);
@@ -1517,17 +1517,17 @@ describeDb('A-req-1/A-req-2 — jendela, budget, dan Brief Creative sumber', () 
   it('menolak Brief sumber yang tidak ada', async () => {
     const { svcId, amId } = await directFixture();
     await expect(createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), assignedDivision: 'Ads', sourceCreativeBriefId: 'BRF-000000-9999',
+      ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads', sourceCreativeBriefId: 'BRF-000000-9999',
     })).rejects.toThrow(MSG_BRIEF_SUMBER_TIDAK_ADA);
   });
 
   it('menolak Brief sumber yang bukan divisi Creative', async () => {
     const { svcId, amId } = await directFixture();
     const kol = await createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), title: 'Nano KOL', assignedDivision: 'KOL',
+      ...goodBrief(), creativeNeedType: undefined, title: 'Nano KOL', assignedDivision: 'KOL',
     });
     await expect(createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), assignedDivision: 'Ads', sourceCreativeBriefId: kol.id,
+      ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads', sourceCreativeBriefId: kol.id,
     })).rejects.toThrow(MSG_BRIEF_SUMBER_BUKAN_CREATIVE);
   });
 
@@ -1544,7 +1544,7 @@ describeDb('A-req-1/A-req-2 — jendela, budget, dan Brief Creative sumber', () 
       ...goodBrief(), title: 'Aset klien lain', assignedDivision: 'Creative',
     });
     await expect(createBrief(sql, accountStaff(a.amId), a.svcId, {
-      ...goodBrief(), assignedDivision: 'Ads', sourceCreativeBriefId: creativeMilikB.id,
+      ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads', sourceCreativeBriefId: creativeMilikB.id,
     })).rejects.toThrow(MSG_BRIEF_SUMBER_KLIEN_LAIN);
   });
 
@@ -1553,7 +1553,7 @@ describeDb('A-req-1/A-req-2 — jendela, budget, dan Brief Creative sumber', () 
     const sebelum = await sql<{ n: number }[]>`
       select count(*)::int as n from briefs where service_id = ${svcId}`;
     await expect(createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), assignedDivision: 'Ads', sourceCreativeBriefId: 'BRF-000000-9999',
+      ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads', sourceCreativeBriefId: 'BRF-000000-9999',
     })).rejects.toThrow(MSG_BRIEF_SUMBER_TIDAK_ADA);
     const sesudah = await sql<{ n: number }[]>`
       select count(*)::int as n from briefs where service_id = ${svcId}`;
@@ -1600,7 +1600,7 @@ describeDb('A-req-3 — jumlah unit kerja anak di baris antrean', () => {
   it('nol untuk divisi tanpa tabel anak (Store Operation) — bukan null', async () => {
     const { svcId, amId } = await directFixture();
     const b = await createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), assignedDivision: 'Store Operation', deliverableType: 'SKU',
+      ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Store Operation', deliverableType: 'SKU',
     });
     const read = await getBrief(sql, accountStaff(amId), b.id);
     // `0` supaya pemanggil tidak perlu menebak antara "belum dipecah" dan

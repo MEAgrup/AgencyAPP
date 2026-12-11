@@ -17,6 +17,7 @@
 
 import { api } from '@/lib/api';
 import type { PlanTier, Role } from '@/lib/types';
+import { matchesSearch, normalizeSearch } from '@/lib/table-pager';
 
 // ---------------------------------------------------------------------------
 // Cluster 1 — Intake & AM assignment (account.go)
@@ -218,6 +219,8 @@ export interface BriefInput {
   budget?: string | null;
   /** A-req-2 (K-3) — Brief Creative sumber; picker aset Ads menyaring ke situ. */
   source_creative_brief_id?: string | null;
+  /** LSEB-28 — wajib bila assigned_division = Creative; jangan dikirim untuk divisi lain. */
+  creative_need_type?: string;
   strategy_id: string; // "" for Direct-path service; STR-id for plan-gated
   assigned_division: string;
   assigned_pic?: string;
@@ -568,6 +571,43 @@ export function groupServiceQueueByClient(rows: ServiceQueueRow[]): ServiceQueue
     group.rows.push(row);
   }
   return order.map((id) => byClient.get(id)!);
+}
+
+/** Toggle kartu Antrean Layanan Klien: `Perlu Dikelola` / `Semua`. */
+export type ServiceQueueFilter = 'onboarding' | 'all';
+
+/**
+ * Kotak cari Antrean Intake (feedback Yulianti 6 Des 2026): nama klien/toko,
+ * nama PIC, plus Client ID & Service ID supaya ID yang ditempel juga ketemu.
+ */
+export function matchesIntakeSearch(c: IntakeClient, query: string): boolean {
+  return matchesSearch(
+    [c.toko, c.nama_pic, c.client_id, ...c.services.flatMap((sv) => [sv.service_id, sv.name])],
+    query,
+  );
+}
+
+/** Satu baris layanan cocok dengan kata kunci (toko, PIC, Client/Service ID, nama layanan). */
+export function matchesServiceRowSearch(s: ServiceQueueRow, query: string): boolean {
+  return matchesSearch([s.toko, s.nama_pic, s.client_id, s.service_id, s.name], query);
+}
+
+/**
+ * Urutan wajib Antrean Layanan Klien: toggle → search → grup per klien.
+ * Pencarian dicocokkan di LEVEL KLIEN: bila satu layanan klien multi-layanan
+ * cocok, SEMUA layanan klien itu yang lolos toggle ikut tampil, supaya
+ * keterangan "N layanan dalam 1 order" tetap benar. Pagination sesudahnya
+ * dihitung per grup (lihat `paginate`), jadi satu klien tidak pernah terbelah.
+ */
+export function filterServiceQueueGroups(
+  rows: ServiceQueueRow[],
+  filter: ServiceQueueFilter,
+  query: string,
+): ServiceQueueGroup[] {
+  const toggled = filter === 'onboarding' ? rows.filter(needsOnboarding) : rows;
+  const groups = groupServiceQueueByClient(toggled);
+  if (normalizeSearch(query) === '') return groups;
+  return groups.filter((g) => g.rows.some((r) => matchesServiceRowSearch(r, query)));
 }
 
 // ---------------------------------------------------------------------------

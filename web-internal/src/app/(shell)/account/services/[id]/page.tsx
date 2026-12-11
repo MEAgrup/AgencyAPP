@@ -33,7 +33,7 @@ import {
   type Strategy,
 } from '@/lib/account';
 import StatusBadge from '@/components/StatusBadge';
-import { briefDisplayStatus } from '@/lib/brief';
+import { briefDisplayStatus, creativeNeedLabel, CREATIVE_NEED_LABEL, CREATIVE_NEED_TYPES } from '@/lib/brief';
 import { formatIDR } from '@/lib/money';
 import { createStrategi, listStrategi, type Strategi } from '@/lib/strategi';
 import { getContract, type Contract } from '@/lib/contract';
@@ -196,6 +196,8 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
   const [bBudget, setBBudget] = useState('');
   // A-req-2 (K-3) — Brief Creative sumber aset untuk Brief Ads.
   const [bSumber, setBSumber] = useState('');
+  // LSEB-28 — Jenis Kebutuhan Creative, wajib bila Divisi Tujuan = Creative.
+  const [bJenis, setBJenis] = useState('');
   const [bSubmitting, setBSubmitting] = useState(false);
   const [bError, setBError] = useState<string | null>(null);
   const [bMessage, setBMessage] = useState<string | null>(null);
@@ -423,6 +425,10 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
     e.preventDefault();
     setBError(null);
     setBMessage(null);
+    if (bDivision === 'Creative' && bJenis === '') {
+      setBError('[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]');
+      return;
+    }
     setBSubmitting(true);
     try {
       const res = await createBrief(id, {
@@ -452,6 +458,8 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
         budget: bBudget || undefined,
         // K-3 hanya berlaku untuk Brief Ads; divisi lain nol penunjuk sumber.
         source_creative_brief_id: bDivision === 'Ads' && bSumber ? bSumber : undefined,
+        // LSEB-28 — hanya Creative; divisi lain ditolak server bila dikirim.
+        creative_need_type: bDivision === 'Creative' ? bJenis : undefined,
       });
       setBMessage(`Brief ${res.id} berhasil dibuat.`);
       setBTitle('');
@@ -465,6 +473,7 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
       setBAkhir('');
       setBBudget('');
       setBSumber('');
+      setBJenis('');
       await load();
     } catch (err) {
       setBError(errorMessage(err));
@@ -959,6 +968,24 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
                   ))}
                 </select>
               </div>
+              {/* LSEB-28 — jalur Script vs Content Idea dibedakan SEJAK AWAL:
+                  Script → antrean Content Guideline (Content Strategist);
+                  Content Idea → antrean Content Idea (Social Media Officer). */}
+              {bDivision === 'Creative' && (
+                <div className="field">
+                  <label htmlFor="b-jenis-creative">Jenis Kebutuhan Creative *</label>
+                  <select id="b-jenis-creative" required value={bJenis} onChange={(e) => setBJenis(e.target.value)}>
+                    <option value="">— pilih —</option>
+                    {CREATIVE_NEED_TYPES.map((v) => (
+                      <option key={v} value={v}>{CREATIVE_NEED_LABEL[v]}</option>
+                    ))}
+                  </select>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    {bJenis === 'script' && 'Masuk ke Content Strategist › Brief yang Belum Punya Content Guideline.'}
+                    {bJenis === 'content_idea' && 'Masuk ke Social Media Officer › Brief yang Belum Punya Content Idea.'}
+                  </span>
+                </div>
+              )}
               {/* K-1 (ketokan pemilik 2026-09-07): AM memilih DIVISI, bukan nama
                   staff. Field PIC-nya dihapus dari sini — tapi TIDAK dihapus
                   diam-diam. Field yang hilang tanpa penjelasan terbaca seperti
@@ -1132,7 +1159,14 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
                       <Link href={`/account/briefs/${b.id}`}>{b.id}</Link>
                     </td>
                     <td>{b.title}</td>
-                    <td>{briefDivisionLabel(b.assigned_division)}</td>
+                    <td>
+                      {briefDivisionLabel(b.assigned_division)}
+                      {b.assigned_division === 'Creative' && (
+                        <div className="muted" style={{ fontSize: 11 }}>
+                          {creativeNeedLabel(b.creative_need_type, b.assigned_division)}
+                        </div>
+                      )}
+                    </td>
                     <td>{b.deliverable_type}</td>
                     <td>{b.due_date || '—'}</td>
                     <td>{b.priority}</td>

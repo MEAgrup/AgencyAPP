@@ -576,6 +576,8 @@ export interface BriefWire {
   tanggal_akhir: string;
   budget: string | null;
   source_creative_brief_id: string | null;
+  /** LSEB-28 — Jenis Kebutuhan Creative (`script` | `content_idea`); `null` = Brief lama / divisi lain. */
+  creative_need_type: string | null;
   /** A-req-3 — jumlah unit kerja anak; 0 untuk divisi tanpa tabel anak. */
   jumlah_anak: number;
   /** BRIEF-KEMBALI-SIKLUS — menunggu | diterima | dikembalikan (= HOLD, menunggu revisi AM). */
@@ -619,6 +621,7 @@ export function briefToWire(b: account.Brief): BriefWire {
     tanggal_akhir: b.tanggalAkhir,
     budget: b.budget,
     source_creative_brief_id: b.sourceCreativeBriefId,
+    creative_need_type: b.creativeNeedType,
     jumlah_anak: b.jumlahAnak,
     intake_state: b.intakeState,
   };
@@ -675,6 +678,7 @@ export function toBriefInput(b: {
   tanggal_akhir?: string;
   budget?: string | null;
   source_creative_brief_id?: string | null;
+  creative_need_type?: string | null;
 }): account.BriefInput {
   return {
     title: b.title ?? '',
@@ -698,6 +702,7 @@ export function toBriefInput(b: {
     tanggalAkhir: b.tanggal_akhir ?? '',
     budget: b.budget ?? null,
     sourceCreativeBriefId: b.source_creative_brief_id ?? null,
+    creativeNeedType: b.creative_need_type ?? null,
   };
 }
 
@@ -1395,6 +1400,10 @@ export interface TahapTugasWire {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** LSEB-28 — am_review | store_ops_qc | am_final; null bila bukan script menunggu review. */
+  review_posisi: string | null;
+  /** LSEB-28 — Jenis Kebutuhan Creative Brief; null = Brief lama. */
+  brief_jenis_kebutuhan: string | null;
 }
 
 export function tahapTugasToWire(t: creativeTahap.TahapTugas): TahapTugasWire {
@@ -1406,7 +1415,8 @@ export function tahapTugasToWire(t: creativeTahap.TahapTugas): TahapTugasWire {
     overdue: t.overdue, instruksi: t.instruksi, output_link: t.outputLink, referensi_tugas_id: t.referensiTugasId,
     referensi_link: t.referensiLink, status: t.status, status_efektif: t.statusEfektif,
     catatan_terakhir: t.catatanTerakhir, created_by: t.createdBy, created_at: t.createdAt.toISOString(),
-    updated_at: t.updatedAt.toISOString(),
+    updated_at: t.updatedAt.toISOString(), review_posisi: t.reviewPosisi,
+    brief_jenis_kebutuhan: t.briefJenisKebutuhan,
   };
 }
 
@@ -1474,12 +1484,21 @@ export interface TahapHandoverItemWire {
   asset_sequence_no: number | null;
   link_referensi: string | null;
   due_brief: string | null;
+  /** LSEB-28 poin 3 — penelusuran asal baris. */
+  divisi_tujuan: string;
+  jenis_kebutuhan: string | null;
+  asal: string;
+  aset_dibuat_oleh: string | null;
+  status_guideline: string | null;
+  status_idea: string | null;
 }
 
 function tahapHandoverItemToWire(h: creativeTahap.HandoverItem): TahapHandoverItemWire {
   return {
     brief_id: h.briefId, brief_title: h.briefTitle, client_nama: h.clientNama, asset_id: h.assetId,
     asset_sequence_no: h.assetSequenceNo, link_referensi: h.linkReferensi, due_brief: h.dueBrief,
+    divisi_tujuan: h.divisiTujuan, jenis_kebutuhan: h.jenisKebutuhan, asal: h.asal,
+    aset_dibuat_oleh: h.asetDibuatOleh, status_guideline: h.statusGuideline, status_idea: h.statusIdea,
   };
 }
 

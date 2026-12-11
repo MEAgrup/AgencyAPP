@@ -90,6 +90,11 @@ export interface Brief {
   /** A-req-2 (K-3) — Brief Creative sumber aset Brief Ads ini; null = tidak ditunjuk. */
   source_creative_brief_id: string | null;
   /**
+   * LSEB-28 — Jenis Kebutuhan Creative. `null` = Brief lama (sebelum field ini)
+   * atau divisi selain Creative; Brief lama tetap memakai alur antrean lama.
+   */
+  creative_need_type: CreativeNeedType | null;
+  /**
    * A-req-3 — jumlah unit kerja anak (Asset / Campaign / Booking / Sesi Live /
    * baris SKU). Ada di SETIAP baris antrean divisi, jadi leader bisa membedakan
    * Brief yang sudah dipecah dari yang belum tanpa membuka satu-satu. `0` untuk
@@ -105,6 +110,17 @@ export interface Brief {
 }
 
 export type BriefIntakeState = 'menunggu' | 'diterima' | 'dikembalikan';
+
+/** LSEB-28 — Jenis Kebutuhan Creative (cermin `account.CREATIVE_NEED_TYPES`). */
+export const CREATIVE_NEED_TYPES = ['script', 'content_idea'] as const;
+export type CreativeNeedType = (typeof CREATIVE_NEED_TYPES)[number];
+export const CREATIVE_NEED_LABEL: Record<CreativeNeedType, string> = { script: 'Script', content_idea: 'Content Idea' };
+
+/** Label tampilan; Brief Creative lama tanpa nilai tampil eksplisit, bukan kosong. */
+export function creativeNeedLabel(v: string | null | undefined, division?: string): string {
+  if (v === 'script' || v === 'content_idea') return CREATIVE_NEED_LABEL[v];
+  return division === undefined || division === 'Creative' ? 'Belum ditentukan (Brief lama)' : '—';
+}
 
 /** Status tampilan untuk Brief yang ditahan (dikembalikan ke AM). Bukan state mesin. */
 export const BRIEF_HOLD_DISPLAY = '[Hold]';

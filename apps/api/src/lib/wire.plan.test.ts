@@ -368,6 +368,7 @@ describe('briefInheritResultToWire (RAB-16 — one-click inheritance)', () => {
     tanggalAkhir: '',
     budget: null,
     sourceCreativeBriefId: null,
+    creativeNeedType: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
         },
