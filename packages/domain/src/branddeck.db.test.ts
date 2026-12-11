@@ -605,3 +605,19 @@ dDb('kiriman, narasi, publikasi, izin, RLS, imutabilitas', () => {
     expect(ok).toBe(false);
   });
 });
+
+dDb('amandemen O57 — kontrak payung (2026-12-11)', () => {
+  it('deck yang diminta lewat kontrak ANAK mendarat di kontrak payung — satu Brand Deck per siklus per klien', async () => {
+    const [{ id: anak }] = await sql<{ id: string }[]>`select ident_next('CTR', now()) as id`;
+    await sql`
+      insert into contracts (id, client_id, durasi_bulan, tanggal_mulai, tanggal_akhir, jenis, created_by)
+      values (${anak}, ${CLIENT}, 3, '2026-12-15', '2027-03-14', 'cross_sell', 'ZBD-AM')`;
+    const [{ payung_contract_id: payung }] = await sql<{ payung_contract_id: string | null }[]>`
+      select payung_contract_id from contracts where id = ${anak}`;
+    expect(payung).toBe(contractId);
+    const d = await buatDeck(sql, AM, anak);
+    expect(d.deck.contractId).toBe(contractId);
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from brand_deck where contract_id = ${anak}`;
+    expect(n).toBe(0);
+  });
+});

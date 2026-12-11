@@ -108,6 +108,11 @@ d('createInterview', () => {
     const rows = await inRollback(async (tx) => {
       const clientId = await seedClient(tx);
       const v1 = await itv.createInterview(tx, { clientId, amPengisiId: AM, createdBy: AM, at: AT });
+      // Amandemen O57 (2026-12-11): satu sesi terbuka per klien
+      // (`uq_interview_aktif_per_klien`) — versi n ditutup dulu sebelum n+1.
+      await tx`update interview set alasan_pembatalan = 'diganti re-interview' where id = ${v1}`;
+      await tx`select sm_transition('interview', 'interview', 'interview', 'id', 'status',
+                                    ${v1}, 'Dibatalkan', 'SISTEM', true, false, NULL)`;
       const v2 = await itv.createInterview(tx, {
         clientId,
         amPengisiId: AM,

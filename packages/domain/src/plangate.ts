@@ -386,7 +386,7 @@ async function serviceInFullMgmtContract(sql: Queryable, serviceId: string): Pro
   const rows = await sql<{ n: number }[]>`
     select count(*)::int as n
       from services sv
-      join strategi st on st.contract_id = sv.contract_id
+      join strategi st on st.contract_id = payung_contract_of(sv.contract_id)
      where sv.id = ${serviceId} and sv.contract_id is not null`;
   return rows[0].n > 0;
 }
