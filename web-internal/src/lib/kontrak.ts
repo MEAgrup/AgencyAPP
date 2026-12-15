@@ -17,15 +17,16 @@ export const STATUS_FINAL = '[Final]';
 export const STATUS_DIBATALKAN = '[Dibatalkan]';
 
 export const NAMA_VARIAN: Record<string, string> = {
-  '2A': 'Traffic Marketplace Basic',
-  '2B': 'Traffic Marketplace Advance',
-  '2C': 'Ads Booster',
-  '2D': 'Live Streaming Commerce',
-  '2E': 'KOL Affiliate Package',
-  '2F': 'Store Operation',
-  '2G': 'Konten Kreatif (Foto & Video)',
-  '2H': 'Website & Landing Page',
-  '2I': 'Social Media Management',
+  // Sumber: docs/legal/templates/01-matriks-varian.md §2.
+  '2A': 'Riset & Awareness Ads (Shopee)',
+  '2B': 'Traffic Marketplace Basic',
+  '2C': 'Meta Ads CPAS x Shopee Premium',
+  '2D': 'Pengajuan Shopee Mall',
+  '2E': 'Endorsement Konten TikTok Basic',
+  '2F': 'GMV Max Basic',
+  '2G': 'Buka Toko Online Basic',
+  '2H': 'Content Service Premium',
+  '2I': 'Shopee Booster Basic',
 };
 export const VARIAN = Object.keys(NAMA_VARIAN);
 /** Varian yang memakai Lampiran 3 (komisi atas omzet). */

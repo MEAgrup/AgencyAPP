@@ -354,9 +354,7 @@ export default function KontrakPanel(props: Sumber & { onPanel?: (p: Panel | nul
                     </select>
                   </div>
                 )}
-                {(varianAda.has('2C') || varianAda.has('2D')) && (
-                  <Teks label="Biaya pengelolaan dana talangan (%) — kosong = tidak ada" v={form.talangan_persen} on={(v) => set('talangan_persen', v)} />
-                )}
+                <Teks label="Biaya pengelolaan dana talangan (%) — kosong = tidak ada" v={form.talangan_persen} on={(v) => set('talangan_persen', v)} />
 
                 <h3>Penanda tangan MEA</h3>
                 <label style={{ display: 'block' }}>

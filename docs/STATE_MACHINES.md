@@ -659,3 +659,17 @@ Jenis: `Top-up Saldo` (Ads → **Finance**, LT-11), `Contract Creator` (KOL → 
 - Empat mata: domain `[pengajuan refund harus diputus oleh Finance lain, bukan pengajunya]` + CHECK `ck_srr_empat_mata`.
 - Notifikasi katalog **v31** (+3, `notif_events` 106→109): `m5.refund.diajukan` (→ Finance + Director, bukan pengaju; ditandai terbaca saat diputus), `m5.refund.disetujui`, `m5.refund.ditolak` (→ pengaju + Sales PIC). Prefix `RFD-YYYYMM-NNNN` (`entity_prefix` 49→50).
 
+## 31. Draft Kontrak (SPK) `kontrak_draft` (`KTR-`, Draft Kontrak Otomatis) — mesin #42 (`sm_machines` 41→42)
+`[Draft]` → `[Direview]` → `[Final]`; `[Direview]` → `[Draft]`; `[Draft]`/`[Direview]` → `[Dibatalkan]`. `[Final]` dan `[Dibatalkan]` terminal. Draft lahir OTOMATIS (aktor `SYSTEM`) saat attempt `Negotiation - Approved`/`- Auto Approved` dan Data Kontrak lengkap untuk varian itu, atau sebagai cadangan sesudah Closing (keputusan `docs/decisions/2026-12-15-draft-kontrak-otomatis.md`). Migrasi `20270101090000_draft_kontrak_otomatis.sql`.
+
+| # | From | To | Who | Effect |
+|---|---|---|---|---|
+| 0 | — | `[Draft]` | SYSTEM (pemicu) | satu per (attempt, varian) aktif — unique partial index `uq_ktr_aktif_per_varian`; versi v1 `.docx` ditulis sesudah commit; notif `m0.kontrak.draft_dibuat` → pihak Sales |
+| 1 | `[Draft]` | `[Direview]` | penulis (pemilik/PIC/alokasi, Sales Lead, `sales_admin`, Director) | wajib sudah punya versi dokumen (`[draft kontrak belum punya dokumen — klik Coba Lagi]`); notif `m0.kontrak.perlu_review` → Sales Lead + Director |
+| 2 | `[Direview]` | `[Draft]` | penulis | kembali diperbaiki |
+| 3 | `[Direview]` | `[Final]` | Sales Lead · Director (`require_lead` + divisi Sales); **KUNING ⇒ Director saja** | semua KUNING harus sudah disetujui Director; nomor SPK dialokasikan atomik (`kontrak_nomor_spk_berikut`, periode tahunan WIB) dan ditulis SEBELUM transisi dalam transaksi yang sama; versi FINAL `.docx` ditulis; audit `nomor_spk_dialokasikan`; notif `m0.kontrak.final` → pihak Sales |
+| 4 | `[Draft]`/`[Direview]` | `[Dibatalkan]` | penulis | nomor tidak dialokasikan; varian yang sama boleh dibuatkan draft baru |
+
+- Versi dokumen (`kontrak_draft_versi`) append-only (`forbid_mutation`); "Buat Ulang Draft" = versi baru, hanya di `[Draft]`/`[Direview]`.
+- Penyimpangan (`kontrak_penyimpangan`): HIJAU / KUNING; MERAH ditolak (`[penyimpangan kategori MERAH tidak boleh dimasukkan ke draft — gunakan ketentuan standar]`). KUNING → notif `m0.kontrak.perlu_paraf_direksi` → Director.
+- Notifikasi katalog **v32** (+4, `notif_events` 109→113). Prefix `KTR-YYYYMM-NNNN` (`entity_prefix` 50→51).

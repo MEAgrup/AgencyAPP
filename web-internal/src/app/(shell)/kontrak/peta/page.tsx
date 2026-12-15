@@ -55,7 +55,7 @@ export default function PetaKontrakPage() {
         <h1>Peta Layanan → Varian Kontrak</h1>
         <p className="muted">
           Menentukan template SPK mana yang dipakai untuk setiap layanan. Layanan yang belum dipetakan tidak dibuatkan
-          draft kontrak otomatis — tim Sales akan melihat pesan &ldquo;hubungi Sales Admin&rdquo;.
+          draft kontrak otomatis — tim Sales akan melihat pesan bahwa layanan itu belum punya template SPK.
         </p>
       </div>
       {error && <div className="alert alertError" role="alert">{error}</div>}
