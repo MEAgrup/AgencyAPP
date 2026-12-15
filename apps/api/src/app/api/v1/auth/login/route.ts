@@ -47,10 +47,27 @@ import {
   sessionCookie,
   SESSION_COOKIE,
 } from '@/lib/auth';
-import { passwordGrant } from '@/lib/gotrue';
+import { adminMintSession, passwordGrant } from '@/lib/gotrue';
 import { db, readAsActor } from '@/lib/db';
 import { BadRequestError, clientIp, handle, json, readJson, UnauthorizedError } from '@/lib/http';
 import { meToWire } from '@/lib/wire';
+import { jarvisLogin, jarvisLoginEnabled } from '@/lib/jarvis';
+
+/**
+ * An active, Jarvis-connected employee owning this email (by app email OR office
+ * email). Only accounts with jarvis_id set and status_aktif are returned — those
+ * authenticate through Jarvis (HRIS password) instead of the local password.
+ */
+async function findConnectedEmployee(emailLc: string): Promise<{ email: string | null } | null> {
+  const rows = await db()<{ email: string | null }[]>`
+    select email
+      from public.employees
+     where (lower(email) = ${emailLc} or lower(office_email) = ${emailLc})
+       and jarvis_id is not null
+       and status_aktif
+     limit 1`;
+  return rows[0] ?? null;
+}
 
 export async function POST(request: Request): Promise<Response> {
   return handle(async () => {
@@ -64,12 +81,28 @@ export async function POST(request: Request): Promise<Response> {
     const ip = clientIp(request);
     await auth.assertLoginNotRateLimited(db(), ip, email);
 
+    // Connected employees authenticate through Jarvis (HRIS password); CDPS then
+    // mints its own session. Client contacts, vendors and not-yet-connected
+    // employees keep the local GoTrue password grant unchanged.
     let session: Awaited<ReturnType<typeof passwordGrant>>;
-    try {
-      session = await passwordGrant(email, password);
-    } catch (err) {
-      await auth.recordFailedLoginAttempt(db(), ip, email);
-      throw err;
+    const connected = jarvisLoginEnabled() ? await findConnectedEmployee(email.toLowerCase()) : null;
+    if (connected) {
+      const jr = await jarvisLogin(email.toLowerCase(), password);
+      if (!jr.ok) {
+        await auth.recordFailedLoginAttempt(db(), ip, email);
+        if (jr.code === 'office_email_required') {
+          throw new UnauthorizedError('[gunakan email kantor anda untuk masuk]');
+        }
+        throw new UnauthorizedError('[email atau password salah]');
+      }
+      session = await adminMintSession((jr.person.personal_email || email).toLowerCase());
+    } else {
+      try {
+        session = await passwordGrant(email, password);
+      } catch (err) {
+        await auth.recordFailedLoginAttempt(db(), ip, email);
+        throw err;
+      }
     }
     const secret = process.env.SUPABASE_JWT_SECRET ?? '';
     const actor = actorFromToken(session.access_token, secret);
