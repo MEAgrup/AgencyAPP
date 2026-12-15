@@ -546,6 +546,33 @@ describeDb('addEmployeeManually', () => {
     });
   });
 
+  it('creates an HRIS-picked employee CONNECTED (jarvis_id + office_email) and blocks a second account for the same person', async () => {
+    await seedMapping('ACCOUNT', 'ACCOUNT MANAGER', 'Account', 'staff');
+    await addEmployeeManually(sql, director(), {
+      employeeId: 'ZZ-JV1', nama: 'Dari HRIS', email: 'zz-jv1@zz.local',
+      divisi: 'ACCOUNT', jabatan: 'ACCOUNT MANAGER',
+      jarvisId: 'zz-jv-1', officeEmail: 'ZZ-JV1@Smarketing.id',
+    });
+    const made = (await listEmployees(sql)).find((e) => e.employeeId === 'ZZ-JV1');
+    expect(made?.hrisConnected).toBe(true);
+    expect(made?.officeEmail).toBe('zz-jv1@smarketing.id');
+
+    // Same Jarvis person under another NIK/email → rejected.
+    await expect(
+      addEmployeeManually(sql, director(), {
+        employeeId: 'ZZ-JV2', nama: 'x', email: 'other@zz.local',
+        divisi: 'ACCOUNT', jabatan: 'ACCOUNT MANAGER', jarvisId: 'zz-jv-1',
+      }),
+    ).rejects.toThrow(MSG_EMPLOYEE_EXISTS);
+    // Someone whose email is already another account's office email → rejected.
+    await expect(
+      addEmployeeManually(sql, director(), {
+        employeeId: 'ZZ-JV3', nama: 'x', email: 'zz-jv1@smarketing.id',
+        divisi: 'ACCOUNT', jabatan: 'ACCOUNT MANAGER',
+      }),
+    ).rejects.toThrow(MSG_EMPLOYEE_EXISTS);
+  });
+
   it('rejects a duplicate employee_id or email with a clean BI message', async () => {
     await seedEmployee('ZZ-DUP', 'ACCOUNT', 'ADMIN A&S'); // email zz-dup@zz.local
     await expect(

@@ -6,17 +6,20 @@ import { useAuth } from '@/lib/auth-context';
 import type {
   AdminEmployee,
   CredentialInfo,
-  EmployeeImportResult,
   HandoverItem,
   RoleMapping,
 } from '@/lib/types';
 import { pairKey, parsePairKey } from '@/lib/role-mapping-pairs';
 import {
+  addHrisEmployee,
   employeeHandover,
   handoverLabel,
   listAdminEmployees,
+  listHrisEmployees,
   resignEmployee,
+  type HrisEmployee,
 } from '@/lib/admin-employees';
+import HrisEmployeePicker from '@/components/HrisEmployeePicker';
 
 /**
  * One roster row: the employee directory record, plus the credential columns
@@ -39,12 +42,6 @@ type RosterRow = AdminEmployee & {
 
 export default function AdminEmployeesPage() {
   const { role } = useAuth();
-
-  const [csv, setCsv] = useState('');
-  const [full, setFull] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [syncResult, setSyncResult] = useState<EmployeeImportResult | null>(null);
-  const [syncError, setSyncError] = useState<string | null>(null);
 
   // The single employee roster. Sourced from /auth/admin/credentials, which
   // already carries email/divisi/jabatan alongside the credential status — so the
@@ -105,16 +102,32 @@ export default function AdminEmployeesPage() {
     if (canMutate) loadMappings();
   }, [canMutate, loadMappings]);
 
-  // Tambah karyawan manual (bukan lewat CSV/sheet) — same gate as mutasi.
+  // Tambah karyawan — same gate as mutasi. Modul 3 (keputusan 2026-12-15):
+  // Nama + Email are picked from the ACTIVE HRIS list (Jarvis), never typed;
+  // the CSV import was removed. NIK + Divisi/Jabatan stay as before.
   const [addOpen, setAddOpen] = useState(false);
   const [newEmp, setNewEmp] = useState({
     employee_id: '',
-    nama: '',
-    email: '',
     divisi: '',
     jabatan: '',
-    temp_password: '',
   });
+  const [picked, setPicked] = useState<HrisEmployee | null>(null);
+  const [hrisOptions, setHrisOptions] = useState<HrisEmployee[] | null>(null);
+  const [hrisError, setHrisError] = useState<string | null>(null);
+
+  const loadHris = useCallback(async () => {
+    setHrisError(null);
+    try {
+      const res = await listHrisEmployees();
+      setHrisOptions(res.data);
+    } catch (err) {
+      setHrisError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (canMutate && addOpen && hrisOptions === null) loadHris();
+  }, [canMutate, addOpen, hrisOptions, loadHris]);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [addMsg, setAddMsg] = useState<string | null>(null);
@@ -218,33 +231,6 @@ export default function AdminEmployeesPage() {
     }
   }
 
-  /**
-   * Imports employees from a pasted CSV. The employee source is an admin upload,
-   * NOT an HRIS pull (DECISIONS OQ-4 dropped the HRIS endpoint) — this page used
-   * to POST `/admin/employee-sync`, which no endpoint ever served on this stack.
-   */
-  async function handleImport() {
-    if (csv.trim() === '') {
-      setSyncError('[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]');
-      return;
-    }
-    setSyncing(true);
-    setSyncError(null);
-    setSyncResult(null);
-    try {
-      const res = await api.post<{ result: EmployeeImportResult }>('/admin/employee-import', {
-        csv,
-        full,
-      });
-      setSyncResult(res.result);
-      await loadCreds();
-    } catch (err) {
-      setSyncError(errorMessage(err));
-    } finally {
-      setSyncing(false);
-    }
-  }
-
   function startEdit(c: RosterRow) {
     setEditId(c.employee_id);
     setEditDivisi(c.divisi);
@@ -328,28 +314,25 @@ export default function AdminEmployeesPage() {
   }
 
   async function handleAddEmployee() {
+    if (!picked) return;
     setAddError(null);
     setAddMsg(null);
     setAdding(true);
     try {
-      await api.post('/admin/employees', {
+      const res = await addHrisEmployee({
         employee_id: newEmp.employee_id,
-        nama: newEmp.nama,
-        email: newEmp.email,
+        jarvis_id: picked.jarvis_id,
         divisi: newEmp.divisi,
         jabatan: newEmp.jabatan,
         status_aktif: true,
-        temp_password: newEmp.temp_password,
       });
-      const tempNote =
-        newEmp.temp_password.trim() === ''
-          ? 'password sementara default'
-          : 'password sementara yang Anda isi';
       setAddMsg(
-        `Karyawan ${newEmp.nama} (${newEmp.employee_id}) ditambahkan. ` +
-          `Ia bisa login dengan ${tempNote} dan wajib menggantinya saat login pertama.`,
+        `Karyawan ${res.employee.nama} (${newEmp.employee_id}) ditambahkan. ` +
+          'Ia login dengan email kantor atau email pribadi HRIS dan password HRIS.',
       );
-      setNewEmp({ employee_id: '', nama: '', email: '', divisi: '', jabatan: '', temp_password: '' });
+      setNewEmp({ employee_id: '', divisi: '', jabatan: '' });
+      setPicked(null);
+      setHrisOptions(null);
       setAddOpen(false);
       await loadCreds();
     } catch (err) {
@@ -361,55 +344,18 @@ export default function AdminEmployeesPage() {
 
   const addComplete =
     newEmp.employee_id.trim() !== '' &&
-    newEmp.nama.trim() !== '' &&
-    newEmp.email.trim() !== '' &&
+    picked !== null &&
     mappedKeys.has(pairKey(newEmp.divisi, newEmp.jabatan));
 
   return (
     <div className="stack">
       <div>
         <h1>Karyawan</h1>
-        <p className="muted">Data karyawan hasil impor CSV admin.</p>
+        <p className="muted">
+          Data karyawan. Karyawan baru dipilih dari HRIS; akun yang terkonek HRIS login dengan
+          password HRIS.
+        </p>
       </div>
-
-      <section className="card stack">
-        <div>
-          <h2>Impor karyawan</h2>
-          <p className="muted">
-            Tempel CSV karyawan (kolom: employee_id, nama, email, divisi, jabatan, status_aktif).
-            Impor bersifat idempoten — menjalankannya ulang dengan data sama tidak menduplikasi.
-          </p>
-        </div>
-        <textarea
-          className="input"
-          rows={6}
-          value={csv}
-          onChange={(e) => setCsv(e.target.value)}
-          placeholder="employee_id,nama,email,divisi,jabatan,status_aktif"
-        />
-        <label className="row" style={{ gap: 8 }}>
-          <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
-          <span>
-            Impor penuh — karyawan yang ada di CDPS tapi tidak ada di CSV akan{' '}
-            <strong>ditandai untuk review</strong> (tidak pernah dihapus).
-          </span>
-        </label>
-        <div className="row">
-          <button type="button" className="btn btnPrimary" disabled={syncing} onClick={handleImport}>
-            {syncing ? 'Mengimpor...' : 'Impor CSV'}
-          </button>
-        </div>
-      </section>
-
-      {syncError && <div className="alert alertError">{syncError}</div>}
-      {syncResult && (
-        <div className="alert alertSuccess">
-          Sumber: {syncResult.source} &middot; Sinkron: {syncResult.sync.synced} &middot;
-          Dinonaktifkan: {syncResult.sync.deactivated} &middot; Diaktifkan kembali:{' '}
-          {syncResult.sync.reactivated} &middot; Ditandai: {syncResult.sync.flagged} &middot;
-          Kredensial dibuat: {syncResult.provisioned} &middot; Tertaut GoTrue: {syncResult.linked}
-        </div>
-      )}
 
       <section className="card stack">
         <div>
@@ -418,7 +364,8 @@ export default function AdminEmployeesPage() {
             Jalur pemulihan untuk karyawan yang lupa password. Director dapat
             mereset siapa pun; Lead divisi hanya karyawan di divisinya sendiri.
             Setelah direset, sesi lama karyawan itu dimatikan dan ia{' '}
-            <strong>wajib mengganti password saat login berikutnya</strong>.
+            <strong>wajib mengganti password saat login berikutnya</strong>. Akun yang
+            terkonek HRIS tidak ada di daftar ini — passwordnya direset lewat HRIS.
           </p>
         </div>
         {resetMsg && <div className="alert alertSuccess">{resetMsg}</div>}
@@ -429,11 +376,13 @@ export default function AdminEmployeesPage() {
             onChange={(e) => setResetTarget(e.target.value)}
           >
             <option value="">— pilih karyawan —</option>
-            {(creds ?? []).map((c) => (
-              <option key={c.employee_id} value={c.employee_id}>
-                {c.employee_id} — {c.nama}
-              </option>
-            ))}
+            {(creds ?? [])
+              .filter((c) => !c.hris_connected)
+              .map((c) => (
+                <option key={c.employee_id} value={c.employee_id}>
+                  {c.employee_id} — {c.nama}
+                </option>
+              ))}
           </select>
           <input
             className="input"
@@ -494,14 +443,22 @@ export default function AdminEmployeesPage() {
         {canMutate && addOpen && (
           <div className="card stack" style={{ gap: 12 }}>
             <div>
-              <h3>Tambah karyawan manual</h3>
+              <h3>Tambah karyawan</h3>
               <p className="muted">
-                Menambah satu karyawan tanpa CSV. <strong>ID (NIK)</strong> diterbitkan HRIS —
-                masukkan apa adanya. Karyawan langsung bisa login dengan password sementara dan
-                wajib menggantinya saat login pertama. Divisi + Jabatan dipilih dari posisi yang
-                sudah dipetakan di Role Mapping — kalau posisinya belum ada, buat dulu di Admin
-                &rsaquo; Role Mapping, baru kembali ke sini.
+                Pilih karyawan aktif dari HRIS — nama &amp; email mengikuti HRIS, dan karyawan
+                login dengan password HRIS (tidak ada password sementara).{' '}
+                <strong>ID (NIK)</strong> diterbitkan HRIS — masukkan apa adanya. Divisi + Jabatan
+                dipilih dari posisi yang sudah dipetakan di Role Mapping — kalau posisinya belum
+                ada, buat dulu di Admin &rsaquo; Role Mapping, baru kembali ke sini.
               </p>
+            </div>
+            <div className="stack" style={{ gap: 4 }}>
+              <span className="muted">Karyawan (dari HRIS) *</span>
+              {hrisError && <span className="alert alertError" style={{ fontSize: 12 }}>{hrisError}</span>}
+              {hrisOptions === null && !hrisError && <span className="muted">Memuat daftar HRIS...</span>}
+              {hrisOptions !== null && (
+                <HrisEmployeePicker options={hrisOptions} value={picked} onChange={setPicked} />
+              )}
             </div>
             <div className="grid2" style={{ gap: 12 }}>
               <label className="stack" style={{ gap: 4 }}>
@@ -511,23 +468,6 @@ export default function AdminEmployeesPage() {
                   value={newEmp.employee_id}
                   onChange={(e) => setNewEmp({ ...newEmp, employee_id: e.target.value })}
                   placeholder="mis. 2601270613"
-                />
-              </label>
-              <label className="stack" style={{ gap: 4 }}>
-                <span className="muted">Nama *</span>
-                <input
-                  className="input"
-                  value={newEmp.nama}
-                  onChange={(e) => setNewEmp({ ...newEmp, nama: e.target.value })}
-                />
-              </label>
-              <label className="stack" style={{ gap: 4 }}>
-                <span className="muted">Email *</span>
-                <input
-                  className="input"
-                  type="email"
-                  value={newEmp.email}
-                  onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })}
                 />
               </label>
               <label className="stack" style={{ gap: 4, gridColumn: '1 / -1' }}>
@@ -552,17 +492,6 @@ export default function AdminEmployeesPage() {
                     Belum ada Role Mapping. Buat posisinya dulu di Admin &rsaquo; Role Mapping.
                   </span>
                 )}
-              </label>
-              <label className="stack" style={{ gap: 4 }}>
-                <span className="muted">Password sementara (opsional)</span>
-                <input
-                  className="input"
-                  type="text"
-                  autoComplete="off"
-                  value={newEmp.temp_password}
-                  onChange={(e) => setNewEmp({ ...newEmp, temp_password: e.target.value })}
-                  placeholder="kosongkan untuk default"
-                />
               </label>
             </div>
             {addError && <div className="alert alertError">{addError}</div>}
@@ -709,6 +638,7 @@ export default function AdminEmployeesPage() {
                   <th>Email</th>
                   <th>Divisi</th>
                   <th>Jabatan</th>
+                  <th>HRIS</th>
                   <th>Punya Password</th>
                   <th>Wajib Ganti</th>
                   <th>Terakhir Ganti</th>
@@ -723,7 +653,12 @@ export default function AdminEmployeesPage() {
                     <tr key={c.employee_id}>
                       <td>{c.employee_id}</td>
                       <td>{c.nama}</td>
-                      <td>{c.email}</td>
+                      <td>
+                        {c.email}
+                        {c.office_email && (
+                          <span className="muted" style={{ display: 'block', fontSize: 12 }}>{c.office_email}</span>
+                        )}
+                      </td>
                       <td colSpan={editing ? 2 : 1}>
                         {editing ? (
                           <select
@@ -749,6 +684,15 @@ export default function AdminEmployeesPage() {
                         )}
                       </td>
                       {!editing && <td>{c.jabatan}</td>}
+                      <td>
+                        {c.hris_connected ? (
+                          <span className="badge badge-green">Terkonek</span>
+                        ) : (
+                          <span className="badge badge-darkgray" title="Email tidak ada padanannya di HRIS — login lokal">
+                            Belum konek
+                          </span>
+                        )}
+                      </td>
                       <td>
                         {/* `—`, bukan "Belum": tanpa hak baca kredensial kita
                             memang TIDAK TAHU, dan itu beda dari "belum punya". */}

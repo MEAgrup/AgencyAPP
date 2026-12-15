@@ -460,3 +460,65 @@ export async function importEmployees(
     return { source: source.name(), sync, provisioned, linked };
   });
 }
+
+/** Outcome of one hourly HRIS sync run. */
+export interface HrisLeaverResult {
+  /** Connected, still-active employees looked at. */
+  checked: number;
+  /** employee_ids deactivated in this run. */
+  deactivated: string[];
+}
+
+/**
+ * deactivateHrisLeavers — the hourly HRIS sync (keputusan 2026-12-15): every
+ * CONNECTED employee (`jarvis_id` set) who is still active in CDPS but whose
+ * Jarvis id is INACTIVE in HRIS is switched off immediately.
+ *
+ * Same machinery as an off-boarding import: `set_employee_banned(id, true)`
+ * (status_aktif=false + GoTrue ban), CDPS `sessions` revoked, and the GoTrue
+ * sessions deleted so an open dashboard is kicked out on its next request —
+ * not at token expiry. One audit row per person, actor SYSTEM. Not-connected
+ * (local) accounts are never touched. Each person runs in its own transaction
+ * so one failure cannot undo the others.
+ *
+ * `inactiveJarvisIds` comes from Jarvis (`/integrations/users?status=inactive`);
+ * the caller must pass a COMPLETE list — on a fetch failure it must not call
+ * this at all (fail-safe: nobody is deactivated on partial data).
+ */
+export async function deactivateHrisLeavers(
+  sql: Sql,
+  inactiveJarvisIds: ReadonlySet<string>,
+): Promise<HrisLeaverResult> {
+  const connected = await sql<{ employee_id: string; jarvis_id: string }[]>`
+    select employee_id, jarvis_id from employees
+     where jarvis_id is not null and status_aktif = true`;
+  const leavers = connected.filter((e) => inactiveJarvisIds.has(String(e.jarvis_id)));
+  const deactivated: string[] = [];
+  for (const e of leavers) {
+    await withTransaction(sql, async (tx) => {
+      const now = new Date();
+      await tx`select set_employee_banned(${e.employee_id}, true)`;
+      await tx`
+        update sessions set revoked_at = ${now}
+         where employee_id = ${e.employee_id} and revoked_at is null`;
+      // GoTrue sessions: present on Supabase, absent on the plain PG used in CI.
+      const hasAuth = await tx<{ ok: boolean }[]>`select to_regclass('auth.sessions') is not null as ok`;
+      if (hasAuth[0]?.ok) {
+        await tx`
+          delete from auth.sessions
+           where user_id = (select auth_user_id from employees where employee_id = ${e.employee_id})`;
+      }
+      await auditExecutor(tx).insertAudit({
+        entityType: 'employee',
+        entityId: e.employee_id,
+        actorEmployeeId: 'SYSTEM',
+        action: 'hris_sync:deactivated',
+        beforeJson: { status_aktif: true },
+        afterJson: { status_aktif: false, jarvis_id: e.jarvis_id, alasan: 'nonaktif di HRIS' },
+        createdBy: 'SYSTEM',
+      });
+    });
+    deactivated.push(e.employee_id);
+  }
+  return { checked: connected.length, deactivated };
+}
