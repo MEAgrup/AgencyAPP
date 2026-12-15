@@ -48,10 +48,10 @@ const aktor = (
   role: Partial<permission.Role> & { division?: string; level?: string; director?: boolean },
 ): permission.Actor => ({ employeeId: id, role: permission.makeRole(role as never) });
 
-const financeLead = () => aktor('ZZ-FIN-LEAD', { division: 'Finance', level: 'lead' });
+const financeLead = () => aktor('ZZ-FIN-LEAD', { division: 'Finance', level: 'spv' });
 const financeStaff = () => aktor('ZZ-FIN-STAF', { division: 'Finance', level: 'staff' });
-const creativeLead = () => aktor('ZZ-CRE-LEAD', { division: 'Creative', level: 'lead' });
-const director = () => aktor('ZZ-DIR', { division: 'Finance', level: 'lead', director: true });
+const creativeLead = () => aktor('ZZ-CRE-LEAD', { division: 'Creative', level: 'spv' });
+const director = () => aktor('ZZ-DIR', { division: 'Finance', level: 'spv', director: true });
 const od = () => aktor('ZZ-OD', { division: '', level: 'staff', od: true } as never);
 
 // ---------------------------------------------------------------------------

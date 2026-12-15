@@ -22,7 +22,7 @@ const DIR: Role = { division: '', level: '', od: false, director: true };
 describe('canQcInternal (tabel Perlu QC Internal)', () => {
   it('SMO, Leader Creative, Director: ya', () => {
     expect(canQcInternal(r('Creative'), ['smo'])).toBe(true);
-    expect(canQcInternal(r('Creative', 'lead'), [])).toBe(true);
+    expect(canQcInternal(r('Creative', 'spv'), [])).toBe(true);
     expect(canQcInternal(DIR, [])).toBe(true);
   });
   it('Content Creator biasa, AM, Store Ops, OD: tidak', () => {
@@ -38,7 +38,7 @@ describe('canAmDecide / Store Ops', () => {
     expect(canAmDecide(r('Account'))).toBe(true);
     expect(canAmDecide(DIR)).toBe(true);
     expect(canAmDecide(OD)).toBe(false);
-    expect(canAmDecide(r('Creative', 'lead'))).toBe(false);
+    expect(canAmDecide(r('Creative', 'spv'))).toBe(false);
   });
   it('Store Ops melihat & memutus; OD melihat saja; Creative tidak', () => {
     expect(canSeeStoreOpsQc(r('Store Operation'))).toBe(true);
@@ -54,7 +54,7 @@ describe('Boy #4 — SMO/CS tidak melihat Self-Claim', () => {
   it('hanya SMO/CS ⇒ disembunyikan; CC atau Leader ⇒ tetap', () => {
     expect(hanyaPeranNonProduksi(r('Creative'), ['smo', 'content_strategist'])).toBe(true);
     expect(hanyaPeranNonProduksi(r('Creative'), ['smo', 'content_creator'])).toBe(false);
-    expect(hanyaPeranNonProduksi(r('Creative', 'lead'), ['smo'])).toBe(false);
+    expect(hanyaPeranNonProduksi(r('Creative', 'spv'), ['smo'])).toBe(false);
     expect(hanyaPeranNonProduksi(r('Creative'), [])).toBe(false);
   });
 });

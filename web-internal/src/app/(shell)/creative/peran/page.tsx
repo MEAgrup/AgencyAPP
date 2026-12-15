@@ -73,7 +73,7 @@ export default function PeranTimCreativePage() {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.employee_id}>
-                    <td>{r.nama}<div className="muted" style={{ fontSize: 11 }}>{r.employee_id}{r.level === 'lead' ? ' · Leader' : ''}</div></td>
+                    <td>{r.nama}<div className="muted" style={{ fontSize: 11 }}>{r.employee_id}{r.level === 'spv' ? ' · Leader' : ''}</div></td>
                     <td>{r.jabatan}</td>
                     {PERAN_CREATIVE.map((p) => (
                       <td key={p}>

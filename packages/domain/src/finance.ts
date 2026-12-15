@@ -195,7 +195,7 @@ export function canVerifyPayment(actor: Actor): boolean {
     return true;
   }
   return actor.role.division === FINANCE_DIVISION &&
-    (actor.role.level === permission.LevelLead || actor.role.level === permission.LevelStaff);
+    (actor.role.level === permission.LevelSpv || permission.isStaffOrTeamLead(actor));
 }
 
 /** The Account division (SPV Account co-approves [Bermasalah] resolution, M5-OA-5). */
@@ -209,7 +209,7 @@ export const ACCOUNT_DIVISION = 'Account';
  */
 export function canManageScheme(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === FINANCE_DIVISION && actor.role.level === permission.LevelLead);
+    (actor.role.division === FINANCE_DIVISION && actor.role.level === permission.LevelSpv);
 }
 
 /**
@@ -229,7 +229,7 @@ export function canVoteBermasalah(actor: Actor): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.level === permission.LevelLead &&
+  return actor.role.level === permission.LevelSpv &&
     (actor.role.division === FINANCE_DIVISION || actor.role.division === ACCOUNT_DIVISION);
 }
 
@@ -649,8 +649,8 @@ export function canAttachContract(actor: Actor, salesPicId: string, allocationMe
   if (actor.role.division !== SALES_DIVISION) {
     return false;
   }
-  return actor.role.level === permission.LevelLead ||
-    (actor.role.level === permission.LevelStaff && (actor.employeeId === salesPicId || allocationMember));
+  return actor.role.level === permission.LevelSpv ||
+    (permission.isStaffOrTeamLead(actor) && (actor.employeeId === salesPicId || allocationMember));
 }
 
 /**
@@ -2221,7 +2221,7 @@ export function canCreateSchedule(actor: Actor, salesPicId: string, allocationMe
     case FINANCE_DIVISION:
       return true;
     case SALES_DIVISION:
-      return actor.role.level === permission.LevelLead ||
+      return actor.role.level === permission.LevelSpv ||
         actor.employeeId === salesPicId ||
         allocationMember;
     default:

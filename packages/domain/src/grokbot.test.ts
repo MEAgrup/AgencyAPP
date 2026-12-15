@@ -78,14 +78,14 @@ const AIO_LEAD = 'ZZG-AIO-LEAD';
 const mk = (employeeId: string, role: Partial<permission.Role>): Actor => ({ employeeId, role: permission.makeRole(role) });
 const cre = (): Actor => mk(CRE, { division: 'Creative', level: 'staff' });
 const cre2 = (): Actor => mk(CRE2, { division: 'Creative', level: 'staff' });
-const creLead = (): Actor => mk(CRE_LEAD, { division: 'Creative', level: 'lead' });
+const creLead = (): Actor => mk(CRE_LEAD, { division: 'Creative', level: 'spv' });
 const ads = (): Actor => mk(ADS, { division: 'Ads', level: 'staff' });
-const adsLead = (): Actor => mk(ADS_LEAD, { division: 'Ads', level: 'lead' });
+const adsLead = (): Actor => mk(ADS_LEAD, { division: 'Ads', level: 'spv' });
 const dir = (): Actor => mk(DIR, { director: true });
 const od = (): Actor => mk(OD, { od: true });
 const aio = (): Actor => mk(AIO, { division: 'AI Optimizer', level: 'staff' });
 const aio2 = (): Actor => mk(AIO2, { division: 'AI Optimizer', level: 'staff' });
-const aioLead = (): Actor => mk(AIO_LEAD, { division: 'AI Optimizer', level: 'lead' });
+const aioLead = (): Actor => mk(AIO_LEAD, { division: 'AI Optimizer', level: 'spv' });
 const vendor = (): Actor => ({ employeeId: 'VND-1', role: permission.makeRole({}), vendorId: 'VND-1' } as unknown as Actor);
 
 // Senin 2026-11-09 10:00 WIB — di dalam jendela sweeper default.
@@ -210,9 +210,9 @@ describeDb('grokbot — read permissions mirror RLS (4 arms)', () => {
       });
     expect(await count({ employee_id: CRE, division: 'Creative', level: 'staff' })).toBe(1);
     expect(await count({ employee_id: ADS, division: 'Ads', level: 'staff' })).toBe(1); // kolaborator
-    expect(await count({ employee_id: CRE_LEAD, division: 'Creative', level: 'lead' })).toBe(1);
+    expect(await count({ employee_id: CRE_LEAD, division: 'Creative', level: 'spv' })).toBe(1);
     expect(await count({ employee_id: CRE2, division: 'Creative', level: 'staff' })).toBe(0);
-    expect(await count({ employee_id: ADS_LEAD, division: 'Ads', level: 'lead' })).toBe(0);
+    expect(await count({ employee_id: ADS_LEAD, division: 'Ads', level: 'spv' })).toBe(0);
   });
 
   it('write gates: lead reads but does not write notes; may cancel; OD never writes', async () => {
@@ -264,9 +264,9 @@ describeDb('grokbot — akses tim AI Optimizer (keputusan 2026-11-11)', () => {
         return r[0].n;
       });
     expect(await count({ employee_id: AIO, division: 'AI Optimizer', level: 'staff' })).toBe(1);
-    expect(await count({ employee_id: AIO_LEAD, division: 'AI Optimizer', level: 'lead' })).toBe(1);
+    expect(await count({ employee_id: AIO_LEAD, division: 'AI Optimizer', level: 'spv' })).toBe(1);
     expect(await count({ employee_id: AIO2, division: 'AI Optimizer', level: 'staff' })).toBe(0);
-    expect(await count({ employee_id: CRE_LEAD, division: 'Creative', level: 'lead' })).toBe(0);
+    expect(await count({ employee_id: CRE_LEAD, division: 'Creative', level: 'spv' })).toBe(0);
   });
 
   it('AI Optimizer sebagai kolaborator lintas divisi boleh membaca dan membalas', async () => {

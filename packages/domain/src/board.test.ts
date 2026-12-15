@@ -43,7 +43,7 @@ import {
 } from './board';
 
 const director = (id = 'ZZ-DIR'): Actor => ({ employeeId: id, divisi: 'Management', role: permission.makeRole({ director: true }) });
-const accountLead = (id = 'ZZ-ALEAD'): Actor => ({ employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = (id = 'ZZ-ALEAD'): Actor => ({ employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const accountStaff = (id: string): Actor => ({ employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
 const divStaff = (division: string, id: string): Actor => ({ employeeId: id, divisi: division, role: permission.makeRole({ division, level: 'staff' }) });
 const od = (id = 'ZZ-OD'): Actor => ({ employeeId: id, divisi: 'Management', role: permission.makeRole({ od: true }) });

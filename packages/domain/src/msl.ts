@@ -481,7 +481,7 @@ export function canEditMasterServices(a: Actor): boolean {
   if (a.role.director) {
     return true;
   }
-  return a.role.division === SALES_DIVISION && a.role.level === permission.LevelLead;
+  return a.role.division === SALES_DIVISION && a.role.level === permission.LevelSpv;
 }
 
 /** Create/update fields for one master-service version. */

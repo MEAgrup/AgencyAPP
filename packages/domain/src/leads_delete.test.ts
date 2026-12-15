@@ -62,17 +62,17 @@ const andi = (): Actor => ({
 // Sales Head — may ACC leads whose ORIGIN division is Sales.
 const sitiHead = (): Actor => ({
   employeeId: 'ZZ-SITI', divisi: 'Sales',
-  role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 // Marketing Head — may NOT ACC a Sales-origin lead.
 const rinaHead = (): Actor => ({
   employeeId: 'ZZ-RINA', divisi: 'Marketing',
-  role: permission.makeRole({ division: 'Marketing', level: 'lead' }),
+  role: permission.makeRole({ division: 'Marketing', level: 'spv' }),
 });
 // Director — Head authority everywhere.
 const dirut = (): Actor => ({
   employeeId: 'ZZ-DIRUT', divisi: 'Sales',
-  role: permission.makeRole({ division: 'Sales', level: 'lead', director: true }),
+  role: permission.makeRole({ division: 'Sales', level: 'spv', director: true }),
 });
 // Read-only OD — never writes, whatever else is true.
 const odOnly = (): Actor => ({

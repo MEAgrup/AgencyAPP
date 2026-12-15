@@ -148,7 +148,7 @@ dDb('B-1/B-4 — arm staff divisi pada briefs_select', () => {
     // Migrasi ini me-DROP lalu CREATE policy-nya, jadi arm yang sudah ada wajib
     // ikut di-assert; arm yang lenyap tanpa jejak adalah cara paling rapi
     // menghidupkan lagi cacat yang ia jaga.
-    expect(await terlihat({ employeeId: 'EMP-ZBS-CLEAD', division: 'Creative', level: 'lead' }))
+    expect(await terlihat({ employeeId: 'EMP-ZBS-CLEAD', division: 'Creative', level: 'spv' }))
       .toEqual([BRF_CREATIVE, BRF_LAIN]);
     // AM pemilik: hanya Brief kliennya sendiri, LEWAT jalur kepemilikan layanan.
     expect(await terlihat({ employeeId: AM, division: 'Account', level: 'staff' }))
@@ -156,7 +156,7 @@ dDb('B-1/B-4 — arm staff divisi pada briefs_select', () => {
     expect(await terlihat({ employeeId: AM_LAIN, division: 'Account', level: 'staff' }))
       .toEqual([BRF_LAIN]);
     // Account lead: division-wide (keputusan Nerissa 2026-07-12).
-    expect(await terlihat({ employeeId: 'EMP-ZBS-ALEAD', division: 'Account', level: 'lead' }))
+    expect(await terlihat({ employeeId: 'EMP-ZBS-ALEAD', division: 'Account', level: 'spv' }))
       .toEqual([BRF_CREATIVE, BRF_KOL, BRF_LAIN]);
     // OD & Director: baca semua.
     expect(await terlihat({ employeeId: 'EMP-ZBS-OD', od: true }))

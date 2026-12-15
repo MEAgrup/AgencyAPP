@@ -46,7 +46,7 @@ const mk = (id: string, division: string, level: string): Actor => ({
 const cc = () => mk('ZZ-TCC', 'Creative', 'staff');
 const cs = () => mk('ZZ-TCS', 'Creative', 'staff');
 const smo = () => mk('ZZ-TSMO', 'Creative', 'staff');
-const lead = () => mk('ZZ-TLEAD', 'Creative', 'lead');
+const lead = () => mk('ZZ-TLEAD', 'Creative', 'spv');
 const am = () => mk('ZZ-TAM', 'Account', 'staff');
 const od = (): Actor => ({ employeeId: 'ZZ-TOD', divisi: 'Management', role: permission.makeRole({ od: true }) });
 const director = (): Actor => ({ employeeId: 'ZZ-TDIR', divisi: 'Management', role: permission.makeRole({ director: true }) });
@@ -112,7 +112,7 @@ async function setup(qty: number): Promise<{ briefId: string; ids: string[] }> {
   await reg('ZZ-TCC2', 'Creative', 'staff');
   await reg('ZZ-TCS', 'Creative', 'staff');
   await reg('ZZ-TSMO', 'Creative', 'staff');
-  await reg('ZZ-TLEAD', 'Creative', 'lead');
+  await reg('ZZ-TLEAD', 'Creative', 'spv');
   await setPeranPic(sql, director(), 'ZZ-TCC', ['content_creator']);
   await setPeranPic(sql, director(), 'ZZ-TCC2', ['content_creator']);
   await setPeranPic(sql, director(), 'ZZ-TCS', ['content_strategist']);

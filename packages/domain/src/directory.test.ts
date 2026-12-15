@@ -32,7 +32,7 @@ const staff = (division: string): Actor => ({
 });
 const lead = (division: string): Actor => ({
   employeeId: `ZZ-${division}-L`,
-  role: permission.makeRole({ division, level: 'lead' }),
+  role: permission.makeRole({ division, level: 'spv' }),
 });
 const od: Actor = { employeeId: 'ZZ-OD', role: permission.makeRole({ division: 'Management', level: 'staff', od: true }) };
 const director: Actor = { employeeId: 'ZZ-DIR', role: permission.makeRole({ division: 'Management', level: 'staff', director: true }) };

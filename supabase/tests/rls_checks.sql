@@ -44,7 +44,7 @@ END $$;
 
 -- 3. Lead of the row's division sees it (division-wide read).
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-LEAD","division":"Sales","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-LEAD","division":"Sales","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM demo_tasks WHERE id='RLS-TEST-0001') <> 1
   THEN RAISE EXCEPTION 'RLS demo_tasks: same-division lead must see the row'; END IF;
@@ -52,7 +52,7 @@ END $$;
 
 -- 4. Lead of a DIFFERENT division does not.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-LEAD2","division":"Ops","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-LEAD2","division":"Ops","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM demo_tasks WHERE id='RLS-TEST-0001') <> 0
   THEN RAISE EXCEPTION 'RLS demo_tasks: other-division lead must NOT see the row'; END IF;
@@ -313,7 +313,7 @@ END $$;
 
 -- 16. Finance lead keeps its access (the arm that already existed).
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-FINLEAD","division":"Finance","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-FINLEAD","division":"Finance","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM transactions WHERE id='TRX-RLS-0001') <> 1
   THEN RAISE EXCEPTION 'RLS transactions: Finance lead must see the queue'; END IF;
@@ -436,7 +436,7 @@ SET LOCAL ROLE authenticated;
 -- 18. O46 (a) — Sales LEAD melihat transaksi klien yang PIC-nya sedivisi
 --     dengannya, walau ia sendiri bukan PIC mana pun. GAGAL tanpa …073000.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM transactions WHERE id='TRX-RLS-0001') <> 1
   THEN RAISE EXCEPTION 'RLS transactions: Sales LEAD must see division transactions (O46 a, PRD Role Matrix)'; END IF;
@@ -445,7 +445,7 @@ END $$;
 -- 19. Arm lead TIDAK boleh melebar ke divisi lain: lead Creative tetap nol.
 --     Ini yang membedakan "division-wide" dari "lead-wide".
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM transactions WHERE id='TRX-RLS-0001') <> 0
   THEN RAISE EXCEPTION 'RLS transactions: foreign-division lead must NOT see the transaction (O46 a)'; END IF;
@@ -463,7 +463,7 @@ END $$;
 -- 21. O46 (b) — Sales LEAD membaca entri audit yang ditulis anggota divisinya.
 --     GAGAL tanpa …073000.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM audit_log WHERE entity_id='TRX-RLS-0001' AND actor_employee_id='EMP-RLS-SLS1') <> 1
   THEN RAISE EXCEPTION 'RLS audit_log: Sales LEAD must read division audit trail (O46 b, PRD Role Matrix)'; END IF;
@@ -472,7 +472,7 @@ END $$;
 -- 22. Arm audit TIDAK boleh melebar lintas divisi: lead Creative tetap nol.
 --     Tabel audit adalah yang paling mahal kalau melebar, jadi ia diuji dua arah.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM audit_log WHERE entity_id='TRX-RLS-0001' AND actor_employee_id='EMP-RLS-SLS1') <> 0
   THEN RAISE EXCEPTION 'RLS audit_log: foreign-division lead must NOT read the trail (O46 b)'; END IF;
@@ -549,7 +549,7 @@ SET LOCAL ROLE authenticated;
 -- 24. Grup C — lead Creative melihat block request BRIEF divisinya, walau ia
 --     bukan requester/resolver/pembuat. Nol tanpa 20260730160000.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM brief_block_requests WHERE id='BBR-RLS-0001') <> 1
   THEN RAISE EXCEPTION 'RLS brief_block_requests: Creative LEAD must see own-division queue (O48 Grup C)'; END IF;
@@ -587,7 +587,7 @@ END $$;
 
 -- 27. Grup C — arm TIDAK melebar lintas divisi: lead Sales nol di ketiganya.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM brief_block_requests    WHERE id='BBR-RLS-0001') <> 0
   OR (SELECT count(*) FROM asset_block_requests    WHERE id='ABR-RLS-0001') <> 0
@@ -610,7 +610,7 @@ END $$;
 --     `teamRollup` merata-rata satu orang lalu menampilkannya sebagai rata-rata
 --     TIM — angka salah yang terlihat benar.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM performance_snapshots WHERE id='PRF-RLS-0001') <> 1
   THEN RAISE EXCEPTION 'RLS performance_snapshots: Sales LEAD must see division member snapshot (O48 Grup D, M14 Rule 7)'; END IF;
@@ -618,7 +618,7 @@ END $$;
 
 -- 30. Grup D — skor performa TIDAK bocor lintas divisi.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM performance_snapshots WHERE id='PRF-RLS-0001') <> 0
   THEN RAISE EXCEPTION 'RLS performance_snapshots: foreign-division lead must NOT see the snapshot (O48 Grup D)'; END IF;
@@ -674,7 +674,7 @@ VALUES ('EMP-RLS-AM1', 'rls am aktif',    'rlsam1@mea.id',  'RLSDIV', 'RLSAM',  
 SET LOCAL ROLE authenticated;
 
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-AH1","division":"Account","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-AH1","division":"Account","level":"spv"}}', true);
 DO $$
 DECLARE offered text[];
 BEGIN
@@ -731,7 +731,7 @@ VALUES ('CLI-RLS-0009', 'PIC rls', 'rls fixture intake', 'Bandung', 'link', 'Fas
 SET LOCAL ROLE authenticated;
 
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-AH1","division":"Account","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-AH1","division":"Account","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM clients WHERE id='CLI-RLS-0009') <> 1
   THEN RAISE EXCEPTION 'RLS clients: Account lead/SPV must SEE the released-unassigned client (M6 §3 Rule 1 intake queue)'; END IF;
@@ -748,7 +748,7 @@ END $$;
 
 -- Kontrol negatif 2: divisi eksekusi tidak membaca tabel klien lewat arm ini.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRE9","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRE9","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM clients WHERE id='CLI-RLS-0009') <> 0
   THEN RAISE EXCEPTION 'RLS clients: Creative lead must NOT read clients (arm is Account-only)'; END IF;
@@ -797,7 +797,7 @@ END $$;
 
 -- Head Sales membaca effort seluruh divisinya — justru alasan fitur ini diminta.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-SLD9","division":"Sales","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLD9","division":"Sales","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM prospect_activities WHERE id='ACT-RLS-0001') <> 1
   THEN RAISE EXCEPTION 'RLS prospect_activities: Sales lead must read division effort'; END IF;
@@ -813,7 +813,7 @@ END $$;
 
 -- Kontrol negatif 2: lead divisi lain tidak — arm divisi memakai origin lead-nya.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRE9","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRE9","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM prospect_activities WHERE id='ACT-RLS-0001') <> 0
   THEN RAISE EXCEPTION 'RLS prospect_activities: a lead of another division must NOT read it'; END IF;
@@ -878,7 +878,7 @@ END $$;
 -- `strategi_pillar` / `strategi_resource` for their own pillar (§7), but the
 -- header itself is not theirs.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRE9","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRE9","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM strategi WHERE id='STRG-RLS-0001') <> 0
   THEN RAISE EXCEPTION 'RLS strategi: a Creative lead must NOT read the Strategi header'; END IF;
@@ -886,7 +886,7 @@ END $$;
 
 -- Positive control: the Account lead (division-wide) and the Director.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-ACL9","division":"Account","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-ACL9","division":"Account","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM strategi WHERE id='STRG-RLS-0001') <> 1
   THEN RAISE EXCEPTION 'RLS strategi: the Account lead must read division-wide'; END IF;
@@ -948,7 +948,7 @@ END $$;
 --     kalau salah satu dari kedua tabel itu suatu hari terbuka untuk divisi
 --     eksekusi, check ini kehilangan daya bedanya dan harus diketahui.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM services WHERE id='SVC-RLS-0001') <> 0
   OR (SELECT count(*) FROM clients  WHERE id='CLI-RLS-0001') <> 0
@@ -1015,7 +1015,7 @@ END $$;
 --     Kalau arm `created_by` dicabut, check ini merah dan tidak ada arm lain
 --     yang menyelamatkannya.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM internal_tasks WHERE id='TSK-RLS-0001') <> 1
   THEN RAISE EXCEPTION 'RLS internal_tasks: the assigner must keep reading what they assigned'; END IF;
@@ -1023,7 +1023,7 @@ END $$;
 
 -- (c) Lead divisi tujuan.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM internal_tasks WHERE id='TSK-RLS-0001') <> 1
   THEN RAISE EXCEPTION 'RLS internal_tasks: division lead must read their team assignment'; END IF;
@@ -1039,7 +1039,7 @@ DO $$ BEGIN
 END $$;
 
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD2","division":"Sales","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD2","division":"Sales","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM internal_tasks WHERE id='TSK-RLS-0001') <> 0
   THEN RAISE EXCEPTION 'RLS internal_tasks: a lead of ANOTHER division must read ZERO'; END IF;
@@ -1331,7 +1331,8 @@ BEGIN
     JOIN pg_namespace n ON n.oid = c.relnamespace
    WHERE n.nspname = 'public'
      AND p.polcmd IN ('r','*')
-     AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') !~ 'jwt_is_lead|jwt_division'
+     -- 2026-12-15: lengan se-divisi kini `jwt_is_spv()`; lengan tim `jwt_is_lead()`.
+     AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') !~ 'jwt_is_lead|jwt_is_spv|jwt_division'
      -- O60: satu tingkat indireksi — predikat yang memanggil helper `private.*`
      -- yang SUMBERNYA (prosrc, bukan pg_get_functiondef — lihat catatan di
      -- atas §42) memuat KEDUA `jwt_is_lead` dan `jwt_division` dihitung sudah
@@ -1343,7 +1344,7 @@ BEGIN
          JOIN pg_namespace hn ON hn.oid = helper.pronamespace
         WHERE hn.nspname = 'private'
           AND pg_get_expr(p.polqual, p.polrelid) ~ ('\m' || helper.proname || '\(')
-          AND helper.prosrc ~ 'jwt_is_lead'
+          AND helper.prosrc ~ 'jwt_is_lead|jwt_is_spv'
           AND helper.prosrc ~ 'jwt_division'
      );
 
@@ -1535,7 +1536,7 @@ DO $$ BEGIN
   THEN RAISE EXCEPTION 'PDT-ADS-SEMUA-KLIEN: staff non-Ads tidak boleh ikut melihat klien lewat arm Ads'; END IF;
 END $$;
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRE2","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRE2","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM clients WHERE id LIKE 'CLI-RLS-ADS-%') <> 0
   THEN RAISE EXCEPTION 'PDT-ADS-SEMUA-KLIEN: lead non-Ads tidak boleh ikut melihat klien lewat arm Ads'; END IF;
@@ -1550,8 +1551,8 @@ DECLARE
 BEGIN
   FOREACH klaim IN ARRAY ARRAY[
     '{"app_metadata":{"employee_id":"EMP-RLS-ADS","division":"Ads","level":"staff"}}',
-    '{"app_metadata":{"employee_id":"EMP-RLS-ACCL","division":"Account","level":"lead"}}',
-    '{"app_metadata":{"employee_id":"EMP-RLS-SLSL","division":"Sales","level":"lead"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-ACCL","division":"Account","level":"spv"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-SLSL","division":"Sales","level":"spv"}}',
     '{"app_metadata":{"employee_id":"EMP-RLS-FIN","division":"Finance","level":"staff"}}',
     '{"app_metadata":{"employee_id":"EMP-RLS-OWNER","division":"Account","level":"staff"}}',
     '{"app_metadata":{"employee_id":"EMP-RLS-CRE","division":"Creative","level":"staff"}}',
@@ -1571,7 +1572,7 @@ END $$;
 
 -- Butir 6 secara eksplisit: Head Account BENAR-BENAR melihat toko.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-ACCL","division":"Account","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-ACCL","division":"Account","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(DISTINCT client_id) FROM client_platforms WHERE client_id LIKE 'CLI-RLS-ADS-%') <> 3
   THEN RAISE EXCEPTION 'PDT-ADS-SEMUA-KLIEN: Head Account harus melihat toko seluruh klien (butir 6 — picker toko PDT terkunci)'; END IF;
@@ -1638,7 +1639,7 @@ DO $$ BEGIN
 END $$;
 
 -- Lead Account (bukan pemilik baris) tetap melihat — divisi-wide.
-SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-ACCLEAD","division":"Account","level":"lead"}}', true);
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-ACCLEAD","division":"Account","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM pdt_upload_batch WHERE client_id = 'ZPDT-RLS-0001') <> 1
   THEN RAISE EXCEPTION 'pdt_upload_batch: lead Account harus melihat seluruh batch divisinya'; END IF;
@@ -1697,7 +1698,7 @@ DO $$ BEGIN
 END $$;
 
 -- Lead Account (bukan pemilik baris) tetap melihat — divisi-wide.
-SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-ACCLEAD","division":"Account","level":"lead"}}', true);
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-ACCLEAD","division":"Account","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM storage.objects WHERE bucket_id = 'pdt-raw' AND name LIKE 'ZPDT-RLS-0001/%') <> 1
   THEN RAISE EXCEPTION 'storage.objects pdt-raw: lead Account harus melihat objek divisinya'; END IF;
@@ -1772,7 +1773,7 @@ DO $$ BEGIN
 END $$;
 
 -- Lead Account (divisi-wide) dan Director (lintas-divisi) tetap melihat.
-SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-ACCLEAD","division":"Account","level":"lead"}}', true);
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-ACCLEAD","division":"Account","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM px_sku_kategori) <> 1
   THEN RAISE EXCEPTION 'px_sku_kategori: lead Account harus melihat divisinya'; END IF;
@@ -1864,7 +1865,7 @@ END $$;
 
 -- ★ REGRESI UTAMA: Head Sales sedivisi membaca SELURUH paket keputusan.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-SLDN","division":"Sales","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLDN","division":"Sales","level":"spv"}}', true);
 DO $$
 DECLARE
   v_proposed numeric;
@@ -1915,7 +1916,7 @@ END $$;
 -- Kontrol negatif 2: lead divisi LAIN tidak — arm divisi memakai origin lead-nya,
 -- jadi pelebaran ini tidak pernah menjadi "semua lead melihat semua harga".
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRE9","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRE9","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM negotiation_proposals WHERE id='NEG-RLS-0001') <> 0
   THEN RAISE EXCEPTION 'RLS negotiation_proposals: lead divisi lain TIDAK boleh melihat negosiasi Sales'; END IF;
@@ -1996,7 +1997,7 @@ END $$;
 
 -- (c) lead divisi beku (Sales).
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM grok_tasks WHERE id='GBT-RLS-0001') <> 1
   THEN RAISE EXCEPTION 'RLS grok_tasks: division lead must read their division task'; END IF;
@@ -2004,7 +2005,7 @@ END $$;
 
 -- (d) KONTROL NEGATIF — lead divisi lain, lalu klaim kosong.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"lead"}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-CRELEAD","division":"Creative","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM grok_tasks WHERE id='GBT-RLS-0001') <> 0
   THEN RAISE EXCEPTION 'RLS grok_tasks: a lead of ANOTHER division must read ZERO'; END IF;
@@ -2109,7 +2110,7 @@ DO $$ BEGIN
   THEN RAISE EXCEPTION 'PDT-SALES-BACA: arm Sales PIC hanya berlaku untuk klaim divisi Sales'; END IF;
 END $$;
 
-SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"lead"}}', true);
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 0
   THEN RAISE EXCEPTION 'PDT-SALES-BACA: lead Sales tanpa ikatan PIC tidak mendapat arm divisi-wide'; END IF;
@@ -2224,7 +2225,7 @@ END $$;
 
 -- Sales lead TANPA flag: tetap melihat (S-01/FS-5), tidak berubah.
 SELECT set_config('request.jwt.claims',
-  '{"app_metadata":{"employee_id":"EMP-RLS-SLSL","division":"Sales","level":"lead","sales_admin":false}}', true);
+  '{"app_metadata":{"employee_id":"EMP-RLS-SLSL","division":"Sales","level":"spv","sales_admin":false}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM clients WHERE id = 'CLI-RLS-SA') <> 1
      OR (SELECT count(*) FROM contracts WHERE id = 'CTR-RLS-SA') <> 1
@@ -2280,14 +2281,14 @@ DO $$ BEGIN
   THEN RAISE EXCEPTION 'SALES-PIC-DELIVERY-BACA: arm Sales PIC hanya berlaku untuk klaim divisi Sales'; END IF;
 END $$;
 
-SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPD-LEAD","division":"Sales","level":"lead"}}', true);
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPD-LEAD","division":"Sales","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM briefs WHERE id IN ('BRF-RLS-SPD1','BRF-RLS-SPD2')) <> 0
   THEN RAISE EXCEPTION 'SALES-PIC-DELIVERY-BACA: lead Sales tanpa ikatan PIC tidak mendapat arm divisi-wide'; END IF;
 END $$;
 
 -- (c) Arm lama utuh: lead divisi pelaksana (Ads) melihat keduanya; klaim kosong nol.
-SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPD-ADSL","division":"Ads","level":"lead"}}', true);
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPD-ADSL","division":"Ads","level":"spv"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM briefs WHERE id IN ('BRF-RLS-SPD1','BRF-RLS-SPD2')) <> 2
   THEN RAISE EXCEPTION 'SALES-PIC-DELIVERY-BACA: arm lead divisi pelaksana briefs_select tidak boleh hilang'; END IF;
@@ -2298,6 +2299,174 @@ DO $$ BEGIN
   IF (SELECT count(*) FROM briefs WHERE id IN ('BRF-RLS-SPD1','BRF-RLS-SPD2')) <> 0
   THEN RAISE EXCEPTION 'SALES-PIC-DELIVERY-BACA: klaim kosong harus melihat nol brief'; END IF;
 END $$;
+
+
+-- ---------------------------------------------------------------------------
+-- 52. LEAD = cakupan TIM, SPV = cakupan SE-DIVISI (migrasi 20261231170000,
+--     keputusan 2026-12-15). Fixture lintas divisi meniru kasus Tim OD:
+--     Lead Account (Siti) dengan anggota Account (AM), KOL, Store Operation.
+-- ---------------------------------------------------------------------------
+RESET ROLE;
+INSERT INTO employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by) VALUES
+  ('EMP-T52-LEAD', 't52 lead',      't52.lead@example.test',  'ACCOUNT', 'T52 ACC', true, 'SYSTEM'),
+  ('EMP-T52-AM',   't52 am tim',    't52.am@example.test',    'ACCOUNT', 'T52 ACC', true, 'SYSTEM'),
+  ('EMP-T52-AMX',  't52 am lain',   't52.amx@example.test',   'ACCOUNT', 'T52 ACC', true, 'SYSTEM'),
+  ('EMP-T52-KOL',  't52 kol tim',   't52.kol@example.test',   'T52KOL',  'T52 KOL', true, 'SYSTEM'),
+  ('EMP-T52-KOLX', 't52 kol lain',  't52.kolx@example.test',  'T52KOL',  'T52 KOL', true, 'SYSTEM'),
+  ('EMP-T52-SO',   't52 so tim',    't52.so@example.test',    'T52SO',   'T52 SO',  true, 'SYSTEM'),
+  ('EMP-T52-SOX',  't52 so lain',   't52.sox@example.test',   'T52SO',   'T52 SO',  true, 'SYSTEM'),
+  ('EMP-T52-OFF',  't52 nonaktif',  't52.off@example.test',   'ACCOUNT', 'T52 ACC', true, 'SYSTEM');
+INSERT INTO role_mappings (divisi, jabatan, division, level, created_by) VALUES
+  ('ACCOUNT', 'T52 ACC', 'Account',         'staff', 'SYSTEM'),
+  ('T52KOL',  'T52 KOL', 'KOL',             'staff', 'SYSTEM'),
+  ('T52SO',   'T52 SO',  'Store Operation', 'staff', 'SYSTEM')
+ON CONFLICT (divisi, jabatan) DO NOTHING;
+INSERT INTO lead_team_members (lead_employee_id, member_employee_id, aktif, created_by) VALUES
+  ('EMP-T52-LEAD', 'EMP-T52-AM',  true,  'SYSTEM'),
+  ('EMP-T52-LEAD', 'EMP-T52-KOL', true,  'SYSTEM'),
+  ('EMP-T52-LEAD', 'EMP-T52-SO',  true,  'SYSTEM'),
+  ('EMP-T52-LEAD', 'EMP-T52-OFF', false, 'SYSTEM');
+INSERT INTO clients (id, nama_pic, toko, kota, link_toko, kategori, gmv_baseline, target_gmv,
+                     sales_pic_id, commission_payment_pic_id, created_by, assigned_am_id) VALUES
+  ('CLI-T52-OWN',  'p', 'Toko Lead',   'Bdg', 'https://s/1', 'Fashion', 1, 2, 'EMP-RLS-SLS1', 'EMP-RLS-SLS1', 'EMP-RLS-SLS1', 'EMP-T52-LEAD'),
+  ('CLI-T52-TIM',  'p', 'Toko Tim',    'Bdg', 'https://s/2', 'Fashion', 1, 2, 'EMP-RLS-SLS1', 'EMP-RLS-SLS1', 'EMP-RLS-SLS1', 'EMP-T52-AM'),
+  ('CLI-T52-LAIN', 'p', 'Toko Lain',   'Bdg', 'https://s/3', 'Fashion', 1, 2, 'EMP-RLS-SLS1', 'EMP-RLS-SLS1', 'EMP-RLS-SLS1', 'EMP-T52-AMX'),
+  ('CLI-T52-OFF',  'p', 'Toko Off',    'Bdg', 'https://s/4', 'Fashion', 1, 2, 'EMP-RLS-SLS1', 'EMP-RLS-SLS1', 'EMP-RLS-SLS1', 'EMP-T52-OFF');
+INSERT INTO daily_activities (id, employee_id, divisi, activity_type, activity_date, jam_mulai, keterangan, created_by) VALUES
+  ('DACT-T52-AM',   'EMP-T52-AM',   'Account',         'Lainnya', current_date, '09:00', 'x', 'EMP-T52-AM'),
+  ('DACT-T52-AMX',  'EMP-T52-AMX',  'Account',         'Lainnya', current_date, '09:00', 'x', 'EMP-T52-AMX'),
+  ('DACT-T52-KOL',  'EMP-T52-KOL',  'KOL',             'Lainnya', current_date, '09:00', 'x', 'EMP-T52-KOL'),
+  ('DACT-T52-KOLX', 'EMP-T52-KOLX', 'KOL',             'Lainnya', current_date, '09:00', 'x', 'EMP-T52-KOLX'),
+  ('DACT-T52-SO',   'EMP-T52-SO',   'Store Operation', 'Lainnya', current_date, '09:00', 'x', 'EMP-T52-SO'),
+  ('DACT-T52-SOX',  'EMP-T52-SOX',  'Store Operation', 'Lainnya', current_date, '09:00', 'x', 'EMP-T52-SOX'),
+  ('DACT-T52-OFF',  'EMP-T52-OFF',  'Account',         'Lainnya', current_date, '09:00', 'x', 'EMP-T52-OFF');
+INSERT INTO internal_tasks (id, judul, assignee_id, assignee_division, due_date, created_by) VALUES
+  ('ITK-T52-KOL',  'x', 'EMP-T52-KOL',  'KOL',             current_date, 'EMP-T52-AMX'),
+  ('ITK-T52-KOLX', 'x', 'EMP-T52-KOLX', 'KOL',             current_date, 'EMP-T52-AMX'),
+  ('ITK-T52-SO',   'x', 'EMP-T52-SO',   'Store Operation', current_date, 'EMP-T52-AMX'),
+  ('ITK-T52-SOX',  'x', 'EMP-T52-SOX',  'Store Operation', current_date, 'EMP-T52-AMX');
+SET LOCAL ROLE authenticated;
+
+-- (a) Lead (tim): klien sendiri + klien anggota tim; TIDAK klien AM lain di Account.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T52-LEAD","division":"Account","level":"lead"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM clients WHERE id IN ('CLI-T52-OWN','CLI-T52-TIM')) <> 2
+  THEN RAISE EXCEPTION 'T52 clients: Lead harus melihat klien sendiri + klien AM anggota tim'; END IF;
+  IF (SELECT count(*) FROM clients WHERE id = 'CLI-T52-LAIN') <> 0
+  THEN RAISE EXCEPTION 'T52 clients: Lead TIDAK boleh melihat klien AM lain di Account (bukan se-divisi lagi)'; END IF;
+  IF (SELECT count(*) FROM clients WHERE id = 'CLI-T52-OFF') <> 0
+  THEN RAISE EXCEPTION 'T52 clients: anggota yang dinonaktifkan dari tim tidak boleh lagi terlihat'; END IF;
+  -- Invarian §45: toko terlihat <=> klien terlihat — predikat sama (cek arm ada).
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'client_platforms' AND policyname = 'client_platforms_lead_tim')
+  THEN RAISE EXCEPTION 'T52 §45: client_platforms_lead_tim wajib ada (cermin clients_lead_tim)'; END IF;
+  -- daily_activities: anggota tim lintas divisi (Account/KOL/Store Op) terlihat; non-anggota tidak.
+  IF (SELECT count(*) FROM daily_activities WHERE id IN ('DACT-T52-AM','DACT-T52-KOL','DACT-T52-SO')) <> 3
+  THEN RAISE EXCEPTION 'T52 daily_activities: Lead harus melihat aktivitas anggota tim (Account+KOL+Store Op)'; END IF;
+  IF (SELECT count(*) FROM daily_activities WHERE id IN ('DACT-T52-AMX','DACT-T52-KOLX','DACT-T52-SOX','DACT-T52-OFF')) <> 0
+  THEN RAISE EXCEPTION 'T52 daily_activities: Lead TIDAK boleh melihat aktivitas non-anggota / anggota nonaktif (F-6c pindah ke SPV)'; END IF;
+  IF (SELECT count(*) FROM internal_tasks WHERE id IN ('ITK-T52-KOL','ITK-T52-SO')) <> 2
+  THEN RAISE EXCEPTION 'T52 internal_tasks: Lead harus melihat tugas anggota tim KOL & Store Op'; END IF;
+  IF (SELECT count(*) FROM internal_tasks WHERE id IN ('ITK-T52-KOLX','ITK-T52-SOX')) <> 0
+  THEN RAISE EXCEPTION 'T52 internal_tasks: Lead TIDAK boleh melihat tugas KOL/Store Op di luar timnya'; END IF;
+  IF (SELECT count(*) FROM employees WHERE employee_id IN ('EMP-T52-AM','EMP-T52-KOL','EMP-T52-SO')) <> 3
+  THEN RAISE EXCEPTION 'T52 employees: Lead harus melihat baris karyawan anggota timnya'; END IF;
+  IF (SELECT count(*) FROM employees WHERE employee_id IN ('EMP-T52-AMX','EMP-T52-KOLX','EMP-T52-OFF')) <> 0
+  THEN RAISE EXCEPTION 'T52 employees: Lead TIDAK boleh melihat karyawan non-anggota'; END IF;
+  IF (SELECT count(*) FROM lead_team_members WHERE lead_employee_id = 'EMP-T52-LEAD') <> 4
+  THEN RAISE EXCEPTION 'T52 lead_team_members: Lead harus membaca baris timnya sendiri'; END IF;
+END $$;
+
+-- (a2) Lead TIDAK bisa mengubah timnya sendiri (RLS default-deny tulis).
+DO $$ BEGIN
+  BEGIN
+    INSERT INTO lead_team_members (lead_employee_id, member_employee_id, created_by)
+    VALUES ('EMP-T52-LEAD', 'EMP-T52-AMX', 'EMP-T52-LEAD');
+    RAISE EXCEPTION 'T52 lead_team_members: INSERT oleh authenticated harus ditolak';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+
+-- (b) Anggota dinonaktifkan → hilang seketika (tanpa refresh token).
+RESET ROLE;
+UPDATE lead_team_members SET aktif = false WHERE lead_employee_id = 'EMP-T52-LEAD' AND member_employee_id = 'EMP-T52-KOL';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T52-LEAD","division":"Account","level":"lead"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM daily_activities WHERE id = 'DACT-T52-KOL') <> 0
+  THEN RAISE EXCEPTION 'T52: anggota yang dinonaktifkan dari tim tidak boleh lagi terlihat'; END IF;
+END $$;
+RESET ROLE;
+UPDATE lead_team_members SET aktif = true WHERE lead_employee_id = 'EMP-T52-LEAD' AND member_employee_id = 'EMP-T52-KOL';
+SET LOCAL ROLE authenticated;
+
+-- (c) SPV Account: seluruh klien Account + lengan F-6c (Ads/KOL/AIO/Store Op).
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T52-SPV","division":"Account","level":"spv"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM clients WHERE id IN ('CLI-T52-OWN','CLI-T52-TIM','CLI-T52-LAIN','CLI-T52-OFF')) <> 4
+  THEN RAISE EXCEPTION 'T52 clients: SPV Account harus melihat seluruh klien'; END IF;
+  IF (SELECT count(*) FROM daily_activities WHERE id IN ('DACT-T52-AM','DACT-T52-AMX','DACT-T52-KOL','DACT-T52-KOLX','DACT-T52-SO','DACT-T52-SOX','DACT-T52-OFF')) <> 7
+  THEN RAISE EXCEPTION 'T52 daily_activities: SPV Account harus melihat divisinya + lengan F-6c'; END IF;
+  IF (SELECT count(*) FROM lead_team_members WHERE lead_employee_id = 'EMP-T52-LEAD') <> 4
+  THEN RAISE EXCEPTION 'T52 lead_team_members: SPV Account harus membaca tim Lead sedivisi'; END IF;
+END $$;
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T52-SPVK","division":"KOL","level":"spv"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM lead_team_members WHERE lead_employee_id = 'EMP-T52-LEAD') <> 0
+  THEN RAISE EXCEPTION 'T52 lead_team_members: SPV beda divisi TIDAK boleh membaca tim Lead Account'; END IF;
+END $$;
+
+-- (d) Staff tetap own-only; staff yang kebetulan tercatat sebagai Lead di tabel tim
+--     TIDAK mendapat apa-apa (helper menuntut level=lead).
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T52-LEAD","division":"Account","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM clients WHERE id IN ('CLI-T52-TIM','CLI-T52-LAIN')) <> 0
+  THEN RAISE EXCEPTION 'T52: staff tidak boleh ikut mendapat lengan tim'; END IF;
+  IF (SELECT count(*) FROM daily_activities WHERE id LIKE 'DACT-T52-%') <> 0
+  THEN RAISE EXCEPTION 'T52: staff own-only pada daily_activities'; END IF;
+END $$;
+
+-- (e) OD read-all tidak berubah.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T52-OD","division":"","level":"","od":true}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM daily_activities WHERE id LIKE 'DACT-T52-%') <> 7
+  THEN RAISE EXCEPTION 'T52: OD tetap read-all'; END IF;
+END $$;
+
+-- (f) Lead tanpa tim / divisi kosong: 0 baris orang lain.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T52-AMX","division":"","level":"lead"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM daily_activities WHERE id LIKE 'DACT-T52-%' AND employee_id <> 'EMP-T52-AMX') <> 0
+  THEN RAISE EXCEPTION 'T52: Lead tanpa tim/divisi kosong harus membaca 0 baris orang lain'; END IF;
+  IF (SELECT count(*) FROM clients WHERE id IN ('CLI-T52-OWN','CLI-T52-TIM','CLI-T52-OFF')) <> 0
+  THEN RAISE EXCEPTION 'T52: Lead tanpa tim tidak boleh melihat klien orang lain'; END IF;
+END $$;
+
+-- (g) Lead KOL lama (kini lead tim tanpa tim) TIDAK lagi membaca se-divisi KOL.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T52-KOLX","division":"KOL","level":"lead"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM daily_activities WHERE id = 'DACT-T52-KOL') <> 0
+  THEN RAISE EXCEPTION 'T52: Lead KOL (tim) tidak lagi membaca aktivitas se-divisi KOL'; END IF;
+  IF (SELECT count(*) FROM internal_tasks WHERE id = 'ITK-T52-KOL') <> 0
+  THEN RAISE EXCEPTION 'T52: Lead KOL (tim) tidak lagi membaca internal_tasks se-divisi'; END IF;
+END $$;
+
+-- (h) Tidak ada lagi lengan se-divisi yang memakai jwt_is_lead() (semua pindah ke SPV);
+--     jwt_is_lead() hanya boleh muncul di policy *_lead_tim dan lead_team_members_select.
+RESET ROLE;
+DO $$
+DECLARE sisa text;
+BEGIN
+  SELECT string_agg(schemaname || '.' || policyname, ', ') INTO sisa
+    FROM pg_policies
+   WHERE schemaname IN ('public','storage')
+     AND (coalesce(qual,'') || coalesce(with_check,'')) ~ 'jwt_is_lead\('
+     AND policyname !~ '_lead_tim$'
+     AND policyname <> 'lead_team_members_select';
+  IF sisa IS NOT NULL THEN
+    RAISE EXCEPTION 'T52: lengan jwt_is_lead() se-divisi masih tersisa (harus jwt_is_spv): %', sisa;
+  END IF;
+END $$;
+SET LOCAL ROLE authenticated;
 
 RESET ROLE;
 

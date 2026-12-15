@@ -105,7 +105,7 @@ function canDriveAttempt(role: Role | null, employeeId: string | null, ownerId: 
   if (role.od && !role.director) return false;
   if (role.director) return true;
   if (role.division !== SALES_DIVISION) return false;
-  if (role.level === 'lead') return true;
+  if (role.level === 'spv') return true;
   return role.level === 'staff' && employeeId !== null && employeeId === ownerId;
 }
 

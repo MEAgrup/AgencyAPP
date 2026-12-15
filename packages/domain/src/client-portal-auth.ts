@@ -84,7 +84,7 @@ export const MSG_NOT_CLIENT_CONTACT = '[akun ini bukan akun kontak klien]';
  * assigned Clients only — that check is NOT this function.
  */
 export function canManageAllClientContacts(actor: Actor): boolean {
-  return actor.role.director || permission.isLead(actor, ACCOUNT_DIVISION);
+  return actor.role.director || permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 /** Director/OD/Account-lead may READ the full contact roster. OD is read-only. */

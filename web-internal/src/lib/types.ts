@@ -73,6 +73,42 @@ export interface AdminEmployee {
    * untuk menyembunyikan aksi pada baris yang sudah keluar.
    */
   resigned_at: string | null;
+  /**
+   * Level akses efektif (keputusan 2026-12-15), turunan `employee_claims()`:
+   * 'staff' | 'lead' | 'spv' | '' (tidak terpetakan); null bila server tidak
+   * melampirkannya.
+   */
+  level_akses: string | null;
+  akses_od: boolean;
+  akses_director: boolean;
+  akses_sales_admin: boolean;
+  /** Jumlah anggota tim aktif (bermakna untuk Lead). */
+  jumlah_anggota_tim: number;
+}
+
+/** Satu Lead untuk halaman Tim Lead (`/admin/lead-team/leads`). */
+export interface LeadSummary {
+  employee_id: string;
+  nama: string;
+  divisi: string;
+  jabatan: string;
+  division: string;
+  jumlah_anggota_tim: number;
+}
+
+/** Satu anggota tim seorang Lead (`/admin/lead-team`, keputusan 2026-12-15). */
+export interface LeadTeamMember {
+  id: string;
+  lead_employee_id: string;
+  member_employee_id: string;
+  member_nama: string;
+  member_divisi: string;
+  member_jabatan: string;
+  /** Divisi CDPS anggota ('' bila jabatannya belum dipetakan). */
+  member_division: string;
+  aktif: boolean;
+  created_at: string;
+  created_by: string;
 }
 
 /**
@@ -226,7 +262,8 @@ export interface HariLibur {
 
 export interface LayeredRole {
   employee_id: string;
-  role: 'od' | 'director';
+  /** 'spv' & 'lead' sejak 2026-12-15; 'sales_admin' bisa muncul dari data. */
+  role: 'od' | 'director' | 'spv' | 'lead' | 'sales_admin';
   enabled: boolean;
 }
 
@@ -362,4 +399,4 @@ export const DIVISIONS = [
   'HR',
 ] as const;
 
-export const LEVELS = ['staff', 'lead'] as const;
+export const LEVELS = ['staff', 'lead', 'spv'] as const;

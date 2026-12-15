@@ -31,7 +31,7 @@ const marketingStaff = (): Actor => ({
 });
 const marketingLead = (): Actor => ({
   employeeId: 'ZZ-MKTLEAD', divisi: 'Marketing',
-  role: permission.makeRole({ division: 'Marketing', level: 'lead' }),
+  role: permission.makeRole({ division: 'Marketing', level: 'spv' }),
 });
 const director = (): Actor => ({
   employeeId: 'ZZ-DIR', divisi: 'Management',

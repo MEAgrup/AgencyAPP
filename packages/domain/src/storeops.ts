@@ -35,6 +35,7 @@
 
 import { bi, ident, permission, statemachine, storeops as vocab, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import { withLeadTeam } from './leadteam';
 import { recomputeSkuBriefRollup } from './task';
 
 export type Actor = permission.Actor;
@@ -124,13 +125,13 @@ export function canWriteResult(actor: Actor): boolean {
   if (actor.role.od) return false;
   return (
     actor.role.division === DIVISION &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead)
+    (permission.hasDivisionLevel(actor))
   );
 }
 
 /** canAssignPic: SIAPA yang mengerjakan tetap wewenang leader divisi (K-1). */
 export function canAssignPic(actor: Actor): boolean {
-  return permission.isLead(actor, DIVISION);
+  return permission.isSpv(actor, DIVISION);
 }
 
 /**
@@ -142,7 +143,8 @@ export function canExecuteRow(actor: Actor, assignedPic: string): boolean {
   if (!canWriteResult(actor)) return false;
   if (actor.role.director) return true;
   if (assignedPic !== '') {
-    return actor.employeeId === assignedPic || actor.role.level === permission.LevelLead;
+    return actor.employeeId === assignedPic || actor.role.level === permission.LevelSpv
+      || permission.isTeamLeadOf(actor, assignedPic); // Lead (tim, 2026-12-15)
   }
   return true;
 }
@@ -153,8 +155,10 @@ export function canView(actor: Actor, r: { ownerAm: string; assignedPic: string;
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) return true; // lead Account
   if (actor.employeeId === r.ownerAm) return true;
   if (actor.employeeId === r.createdBy) return true;
+  // Lead (tim, 2026-12-15) — cermin store_ops_skus_lead_tim.
+  if (permission.isTeamLeadOfAny(actor, [r.assignedPic, r.ownerAm, r.createdBy])) return true;
   if (actor.role.division !== DIVISION) return false;
-  if (actor.role.level === permission.LevelLead) return true;
+  if (actor.role.level === permission.LevelSpv) return true;
   return actor.employeeId === r.assignedPic;
 }
 
@@ -454,7 +458,8 @@ function validateScope(input: SkuScopeInput): Required<Omit<SkuScopeInput, 'link
  * `[Menunggu Eksekusi]` lewat INSERT, bukan `sm_transition` — baris baru tidak
  * punya from-state (pola `creator_bookings`).
  */
-export async function createSku(sql: Sql, actor: Actor, briefId: string, input: SkuScopeInput): Promise<SkuRow> {
+export async function createSku(sql: Sql, actor0: Actor, briefId: string, input: SkuScopeInput): Promise<SkuRow> {
+  const actor = await withLeadTeam(sql, actor0);
   const v = validateScope(input);
   const now = new Date();
   return withTransaction(sql, async (tx) => {
@@ -493,7 +498,8 @@ export async function createSku(sql: Sql, actor: Actor, briefId: string, input: 
  * Gerbang statusnya diperiksa DI SINI supaya pesannya bisa dibaca pengguna, dan
  * DIULANG oleh trigger DB — yang belakangan itulah dindingnya yang sebenarnya.
  */
-export async function updateSkuScope(sql: Sql, actor: Actor, id: string, input: SkuScopeInput): Promise<SkuRow> {
+export async function updateSkuScope(sql: Sql, actor0: Actor, id: string, input: SkuScopeInput): Promise<SkuRow> {
+  const actor = await withLeadTeam(sql, actor0);
   const v = validateScope(input);
   return withTransaction(sql, async (tx) => {
     const r = await lockSku(tx, id);
@@ -560,7 +566,8 @@ async function validatePic(tx: Queryable, picId: string): Promise<void> {
  * cakupan, leader memilih orang). PIC-nya wajib staff/lead Store Operation yang
  * aktif — mencerminkan `task.validatePicForDivision`.
  */
-export async function assignPic(sql: Sql, actor: Actor, id: string, picId: string): Promise<void> {
+export async function assignPic(sql: Sql, actor0: Actor, id: string, picId: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!canAssignPic(actor)) throw new ForbiddenError(MSG_ASSIGN_FORBIDDEN);
   const pic = (picId ?? '').trim();
   if (pic === '') throw new ValidationError();
@@ -681,7 +688,8 @@ export function catatDampak(sql: Sql, actor: Actor, id: string, d: DampakInput):
 // ---------------------------------------------------------------------------
 
 /** getSku membaca satu baris + angka turunannya. */
-export async function getSku(sql: Queryable, actor: Actor, id: string): Promise<SkuRow> {
+export async function getSku(sql: Queryable, actor0: Actor, id: string): Promise<SkuRow> {
+  const actor = await withLeadTeam(sql, actor0);
   const rows = await sql.unsafe<DbRow[]>(`select ${COLS} from store_ops_skus where id = $1`, [id]);
   if (rows.length === 0) throw new NotFoundError();
   const b = await briefRef(sql, rows[0].brief_id);
@@ -699,7 +707,8 @@ export async function getSku(sql: Queryable, actor: Actor, id: string): Promise<
  * Brief (jebakan N+1 yang sama yang membuat A-req-3 memilih satu fungsi SQL
  * ketimbang `GET /briefs/{id}/rollup` per baris).
  */
-export async function listByBrief(sql: Queryable, actor: Actor, briefId: string): Promise<SkuRow[]> {
+export async function listByBrief(sql: Queryable, actor0: Actor, briefId: string): Promise<SkuRow[]> {
+  const actor = await withLeadTeam(sql, actor0);
   const b = await briefRef(sql, briefId);
   const rows = await sql.unsafe<DbRow[]>(
     `select ${COLS} from store_ops_skus where brief_id = $1 order by created_at asc, id asc`, [briefId]);
@@ -736,7 +745,8 @@ export interface BriefSkuSummary {
  * status terkini akan melaporkan 0% untuk divisi yang gagal setiap kali dan
  * mengulang setiap kali.
  */
-export async function summaryByBrief(sql: Queryable, actor: Actor, briefId: string): Promise<BriefSkuSummary> {
+export async function summaryByBrief(sql: Queryable, actor0: Actor, briefId: string): Promise<BriefSkuSummary> {
+  const actor = await withLeadTeam(sql, actor0);
   const rows = await listByBrief(sql, actor, briefId);
   const total = rows.length;
   const selesai = rows.filter((r) => vocab.produksiSelesai(r.status)).length;

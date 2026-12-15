@@ -52,16 +52,16 @@ import {
   type Actor,
 } from './sales';
 
-const mk = (employeeId: string, division: string, level: 'staff' | 'lead' | '' = 'staff', extra: { od?: boolean; director?: boolean } = {}): Actor => ({
+const mk = (employeeId: string, division: string, level: 'staff' | 'lead' | 'spv' | '' = 'staff', extra: { od?: boolean; director?: boolean } = {}): Actor => ({
   employeeId, divisi: division,
   role: permission.makeRole({ division, level, ...extra }),
 });
 const sales = (): Actor => mk('ZZ-RFSALES', 'Sales');
 const am = (): Actor => mk('ZZ-RFAM', 'Account');
 const amLain = (): Actor => mk('ZZ-RFAM2', 'Account');
-const accountLead = (): Actor => mk('ZZ-RFALEAD', 'Account', 'lead');
+const accountLead = (): Actor => mk('ZZ-RFALEAD', 'Account', 'spv');
 const finA = (): Actor => mk('ZZ-RFFINA', 'Finance');
-const finB = (): Actor => mk('ZZ-RFFINB', 'Finance', 'lead');
+const finB = (): Actor => mk('ZZ-RFFINB', 'Finance', 'spv');
 const creative = (): Actor => mk('ZZ-RFCR', 'Creative');
 const od = (): Actor => mk('ZZ-RFOD', 'Management', 'staff', { od: true });
 const director = (): Actor => mk('ZZ-RFDIR', 'Management', '', { director: true });

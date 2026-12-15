@@ -64,7 +64,7 @@ describe('transition wrapper — arg mapping', () => {
     await transition(exec, {
       machine: 'book_period', entityType: 'book_period', table: 'book_periods',
       idColumn: 'periode', entityId: '2026-08-01', to: '[Tertutup]',
-      actor: actor('EMP-FIN', { division: 'Finance', level: 'lead' }),
+      actor: actor('EMP-FIN', { division: 'Finance', level: 'spv' }),
     });
     expect(calls[0].roleDivision).toBe('Finance');
     expect(calls[0].roleLead).toBe(true);
@@ -86,7 +86,7 @@ describe('transition wrapper — arg mapping', () => {
     const { exec, calls } = fakeExec({ ok: true, from: 'a', to: 'b' });
     await transition(exec, {
       machine: 'm', entityType: 'e', table: 't', entityId: '1', to: 'b',
-      actor: actor('L', { division: 'Creative', level: 'lead' }),
+      actor: actor('L', { division: 'Creative', level: 'spv' }),
     });
     await transition(exec, {
       machine: 'm', entityType: 'e', table: 't', entityId: '1', to: 'b',

@@ -87,13 +87,13 @@ export interface LingkupDeck {
 
 /** Buat deck, rakit kiriman, tulis isian, sunting narasi, ajukan, cabut, buka kembali. */
 export function canTulisDeck(actor: Actor, l: LingkupDeck): boolean {
-  if (permission.isLead(actor, ACCOUNT)) return true; // Lead Account atau Director
+  if (permission.isSpv(actor, ACCOUNT)) return true; // Lead Account atau Director
   return l.ownerAm !== null && l.ownerAm === actor.employeeId;
 }
 
 /** Terbitkan, kembalikan — AM tidak menyetujui deck sendiri. */
 export function canTerbitkanDeck(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT);
+  return permission.isSpv(actor, ACCOUNT);
 }
 
 /** Baca: penulis ∪ OD (read-only) ∪ Sales PIC klien itu (read-only). */
@@ -916,7 +916,7 @@ export function canLihatKepatuhan(actor: Actor): boolean {
 }
 
 function lihatSemuaKepatuhan(actor: Actor): boolean {
-  return permission.canReadAll(actor) || permission.isLead(actor, ACCOUNT);
+  return permission.canReadAll(actor) || permission.isSpv(actor, ACCOUNT);
 }
 
 export async function daftarKepatuhan(sql: Queryable, actor: Actor, now: Date = new Date()): Promise<KewajibanDeck[]> {

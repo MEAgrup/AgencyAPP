@@ -351,7 +351,7 @@ export const COMPLAINT_RESOLVED = '[Resolved]';
 export const ACCOUNT_DIVISION = 'Account';
 
 export function isAccountLead(role: Role | null): boolean {
-  return !!role && role.division.toLowerCase() === 'account' && role.level === 'lead';
+  return !!role && role.division.toLowerCase() === 'account' && role.level === 'spv';
 }
 
 export function isAccountStaff(role: Role | null): boolean {

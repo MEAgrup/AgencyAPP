@@ -99,7 +99,7 @@ function canReadAll(role: Role): boolean {
 
 /** isLead — lead/SPV level of one division (packages/core permission.isLead). */
 function isLead(role: Role, division: string): boolean {
-  return role.level === 'lead' && inDivision(role, division);
+  return role.level === 'spv' && inDivision(role, division);
 }
 
 /**
@@ -460,7 +460,8 @@ const TIM: NavNode[] = [
   {
     href: '/portal/team',
     label: 'Kinerja Divisi',
-    access: (role) => Boolean(role.director) || role.level === 'lead' || role.division === 'Sales',
+    // 2026-12-15: SPV (rollup se-divisi) dan Lead (rollup timnya, disempitkan RLS).
+    access: (role) => Boolean(role.director) || role.level === 'spv' || role.level === 'lead' || role.division === 'Sales',
   },
   // M14: setiap staff melihat skornya sendiri dengan rincian penuh. Universal.
   // BEDA dari "Kinerja Divisi" di atas: halaman ini universal (bukan hanya lead)
@@ -510,10 +511,18 @@ const ADMIN: NavNode[] = [
   {
     href: '/admin/adopsi',
     label: 'Adopsi Sistem',
-    access: (role) => Boolean(role.director || role.od) || (role.level === 'lead' && role.division !== ''),
+    access: (role) => Boolean(role.director || role.od) || (role.level === 'spv' && role.division !== ''),
   },
   // Kalender hari libur di balik setiap hitungan "hari kerja" (SLA Kelola Klien).
   // Gerbang yang sama dengan sisa bidang admin: Director menulis, OD membaca.
+  // Tim Lead (keputusan 2026-12-15): Direktur & SPV sedivisi mengatur anggota
+  // tim; OD/HR membaca; Lead melihat timnya sendiri. Server menggerbang.
+  {
+    href: '/admin/tim-lead',
+    label: 'Tim Lead',
+    access: (role) =>
+      Boolean(role.director || role.od) || role.division === 'HR' || role.level === 'spv' || role.level === 'lead',
+  },
   {
     href: '/admin/hari-libur',
     label: 'Hari Libur',
@@ -553,7 +562,7 @@ const ADMIN: NavNode[] = [
   {
     href: '/px/katalog',
     label: 'Katalog PX',
-    access: (role) => Boolean(role.director || role.od) || (role.level === 'lead' && role.division === 'Account'),
+    access: (role) => Boolean(role.director || role.od) || (role.level === 'spv' && role.division === 'Account'),
   },
   // Template pertanyaan Interview per jenis jasa (2026-11-19). Tulis = Head of
   // Account / Director (`interviewTemplate.canManageTemplate`); OD membaca.
@@ -562,7 +571,7 @@ const ADMIN: NavNode[] = [
   {
     href: '/admin/interview-template',
     label: 'Template Pertanyaan Interview',
-    access: (role) => Boolean(role.director || role.od) || (role.level === 'lead' && role.division === 'Account'),
+    access: (role) => Boolean(role.director || role.od) || (role.level === 'spv' && role.division === 'Account'),
   },
   // Tindak lanjut LT-61: menyediakan login vendor sendiri. Otoritas yang sama
   // dengan vendor.canManageVendor (Account lead / Director) — yang mengelola
@@ -571,7 +580,7 @@ const ADMIN: NavNode[] = [
     href: '/admin/vendor-accounts',
     label: 'Akun Vendor',
     access: (role) =>
-      Boolean(role.director || role.od || (role.level === 'lead' && role.division === 'Account')),
+      Boolean(role.director || role.od || (role.level === 'spv' && role.division === 'Account')),
   },
   // M15-C2: menyediakan kontak Client Portal. Otoritas yang sama dengan
   // mengelola kontaknya sendiri (canManageOneClientContact) — Account

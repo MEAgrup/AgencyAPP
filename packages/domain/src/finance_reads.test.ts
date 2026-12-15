@@ -49,7 +49,7 @@ const financeStaff = (): Actor => ({
 });
 const financeLead = (): Actor => ({
   employeeId: 'ZZ-FINLEAD', divisi: 'Finance',
-  role: permission.makeRole({ division: 'Finance', level: 'lead' }),
+  role: permission.makeRole({ division: 'Finance', level: 'spv' }),
 });
 const director = (): Actor => ({
   employeeId: 'ZZ-DIR', divisi: 'Management',
@@ -61,11 +61,11 @@ const od = (): Actor => ({
 });
 const accountLead = (): Actor => ({
   employeeId: 'ZZ-ACCLEAD', divisi: 'Account',
-  role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const salesLead = (): Actor => ({
   employeeId: 'ZZ-SLEAD', divisi: 'Sales',
-  role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 const budi = (): Actor => ({
   employeeId: 'ZZ-BUDI', divisi: 'Sales',

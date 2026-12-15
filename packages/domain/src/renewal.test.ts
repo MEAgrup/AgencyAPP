@@ -63,7 +63,7 @@ const andi = (): Actor => ({
 });
 const salesLead = (): Actor => ({
   employeeId: 'ZZ-RNSLEAD', divisi: 'Sales',
-  role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 const otherDivision = (): Actor => ({
   employeeId: 'ZZ-RNACCT', divisi: 'Account',
@@ -829,7 +829,7 @@ describeDb('bayar_komisi (FS-4)', () => {
 describeDb('bayar_komisi tidak masuk Antrean Intake (Yulianti 2026-11-25)', () => {
   const accountLead = (): Actor => ({
     employeeId: 'ZZ-RNALEAD', divisi: 'Account',
-    role: permission.makeRole({ division: 'Account', level: 'lead' }),
+    role: permission.makeRole({ division: 'Account', level: 'spv' }),
   });
   const am = (): Actor => ({
     employeeId: 'ZZ-RNAM', divisi: 'Account',

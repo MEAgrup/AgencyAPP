@@ -99,13 +99,13 @@ export * from './plangate_rules';
 /** canDecideGate: the owning AM, the Account lead/SPV, or a Director. */
 export function canDecideGate(actor: Actor, ownerAm: string | null): boolean {
   if (actor.role.director) return true;
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
 /** canApproveDeescalation: Rule 12 — SPV/Head Account authority, not the AM's. */
 export function canApproveDeescalation(actor: Actor): boolean {
-  return actor.role.director || permission.isLead(actor, ACCOUNT_DIVISION);
+  return actor.role.director || permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 // ---------------------------------------------------------------------------

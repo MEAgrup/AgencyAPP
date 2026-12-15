@@ -32,7 +32,7 @@
  *     komisinya ikut terkontaminasi. Setiap `SVC-` yang dibuat di sini
  *     WAJIB `sumber='meago'`.
  *
- * **D10 dibaca ulang** — gerbang tulis di sini adalah `permission.isLead(actor,
+ * **D10 dibaca ulang** — gerbang tulis di sini adalah `permission.isSpv(actor,
  * ACCOUNT_DIVISION)` (lead Account ATAU Director), BUKAN "Head Account saja":
  * tier "Head" terpisah belum ada di model peran (wave K-1, sengaja ditunda
  * pemilik 2026-09-07), dan `isLead` sudah mengikutsertakan Director.
@@ -121,7 +121,7 @@ export function normalizeLinkDrive(v: unknown): string | null {
 
 /** canDecideOrder: lead Account or Director (D10, re-read — see header). */
 export function canDecideOrder(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION);
+  return permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 // ---------------------------------------------------------------------------

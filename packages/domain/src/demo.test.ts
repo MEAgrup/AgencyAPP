@@ -30,11 +30,11 @@ const staff = (): Actor => ({
 });
 const lead = (): Actor => ({
   employeeId: 'ZZ-LEAD', divisi: 'Sales',
-  role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 const otherLead = (): Actor => ({
   employeeId: 'ZZ-LEAD-OTHER', divisi: 'Creative',
-  role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+  role: permission.makeRole({ division: 'Creative', level: 'spv' }),
 });
 
 describe('mandatory-field gates (no DB)', () => {

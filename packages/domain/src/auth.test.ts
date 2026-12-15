@@ -54,7 +54,7 @@ describeDb('getMe (integration)', () => {
   it('returns the employee profile combined with the JWT-resolved role', async () => {
     const me = await inRollback(async (tx) => {
       await insertEmployee(tx, 'ZZ-ME-1');
-      return getMe(tx, actor('ZZ-ME-1', { level: 'lead' }));
+      return getMe(tx, actor('ZZ-ME-1', { level: 'spv' }));
     });
     expect(me.employee).toEqual({
       employee_id: 'ZZ-ME-1',
@@ -63,7 +63,7 @@ describeDb('getMe (integration)', () => {
       divisi: 'Sales',
       jabatan: 'Sales Executive',
     });
-    expect(me.role).toEqual({ division: 'Sales', level: 'lead', od: false, director: false });
+    expect(me.role).toEqual({ division: 'Sales', level: 'spv', od: false, director: false });
   });
 
   it('throws NotFoundError for an unknown employee', async () => {
@@ -168,13 +168,13 @@ import {
   validatePassword,
 } from './auth';
 
-const director = (): permission.Actor => actor('ZZ-DIR', { division: 'OD', level: 'lead', director: true });
-const od = (): permission.Actor => actor('ZZ-OD', { division: 'OD', level: 'lead', od: true });
-const salesLead = (): permission.Actor => actor('ZZ-SLEAD', { division: 'Sales', level: 'lead' });
+const director = (): permission.Actor => actor('ZZ-DIR', { division: 'OD', level: 'spv', director: true });
+const od = (): permission.Actor => actor('ZZ-OD', { division: 'OD', level: 'spv', od: true });
+const salesLead = (): permission.Actor => actor('ZZ-SLEAD', { division: 'Sales', level: 'spv' });
 const salesStaff = (): permission.Actor => actor('ZZ-SSTAFF', { division: 'Sales', level: 'staff' });
-const creativeLead = (): permission.Actor => actor('ZZ-CLEAD', { division: 'Creative', level: 'lead' });
+const creativeLead = (): permission.Actor => actor('ZZ-CLEAD', { division: 'Creative', level: 'spv' });
 const hrStaff = (): permission.Actor => actor('ZZ-HRSTAFF', { division: 'HR', level: 'staff' });
-const hrLead = (): permission.Actor => actor('ZZ-HRLEAD', { division: 'HR', level: 'lead' });
+const hrLead = (): permission.Actor => actor('ZZ-HRLEAD', { division: 'HR', level: 'spv' });
 
 describe('validatePassword', () => {
   it('rejects shorter than the minimum, counted in CHARACTERS', () => {

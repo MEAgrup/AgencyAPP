@@ -592,7 +592,7 @@ function DeletePanel({
   // Cermin permission.isLead(actor, originDivision) — Head divisi ASAL lead;
   // Director di mana saja. Sales Head TIDAK bisa meng-ACC lead ber-origin
   // Marketing, jadi divisinya dibandingkan, bukan cuma level-nya.
-  const isHead = isDirector || (role?.level === 'lead' && role?.division === originDivision);
+  const isHead = isDirector || (role?.level === 'spv' && role?.division === originDivision);
   // Cermin permission.canWrite — Director selalu; sisanya butuh scope divisi,
   // jadi OD murni (tanpa divisi) tidak bisa menulis. Tidak ditambah cek `od`
   // terpisah: OD berlapis di atas akun berdivisi memang menulis dari scope itu.

@@ -243,7 +243,7 @@ export function canQcInternal(role: Role | null, peran: readonly string[]): bool
   if (!role || isOdOnly(role)) return false;
   if (isDirector(role)) return true;
   if (role.division !== 'Creative') return false;
-  return role.level === 'lead' || peran.includes('smo');
+  return role.level === 'spv' || peran.includes('smo');
 }
 
 /** Tabel "Perlu Approve AM": AM (Account) & Director — kepemilikan dicek server. */
@@ -269,7 +269,7 @@ export function canStoreOpsDecide(role: Role | null): boolean {
  * tombol Self-Claim / update Tahapan Produksi. Leader tetap melihatnya.
  */
 export function hanyaPeranNonProduksi(role: Role | null, peran: readonly string[]): boolean {
-  if (!role || role.level === 'lead' || isDirector(role)) return false;
+  if (!role || role.level === 'spv' || isDirector(role)) return false;
   return peran.length > 0 && !peran.includes('content_creator');
 }
 

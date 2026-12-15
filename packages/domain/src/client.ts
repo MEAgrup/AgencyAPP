@@ -32,6 +32,7 @@
 import { bi, money, notification, page, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import * as finance from './finance';
+import { withLeadTeam } from './leadteam';
 
 /** Authenticated employee + resolved role (from @cdps/core permission). */
 export type Actor = permission.Actor;
@@ -184,7 +185,7 @@ export class PlatformInvalidError extends Error {
 /** Profile corrections: Account Lead, OD, or Director (M4-OA-4). */
 export function canEditProfile(actor: Actor): boolean {
   return actor.role.director || actor.role.od ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelLead);
+    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelSpv);
 }
 
 /** GMV baseline: OD or Director only (exceptional correction). */
@@ -200,7 +201,7 @@ export function canEditAccountRevisable(actor: Actor): boolean {
 /** Sales / Commission PIC reassign: Sales Lead or Director. */
 export function canReassignPic(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === SALES_DIVISION && actor.role.level === permission.LevelLead);
+    (actor.role.division === SALES_DIVISION && actor.role.level === permission.LevelSpv);
 }
 
 // ---------------------------------------------------------------------------
@@ -513,7 +514,7 @@ export const BRIEF_APPROVED = '[Approved]';
 /** canVoidService: SPV/Account Lead or Director (M4-OA-5). */
 export function canVoidService(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelLead);
+    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelSpv);
 }
 
 /**
@@ -660,16 +661,17 @@ export const SERVICE_HOLD_REQUESTED = '[Hold Requested]';
 export function canRequestHold(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) return true;
   if (actor.role.division === ACCOUNT_DIVISION) {
-    if (actor.role.level === permission.LevelLead) return true;
-    return actor.employeeId === ownerAm; // owning AM
+    if (actor.role.level === permission.LevelSpv) return true;
+    if (actor.employeeId === ownerAm) return true; // owning AM
   }
-  return false;
+  // Lead (tim, 2026-12-15): klien yang AM-nya anggota timnya.
+  return permission.isTeamLeadOf(actor, ownerAm);
 }
 
 /** canApproveHold: Head of Account (Account Lead) or Director — approve / reject / resume. */
 export function canApproveHold(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelLead);
+    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelSpv);
 }
 
 /** A service row with its owning AM (for hold gating + notif recipients). */
@@ -694,7 +696,8 @@ async function moveService(ex: ReturnType<typeof executors>, serviceId: string, 
  * AM / Account lead / Director, reason mandatory, audited; notifies Head of
  * Account. A Service not [In Execution] is rejected (ServiceStateError → 409).
  */
-export async function requestHold(sql: Sql, actor: Actor, serviceId: string, reason: string): Promise<void> {
+export async function requestHold(sql: Sql, actor0: Actor, serviceId: string, reason: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   const why = (reason ?? '').trim();
   if (why === '') throw new IncompleteError();
   await withTransaction(sql, async (tx) => {
@@ -919,16 +922,17 @@ export const SERVICE_VOID_REQUESTED = '[Void Requested]';
 export function canRequestVoid(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) return true;
   if (actor.role.division === ACCOUNT_DIVISION) {
-    if (actor.role.level === permission.LevelLead) return true;
-    return actor.employeeId === ownerAm; // owning AM
+    if (actor.role.level === permission.LevelSpv) return true;
+    if (actor.employeeId === ownerAm) return true; // owning AM
   }
-  return false;
+  // Lead (tim, 2026-12-15): klien yang AM-nya anggota timnya.
+  return permission.isTeamLeadOf(actor, ownerAm);
 }
 
 /** canApproveVoid: Head of Account (Account Lead) or Director — approve / reject. */
 export function canApproveVoid(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelLead);
+    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelSpv);
 }
 
 /**
@@ -940,7 +944,8 @@ export function canApproveVoid(actor: Actor): boolean {
  * later read back to recover which origin this request came from — it is not
  * incidental bookkeeping.
  */
-export async function requestVoid(sql: Sql, actor: Actor, serviceId: string, reason: string): Promise<void> {
+export async function requestVoid(sql: Sql, actor0: Actor, serviceId: string, reason: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   const why = (reason ?? '').trim();
   if (why === '') throw new IncompleteError();
   await withTransaction(sql, async (tx) => {
@@ -1149,10 +1154,11 @@ export const MSG_SERVICE_CLOSURE_BRIEFS_INCOMPLETE =
 export function canRequestClosure(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) return true;
   if (actor.role.division === ACCOUNT_DIVISION) {
-    if (actor.role.level === permission.LevelLead) return true;
-    return actor.employeeId === ownerAm; // owning AM
+    if (actor.role.level === permission.LevelSpv) return true;
+    if (actor.employeeId === ownerAm) return true; // owning AM
   }
-  return false;
+  // Lead (tim, 2026-12-15): klien yang AM-nya anggota timnya.
+  return permission.isTeamLeadOf(actor, ownerAm);
 }
 
 /** canApproveClosure: Director only (owner decision — narrower than Hold's approve gate). */
@@ -1176,7 +1182,8 @@ async function assertBriefsCloseable(tx: Queryable, serviceId: string): Promise<
  * Directors. Blocked (ServiceStateError) if any active Brief is not yet
  * [Approved], or if the Service is not [In Execution].
  */
-export async function requestClosure(sql: Sql, actor: Actor, serviceId: string, reason: string): Promise<void> {
+export async function requestClosure(sql: Sql, actor0: Actor, serviceId: string, reason: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   const why = (reason ?? '').trim();
   if (why === '') throw new IncompleteError();
   await withTransaction(sql, async (tx) => {

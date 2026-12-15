@@ -75,16 +75,16 @@ import { MSG_TIER_LOCKED } from './plangate_rules';
 import { assignPic } from './task';
 
 const accountLead = (): Actor => ({
-  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const accountStaff = (id = 'ZZ-AM'): Actor => ({
   employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }),
 });
 const salesLead = (): Actor => ({
-  employeeId: 'ZZ-SL', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  employeeId: 'ZZ-SL', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 const creativeLead = (): Actor => ({
-  employeeId: 'ZZ-CLEAD', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+  employeeId: 'ZZ-CLEAD', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }),
 });
 const od = (): Actor => ({ employeeId: 'ZZ-OD', divisi: 'Management', role: permission.makeRole({ od: true }) });
 const director = (): Actor => ({ employeeId: 'ZZ-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) });

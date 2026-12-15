@@ -143,7 +143,7 @@ dDb('PR-A — asset_qc_langkah_select & creative_peran_pic_select', () => {
     await expect(withClaims(sql, claims({ employeeId: SMO, division: 'Creative', level: 'staff' }), (tx) =>
       tx`insert into asset_qc_langkah (asset_id, langkah, keputusan, actor_id) values (${AST_CC}, 'smo_qc', 'lolos', ${SMO})`,
     )).rejects.toThrow();
-    await expect(withClaims(sql, claims({ employeeId: SMO, division: 'Creative', level: 'lead' }), (tx) =>
+    await expect(withClaims(sql, claims({ employeeId: SMO, division: 'Creative', level: 'spv' }), (tx) =>
       tx`insert into creative_peran_pic (employee_id, peran, created_by, updated_by) values (${CC}, 'smo', 'x', 'x')`,
     )).rejects.toThrow();
   });

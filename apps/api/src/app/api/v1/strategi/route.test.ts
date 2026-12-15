@@ -50,10 +50,10 @@ afterAll(() => {
 
 const am = sign({ employeeId: 'ZZ-RT-AM', division: 'Account', level: 'staff', od: false, director: false });
 const otherAm = sign({ employeeId: 'ZZ-RT-AM2', division: 'Account', level: 'staff', od: false, director: false });
-const spv = sign({ employeeId: 'ZZ-RT-SPV', division: 'Account', level: 'lead', od: false, director: false });
+const spv = sign({ employeeId: 'ZZ-RT-SPV', division: 'Account', level: 'spv', od: false, director: false });
 const odActor = sign({ employeeId: 'ZZ-RT-OD', division: 'Account', level: 'staff', od: true, director: false });
 const director = sign({ employeeId: 'ZZ-RT-DIR', division: 'Account', level: 'staff', od: false, director: true });
-const creativeLead = sign({ employeeId: 'ZZ-RT-CRV', division: 'Creative', level: 'lead', od: false, director: false });
+const creativeLead = sign({ employeeId: 'ZZ-RT-CRV', division: 'Creative', level: 'spv', od: false, director: false });
 
 const URL = process.env.DATABASE_URL;
 const describeDb = describe.skipIf(!URL);

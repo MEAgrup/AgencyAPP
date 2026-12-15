@@ -89,6 +89,7 @@ import {
   type Actor,
 } from './account';
 import * as contract from './contract';
+import { withLeadTeam } from './leadteam';
 import { getInterview, listInterviewsByClient, type Answer, type InterviewListRow } from './interview';
 import * as pdt from './pdt';
 import * as pdtPrefill from './pdt-prefill';
@@ -1536,7 +1537,7 @@ export function canWriteStrategi(actor: Actor, ownerAm: string | null): boolean 
 
 /** canApproveStrategi: SPV / Head of Account (Rule 12). Never the author's own. */
 export function canApproveStrategi(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION);
+  return permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 /** canReadStrategi: the write set, plus Account lead and every read-all role. */
@@ -1544,7 +1545,7 @@ export function canReadStrategi(actor: Actor, ownerAm: string | null): boolean {
   return (
     canWriteStrategi(actor, ownerAm) ||
     permission.canReadAll(actor) ||
-    permission.isLead(actor, ACCOUNT_DIVISION)
+    permission.isSpv(actor, ACCOUNT_DIVISION)
   );
 }
 
@@ -3431,9 +3432,12 @@ export interface StrategiQueueOptions {
  */
 export async function listStrategiQueue(
   sql: Queryable,
-  actor: Actor,
+  actor0: Actor,
   opts: StrategiQueueOptions = {},
 ): Promise<StrategiQueueRow[]> {
+  const actor = await withLeadTeam(sql, actor0);
+  // Lead (tim, 2026-12-15): AM pemilik = diri sendiri + anggota tim aktif.
+  const ownerIds = [actor.employeeId, ...(actor.teamMemberIds ?? [])];
   const status = (opts.status ?? '').trim();
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
     const rows = await sql<StrategiQueueDbRow[]>`
@@ -3448,7 +3452,7 @@ export async function listStrategiQueue(
        order by s.id desc`;
     return rows.map(rowToStrategiQueue);
   }
-  if (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelStaff) {
+  if ((actor.role.division === ACCOUNT_DIVISION && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
     const rows = await sql<StrategiQueueDbRow[]>`
       select s.id, s.contract_id, s.client_id, c.toko as client_toko, s.versi_no, s.status,
              s.growth_thesis, ct.tanggal_mulai as tanggal_mulai_kontrak,
@@ -3457,7 +3461,7 @@ export async function listStrategiQueue(
         from strategi s
         join contracts ct on ct.id = s.contract_id
         join clients c on c.id = s.client_id
-       where c.assigned_am_id = ${actor.employeeId}
+       where c.assigned_am_id = any(${ownerIds}::text[])
          and (${status} = '' or s.status = ${status})
        order by s.id desc`;
     return rows.map(rowToStrategiQueue);

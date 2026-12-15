@@ -58,7 +58,7 @@ const financeStaff = (): Actor => ({
 });
 const financeLead = (): Actor => ({
   employeeId: 'ZZ-FINLEAD', divisi: 'Finance',
-  role: permission.makeRole({ division: 'Finance', level: 'lead' }),
+  role: permission.makeRole({ division: 'Finance', level: 'spv' }),
 });
 const director = (): Actor => ({
   employeeId: 'ZZ-DIR', divisi: 'Management',
@@ -66,7 +66,7 @@ const director = (): Actor => ({
 });
 const accountLead = (): Actor => ({
   employeeId: 'ZZ-ACCLEAD', divisi: 'Account',
-  role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const budi = (): Actor => ({
   employeeId: 'ZZ-BUDI', divisi: 'Sales',
@@ -83,7 +83,7 @@ const otherSales = (): Actor => ({
 });
 const salesLead = (): Actor => ({
   employeeId: 'ZZ-SALESLEAD', divisi: 'Sales',
-  role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 
 // ---------------------------------------------------------------------------
@@ -890,7 +890,7 @@ describeDb('scheme change: file → Director ACC (M5-OA-7)', () => {
     });
     const otherSpv: Actor = {
       employeeId: 'ZZ-FINLEAD2', divisi: 'Finance',
-      role: permission.makeRole({ division: 'Finance', level: 'lead' }),
+      role: permission.makeRole({ division: 'Finance', level: 'spv' }),
     };
     await expect(cancelSchemeChange(sql, otherSpv, req.id)).rejects.toBeInstanceOf(ForbiddenError);
     const cancelled = await cancelSchemeChange(sql, financeLead(), req.id);

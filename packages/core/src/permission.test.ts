@@ -10,7 +10,10 @@ import {
   canReadDivision,
   canWrite,
   isClientContactActor,
-  isLead,
+  isSpv,
+  isTeamLead,
+  isTeamLeadOf,
+  hasDivisionLevel,
   isSalesAdmin,
   isVendorActor,
   makeRole,
@@ -23,7 +26,7 @@ const actor = (employeeId: string, role: Parameters<typeof makeRole>[0]): Actor 
 
 describe('role matrix', () => {
   const staff = actor('S', { division: 'Creative', level: 'staff' });
-  const lead = actor('L', { division: 'Creative', level: 'lead' });
+  const lead = actor('L', { division: 'Creative', level: 'spv' });
   const od = actor('O', { od: true });
   const director = actor('D', { director: true });
   // Layered case: one employee is Creative Staff AND OD.
@@ -50,7 +53,7 @@ describe('role matrix', () => {
     expect(canWrite(c.a)).toBe(c.canWrite);
     expect(canManageAdmin(c.a)).toBe(c.admin);
     expect(canReadAll(c.a)).toBe(c.readAll);
-    expect(isLead(c.a, 'Creative')).toBe(c.lead);
+    expect(isSpv(c.a, 'Creative')).toBe(c.lead);
     expect(canReadDivision(c.a, 'Creative')).toBe(c.readOwnDiv);
     expect(canReadDivision(c.a, 'Ads')).toBe(c.readOtherDiv);
   });
@@ -67,7 +70,7 @@ describe('layered OD never writes from OD scope', () => {
   it('Staff+OD writes from staff scope but is not a lead', () => {
     const staffOD = actor('SO', { division: 'Creative', level: 'staff', od: true });
     expect(canWrite(staffOD)).toBe(true);
-    expect(isLead(staffOD, 'Creative')).toBe(false);
+    expect(isSpv(staffOD, 'Creative')).toBe(false);
   });
 });
 
@@ -88,9 +91,9 @@ describe('layered sales_admin (DECISIONS 2026-11-24)', () => {
     }
   });
 
-  it('bukan level dan bukan read-all: isLead/canReadAll/canReadDivision/canManageAdmin tetap false', () => {
+  it('bukan level dan bukan read-all: isSpv/canReadAll/canReadDivision/canManageAdmin tetap false', () => {
     const a = actorFromClaims({ employee_id: 'EMP-SA', division: 'Sales', level: 'staff', sales_admin: true });
-    expect(isLead(a, 'Sales')).toBe(false);
+    expect(isSpv(a, 'Sales')).toBe(false);
     expect(canReadAll(a)).toBe(false);
     expect(canReadDivision(a, 'Sales')).toBe(false);
     expect(canManageAdmin(a)).toBe(false);
@@ -102,13 +105,13 @@ describe('actorFromClaims (JWT app_metadata → Actor)', () => {
     const a = actorFromClaims({ employee_id: 'EMP-1', division: 'Creative', level: 'staff', od: false, director: false });
     expect(a).toEqual({ employeeId: 'EMP-1', role: { division: 'Creative', level: 'staff', od: false, director: false } });
     expect(canWrite(a)).toBe(true);
-    expect(isLead(a, 'Creative')).toBe(false);
+    expect(isSpv(a, 'Creative')).toBe(false);
   });
 
   it('maps a division lead', () => {
-    const a = actorFromClaims({ employee_id: 'EMP-2', division: 'Ads', level: 'lead' });
-    expect(isLead(a, 'Ads')).toBe(true);
-    expect(isLead(a, 'Creative')).toBe(false);
+    const a = actorFromClaims({ employee_id: 'EMP-2', division: 'Ads', level: 'spv' });
+    expect(isSpv(a, 'Ads')).toBe(true);
+    expect(isSpv(a, 'Creative')).toBe(false);
   });
 
   it('maps a pure Director (no mapping) — director true, empty division/level', () => {
@@ -116,7 +119,7 @@ describe('actorFromClaims (JWT app_metadata → Actor)', () => {
     expect(a.role).toEqual({ division: '', level: '', od: false, director: true });
     expect(canManageAdmin(a)).toBe(true);
     expect(canReadAll(a)).toBe(true);
-    expect(isLead(a, 'Whatever')).toBe(true); // director carries lead authority everywhere
+    expect(isSpv(a, 'Whatever')).toBe(true); // director carries lead authority everywhere
   });
 
   it('maps a layered Staff+OD', () => {
@@ -206,5 +209,49 @@ describe('actorFromClientContactClaims (M15-C2 client-contact JWT app_metadata �
   it('isClientContactActor is false for a normal employee or vendor Actor', () => {
     expect(isClientContactActor(actorFromClaims({ employee_id: 'EMP-1' }))).toBe(false);
     expect(isClientContactActor(actorFromVendorClaims({ vendor_id: 'VND-202608-0001' }))).toBe(false);
+  });
+});
+
+describe('keputusan 2026-12-15: Lead = tim, SPV = se-divisi', () => {
+  it('actorFromClaims menerima spv dan lead', () => {
+    expect(actorFromClaims({ employee_id: 'E', division: 'Account', level: 'spv' }).role.level).toBe('spv');
+    expect(actorFromClaims({ employee_id: 'E', division: 'Account', level: 'spv' }).role.level).toBe('lead');
+    expect(actorFromClaims({ employee_id: 'E', division: 'Account', level: 'boss' }).role.level).toBe('');
+  });
+
+  it('SPV = se-divisi; Lead TIDAK lagi se-divisi', () => {
+    const spv = actorFromClaims({ employee_id: 'S', division: 'Account', level: 'spv' });
+    const lead = actorFromClaims({ employee_id: 'L', division: 'Account', level: 'spv' });
+    expect(isSpv(spv, 'Account')).toBe(true);
+    expect(isSpv(spv, 'KOL')).toBe(false);
+    expect(canReadDivision(spv, 'Account')).toBe(true);
+    expect(isSpv(lead, 'Account')).toBe(false);
+    expect(canReadDivision(lead, 'Account')).toBe(false);
+    expect(isTeamLead(lead)).toBe(true);
+    expect(isTeamLead(spv)).toBe(false);
+  });
+
+  it('SPV berdivisi kosong tidak cocok dengan divisi kosong', () => {
+    const spv = actorFromClaims({ employee_id: 'S', division: '', level: 'spv' });
+    expect(isSpv(spv, '')).toBe(false);
+  });
+
+  it('isTeamLeadOf: fail-closed tanpa tim dimuat; lintas divisi bila anggota', () => {
+    const lead = actorFromClaims({ employee_id: 'L', division: 'Account', level: 'spv' });
+    expect(isTeamLeadOf(lead, 'KOL-1')).toBe(false);
+    const loaded = { ...lead, teamMemberIds: ['KOL-1', 'SO-1'] };
+    expect(isTeamLeadOf(loaded, 'KOL-1')).toBe(true);
+    expect(isTeamLeadOf(loaded, 'SO-1')).toBe(true);
+    expect(isTeamLeadOf(loaded, 'AM-X')).toBe(false);
+    expect(isTeamLeadOf(loaded, '')).toBe(false);
+    const spv = { ...actorFromClaims({ employee_id: 'S', division: 'Account', level: 'spv' }), teamMemberIds: ['KOL-1'] };
+    expect(isTeamLeadOf(spv, 'KOL-1')).toBe(false);
+  });
+
+  it('hasDivisionLevel: staff, lead, spv', () => {
+    for (const level of ['staff', 'lead', 'spv']) {
+      expect(hasDivisionLevel(actorFromClaims({ employee_id: 'E', division: 'KOL', level }))).toBe(true);
+    }
+    expect(hasDivisionLevel(actorFromClaims({ employee_id: 'E', division: 'KOL', level: '' }))).toBe(false);
   });
 });

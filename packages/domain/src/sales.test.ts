@@ -81,7 +81,7 @@ const andi = (): Actor => ({
 });
 const salesLead = (): Actor => ({
   employeeId: 'ZZ-SLEAD', divisi: 'Sales',
-  role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 
 // ---------------------------------------------------------------------------

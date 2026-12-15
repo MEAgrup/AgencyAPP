@@ -38,7 +38,7 @@ const BUDI = 'ZDACT-BUDI';
 const LEAD = 'ZDACT-LEAD';
 
 const budi = (): Actor => ({ employeeId: BUDI, role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
-const salesLead = (): Actor => ({ employeeId: LEAD, role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+const salesLead = (): Actor => ({ employeeId: LEAD, role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
 
 async function insEmployee(id: string): Promise<void> {
   await sql`

@@ -45,9 +45,9 @@ const AM = 'ZSD-AM';
 const PIC = 'ZSD-PIC';
 
 const am = (id = AM): Actor => ({ employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = (): Actor => ({ employeeId: 'ZSD-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = (): Actor => ({ employeeId: 'ZSD-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const opsStaff = (id = PIC): Actor => ({ employeeId: id, divisi: 'Store Operation', role: permission.makeRole({ division: 'Store Operation', level: 'staff' }) });
-const opsLead = (): Actor => ({ employeeId: 'ZSD-OLEAD', divisi: 'Store Operation', role: permission.makeRole({ division: 'Store Operation', level: 'lead' }) });
+const opsLead = (): Actor => ({ employeeId: 'ZSD-OLEAD', divisi: 'Store Operation', role: permission.makeRole({ division: 'Store Operation', level: 'spv' }) });
 const creativeStaff = (): Actor => ({ employeeId: 'ZSD-CRE', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });
 const od = (): Actor => ({ employeeId: 'ZSD-OD', divisi: 'Management', role: permission.makeRole({ od: true }) });
 const director = (): Actor => ({ employeeId: 'ZSD-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) });

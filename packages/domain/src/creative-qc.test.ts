@@ -54,7 +54,7 @@ const mk = (id: string, division: string, level: string): Actor => ({
 });
 const smo = (): Actor => mk('ZZ-QSMO', 'Creative', 'staff');
 const pic = (): Actor => mk('ZZ-QPIC', 'Creative', 'staff');
-const lead = (): Actor => mk('ZZ-QLEAD', 'Creative', 'lead');
+const lead = (): Actor => mk('ZZ-QLEAD', 'Creative', 'spv');
 const am = (): Actor => mk('ZZ-QAM', 'Account', 'staff');
 const amLain = (): Actor => mk('ZZ-QAM2', 'Account', 'staff');
 const storeOps = (): Actor => mk('ZZ-QSO', 'Store Operation', 'staff');

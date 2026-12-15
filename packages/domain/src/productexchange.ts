@@ -134,7 +134,7 @@ export function canKelolaPolicy(actor: Actor): boolean {
  * (konteks Anty, Head of Account: AM sudah punya akses ke semua klien MEA).
  */
 export function canIsiShopId(actor: Actor, ownerAm: string | null): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
@@ -160,7 +160,7 @@ export function canKonfirmasiKategoriSku(actor: Actor, ownerAm: string | null): 
  * tanpa alasan yang PRD ini berikan.
  */
 export function canLihatKatalogPx(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION) || permission.canReadAll(actor);
+  return permission.isSpv(actor, ACCOUNT_DIVISION) || permission.canReadAll(actor);
 }
 
 // ---------------------------------------------------------------------------

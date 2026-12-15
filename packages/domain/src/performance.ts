@@ -32,6 +32,7 @@ import { computeMetrics, type Transition } from './task';
 import { loadTransitions, transitionsOf } from './transitions';
 import { computeBookingMetrics, BKG_QC_FAILED, BKG_ESCALATED } from './kol';
 import { parseRoasTarget } from './ads';
+import { withLeadTeam } from './leadteam';
 import { realisasiBelumLengkapCountsByAm } from './plan';
 import * as salesperf from './salesperf';
 
@@ -237,8 +238,9 @@ export function canView(actor: Actor, staffID: string, roleType: string): boolea
   if (actor.employeeId === staffID) {
     return true; // staff: own score
   }
-  // Lead/SPV: full team = own division (division-wide).
-  return actor.role.level === permission.LevelLead && actor.role.division === divisionOfRole(roleType);
+  // SPV: own division (division-wide). Lead (tim, 2026-12-15): anggota timnya.
+  return (actor.role.level === permission.LevelSpv && actor.role.division === divisionOfRole(roleType))
+    || permission.isTeamLeadOf(actor, staffID);
 }
 
 /** canScope reports whether the actor has ANY M14 read scope. */
@@ -279,7 +281,9 @@ export function canViewTeam(a: Actor, division: string): boolean {
   if (a.role.director || a.role.od) {
     return true;
   }
-  return a.role.level === permission.LevelLead && a.role.division === division;
+  // Lead (tim): divisi mana pun — baris yang kembali disempitkan RLS
+  // (performance_snapshots_lead_tim) ke anggota timnya.
+  return (a.role.level === permission.LevelSpv && a.role.division === division) || permission.isTeamLead(a);
 }
 
 // ---------------------------------------------------------------------------
@@ -1900,7 +1904,8 @@ async function fireSnapshot(sql: Sql, staffID: string, roleType: string, per: Pe
  * picks a month; empty picks the latest. Visibility gated (Rule 7). NotFoundError
  * when the staff is invisible/absent or has no snapshot for the period.
  */
-export async function getSnapshot(sql: Queryable, actor: Actor, staffID: string, periodID: string): Promise<Snapshot> {
+export async function getSnapshot(sql: Queryable, actor0: Actor, staffID: string, periodID: string): Promise<Snapshot> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!canScope(actor)) {
     throw new ForbiddenError();
   }
@@ -1931,7 +1936,8 @@ export async function getSnapshot(sql: Queryable, actor: Actor, staffID: string,
  * O19). Visibility gated (Rule 7). NotFoundError when the staff has no scored
  * KPI-Profile role or is not visible to the actor.
  */
-export async function previewCurrent(sql: Queryable, actor: Actor, staffID: string, now: Date): Promise<Snapshot> {
+export async function previewCurrent(sql: Queryable, actor0: Actor, staffID: string, now: Date): Promise<Snapshot> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!canScope(actor)) {
     throw new ForbiddenError();
   }
@@ -1974,7 +1980,8 @@ async function staffRoleType(sql: Queryable, staffID: string): Promise<string | 
 }
 
 /** trend returns every stored snapshot for a staff member, oldest first. Visibility gated (Rule 7). */
-export async function trend(sql: Queryable, actor: Actor, staffID: string): Promise<Snapshot[]> {
+export async function trend(sql: Queryable, actor0: Actor, staffID: string): Promise<Snapshot[]> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!canScope(actor)) {
     throw new ForbiddenError();
   }

@@ -40,7 +40,7 @@ import {
 const adsStaff = (id = 'ZZ-ADV'): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
 const kolStaff = (id = 'ZZ-KOL'): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'KOL', level: 'staff' }) });
 const am = (id = 'ZZ-SINTA'): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = (id = 'ZZ-ALEAD'): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = (id = 'ZZ-ALEAD'): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const financeStaff = (id = 'ZZ-FIN'): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Finance', level: 'staff' }) });
 const director = (): Actor => ({ employeeId: 'ZZ-DIR', role: permission.makeRole({ director: true }) });
 

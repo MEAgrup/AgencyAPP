@@ -32,7 +32,7 @@ import {
 const OWNER = 'ZPX-AM';
 const am = (id = OWNER): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
 const otherAm = (): Actor => ({ employeeId: 'ZPX-AM-LAIN', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = (): Actor => ({ employeeId: 'ZPX-SPV', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = (): Actor => ({ employeeId: 'ZPX-SPV', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const director = (): Actor => ({ employeeId: 'ZPX-DIR', role: permission.makeRole({ division: 'Account', level: 'staff', director: true }) });
 const od = (): Actor => ({ employeeId: 'ZPX-OD', role: permission.makeRole({ division: 'Account', level: 'staff', od: true }) });
 const staffOd = (): Actor => ({ employeeId: 'ZPX-SOD', role: permission.makeRole({ division: 'Account', level: 'staff', od: true }) });

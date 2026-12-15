@@ -57,7 +57,7 @@ const actor = (o: { employeeId: string; division?: string; level?: string; od?: 
 /** The seven roles, each with the claim envelope RLS reads and the matching Actor. */
 const ROLES: { name: string; claim: Parameters<typeof actor>[0] }[] = [
   { name: 'assigned AM (owner)', claim: { employeeId: OWNER_AM, division: 'Account', level: 'staff' } },
-  { name: 'Account lead/SPV', claim: { employeeId: 'EMP-0003', division: 'Account', level: 'lead' } },
+  { name: 'Account lead/SPV', claim: { employeeId: 'EMP-0003', division: 'Account', level: 'spv' } },
   { name: 'OD (read-all)', claim: { employeeId: 'EMP-0004', od: true } },
   { name: 'Director (read-all)', claim: { employeeId: 'EMP-0005', director: true } },
   { name: 'non-owner AM', claim: { employeeId: 'EMP-0002', division: 'Account', level: 'staff' } },

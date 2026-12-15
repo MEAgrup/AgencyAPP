@@ -202,7 +202,7 @@ describeDb('log', () => {
   it('admits the Sales Lead (division-wide write authority)', async () => {
     const { attemptId } = await attemptAt('Qualified');
     const spv: Actor = {
-      employeeId: 'ZACT-SPV', role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+      employeeId: 'ZACT-SPV', role: permission.makeRole({ division: 'Sales', level: 'spv' }),
     };
     const a = await log(sql, spv, attemptId, { activityType: 'Online Meeting', summary: 'ikut zoom' });
     expect(a.createdBy).toBe('ZACT-SPV');

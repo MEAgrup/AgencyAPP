@@ -3545,11 +3545,28 @@ export interface AdminEmployeeWire {
    * someone who has already left.
    */
   resigned_at: string | null;
+  /**
+   * Level akses efektif (keputusan 2026-12-15) — turunan `employee_claims()`.
+   * `'staff' | 'lead' | 'spv' | ''` ('' = tidak terpetakan); `null` bila tidak
+   * dilampirkan. Kunci SELALU dikirim (kelas O43).
+   */
+  level_akses: string | null;
+  akses_od: boolean;
+  akses_director: boolean;
+  akses_sales_admin: boolean;
+  /** Jumlah anggota tim AKTIF (bermakna untuk level lead). */
+  jumlah_anggota_tim: number;
 }
 
 /** admin.EmployeeRow → wire (snake_case; dates as ISO strings). */
 export function adminEmployeeToWire(e: admin.EmployeeRow): AdminEmployeeWire {
+  const a = e.akses ?? null;
   return {
+    level_akses: a ? a.level : null,
+    akses_od: a?.od === true,
+    akses_director: a?.director === true,
+    akses_sales_admin: a?.salesAdmin === true,
+    jumlah_anggota_tim: a?.jumlahAnggotaTim ?? 0,
     employee_id: e.employeeId,
     nama: e.nama,
     email: e.email,
@@ -3647,6 +3664,56 @@ export interface LayeredRoleWire {
   role: string;
   enabled: boolean;
   created_at: string;
+}
+
+/** admin.LeadTeamMember → wire (keputusan 2026-12-15). */
+export interface LeadTeamMemberWire {
+  id: string;
+  lead_employee_id: string;
+  member_employee_id: string;
+  member_nama: string;
+  member_divisi: string;
+  member_jabatan: string;
+  member_division: string;
+  aktif: boolean;
+  created_at: string;
+  created_by: string;
+}
+
+export function leadTeamMemberToWire(m: admin.LeadTeamMember): LeadTeamMemberWire {
+  return {
+    id: m.id,
+    lead_employee_id: m.leadEmployeeId,
+    member_employee_id: m.memberEmployeeId,
+    member_nama: m.memberNama,
+    member_divisi: m.memberDivisi,
+    member_jabatan: m.memberJabatan,
+    member_division: m.memberDivision,
+    aktif: m.aktif,
+    created_at: m.createdAt.toISOString(),
+    created_by: m.createdBy,
+  };
+}
+
+/** admin.LeadSummary → wire (keputusan 2026-12-15). */
+export interface LeadSummaryWire {
+  employee_id: string;
+  nama: string;
+  divisi: string;
+  jabatan: string;
+  division: string;
+  jumlah_anggota_tim: number;
+}
+
+export function leadSummaryToWire(l: admin.LeadSummary): LeadSummaryWire {
+  return {
+    employee_id: l.employeeId,
+    nama: l.nama,
+    divisi: l.divisi,
+    jabatan: l.jabatan,
+    division: l.division,
+    jumlah_anggota_tim: l.jumlahAnggotaTim,
+  };
 }
 
 /** admin.LayeredRole → wire. */

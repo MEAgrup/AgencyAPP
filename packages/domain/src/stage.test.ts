@@ -32,13 +32,13 @@ const creativeStaff = (id = 'ZZ-STG-C'): Actor => ({
   employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }),
 });
 const creativeLead = (id = 'ZZ-STG-CLEAD'): Actor => ({
-  employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+  employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }),
 });
 const kolStaff = (id = 'ZZ-STG-K'): Actor => ({
   employeeId: id, divisi: 'KOL', role: permission.makeRole({ division: 'KOL', level: 'staff' }),
 });
 const salesLead = (): Actor => ({
-  employeeId: 'ZZ-STG-SL', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  employeeId: 'ZZ-STG-SL', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 const accountStaff = (id = 'ZZ-STG-AM'): Actor => ({
   employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }),
@@ -57,7 +57,7 @@ let seq = 0;
 const nextClientId = (): string => `CLI-ZZSTG-${Date.now() % 100000}-${seq++}`;
 const nextSvcId = (): string => `SVC-ZZSTG-${Date.now() % 100000}-${seq++}`;
 
-async function registerEmployee(id: string, divisi: string, jabatan: string, level: 'staff' | 'lead' = 'staff'): Promise<void> {
+async function registerEmployee(id: string, divisi: string, jabatan: string, level: 'staff' | 'lead' | 'spv' = 'staff'): Promise<void> {
   await sql`
     insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
     values (${id}, ${'ZZ ' + id}, ${id + '@mea.test'}, ${divisi}, ${jabatan}, true, 'ZZ-TEST')
@@ -331,7 +331,7 @@ describeDb('advanceStage', () => {
 });
 
 // ---------------------------------------------------------------------------
-// setStageSlaTarget — override per Brief (Rule 7), gate isLead(division).
+// setStageSlaTarget — override per Brief (Rule 7), gate isSpv(division).
 // ---------------------------------------------------------------------------
 describeDb('setStageSlaTarget', () => {
   it('a division lead overrides a stage target; staff is forbidden; invalid stage_code is rejected', async () => {

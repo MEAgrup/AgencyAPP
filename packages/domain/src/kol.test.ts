@@ -54,9 +54,9 @@ import {
 } from './kol';
 
 const kolStaff = (id = 'ZZ-COORD'): Actor => ({ employeeId: id, divisi: 'KOL', role: permission.makeRole({ division: 'KOL', level: 'staff' }) });
-const kolLead = (id = 'ZZ-KLEAD'): Actor => ({ employeeId: id, divisi: 'KOL', role: permission.makeRole({ division: 'KOL', level: 'lead' }) });
+const kolLead = (id = 'ZZ-KLEAD'): Actor => ({ employeeId: id, divisi: 'KOL', role: permission.makeRole({ division: 'KOL', level: 'spv' }) });
 const am = (id = 'ZZ-SINTA'): Actor => ({ employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = (): Actor => ({ employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = (): Actor => ({ employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const finance = (): Actor => ({ employeeId: 'ZZ-FIN', divisi: 'Finance', role: permission.makeRole({ division: 'Finance', level: 'staff' }) });
 const director = (): Actor => ({ employeeId: 'ZZ-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) });
 

@@ -130,7 +130,7 @@ dDb('scs_tasks_select — cakupan baca antrean', () => {
   });
 
   it('lead Creative melihat SELURUH divisinya — termasuk baris yang bukan miliknya', async () => {
-    expect(await terlihat({ employeeId: LEAD, division: 'Creative', level: 'lead' }))
+    expect(await terlihat({ employeeId: LEAD, division: 'Creative', level: 'spv' }))
       .toEqual(SEMUA);
   });
 
@@ -148,7 +148,7 @@ dDb('scs_tasks_select — cakupan baca antrean', () => {
     for (const c of [
       { employeeId: 'EMP-ZSR-X', director: true },
       { employeeId: 'EMP-ZSR-X', od: true },
-      { employeeId: LEAD, division: 'Creative', level: 'lead' },
+      { employeeId: LEAD, division: 'Creative', level: 'spv' },
       { employeeId: PIC, division: 'Creative', level: 'staff' },
     ]) {
       expect(await terlihat(c), JSON.stringify(c)).toContain(T_ALL);
@@ -159,13 +159,13 @@ dDb('scs_tasks_select — cakupan baca antrean', () => {
     // `T_ALL` ber-`mendukung_divisi = 'ADS'`. Lead Ads tetap nol: izin "boleh
     // baca karena dibantu" tidak pernah diketok siapa pun, dan yang dibutuhkan
     // divisi Ads adalah pekerjaannya sendiri.
-    expect(await terlihat({ employeeId: 'EMP-ZSR-ADS', division: 'Ads', level: 'lead' }))
+    expect(await terlihat({ employeeId: 'EMP-ZSR-ADS', division: 'Ads', level: 'spv' }))
       .toEqual([]);
   });
 
   it('AM pemilik klien melihat NOL — lengan AM sengaja TIDAK ADA (PRD §13.3)', async () => {
     expect(await terlihat({ employeeId: AM, division: 'Account', level: 'staff' })).toEqual([]);
-    expect(await terlihat({ employeeId: AM, division: 'Account', level: 'lead' })).toEqual([]);
+    expect(await terlihat({ employeeId: AM, division: 'Account', level: 'spv' })).toEqual([]);
   });
 
   it('pembuatnya melihat barisnya walau bukan PIC-nya', async () => {
@@ -269,9 +269,9 @@ dDb('nama klien & nama PIC — resolver, BUKAN `left join` (OBS UAT 2026-09-09)'
   const leadActor = (): Actor => ({
     employeeId: LEAD,
     divisi: 'Creative',
-    role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+    role: permission.makeRole({ division: 'Creative', level: 'spv' }),
   });
-  const leadClaim = { employeeId: LEAD, division: 'Creative', level: 'lead' };
+  const leadClaim = { employeeId: LEAD, division: 'Creative', level: 'spv' };
   const antrean = () =>
     withClaims(sql, claims(leadClaim), (tx) =>
       queueScsTasks(tx, leadActor(), {

@@ -51,7 +51,7 @@ const TGL = '2026-11-20';
 const actor = (employeeId: string, division: string, level: string): Actor => ({
   employeeId, divisi: division, role: permission.makeRole({ division, level }),
 });
-const lead = (): Actor => actor(LEAD, 'Creative', 'lead');
+const lead = (): Actor => actor(LEAD, 'Creative', 'spv');
 const rian = (): Actor => actor(RIAN, 'Creative', 'staff');
 const dita = (): Actor => actor(DITA, 'Creative', 'staff');
 const am = (): Actor => actor(AM, 'Account', 'staff');
@@ -135,7 +135,7 @@ describe('instruksi per PIC — validasi & izin (tanpa DB)', () => {
     const input = { picEmployeeId: RIAN, instruksi: 'x', dueDate: null };
     await expect(setPicInstruksi(fakeSql, rian(), BRF, input)).rejects.toThrow(MSG_PIC_INSTRUKSI_FORBIDDEN);
     await expect(setPicInstruksi(fakeSql, am(), BRF, input)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(setPicInstruksi(fakeSql, actor('ZPI-ADSL', 'Ads', 'lead'), BRF, input)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(setPicInstruksi(fakeSql, actor('ZPI-ADSL', 'Ads', 'spv'), BRF, input)).rejects.toBeInstanceOf(ForbiddenError);
     await expect(setPicInstruksi(fakeSql, od(), BRF, input)).rejects.toBeInstanceOf(ForbiddenError);
   });
 
@@ -264,11 +264,11 @@ dDb('brief_pic_instruksi_select + Jadwal Produksi (RLS)', () => {
   it('staff hanya barisnya; Leader Creative, AM pemilik, Director semua; staff divisi lain nihil', async () => {
     expect(await terlihat({ employeeId: RIAN, division: 'Creative', level: 'staff' })).toEqual([RIAN]);
     expect(await terlihat({ employeeId: DITA, division: 'Creative', level: 'staff' })).toEqual([DITA]);
-    expect(await terlihat({ employeeId: LEAD, division: 'Creative', level: 'lead' })).toEqual([DITA, RIAN]);
+    expect(await terlihat({ employeeId: LEAD, division: 'Creative', level: 'spv' })).toEqual([DITA, RIAN]);
     expect(await terlihat({ employeeId: AM, division: 'Account', level: 'staff' })).toEqual([DITA, RIAN]);
     expect(await terlihat({ employeeId: 'ZPI-X', director: true })).toEqual([DITA, RIAN]);
     expect(await terlihat({ employeeId: 'ZPI-ADS', division: 'Ads', level: 'staff' })).toEqual([]);
-    expect(await terlihat({ employeeId: 'ZPI-ADSL', division: 'Ads', level: 'lead' })).toEqual([]);
+    expect(await terlihat({ employeeId: 'ZPI-ADSL', division: 'Ads', level: 'spv' })).toEqual([]);
   });
 
   it('listPicInstruksi di bawah RLS (jalur route GET) — staff tetap hanya miliknya', async () => {
@@ -278,7 +278,7 @@ dDb('brief_pic_instruksi_select + Jadwal Produksi (RLS)', () => {
   });
 
   it('Jadwal Produksi: slot memuat instruksi PIC-nya (Brief klien yang sama); Leader melihat keduanya', async () => {
-    const d = await withClaims(sql, claims({ employeeId: LEAD, division: 'Creative', level: 'lead' }),
+    const d = await withClaims(sql, claims({ employeeId: LEAD, division: 'Creative', level: 'spv' }),
       (tx) => daySchedule(tx, lead(), TGL));
     const slots = d.studios.flatMap((s) => s.slots).filter((s) => s.id.startsWith('SLOT-ZPI-'));
     const byId = new Map(slots.map((s) => [s.id, s.instruksiPic]));

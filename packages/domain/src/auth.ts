@@ -280,7 +280,7 @@ export function validatePassword(password: string): void {
 export function canManagePasswords(actor: Actor): boolean {
   return (
     actor.role.director ||
-    actor.role.level === permission.LevelLead ||
+    actor.role.level === permission.LevelSpv ||
     permission.canManageHr(actor)
   );
 }
@@ -328,7 +328,7 @@ export async function adminMayManage(sql: Queryable, actor: Actor, targetId: str
   if (permission.canManageHr(actor)) {
     return true;
   }
-  if (actor.role.level !== permission.LevelLead || actor.role.division === '') {
+  if (actor.role.level !== permission.LevelSpv || actor.role.division === '') {
     return false;
   }
   const mapped = await sql<{ division: string }[]>`

@@ -81,7 +81,7 @@ export function canViewRefundQueue(role: Role | null | undefined): boolean {
 export function canDecideRefund(role: Role | null | undefined): boolean {
   if (!role) return false;
   if (role.director) return true;
-  return role.division === 'Finance' && (role.level === 'staff' || role.level === 'lead');
+  return role.division === 'Finance' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv');
 }
 
 export function requestRefund(serviceId: string, alasan: string, nilai?: string): Promise<RefundResult> {

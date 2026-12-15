@@ -95,7 +95,7 @@ export interface AssignableEmployee {
 export interface DirectoryFilter {
   /** CDPS division (e.g. 'Account', 'Creative'). '' / undefined = every division. */
   division?: string;
-  /** 'staff' | 'lead'. '' / undefined = every level. */
+  /** 'staff' | 'lead' | 'spv'. '' / undefined = every level. */
   level?: string;
 }
 
