@@ -7,6 +7,8 @@ export interface Employee {
   email: string;
   divisi: string;
   jabatan: string;
+  /** Linked to Jarvis/HRIS: logs in with the HRIS password, no "Ganti Password". */
+  hris_connected: boolean;
 }
 
 export interface Role {
@@ -84,6 +86,10 @@ export interface AdminEmployee {
   akses_sales_admin: boolean;
   /** Jumlah anggota tim aktif (bermakna untuk Lead). */
   jumlah_anggota_tim: number;
+  /** Linked to Jarvis/HRIS (kolom "HRIS": Terkonek / Belum konek). */
+  hris_connected: boolean;
+  /** HRIS office email; null when unknown. */
+  office_email: string | null;
 }
 
 /** Satu Lead untuk halaman Tim Lead (`/admin/lead-team/leads`). */
@@ -226,18 +232,6 @@ export interface CredentialInfo {
   must_change_password: boolean;
   locked_until: string | null;
   password_changed_at: string | null;
-}
-
-/**
- * Result of POST /admin/employee-import. The employee source is an admin CSV
- * upload, NOT an HRIS pull (DECISIONS OQ-4 — the HRIS endpoint was dropped), so
- * this replaces the old `/admin/employee-sync` shape.
- */
-export interface EmployeeImportResult {
-  source: string;
-  sync: EmployeeSyncResult;
-  provisioned: number;
-  linked: number;
 }
 
 export interface RoleMapping {

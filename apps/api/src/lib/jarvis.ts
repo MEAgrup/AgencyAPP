@@ -81,3 +81,86 @@ export async function jarvisLogin(email: string, password: string): Promise<Jarv
   ];
   return { ok: false, code: known.includes(error as JarvisLoginErrorCode) ? (error as JarvisLoginErrorCode) : 'unavailable' };
 }
+
+export function jarvisSyncEnabled(): boolean {
+  return process.env.JARVIS_SYNC_ENABLED === 'true';
+}
+
+/** One HRIS employee as the "Tambah Karyawan" picker needs it (Modul 3). */
+export interface HrisEmployee {
+  jarvisId: string;
+  name: string;
+  personalEmail: string;
+  officeEmail: string;
+  department: string | null;
+  division: string | null;
+}
+
+const lc = (s: string | null | undefined): string => (s ?? '').trim().toLowerCase();
+
+async function listPage(status: 'active' | 'inactive', page: number): Promise<{ data: JarvisPerson[]; totalPages: number }> {
+  const { baseUrl, apiKey } = cfg();
+  const res = await fetch(`${baseUrl}/integrations/users?status=${status}&page=${page}&per_page=100`, {
+    headers: { 'X-API-Key': apiKey, Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new Error(`jarvis users ${res.status}`);
+  const json = (await res.json()) as { data: JarvisPerson[]; meta: { total_pages: number } };
+  return { data: json.data, totalPages: json.meta.total_pages };
+}
+
+/** Every person with `status` in HRIS, all pages. Throws on any page failure. */
+async function listAll(status: 'active' | 'inactive'): Promise<JarvisPerson[]> {
+  const out: JarvisPerson[] = [];
+  // Guard against a runaway meta (100 per page × 50 pages = 5,000 people).
+  for (let page = 1, pages = 1; page <= pages && page <= 50; page++) {
+    const res = await listPage(status, page);
+    pages = res.totalPages;
+    out.push(...res.data);
+  }
+  return out;
+}
+
+/** ACTIVE HRIS employees for the picker, sorted by name. */
+export async function jarvisActiveEmployees(): Promise<HrisEmployee[]> {
+  const people = await listAll('active');
+  return people
+    .filter((p) => p.active !== false)
+    .map((p) => ({
+      jarvisId: String(p.id),
+      name: p.name,
+      personalEmail: lc(p.personal_email),
+      officeEmail: lc(p.office_email),
+      department: p.department,
+      division: p.division,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+}
+
+/** Jarvis ids of every INACTIVE person — the hourly sync's input. */
+export async function jarvisInactiveIds(): Promise<Set<string>> {
+  return new Set((await listAll('inactive')).map((p) => String(p.id)));
+}
+
+export interface JarvisLoginPolicy {
+  officeEmailRequired: boolean;
+}
+
+/**
+ * Company login policy (`GET /integrations/login-policy`). Never throws: when
+ * Jarvis is unreachable the login page simply shows the permissive hint.
+ */
+export async function jarvisLoginPolicy(): Promise<JarvisLoginPolicy> {
+  try {
+    const { baseUrl, apiKey } = cfg();
+    const res = await fetch(`${baseUrl}/integrations/login-policy`, {
+      headers: { 'X-API-Key': apiKey, Accept: 'application/json' },
+      next: { revalidate: 30 },
+    } as RequestInit);
+    if (!res.ok) return { officeEmailRequired: false };
+    const json = (await res.json()) as { office_email_required?: boolean };
+    return { officeEmailRequired: json.office_email_required === true };
+  } catch {
+    return { officeEmailRequired: false };
+  }
+}
