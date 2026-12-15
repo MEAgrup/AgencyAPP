@@ -15,8 +15,10 @@
 
 import { useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 
 export default function GantiPasswordPage() {
+  const { employee } = useAuth();
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -47,6 +49,20 @@ export default function GantiPasswordPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  // Akun terkonek HRIS: password dikelola di HRIS (keputusan 2026-12-15). The
+  // API refuses too; this only avoids offering a form that cannot work.
+  if (employee?.hris_connected) {
+    return (
+      <div className="stack">
+        <h1>Ganti Password</h1>
+        <div className="alert">
+          Akun Anda terhubung ke HRIS dan login dengan <strong>password HRIS</strong>. Password
+          tidak bisa diganti dari CDPS — ganti password lewat HRIS.
+        </div>
+      </div>
+    );
   }
 
   return (

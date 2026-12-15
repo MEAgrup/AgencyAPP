@@ -3545,6 +3545,10 @@ export interface AdminEmployeeWire {
    * someone who has already left.
    */
   resigned_at: string | null;
+  /** Linked to Jarvis/HRIS: logs in with the HRIS password (kolom "HRIS"). */
+  hris_connected: boolean;
+  /** HRIS office email, explicit null when unknown. */
+  office_email: string | null;
 }
 
 /** admin.EmployeeRow → wire (snake_case; dates as ISO strings). */
@@ -3559,6 +3563,8 @@ export function adminEmployeeToWire(e: admin.EmployeeRow): AdminEmployeeWire {
     flagged: e.flagged,
     synced_at: e.syncedAt ? e.syncedAt.toISOString() : null,
     resigned_at: e.resignedAt ? e.resignedAt.toISOString() : null,
+    hris_connected: e.hrisConnected,
+    office_email: e.officeEmail,
   };
 }
 
@@ -11444,6 +11450,8 @@ export interface MeEmployeeWire {
   email: string;
   divisi: string;
   jabatan: string;
+  /** Linked to Jarvis/HRIS — the shell hides "Ganti Password" (2026-12-15). */
+  hris_connected: boolean;
 }
 
 export interface MeRoleWire {
@@ -11467,6 +11475,7 @@ export function meToWire(me: auth.Me): MeWire {
       email: me.employee.email,
       divisi: me.employee.divisi,
       jabatan: me.employee.jabatan,
+      hris_connected: me.employee.hris_connected === true,
     },
     role: {
       division: me.role.division,

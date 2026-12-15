@@ -238,6 +238,10 @@ export interface EmployeeRow {
   statusAktif: boolean;
   flagged: boolean;
   syncedAt: Date | null;
+  /** Linked to Jarvis/HRIS (`jarvis_id` set): logs in with the HRIS password. */
+  hrisConnected: boolean;
+  /** HRIS office email (accepted at login alongside `email`); null if unknown. */
+  officeEmail: string | null;
   /**
    * When set, access was PERMANENTLY revoked (migration 20260929010000) — the
    * row is kept only so historical attribution keeps resolving. Deliberately
@@ -258,11 +262,11 @@ export async function listEmployees(sql: Queryable): Promise<EmployeeRow[]> {
     {
       employee_id: string; nama: string; email: string; divisi: string; jabatan: string;
       status_aktif: boolean; flagged_for_review: boolean; synced_at: Date | null;
-      resigned_at: Date | null;
+      resigned_at: Date | null; hris_connected: boolean; office_email: string | null;
     }[]
   >`
     select employee_id, nama, email, divisi, jabatan, status_aktif, flagged_for_review, synced_at,
-           resigned_at
+           resigned_at, (jarvis_id is not null) as hris_connected, office_email
       from employees
      order by divisi, nama`;
   return rows.map((r) => ({
@@ -275,6 +279,8 @@ export async function listEmployees(sql: Queryable): Promise<EmployeeRow[]> {
     flagged: r.flagged_for_review,
     syncedAt: r.synced_at,
     resignedAt: r.resigned_at,
+    hrisConnected: r.hris_connected === true,
+    officeEmail: r.office_email,
   }));
 }
 
@@ -326,13 +332,13 @@ export async function updateEmployeeAssignment(
       {
         employee_id: string; nama: string; email: string; divisi: string; jabatan: string;
         status_aktif: boolean; flagged_for_review: boolean; synced_at: Date | null;
-        resigned_at: Date | null;
+        resigned_at: Date | null; hris_connected: boolean; office_email: string | null;
       }[]
     >`
       update employees set divisi = ${d}, jabatan = ${j}
        where employee_id = ${id}
       returning employee_id, nama, email, divisi, jabatan, status_aktif, flagged_for_review, synced_at,
-                resigned_at`;
+                resigned_at, (jarvis_id is not null) as hris_connected, office_email`;
     await executors(tx).audit.insertAudit({
       entityType: 'employee',
       entityId: id,
@@ -353,6 +359,8 @@ export async function updateEmployeeAssignment(
       flagged: r.flagged_for_review,
       syncedAt: r.synced_at,
       resignedAt: r.resigned_at,
+      hrisConnected: r.hris_connected === true,
+      officeEmail: r.office_email,
     };
   });
 }
@@ -516,14 +524,14 @@ export async function resignEmployee(
       {
         employee_id: string; nama: string; email: string; divisi: string; jabatan: string;
         status_aktif: boolean; flagged_for_review: boolean; synced_at: Date | null;
-        resigned_at: Date | null;
+        resigned_at: Date | null; hris_connected: boolean; office_email: string | null;
       }[]
     >`
       update employees
          set resigned_at = ${now}, resigned_by = ${actor.employeeId}, status_aktif = false
        where employee_id = ${id}
       returning employee_id, nama, email, divisi, jabatan, status_aktif, flagged_for_review,
-                synced_at, resigned_at`;
+                synced_at, resigned_at, (jarvis_id is not null) as hris_connected, office_email`;
 
     // Ban in GoTrue so the token stops being issued (no-op on a plain PG).
     await tx`select set_employee_banned(${id}, true)`;
@@ -568,6 +576,8 @@ export async function resignEmployee(
         flagged: r.flagged_for_review,
         syncedAt: r.synced_at,
         resignedAt: r.resigned_at,
+        hrisConnected: r.hris_connected === true,
+        officeEmail: r.office_email,
       },
       handover,
     };
@@ -585,6 +595,14 @@ export interface NewEmployeeInput {
   statusAktif?: boolean;
   /** Optional initial temp password; blank => module DEFAULT_TEMP_PASSWORD. */
   tempPassword?: string;
+  /**
+   * Jarvis/HRIS person id (Modul 3, 2026-12-15). When set, the employee was
+   * picked from the HRIS list and is created CONNECTED: login via Jarvis with
+   * the HRIS password. Also checked for duplicates.
+   */
+  jarvisId?: string;
+  /** HRIS office email, stored alongside a connected employee. */
+  officeEmail?: string;
 }
 
 /**
@@ -628,9 +646,15 @@ export async function addEmployeeManually(
   return withTransaction(sql, async (tx) => {
     // Reject a duplicate up front so "add" never silently overwrites an existing
     // employee (the mutation feature is the path for editing one).
+    const jarvisId = (input.jarvisId ?? '').trim();
+    const officeEmail = (input.officeEmail ?? '').trim().toLowerCase();
     const clash = await tx<{ employee_id: string }[]>`
       select employee_id from employees
-       where employee_id = ${emp.employeeId} or email = ${emp.email}
+       where employee_id = ${emp.employeeId}
+          or lower(email) = lower(${emp.email})
+          or (${jarvisId} <> '' and jarvis_id = ${jarvisId})
+          or (${officeEmail} <> '' and (lower(office_email) = ${officeEmail} or lower(email) = ${officeEmail}))
+          or lower(office_email) = lower(${emp.email})
        limit 1`;
     if (clash.length > 0) {
       throw new ConflictError(MSG_EMPLOYEE_EXISTS);
@@ -644,6 +668,11 @@ export async function addEmployeeManually(
     const sync = await syncEmployees(tx, [emp], actor.employeeId, { full: false });
     const provisioned = await provisionCredentials(tx, [emp], actor.employeeId);
     const linked = await linkAuthUsers(tx);
+    if (jarvisId !== '') {
+      await tx`
+        update employees set jarvis_id = ${jarvisId}, office_email = ${officeEmail || null}
+         where employee_id = ${emp.employeeId}`;
+    }
     await executors(tx).audit.insertAudit({
       entityType: 'employee',
       entityId: emp.employeeId,
@@ -653,6 +682,7 @@ export async function addEmployeeManually(
       afterJson: {
         nama: emp.nama, email: emp.email, divisi: emp.divisi,
         jabatan: emp.jabatan, status_aktif: emp.statusAktif,
+        jarvis_id: jarvisId || null, office_email: officeEmail || null,
       },
       createdBy: actor.employeeId,
     });

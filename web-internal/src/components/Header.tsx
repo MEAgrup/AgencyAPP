@@ -47,9 +47,13 @@ export default function Header({ employee, role }: { employee: Employee; role: R
             ke sini saat rail disusun ulang jadi 9 grup (2026-09-04). Ia TIDAK
             bergerbang peran, dan itu disengaja (O44(c)): karyawan yang sedang
             dipaksa ganti password harus bisa menjangkau formnya. */}
-        <Link href="/akun/password" className="btn btnSecondary" title="Ganti Password">
-          Ganti Password
-        </Link>
+        {/* Akun terkonek HRIS login dengan password HRIS (Jarvis) — password
+            tidak bisa diganti dari CDPS (keputusan 2026-12-15). */}
+        {!employee.hris_connected && (
+          <Link href="/akun/password" className="btn btnSecondary" title="Ganti Password">
+            Ganti Password
+          </Link>
+        )}
         <button type="button" className="btn btnSecondary" onClick={handleLogout}>
           Keluar
         </button>

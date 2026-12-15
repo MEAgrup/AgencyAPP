@@ -1149,6 +1149,8 @@ describe('adminEmployeeToWire', () => {
     flagged: false,
     syncedAt: new Date('2026-07-29T02:00:00Z'),
     resignedAt: null,
+    hrisConnected: true,
+    officeEmail: 'niken@smarketing.id',
   };
 
   it('emits snake_case with the date as an ISO string', () => {
@@ -1162,7 +1164,15 @@ describe('adminEmployeeToWire', () => {
       flagged: false,
       synced_at: '2026-07-29T02:00:00.000Z',
       resigned_at: null,
+      hris_connected: true,
+      office_email: 'niken@smarketing.id',
     });
+  });
+
+  it('sends HRIS fields explicitly for a local (not connected) account', () => {
+    const w = adminEmployeeToWire({ ...row, hrisConnected: false, officeEmail: null });
+    expect(w.hris_connected).toBe(false);
+    expect(w).toHaveProperty('office_email', null);
   });
 
   it('covers every field the Karyawan page renders', () => {
