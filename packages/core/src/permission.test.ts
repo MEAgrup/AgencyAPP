@@ -215,13 +215,13 @@ describe('actorFromClientContactClaims (M15-C2 client-contact JWT app_metadata â
 describe('keputusan 2026-12-15: Lead = tim, SPV = se-divisi', () => {
   it('actorFromClaims menerima spv dan lead', () => {
     expect(actorFromClaims({ employee_id: 'E', division: 'Account', level: 'spv' }).role.level).toBe('spv');
-    expect(actorFromClaims({ employee_id: 'E', division: 'Account', level: 'spv' }).role.level).toBe('lead');
+    expect(actorFromClaims({ employee_id: 'E', division: 'Account', level: 'lead' }).role.level).toBe('lead');
     expect(actorFromClaims({ employee_id: 'E', division: 'Account', level: 'boss' }).role.level).toBe('');
   });
 
   it('SPV = se-divisi; Lead TIDAK lagi se-divisi', () => {
     const spv = actorFromClaims({ employee_id: 'S', division: 'Account', level: 'spv' });
-    const lead = actorFromClaims({ employee_id: 'L', division: 'Account', level: 'spv' });
+    const lead = actorFromClaims({ employee_id: 'L', division: 'Account', level: 'lead' });
     expect(isSpv(spv, 'Account')).toBe(true);
     expect(isSpv(spv, 'KOL')).toBe(false);
     expect(canReadDivision(spv, 'Account')).toBe(true);
@@ -237,7 +237,7 @@ describe('keputusan 2026-12-15: Lead = tim, SPV = se-divisi', () => {
   });
 
   it('isTeamLeadOf: fail-closed tanpa tim dimuat; lintas divisi bila anggota', () => {
-    const lead = actorFromClaims({ employee_id: 'L', division: 'Account', level: 'spv' });
+    const lead = actorFromClaims({ employee_id: 'L', division: 'Account', level: 'lead' });
     expect(isTeamLeadOf(lead, 'KOL-1')).toBe(false);
     const loaded = { ...lead, teamMemberIds: ['KOL-1', 'SO-1'] };
     expect(isTeamLeadOf(loaded, 'KOL-1')).toBe(true);
