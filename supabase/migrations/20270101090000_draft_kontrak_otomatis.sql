@@ -24,7 +24,9 @@
 --    CHECK). KUNING memblokir [Final] sampai Director menyetujui (domain).
 -- 6. Penomoran SPK `{urut}/JS/ADM-MEA/SPK/{romawi}/{tahun}` — urut dialokasikan
 --    atomik saat transisi ke [Final] lewat `kontrak_nomor_spk_berikut`
---    (id_sequences, kunci 'SPK-NOMOR', periode tahunan 'YYYY00').
+--    (id_sequences, kunci 'SPK-NOMOR', periode KONSTAN 'GLOBAL': satu urutan
+--    tanpa reset tahunan/bulanan — keputusan pemilik 15 Des 2026 "tidak ada
+--    reset, jalan terus"; bulan/tahun di nomor = tanggal Final WIB).
 --
 -- Gate: +5 tabel (211→216), +1 prefix KTR (50→51), +1 mesin #42 (41→42),
 --       +4 event katalog v32 m0.kontrak.* (109→113).
@@ -42,7 +44,7 @@ INSERT INTO sm_machines (name, initial_state, auto_computed, flags) VALUES
 INSERT INTO sm_terminal_states (machine, state) VALUES
     ('kontrak_draft', '[Final]'),
     ('kontrak_draft', '[Dibatalkan]');
--- [Direview] → [Final]: Sales Lead / Director (require_lead + require_division
+-- [Direview] → [Final]: Sales Head (= Lead divisi Sales) / Director (require_lead + require_division
 -- 'Sales'; Director selalu lolos). Bila ada penyimpangan KUNING, domain
 -- mempersempit ke Director saja. Edge lain: gerbang peran di domain.
 INSERT INTO sm_edges (machine, from_state, to_state, require_lead, require_division) VALUES
@@ -231,7 +233,7 @@ END;
 $$;
 REVOKE EXECUTE ON FUNCTION kontrak_nomor_spk_berikut(char) FROM public, anon, authenticated;
 COMMENT ON FUNCTION kontrak_nomor_spk_berikut(char) IS
-  'Nomor urut SPK berikutnya untuk periode (tahunan "YYYY00"). Nomor awal (lanjutan nomor manual) disetel '
+  'Nomor urut SPK berikutnya. Satu urutan tanpa reset: domain selalu memanggil dengan kunci konstan "GLOBAL". Nomor awal (lanjutan nomor manual) disetel '
   'skrip terpisah, bukan migrasi. Hanya koneksi server (domain kontrak.finalkan).';
 
 -- 5. Bucket privat `kontrak-draft` (skema storage sudah distub 20261013010000
@@ -245,7 +247,7 @@ ON CONFLICT (id) DO NOTHING;
 
 -- 6. RLS. Tulis hanya lewat domain (koneksi privileged): authenticated SELECT saja.
 --    Predikat baca (cermin `kontrak.canReadKontrak` di TS):
---      OD/Director (read-all) · Finance (baca) · Sales Lead/SPV · sales_admin ·
+--      OD/Director (read-all) · Finance (baca) · Sales Head (Lead divisi Sales) · sales_admin ·
 --      pemilik/pembuat attempt · Sales PIC / anggota alokasi klien (pasca-closing).
 --    Draft [Final] juga terbaca AM klien. Portal klien: TIDAK ADA arm.
 CREATE OR REPLACE FUNCTION private.jwt_kontrak_pihak_sales(p_attempt_id text, p_client_id text) RETURNS boolean
@@ -332,7 +334,7 @@ USING (private.jwt_can_read_kontrak_draft(kontrak_id));
 INSERT INTO notif_catalog_versions (version, description, event_count, decision_ref) VALUES
     (32,
      'Draft Kontrak Otomatis — 4 event (m0.kontrak.draft_dibuat → pemilik attempt/Sales PIC + alokasi; '
-     'm0.kontrak.perlu_review → Sales Lead + Director; m0.kontrak.perlu_paraf_direksi → Director; '
+     'm0.kontrak.perlu_review → Sales Head + Director; m0.kontrak.perlu_paraf_direksi → Director; '
      'm0.kontrak.final → pemilik attempt/Sales PIC).',
      4,
      'docs/DECISIONS.md 2026-12-15 (Draft Kontrak Otomatis — docs/decisions/2026-12-15-draft-kontrak-otomatis.md)');
@@ -342,7 +344,7 @@ INSERT INTO notif_events (event_type, description, resolver, catalog_version) VA
      'Draft kontrak (SPK) dibuat otomatis — ke pemilik attempt / Sales PIC dan anggota alokasi',
      'explicit', 32),
     ('m0.kontrak.perlu_review',
-     'Draft kontrak diajukan untuk direview sebelum Final — ke Sales Lead dan Director',
+     'Draft kontrak diajukan untuk direview sebelum Final — ke Sales Head dan Director',
      'explicit', 32),
     ('m0.kontrak.perlu_paraf_direksi',
      'Draft kontrak memuat penyimpangan KUNING yang menunggu persetujuan Direksi — ke Director',

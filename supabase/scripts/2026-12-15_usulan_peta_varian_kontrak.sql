@@ -1,68 +1,87 @@
 -- ============================================================================
--- USULAN peta Master Service → varian SPK (Draft Kontrak Otomatis, 2026-12-15)
+-- Peta Master Service → varian SPK (Draft Kontrak Otomatis, 2026-12-15)
 --
 -- BUKAN migrasi. Migrasi 20270101090000 sengaja TIDAK mengisi
--- `kontrak_varian_map` (keputusan `docs/decisions/2026-12-15-draft-kontrak-otomatis.md`).
--- Skrip ini hanya USULAN untuk ditinjau Director / Sales Admin. Cara yang
--- dianjurkan tetap lewat UI: menu "Peta Layanan Kontrak" (/kontrak/peta) —
+-- `kontrak_varian_map` (brief §2.2 "Migrasi tidak mengisi data produksi").
+-- Cara yang dianjurkan tetap lewat UI "Peta Layanan Kontrak" (/kontrak/peta):
 -- setiap perubahan di UI tercatat di audit log; skrip ini TIDAK menulis audit.
 --
--- Dasar usulan: docs/legal/templates/01-matriks-varian.md §2 (9 varian paket)
--- dan nama layanan di supabase/seed/msl_kalkulator.csv. Katalog MSL memuat
--- layanan SATUAN (per output / per ad spend), sedangkan template SPK disusun
--- per PAKET. Karena itu sebagian besar baris di bawah ditandai
--- `-- PERLU KONFIRMASI` dan DIKOMENTARI: jalankan hanya setelah pemilik
--- memutuskan layanan satuan itu masuk paket SPK yang mana.
+-- Isi = §2a keputusan pemilik 15 Des 2026 ("Coba petakan dl kalau ada yg
+-- bingung kita bahas"): HANYA 6 layanan yang namanya SAMA dengan nama paket
+-- di docs/legal/templates/01-matriks-varian.md §2. ID di bawah adalah ID
+-- katalog PRODUKSI (dibaca 15 Des 2026).
 --
--- Pencocokan memakai nama versi aktif terbaru (ILIKE), tidak memakai ID,
--- karena ID MSV- di produksi berbeda dari DB lokal. Idempoten:
--- ON CONFLICT (master_service_id) DO NOTHING — tidak menimpa peta yang sudah
--- diatur lewat UI.
+-- Pengaman ganda: baris hanya masuk bila master_service_id ADA dan nama versi
+-- terbarunya SAMA (tanpa beda huruf besar/kecil & spasi tepi) dengan nama yang
+-- tertulis di sini. ID yang tidak ada / namanya berubah ⇒ dilewati dan tampil
+-- "TIDAK COCOK" di SELECT pemeriksa.
 --
--- Jalankan HANYA atas persetujuan pemilik, di dalam transaksi, dan periksa
--- hasil SELECT di akhir sebelum COMMIT.
+-- Layanan ambigu (§2b: GMV MAX PREMIUM/PRO/Event, SHOPEE BOOSTER PREMIUM/PRO/
+-- Event, Buka Toko Online Premium/Pro, Content Service Premium+, META ADS/
+-- TIKTOK ADS/GOOGLE ADS, Jasa Iklan Shopee 10 SKU, traffic seo, Awareness &
+-- Consideration Ads Spending, Massive/Shopee Video Affiliate, KOL, Traffic
+-- Tiktok Shop 360, Store Management, dll.) SENGAJA tidak ada di sini —
+-- menunggu pembahasan pemilik, lalu diatur Director / Sales Admin di UI.
+-- Tebakan versi pertama skrip ini ("GMV Max%" → 2F, "Awareness & Consideration
+-- Ads Spending%" → 2A) DIHAPUS.
+--
+-- Idempoten: ON CONFLICT (master_service_id) DO NOTHING — tidak menimpa peta
+-- yang sudah diatur lewat UI. Diakhiri ROLLBACK: ganti ke COMMIT hanya setelah
+-- pemilik ACC dan hasil SELECT diperiksa. JANGAN dijalankan tanpa ACC.
 -- ============================================================================
 
 BEGIN;
 
-WITH layanan AS (
+WITH usulan(master_service_id, nama, varian) AS (
+    VALUES
+        ('MSV-202608-0014', 'Jasa Iklan Traffic Marketplace Basic', '2B'),  -- 20-SPK-2B Traffic Marketplace Basic
+        ('MSV-202608-0005', 'Jasa Pengajuan Shopee Mall',           '2D'),  -- 20-SPK-2D Pengajuan Shopee Mall
+        ('MSV-202608-0008', 'GMV MAX MEA BASIC',                    '2F'),  -- 20-SPK-2F GMV Max Basic
+        ('MSV-202608-0002', 'Jasa Buka Toko Online Basic',          '2G'),  -- 20-SPK-2G Buka Toko Online Basic
+        ('MSV-202608-0037', 'Content Service Premium',              '2H'),  -- 20-SPK-2H Content Service Premium
+        ('MSV-202608-0011', 'SHOPEE BOOSTER BASIC',                 '2I')   -- 20-SPK-2I Shopee Booster Basic
+), terbaru AS (
     SELECT DISTINCT ON (v.service_id) v.service_id, v.name
       FROM master_service_versions v
      ORDER BY v.service_id, v.version_no DESC
-), usulan(pola, varian) AS (
-    VALUES
-        -- Baris PERLU KONFIRMASI ditaruh di atas supaya cukup menghapus `-- ` di
-        -- depannya tanpa mengurus koma.
-        -- ('Store Management (Paket)%',     '2B'),  -- PERLU KONFIRMASI: paket kelola toko + ads; 2B (Traffic Marketplace Basic) atau 2I (Shopee Booster Basic)?
-        -- ('Live Streaming (education & selling)%', '2H'), -- PERLU KONFIRMASI: tidak ada varian live streaming di matriks; 2H Content Service Premium paling dekat
-        -- ('Educational Videos%',           '2H'),  -- PERLU KONFIRMASI
-        -- ('Short Video (Premium)%',        '2H'),  -- PERLU KONFIRMASI
-        -- ('Short Video (UGC Style)%',      '2H'),  -- PERLU KONFIRMASI
-        -- ('Nano KOL%',                     '2E'),  -- PERLU KONFIRMASI: 2E Endorsement Konten TikTok Basic (paket 10/30/55 Kreator)
-        -- ('Micro KOL%',                    '2E'),  -- PERLU KONFIRMASI
-        -- ('Macro & Mega KOL%',             '2E'),  -- PERLU KONFIRMASI
-        -- ('Massive Video Production%',     '2E'),  -- PERLU KONFIRMASI
-        -- ('Product Catalog Photo%',        '2G'),  -- PERLU KONFIRMASI: foto katalog biasanya bagian 2G Buka Toko Online Basic
-        -- ('%Shopee Mall%',                 '2D'),  -- PERLU KONFIRMASI: belum ada layanan bernama Shopee Mall di seed
-        -- ('%Meta Ads%CPAS%',               '2C'),  -- PERLU KONFIRMASI: belum ada di seed
-        -- ('%Shopee Booster%',              '2I'),  -- PERLU KONFIRMASI: belum ada di seed
-        -- ('%Traffic Marketplace%',         '2B'),  -- PERLU KONFIRMASI: belum ada di seed
-        -- Cocok langsung dengan nama paket di matriks varian (yakin).
-        ('GMV Max%',                         '2F'),  -- 20-SPK-2F GMV Max Basic
-        ('Awareness & Consideration Ads%',   '2A')   -- 20-SPK-2A Riset & Awareness Ads
+), cocok AS (
+    SELECT u.master_service_id, u.varian
+      FROM usulan u
+      JOIN terbaru t ON t.service_id = u.master_service_id
+     WHERE lower(btrim(t.name)) = lower(btrim(u.nama))
 )
 INSERT INTO kontrak_varian_map (master_service_id, varian, created_by, updated_by)
-SELECT l.service_id, u.varian, 'SKRIP-USULAN-2026-12-15', 'SKRIP-USULAN-2026-12-15'
-  FROM usulan u
-  JOIN layanan l ON l.name ILIKE u.pola
+SELECT master_service_id, varian, 'SKRIP-PETA-2026-12-15', 'SKRIP-PETA-2026-12-15'
+  FROM cocok
 ON CONFLICT (master_service_id) DO NOTHING;
 
--- Periksa sebelum COMMIT:
-SELECT m.master_service_id, l.name, m.varian, m.updated_by
-  FROM kontrak_varian_map m
-  JOIN (SELECT DISTINCT ON (service_id) service_id, name FROM master_service_versions
-         ORDER BY service_id, version_no DESC) l ON l.service_id = m.master_service_id
- ORDER BY m.varian, l.name;
+-- Pemeriksa: setiap baris usulan, nama di katalog, dan peta yang berlaku sekarang.
+WITH usulan(master_service_id, nama, varian) AS (
+    VALUES
+        ('MSV-202608-0014', 'Jasa Iklan Traffic Marketplace Basic', '2B'),
+        ('MSV-202608-0005', 'Jasa Pengajuan Shopee Mall',           '2D'),
+        ('MSV-202608-0008', 'GMV MAX MEA BASIC',                    '2F'),
+        ('MSV-202608-0002', 'Jasa Buka Toko Online Basic',          '2G'),
+        ('MSV-202608-0037', 'Content Service Premium',              '2H'),
+        ('MSV-202608-0011', 'SHOPEE BOOSTER BASIC',                 '2I')
+), terbaru AS (
+    SELECT DISTINCT ON (v.service_id) v.service_id, v.name
+      FROM master_service_versions v
+     ORDER BY v.service_id, v.version_no DESC
+)
+SELECT u.master_service_id,
+       u.nama                    AS nama_usulan,
+       t.name                    AS nama_katalog,
+       u.varian                  AS varian_usulan,
+       m.varian                  AS varian_berlaku,
+       CASE WHEN t.service_id IS NULL THEN 'TIDAK COCOK: ID tidak ada'
+            WHEN lower(btrim(t.name)) <> lower(btrim(u.nama)) THEN 'TIDAK COCOK: nama berbeda'
+            WHEN m.varian IS DISTINCT FROM u.varian THEN 'SUDAH DIPETAKAN LAIN (tidak ditimpa)'
+            ELSE 'OK' END        AS hasil
+  FROM usulan u
+  LEFT JOIN terbaru t ON t.service_id = u.master_service_id
+  LEFT JOIN kontrak_varian_map m ON m.master_service_id = u.master_service_id
+ ORDER BY u.varian;
 
--- COMMIT;   -- ← aktifkan setelah hasil SELECT di atas diperiksa
+-- COMMIT;   -- ← aktifkan hanya setelah ACC pemilik dan hasil SELECT di atas "OK"
 ROLLBACK;

@@ -35,6 +35,15 @@ export const FILE_TEMPLATE: Record<Varian, string> = {
 /** Syarat Umum induk — sumber teks pengganti Modul "Tidak digunakan". */
 export const FILE_SYARAT_UMUM = '10-syarat-umum-induk-v2.1.md';
 
+/**
+ * WhatsApp resmi MEA untuk Lembar Data D bila env `KONTRAK_WHATSAPP_MEA` kosong.
+ * Keputusan pemilik 15 Des 2026 ("No wa resmi cek yg ada di website"): nomor
+ * tombol "Chat tim sales sekarang" di https://www.meagency.co.id/ dan
+ * https://www.meagency.co.id/contactus/ (wa.me/6282117932648). Nomor kantor,
+ * bukan data pribadi; env tetap bisa menimpanya.
+ */
+export const WHATSAPP_MEA_DEFAULT = '0821-1793-2648';
+
 export type BentukUsaha = 'PT' | 'CV' | 'perorangan';
 export const BENTUK_USAHA: readonly BentukUsaha[] = ['PT', 'CV', 'perorangan'];
 

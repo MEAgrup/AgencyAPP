@@ -68,10 +68,12 @@ describe('nomor SPK & tanggal', () => {
     expect(() => formatNomorSpk(0, 1, 2027)).toThrow();
   });
 
-  it('kunci periode: tahunan reset per tahun, bulanan per bulan', () => {
-    expect(kunciPeriodeNomorSpk(12, 2026)).toBe('202600');
-    expect(kunciPeriodeNomorSpk(1, 2027)).toBe('202700');
-    expect(kunciPeriodeNomorSpk(3, 2027, 'bulanan')).toBe('202703');
+  it('kunci urutan konstan: tidak ada reset tahunan maupun bulanan', () => {
+    // Tidak ada reset (keputusan pemilik 15 Des 2026): kunci sama untuk semua bulan & tahun.
+    expect(kunciPeriodeNomorSpk(12, 2026)).toBe('GLOBAL');
+    expect(kunciPeriodeNomorSpk(1, 2027)).toBe('GLOBAL');
+    expect(kunciPeriodeNomorSpk(3, 2099)).toBe(kunciPeriodeNomorSpk(12, 2026));
+    expect('GLOBAL'.length).toBe(6); // id_sequences.period char(6)
   });
 
   it('tanggal panjang & hari', () => {

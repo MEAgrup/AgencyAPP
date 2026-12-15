@@ -12,6 +12,7 @@
  *   baris draft, tetapi dokumennya gagal dengan pesan BI (tombol Coba Lagi);
  *   aksi yang WAJIB menulis dokumen (Buat Ulang, Final) menjawab 503.
  */
+import { kontrak as kontrakCore } from '@cdps/core';
 import { kontrak } from '@cdps/domain';
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -83,13 +84,13 @@ export async function signedUrlKontrak(path: string, namaBerkas: string, fetchIm
 let loader: kontrak.TemplateLoader | null = null;
 
 /**
- * WhatsApp resmi MEA untuk Lembar Data D — konfigurasi sistem (env
- * `KONTRAK_WHATSAPP_MEA`), BUKAN data per klien. Kosong ⇒ kurung siku tetap
- * kuning di draft (menunggu keputusan pemilik).
+ * WhatsApp resmi MEA untuk Lembar Data D — konfigurasi sistem, BUKAN data per
+ * klien. Env `KONTRAK_WHATSAPP_MEA` menimpa; kosong ⇒ nomor resmi di website
+ * MEA (`kontrak.WHATSAPP_MEA_DEFAULT`, keputusan pemilik 15 Des 2026).
  */
-export function whatsappMea(): string | null {
+export function whatsappMea(): string {
   const v = (process.env.KONTRAK_WHATSAPP_MEA ?? '').trim();
-  return v === '' ? null : v;
+  return v === '' ? kontrakCore.WHATSAPP_MEA_DEFAULT : v;
 }
 
 /** Penyimpanan pengganti saat Supabase belum dikonfigurasi: setiap simpan gagal dengan pesan BI. */

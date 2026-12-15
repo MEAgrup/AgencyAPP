@@ -64,7 +64,7 @@ export const MSG_NOT_FOUND = '[draft kontrak tidak ditemukan]';
 export const MSG_ATTEMPT_NOT_FOUND = '[prospek tidak ditemukan]';
 export const MSG_FORBIDDEN_BACA = '[anda tidak memiliki akses ke kontrak ini]';
 export const MSG_FORBIDDEN_TULIS = '[anda tidak memiliki akses untuk mengubah data kontrak ini]';
-export const MSG_FORBIDDEN_FINAL = '[hanya Sales Lead atau Director yang dapat memfinalkan draft kontrak]';
+export const MSG_FORBIDDEN_FINAL = '[hanya Sales Head atau Director yang dapat memfinalkan draft kontrak]';
 export const MSG_FORBIDDEN_FINAL_KUNING =
   '[draft dengan penyimpangan KUNING hanya dapat difinalkan Director]';
 export const MSG_KUNING_BELUM_DISETUJUI =
@@ -280,7 +280,7 @@ export interface PihakKontrak {
 
 /**
  * canWriteKontrak — isi/ubah Data Kontrak, Buat Ulang, [Draft]↔[Direview],
- * batalkan: Director; sales_admin; Sales pemilik attempt / Sales Lead
+ * batalkan: Director; sales_admin; Sales pemilik attempt / Sales Head
  * (`sales.canWriteAttempt`); pasca-closing Sales PIC / anggota alokasi
  * (`finance.canAttachContract`). Finance & OD: TIDAK.
  */
@@ -291,7 +291,15 @@ export function canWriteKontrak(actor: Actor, p: PihakKontrak): boolean {
   return false;
 }
 
-/** canFinalkan — [Direview]→[Final]: Sales Lead / Director; ada KUNING ⇒ Director saja. */
+/**
+ * canFinalkan — [Direview]→[Final]: Sales Head / Director; ada KUNING ⇒ Director saja.
+ *
+ * "Final cukup dari Sales Head" (keputusan pemilik 15 Des 2026). Sales Head =
+ * kepala divisi Sales = Lead divisi Sales pada model peran sekarang (layered
+ * `lead` atau `role_mappings.level = 'lead'`). Setelah PR #615 (Lead = cakupan
+ * tim, SPV = se-divisi) masuk, cek ini WAJIB ditinjau ulang — lihat
+ * `docs/decisions/open/kontrak-sales-head-setelah-615.md`.
+ */
 export function canFinalkan(actor: Actor, adaKuning: boolean): boolean {
   if (actor.role.director) return true;
   if (adaKuning) return false;
@@ -753,12 +761,26 @@ async function pihakSalesIds(q: Queryable, attemptId: string): Promise<string[]>
   return [...ids].sort();
 }
 
-async function penyetujuFinalIds(q: Queryable): Promise<string[]> {
+/**
+ * Penerima `m0.kontrak.perlu_review`: Sales Head + Director.
+ *
+ * Sales Head = karyawan aktif ber-divisi Sales yang ber-level lead — level
+ * diturunkan PERSIS seperti klaim JWT (`build_cdps_claims`): layered role
+ * `employee_layered_roles.role = 'lead'` (enabled) MENANG atas
+ * `role_mappings.level`. Versi awal hanya membaca `role_mappings.level =
+ * 'lead'`, padahal di produksi jabatan Sales dipetakan ke staff dan Lead
+ * disimpan sebagai layered role — notifikasi hanya sampai ke Director.
+ */
+export async function penyetujuFinalIds(q: Queryable): Promise<string[]> {
   const leads = await q<{ employee_id: string }[]>`
     select e.employee_id
       from employees e
       join role_mappings rm on rm.divisi = e.divisi and rm.jabatan = e.jabatan
-     where rm.division = ${SALES_DIVISION} and rm.level = 'lead' and e.status_aktif = true`;
+     where rm.division = ${SALES_DIVISION}
+       and e.status_aktif = true
+       and (rm.level = 'lead'
+            or exists (select 1 from employee_layered_roles l
+                        where l.employee_id = e.employee_id and l.role = 'lead' and l.enabled))`;
   const ids = new Set<string>(leads.map((r) => r.employee_id));
   for (const d of await directorIds(q)) ids.add(d);
   return [...ids].sort();

@@ -307,7 +307,7 @@ export const EVENTS = {
   // Emitter: packages/domain/src/kontrak.ts. Isi notifikasi hanya id draft +
   // varian — TIDAK PERNAH NIK/NPWP/nominal (keputusan 2026-12-15).
   KontrakDraftDibuat: 'm0.kontrak.draft_dibuat', // -> pemilik attempt / Sales PIC + alokasi
-  KontrakPerluReview: 'm0.kontrak.perlu_review', // -> Sales Lead + Director
+  KontrakPerluReview: 'm0.kontrak.perlu_review', // -> Sales Head + Director
   KontrakPerluParafDireksi: 'm0.kontrak.perlu_paraf_direksi', // -> Director
   KontrakFinal: 'm0.kontrak.final', // -> pemilik attempt / Sales PIC
 
@@ -550,7 +550,7 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
   {
     version: 32,
     description:
-      'Draft Kontrak Otomatis — 4 event (m0.kontrak.draft_dibuat → pemilik attempt/Sales PIC + alokasi; m0.kontrak.perlu_review → Sales Lead + Director; m0.kontrak.perlu_paraf_direksi → Director; m0.kontrak.final → pemilik attempt/Sales PIC).',
+      'Draft Kontrak Otomatis — 4 event (m0.kontrak.draft_dibuat → pemilik attempt/Sales PIC + alokasi; m0.kontrak.perlu_review → Sales Head + Director; m0.kontrak.perlu_paraf_direksi → Director; m0.kontrak.final → pemilik attempt/Sales PIC).',
     eventCount: 4,
     decisionRef: 'docs/DECISIONS.md 2026-12-15 (Draft Kontrak Otomatis — docs/decisions/2026-12-15-draft-kontrak-otomatis.md)',
   },
@@ -946,7 +946,7 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     version: 32,
   },
   [EVENTS.KontrakPerluReview]: {
-    description: 'Draft kontrak diajukan untuk direview sebelum Final — ke Sales Lead dan Director',
+    description: 'Draft kontrak diajukan untuk direview sebelum Final — ke Sales Head dan Director',
     resolver: 'explicit',
     version: 32,
   },

@@ -34,16 +34,21 @@ export function nomorSpkDraft(bulan: number, tahun: number): string {
 }
 
 /**
- * Periode urutan nomor SPK. Default TAHUNAN (nomor reset tiap 1 Januari WIB).
- * Konstanta ini satu-satunya tempat diganti bila pemilik memilih BULANAN —
- * fungsi SQL `kontrak_nomor_spk_berikut` menerima kunci periodenya dari sini.
+ * Kunci urutan nomor SPK di `id_sequences.period` (char(6)).
+ *
+ * Keputusan pemilik 15 Des 2026: "Tidak ada reset, jalan terus" — SATU urutan
+ * yang berlanjut selamanya, tidak direset tahunan maupun bulanan. Karena itu
+ * kuncinya KONSTAN; bulan & tahun di nomor (`.../XII/2026`) hanya tanggal Final
+ * (WIB), bukan bagian dari urutan. `uq_ktr_urut (nomor_periode, nomor_urut)`
+ * dengan kunci konstan menjamin nomor urut unik lintas tahun.
  */
-export const PERIODE_NOMOR_SPK: 'tahunan' | 'bulanan' = 'tahunan';
+export const KUNCI_URUT_NOMOR_SPK = 'GLOBAL';
 
-/** Kunci periode id_sequences (char(6)): tahunan → "YYYY00", bulanan → "YYYYMM". */
-export function kunciPeriodeNomorSpk(bulan: number, tahun: number, periode = PERIODE_NOMOR_SPK): string {
+/** Kunci urutan untuk Final pada bulan/tahun mana pun — selalu `KUNCI_URUT_NOMOR_SPK`. */
+export function kunciPeriodeNomorSpk(bulan: number, tahun: number): string {
   romawiBulan(bulan);
-  return periode === 'tahunan' ? `${tahun}00` : `${tahun}${String(bulan).padStart(2, '0')}`;
+  if (!Number.isInteger(tahun)) throw new RangeError(`tahun tidak sah: ${tahun}`);
+  return KUNCI_URUT_NOMOR_SPK;
 }
 
 const NAMA_BULAN = [

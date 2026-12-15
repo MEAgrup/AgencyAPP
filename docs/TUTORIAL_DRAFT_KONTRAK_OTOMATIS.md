@@ -13,7 +13,7 @@ Dulu Sales menyalin template SPK lalu mengetik data klien satu per satu. Sekaran
 1. Sales mengisi **Data Kontrak** klien di halaman prospek.
 2. Begitu negosiasi **Approved** atau **Auto Approved** dan datanya lengkap, CDPS **membuat draft
    SPK sendiri** (berkas Word `.docx`) dari template resmi tim Legal.
-3. Sales Lead memeriksa, lalu menekan **Finalkan**. Nomor SPK keluar otomatis.
+3. Sales Head memeriksa, lalu menekan **Finalkan**. Nomor SPK keluar otomatis.
 4. Di Closing Form, link kontrak bisa diisi dengan satu klik.
 
 Satu jenis layanan = satu SPK. Kalau klien membeli dua jenis layanan (mis. GMV Max dan Buka Toko
@@ -23,7 +23,7 @@ Online), akan ada dua draft.
 
 ## 1. Mengisi Data Kontrak
 
-**Siapa:** Sales pemilik prospek, Sales PIC, anggota alokasi, Sales Lead, Sales Admin, Director.
+**Siapa:** Sales pemilik prospek, Sales PIC, anggota alokasi, Sales Head, Sales Admin, Director.
 
 **Langkah:**
 1. Buka **Akuisisi → Sales Workspace**, klik prospeknya.
@@ -104,12 +104,14 @@ Di halaman draft, bagian **Penyimpangan manual**:
 | Langkah | Tombol | Siapa |
 |---|---|---|
 | Kirim untuk diperiksa | **Ajukan Review** | Sales |
-| Ada yang harus diperbaiki | **Kembalikan ke Draft** | Sales / Sales Lead |
-| Setuju | **Finalkan** | Sales Lead atau Director (ada KUNING: Director saja) |
+| Ada yang harus diperbaiki | **Kembalikan ke Draft** | Sales / Sales Head |
+| Setuju | **Finalkan** | Sales Head atau Director (ada KUNING: Director saja) |
 | Tidak jadi | **Batalkan** | Sales |
 
 Saat **Finalkan**, CDPS memberi **Nomor SPK** dengan format
-`38/JS/ADM-MEA/SPK/XII/2026` (urut tahunan, bulan romawi) dan membuat berkas **FINAL**.
+`38/JS/ADM-MEA/SPK/XII/2026` dan membuat berkas **FINAL**. Nomor urutnya **satu urutan
+yang berjalan terus** — tidak kembali ke 1 di awal tahun atau awal bulan. Bulan (angka romawi)
+dan tahun di nomor adalah tanggal saat draft difinalkan.
 Nomor tidak bisa diubah dan tidak pernah dipakai ulang.
 
 ---
@@ -126,7 +128,7 @@ berbeda dengan pilihan di Closing Form, muncul peringatan — samakan dulu sebel
 
 | Peran | Akses |
 |---|---|
-| Sales (pemilik/PIC/alokasi), Sales Lead, Sales Admin, Director | Isi data, kelola draft |
+| Sales (pemilik/PIC/alokasi), Sales Head, Sales Admin, Director | Isi data, kelola draft |
 | Finance, OD | Lihat saja |
 | AM klien | Hanya draft **[Final]** setelah closing (tanpa NIK/NPWP) |
 | Klien (portal) | Tidak ada |
@@ -135,3 +137,19 @@ berbeda dengan pilihan di Closing Form, muncul peringatan — samakan dulu sebel
 
 Menu **Keuangan → Peta Layanan Kontrak**. Pilih varian SPK (2A–2I) untuk setiap layanan. Layanan
 "— belum dipetakan —" tidak akan dibuatkan draft otomatis.
+
+---
+
+## Pembaruan 15 Des 2026 (keputusan pemilik)
+
+- **Yang memfinalkan cukup Sales Head** (kepala divisi Sales) atau Director. Aturan Playbook tetap:
+  draft dengan penyimpangan **KUNING** hanya bisa difinalkan setelah Director memberi paraf
+  (tombol **Setujui**), dan permintaan **MERAH** tetap tidak bisa dicatat.
+- **Nomor SPK tidak pernah direset.** Urutan berjalan terus dari nomor manual terakhir.
+- **WhatsApp resmi MEA** di Lembar Data D terisi otomatis dengan nomor di website MEA
+  (0821-1793-2648), jadi tidak lagi berupa kurung siku kuning.
+- **Peta Layanan Kontrak:** usulan awal hanya 6 paket yang namanya sama persis dengan template
+  (Traffic Marketplace Basic, Pengajuan Shopee Mall, GMV MAX MEA BASIC, Buka Toko Online Basic,
+  Content Service Premium, SHOPEE BOOSTER BASIC); dipasang setelah disetujui pemilik. Paket
+  Premium/Pro/Event dan layanan lain masih dibahas. Selama belum dipetakan, layanan itu tidak
+  dibuatkan draft otomatis.
