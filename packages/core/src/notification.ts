@@ -303,6 +303,14 @@ export const EVENTS = {
   RefundDisetujui: 'm5.refund.disetujui', // -> pengaju + Sales PIC
   RefundDitolak: 'm5.refund.ditolak', // -> pengaju + Sales PIC
 
+  // ----- catalog v32 (Draft Kontrak Otomatis) — 4 event -----
+  // Emitter: packages/domain/src/kontrak.ts. Isi notifikasi hanya id draft +
+  // varian — TIDAK PERNAH NIK/NPWP/nominal (keputusan 2026-12-15).
+  KontrakDraftDibuat: 'm0.kontrak.draft_dibuat', // -> pemilik attempt / Sales PIC + alokasi
+  KontrakPerluReview: 'm0.kontrak.perlu_review', // -> Sales Lead + Director
+  KontrakPerluParafDireksi: 'm0.kontrak.perlu_paraf_direksi', // -> Director
+  KontrakFinal: 'm0.kontrak.final', // -> pemilik attempt / Sales PIC
+
 } as const;
 
 /** A cataloged event type. */
@@ -538,6 +546,13 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
       'Refund layanan — 3 event (m5.refund.diajukan → Finance + Director; m5.refund.disetujui / m5.refund.ditolak → pengaju + Sales PIC).',
     eventCount: 3,
     decisionRef: 'docs/DECISIONS.md 2026-12-11 (Refund layanan — docs/decisions/2026-12-11-refund-layanan.md)',
+  },
+  {
+    version: 32,
+    description:
+      'Draft Kontrak Otomatis — 4 event (m0.kontrak.draft_dibuat → pemilik attempt/Sales PIC + alokasi; m0.kontrak.perlu_review → Sales Lead + Director; m0.kontrak.perlu_paraf_direksi → Director; m0.kontrak.final → pemilik attempt/Sales PIC).',
+    eventCount: 4,
+    decisionRef: 'docs/DECISIONS.md 2026-12-15 (Draft Kontrak Otomatis — docs/decisions/2026-12-15-draft-kontrak-otomatis.md)',
   },
 ] as const;
 
@@ -923,6 +938,27 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Pengajuan refund layanan ditolak Finance (dengan Catatan Finance) — ke pengaju dan Sales PIC',
     resolver: 'explicit',
     version: 31,
+  },
+  // --- v32 Draft Kontrak Otomatis, 20270101090000_draft_kontrak_otomatis.sql. ---
+  [EVENTS.KontrakDraftDibuat]: {
+    description: 'Draft kontrak (SPK) dibuat otomatis — ke pemilik attempt / Sales PIC dan anggota alokasi',
+    resolver: 'explicit',
+    version: 32,
+  },
+  [EVENTS.KontrakPerluReview]: {
+    description: 'Draft kontrak diajukan untuk direview sebelum Final — ke Sales Lead dan Director',
+    resolver: 'explicit',
+    version: 32,
+  },
+  [EVENTS.KontrakPerluParafDireksi]: {
+    description: 'Draft kontrak memuat penyimpangan KUNING yang menunggu persetujuan Direksi — ke Director',
+    resolver: 'explicit',
+    version: 32,
+  },
+  [EVENTS.KontrakFinal]: {
+    description: 'Draft kontrak difinalkan dan diberi nomor SPK — ke pemilik attempt / Sales PIC',
+    resolver: 'explicit',
+    version: 32,
   },
 };
 

@@ -106,6 +106,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   PageCursorError: 400, // core page.PageCursorError — a cursor this server did not mint
   PaymentHistoryValidationError: 400, // paymenthistory (Payment History, 2026-11-28)
   RefundValidationError: 400, // refund (Refund layanan, 2026-12-11)
+  KontrakValidationError: 400, // kontrak (Draft Kontrak Otomatis, 2026-12-15)
   PdtValidationError: 400, // pdt.ValidationError (G1-09)
   PerformanceValidationError: 400, // performance.ValidationError
   ProductExchangeValidationError: 400, // productexchange.ValidationError (PX-M2a)
@@ -159,6 +160,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   ReqForbiddenError: 403, // req.ForbiddenError
   PaymentHistoryForbiddenError: 403, // paymenthistory (Payment History, 2026-11-28)
   RefundForbiddenError: 403, // refund (Refund layanan, 2026-12-11)
+  KontrakForbiddenError: 403, // kontrak (Draft Kontrak Otomatis, 2026-12-15)
   SalesForbiddenError: 403, // sales.ForbiddenError
   SalesPerfForbiddenError: 403, // salesperf.ForbiddenError
   ScsForbiddenError: 403, // scs.ForbiddenError (M19 separuh SCS)
@@ -197,6 +199,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   ReqNotFoundError: 404, // req.NotFoundError
   PaymentHistoryNotFoundError: 404, // paymenthistory (Payment History, 2026-11-28)
   RefundNotFoundError: 404, // refund (Refund layanan, 2026-12-11)
+  KontrakNotFoundError: 404, // kontrak (Draft Kontrak Otomatis, 2026-12-15)
   SalesNotFoundError: 404, // sales.NotFoundError
   ServiceNotFoundError: 404, // msl.ServiceNotFoundError
   ScsNotFoundError: 404, // scs.NotFoundError (M19 separuh SCS)
@@ -226,6 +229,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   GrokRunInactiveError: 409, // grokbot.RunInactiveError (MCP)
   PaymentHistoryConflictError: 409, // paymenthistory (Payment History, 2026-11-28)
   RefundConflictError: 409, // refund (Refund layanan, 2026-12-11)
+  KontrakConflictError: 409, // kontrak (Draft Kontrak Otomatis, 2026-12-15)
   InternalTaskConflictError: 409, // internaltask.ConflictError
   KolConflictError: 409, // kol.ConflictError
   LeadAlreadyResolvedError: 409, // leads.AlreadyResolvedError
@@ -263,6 +267,9 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   // Portal complaint form (spec §5.2). Both carry a BI `[...]` message.
   AuthRateLimitedError: 429, // auth.RateLimitedError
   ClientPortalRateLimitedError: 429, // clientPortal.PortalRateLimitedError
+  // 503 — penyimpanan dokumen kontrak (bucket `kontrak-draft`) belum dikonfigurasi
+  // di environment ini; pesan BI dari `lib/kontrak-storage.ts`.
+  KontrakPenyimpananError: 503,
 };
 
 /**

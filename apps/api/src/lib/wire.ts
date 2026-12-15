@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, branddeck, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, paymenthistory, pdt, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, branddeck, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, milestone, msl, notification, paymenthistory, pdt, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -11930,5 +11930,291 @@ export function refundResultToWire(r: refund.RefundMutationResult): RefundResult
     id: r.id, status: r.status, service_id: r.serviceId, service_status: r.serviceStatus,
     payment_adjustment_id: r.paymentAdjustmentId, voided_briefs: r.voidedBriefs,
     skipped_approved_briefs: r.skippedApprovedBriefs,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Draft Kontrak (SPK) Otomatis — keputusan 2026-12-15. Setiap kunci dikirim
+// eksplisit (null, bukan hilang) supaya halaman tidak blank (kelas O43).
+// ---------------------------------------------------------------------------
+
+const ktrIso = (d: Date | null): string | null => (d === null ? null : d.toISOString());
+
+export interface KontrakTerminWire {
+  nominal: string | null;
+  persen: string | null;
+  jatuh_tempo: string | null;
+}
+
+export interface KontrakDataWire {
+  attempt_id: string;
+  client_id: string | null;
+  nama_klien_legal: string | null;
+  bentuk_usaha: string | null;
+  nama_usaha: string | null;
+  alamat: string | null;
+  nib: string | null;
+  npwp: string | null;
+  nik: string | null;
+  wakil_nama: string | null;
+  wakil_jabatan: string | null;
+  kanal_email: string | null;
+  kanal_whatsapp: string | null;
+  narahubung_nama: string | null;
+  narahubung_jabatan: string | null;
+  skema_bayar: string | null;
+  termin: KontrakTerminWire[];
+  skema_komisi: string | null;
+  komisi_persen: string | null;
+  baseline_nominal: string | null;
+  baseline_periode: string | null;
+  tanpa_binding: boolean;
+  durasi_paket_hari: number | null;
+  talangan_persen: string | null;
+  penanda_tangan_direksi: boolean;
+  penanda_tangan_nama: string;
+  penanda_tangan_jabatan: string;
+  surat_kuasa_nomor: string | null;
+  surat_kuasa_tanggal: string | null;
+  tanggal_ttd: string | null;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+
+const terminToWire = (t: kontrak.TerminData): KontrakTerminWire => ({
+  nominal: t.nominal, persen: t.persen, jatuh_tempo: t.jatuhTempo,
+});
+
+export function kontrakDataToWire(d: kontrak.KontrakData): KontrakDataWire {
+  return {
+    attempt_id: d.attemptId, client_id: d.clientId, nama_klien_legal: d.namaKlienLegal, bentuk_usaha: d.bentukUsaha,
+    nama_usaha: d.namaUsaha, alamat: d.alamat, nib: d.nib, npwp: d.npwp, nik: d.nik, wakil_nama: d.wakilNama,
+    wakil_jabatan: d.wakilJabatan, kanal_email: d.kanalEmail, kanal_whatsapp: d.kanalWhatsapp,
+    narahubung_nama: d.narahubungNama, narahubung_jabatan: d.narahubungJabatan, skema_bayar: d.skemaBayar,
+    termin: d.termin.map(terminToWire), skema_komisi: d.skemaKomisi, komisi_persen: d.komisiPersen,
+    baseline_nominal: d.baselineNominal, baseline_periode: d.baselinePeriode, tanpa_binding: d.tanpaBinding,
+    durasi_paket_hari: d.durasiPaketHari, talangan_persen: d.talanganPersen,
+    penanda_tangan_direksi: d.penandaTanganDireksi, penanda_tangan_nama: d.penandaTanganNama,
+    penanda_tangan_jabatan: d.penandaTanganJabatan, surat_kuasa_nomor: d.suratKuasaNomor,
+    surat_kuasa_tanggal: d.suratKuasaTanggal, tanggal_ttd: d.tanggalTtd, updated_by: d.updatedBy,
+    updated_at: ktrIso(d.updatedAt),
+  };
+}
+
+/** Body PUT Data Kontrak (snake_case) → input domain. Kunci yang tidak dikirim = tidak diubah. */
+export function kontrakDataFromWire(b: Record<string, unknown>): kontrak.KontrakDataInput {
+  const out: Record<string, unknown> = {};
+  const peta: [string, string][] = [
+    ['nama_klien_legal', 'namaKlienLegal'], ['bentuk_usaha', 'bentukUsaha'], ['nama_usaha', 'namaUsaha'],
+    ['alamat', 'alamat'], ['nib', 'nib'], ['npwp', 'npwp'], ['nik', 'nik'], ['wakil_nama', 'wakilNama'],
+    ['wakil_jabatan', 'wakilJabatan'], ['kanal_email', 'kanalEmail'], ['kanal_whatsapp', 'kanalWhatsapp'],
+    ['narahubung_nama', 'narahubungNama'], ['narahubung_jabatan', 'narahubungJabatan'], ['skema_bayar', 'skemaBayar'],
+    ['skema_komisi', 'skemaKomisi'], ['komisi_persen', 'komisiPersen'], ['baseline_nominal', 'baselineNominal'],
+    ['baseline_periode', 'baselinePeriode'], ['tanpa_binding', 'tanpaBinding'], ['durasi_paket_hari', 'durasiPaketHari'],
+    ['talangan_persen', 'talanganPersen'], ['penanda_tangan_direksi', 'penandaTanganDireksi'],
+    ['penanda_tangan_nama', 'penandaTanganNama'], ['penanda_tangan_jabatan', 'penandaTanganJabatan'],
+    ['surat_kuasa_nomor', 'suratKuasaNomor'], ['surat_kuasa_tanggal', 'suratKuasaTanggal'], ['tanggal_ttd', 'tanggalTtd'],
+  ];
+  for (const [w, d] of peta) if (w in b) out[d] = b[w];
+  if (Array.isArray(b.termin)) {
+    out.termin = (b.termin as Record<string, unknown>[]).map((t) => ({
+      nominal: (t?.nominal ?? null) as string | null, persen: (t?.persen ?? null) as string | null,
+      jatuhTempo: (t?.jatuh_tempo ?? null) as string | null,
+    }));
+  }
+  return out as kontrak.KontrakDataInput;
+}
+
+export interface KontrakCakupanWire {
+  master_service_id: string;
+  nama: string;
+  platform: string;
+  harga: string;
+}
+
+export interface KontrakDraftWire {
+  id: string;
+  attempt_id: string;
+  client_id: string | null;
+  varian: string;
+  status: string;
+  nomor_spk: string | null;
+  versi_aktif: number;
+  flag_kuning: boolean;
+  nilai_biaya_jasa: string | null;
+  sumber: string;
+  gagal_pesan: string | null;
+  cakupan: KontrakCakupanWire[];
+  final_oleh: string | null;
+  final_pada: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function kontrakDraftToWire(d: kontrak.DraftView): KontrakDraftWire {
+  return {
+    id: d.id, attempt_id: d.attemptId, client_id: d.clientId, varian: d.varian, status: d.status,
+    nomor_spk: d.nomorSpk, versi_aktif: d.versiAktif, flag_kuning: d.flagKuning, nilai_biaya_jasa: d.nilaiBiayaJasa,
+    sumber: d.sumber, gagal_pesan: d.gagalPesan,
+    cakupan: d.cakupan.map((c) => ({ master_service_id: c.masterServiceId, nama: c.nama, platform: c.platform, harga: c.harga })),
+    final_oleh: d.finalOleh, final_pada: ktrIso(d.finalPada), created_at: d.createdAt.toISOString(),
+    updated_at: d.updatedAt.toISOString(),
+  };
+}
+
+export interface KontrakKurungSikuWire {
+  bagian: string;
+  label: string;
+  teks: string;
+}
+
+export interface KontrakRingkasanWire {
+  dokumen: string;
+  nama_layanan: string;
+  modul: string;
+  sudah_diisi: string[];
+  masih_kosong: KontrakKurungSikuWire[];
+  non_standar: string[];
+  penyimpangan_f: string;
+  peringatan: string[];
+  sebelum_kirim: string[];
+  kartu_varian: string[];
+  petunjuk_internal: string[];
+  kuning_belum_disetujui: boolean;
+  ada_kuning: boolean;
+}
+
+export interface KontrakVersiWire {
+  no_versi: number;
+  alasan: string;
+  final: boolean;
+  dibuat_oleh: string;
+  dibuat_pada: string;
+  ukuran_bytes: number;
+  jumlah_kurung_siku: number;
+}
+
+export interface KontrakPenyimpanganWire {
+  id: string;
+  jenis: string;
+  kategori: string;
+  teks: string;
+  dibuat_oleh: string;
+  dibuat_nama: string | null;
+  dibuat_pada: string;
+  disetujui_oleh: string | null;
+  disetujui_nama: string | null;
+  disetujui_pada: string | null;
+}
+
+export interface KontrakDraftDetailWire extends KontrakDraftWire {
+  versi: KontrakVersiWire[];
+  penyimpangan: KontrakPenyimpanganWire[];
+  ringkasan: KontrakRingkasanWire | null;
+  pratinjau_html: string | null;
+  data_berubah: boolean;
+  template_berubah: boolean;
+  boleh_tulis: boolean;
+  boleh_final: boolean;
+  boleh_setujui_kuning: boolean;
+  aksi: string[];
+}
+
+export function kontrakDraftDetailToWire(d: kontrak.DraftDetail): KontrakDraftDetailWire {
+  const r = d.ringkasan;
+  return {
+    ...kontrakDraftToWire(d),
+    versi: d.versi.map((v) => ({
+      no_versi: v.noVersi, alasan: v.alasan, final: v.final, dibuat_oleh: v.dibuatOleh,
+      dibuat_pada: v.dibuatPada.toISOString(), ukuran_bytes: v.ukuranBytes, jumlah_kurung_siku: v.jumlahKurungSiku,
+    })),
+    penyimpangan: d.penyimpangan.map((p) => ({
+      id: p.id, jenis: p.jenis, kategori: p.kategori, teks: p.teks, dibuat_oleh: p.dibuatOleh, dibuat_nama: p.dibuatNama,
+      dibuat_pada: p.dibuatPada.toISOString(), disetujui_oleh: p.disetujuiOleh, disetujui_nama: p.disetujuiNama,
+      disetujui_pada: ktrIso(p.disetujuiPada),
+    })),
+    ringkasan: r === null ? null : {
+      dokumen: r.dokumen, nama_layanan: r.namaLayanan, modul: r.modul, sudah_diisi: r.sudahDiisi,
+      masih_kosong: r.masihKosong.map((m) => ({ bagian: m.bagian, label: m.label, teks: m.teks })),
+      non_standar: r.nonStandar, penyimpangan_f: r.penyimpanganF, peringatan: r.peringatan,
+      sebelum_kirim: r.sebelumKirim, kartu_varian: r.kartuVarian, petunjuk_internal: r.petunjukInternal,
+      kuning_belum_disetujui: r.kuningBelumDisetujui, ada_kuning: r.adaKuning,
+    },
+    pratinjau_html: d.pratinjauHtml, data_berubah: d.dataBerubah, template_berubah: d.templateBerubah,
+    boleh_tulis: d.bolehTulis, boleh_final: d.bolehFinal, boleh_setujui_kuning: d.bolehSetujuiKuning, aksi: d.aksi,
+  };
+}
+
+export interface KontrakSaranWire {
+  nama_toko: string | null;
+  kota: string | null;
+  nama_pic: string | null;
+  email: string | null;
+  whatsapp: string | null;
+  gmv_baseline_qualified: string | null;
+  termin_dari_closing: KontrakTerminWire[] | null;
+  skema_bayar_closing: string | null;
+}
+
+export interface KontrakKelengkapanWire {
+  varian: string;
+  lengkap: boolean;
+  kurang: string[];
+}
+
+export interface KontrakFinalTerbaruWire {
+  id: string;
+  nomor_spk: string;
+  skema_bayar: string | null;
+}
+
+export interface KontrakPanelWire {
+  attempt_id: string;
+  attempt_status: string;
+  client_id: string | null;
+  data: KontrakDataWire | null;
+  saran: KontrakSaranWire | null;
+  kelengkapan: KontrakKelengkapanWire[];
+  draft: KontrakDraftWire[];
+  layanan_tanpa_peta: string[];
+  pesan_tanpa_peta: string | null;
+  boleh_tulis: boolean;
+  boleh_baca_data: boolean;
+  final_terbaru: KontrakFinalTerbaruWire | null;
+}
+
+export function kontrakPanelToWire(p: kontrak.PanelKontrak): KontrakPanelWire {
+  const s = p.saran;
+  return {
+    attempt_id: p.attemptId, attempt_status: p.attemptStatus, client_id: p.clientId,
+    data: p.data === null ? null : kontrakDataToWire(p.data),
+    saran: s === null ? null : {
+      nama_toko: s.namaToko, kota: s.kota, nama_pic: s.namaPic, email: s.email, whatsapp: s.whatsapp,
+      gmv_baseline_qualified: s.gmvBaselineQualified,
+      termin_dari_closing: s.terminDariClosing === null ? null : s.terminDariClosing.map(terminToWire),
+      skema_bayar_closing: s.skemaBayarClosing,
+    },
+    kelengkapan: p.kelengkapan.map((x) => ({ varian: x.varian, lengkap: x.lengkap, kurang: x.kurang })),
+    draft: p.draft.map(kontrakDraftToWire), layanan_tanpa_peta: p.layananTanpaPeta, pesan_tanpa_peta: p.pesanTanpaPeta,
+    boleh_tulis: p.bolehTulis, boleh_baca_data: p.bolehBacaData,
+    final_terbaru: p.finalTerbaru === null ? null : {
+      id: p.finalTerbaru.id, nomor_spk: p.finalTerbaru.nomorSpk, skema_bayar: p.finalTerbaru.skemaBayar,
+    },
+  };
+}
+
+export interface KontrakPetaWire {
+  master_service_id: string;
+  nama: string;
+  aktif: boolean;
+  varian: string | null;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+
+export function kontrakPetaToWire(r: kontrak.PetaBaris): KontrakPetaWire {
+  return {
+    master_service_id: r.masterServiceId, nama: r.nama, aktif: r.aktif, varian: r.varian, updated_by: r.updatedBy,
+    updated_at: ktrIso(r.updatedAt),
   };
 }

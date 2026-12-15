@@ -21,6 +21,7 @@
 import { sales } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { pemicuKontrak } from '@/lib/kontrak-storage';
 import { handle, readJson, transitionResponse } from '@/lib/http';
 import { toProposalLines, type ProposalLineBody } from '@/lib/wire';
 
@@ -38,6 +39,9 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const result = await sales.submitNegotiation(
       db(), actor, id, toProposalLines(body.lines), noNego, body.alasan_nego ?? null,
     );
+    // Draft Kontrak otomatis (2026-12-15): attempt baru Approved/Auto Approved
+    // ⇒ pemicu idempoten; tidak pernah menggagalkan respons negosiasi.
+    if (result.ok) await pemicuKontrak(db(), id);
     return transitionResponse(result);
   });
 }

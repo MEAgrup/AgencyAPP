@@ -92,7 +92,10 @@ BEGIN
                              -- M22 Brand Deck (20261231010000): kiriman beku,
                              -- narasi dan isian append-only, konfig berversi.
                              'brand_deck_kiriman', 'brand_deck_narasi',
-                             'brand_deck_isian', 'brand_deck_konfig'] LOOP
+                             'brand_deck_isian', 'brand_deck_konfig',
+                             -- Draft Kontrak Otomatis (20270101090000): versi
+                             -- dokumen (path docx + snapshot isian) append-only.
+                             'kontrak_draft_versi'] LOOP
         ASSERT (
             SELECT count(*) FROM information_schema.triggers
             WHERE event_object_table = t AND action_statement LIKE '%forbid_mutation%'

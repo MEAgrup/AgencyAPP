@@ -2470,6 +2470,106 @@ SET LOCAL ROLE authenticated;
 
 RESET ROLE;
 
+-- ---------------------------------------------------------------------------
+-- 55. DRAFT KONTRAK OTOMATIS (migrasi 20270101090000, keputusan 2026-12-15).
+--     kontrak_data memuat NIK/NPWP/NIB: terbaca HANYA pemilik attempt, Sales
+--     PIC/anggota alokasi, Sales Lead, sales_admin, Finance, OD/Director.
+--     AM klien membaca draft [Final] saja (bukan Lembar Data, bukan [Draft]).
+--     Sales lain, divisi lain, kontak portal klien, dan klaim kosong: NOL.
+-- ---------------------------------------------------------------------------
+INSERT INTO leads (id, lead_name, phone_number, phone_norm, source, origin_division,
+                   record_status, created_by)
+VALUES ('LEAD-RLS-KTR1', 'rls fixture kontrak', '08120000991', '8120000991', 'Scouting',
+        'Sales', 'active', 'EMP-RLS-KTR-OWN');
+INSERT INTO prospect_attempts (id, lead_id, owner_employee_id, status, created_by)
+VALUES ('PRSP-RLS-KTR1', 'LEAD-RLS-KTR1', 'EMP-RLS-KTR-OWN', 'Closed-Success', 'EMP-RLS-KTR-OWN');
+INSERT INTO clients (id, nama_pic, toko, kota, link_toko, kategori, gmv_baseline, target_gmv,
+                     sales_pic_id, commission_payment_pic_id, assigned_am_id, created_by)
+VALUES ('CLI-RLS-KTR1', 'PIC KTR', 'Toko KTR', 'Bandung', 'https://example.test/ktr',
+        'Fashion', 0, 0, 'EMP-RLS-KTR-OWN', 'EMP-RLS-KTR-OWN', 'EMP-RLS-KTR-AM', 'SYSTEM');
+INSERT INTO client_sales_allocations (client_id, salesperson_id, basis_points, created_by)
+VALUES ('CLI-RLS-KTR1', 'EMP-RLS-KTR-ALOK', 10000, 'SYSTEM');
+INSERT INTO kontrak_data (attempt_id, client_id, nama_klien_legal, bentuk_usaha, nik, created_by, updated_by)
+VALUES ('PRSP-RLS-KTR1', 'CLI-RLS-KTR1', 'Budi Fiktif', 'perorangan', '3200000000000001', 'SYSTEM', 'SYSTEM');
+INSERT INTO kontrak_draft (id, attempt_id, client_id, varian, status, created_by)
+VALUES ('KTR-RLS-DRAFT', 'PRSP-RLS-KTR1', 'CLI-RLS-KTR1', '2A', '[Draft]', 'SYSTEM');
+INSERT INTO kontrak_draft (id, attempt_id, client_id, varian, status, nomor_spk, nomor_urut, nomor_periode,
+                           final_oleh, final_pada, created_by)
+VALUES ('KTR-RLS-FINAL', 'PRSP-RLS-KTR1', 'CLI-RLS-KTR1', '2B', '[Final]', '1/JS/ADM-MEA/SPK/XII/2026', 1, '202600',
+        'SYSTEM', now(), 'SYSTEM');
+INSERT INTO kontrak_draft_versi (kontrak_id, no_versi, path_docx, ukuran_bytes, sha256_docx, snapshot, template, alasan, dibuat_oleh)
+VALUES ('KTR-RLS-DRAFT', 1, 'x/KTR-RLS-DRAFT/v1/a.docx', 1, repeat('0', 64), '{}', '[]', 'otomatis', 'SYSTEM'),
+       ('KTR-RLS-FINAL', 1, 'x/KTR-RLS-FINAL/v1/a.docx', 1, repeat('0', 64), '{}', '[]', 'final', 'SYSTEM');
+
+SET LOCAL ROLE authenticated;
+
+-- (a) Pihak sales (pemilik attempt, anggota alokasi), Sales Lead, sales_admin,
+--     Finance, OD: membaca Lembar Data + kedua draft + versinya.
+DO $$
+DECLARE c text;
+BEGIN
+  FOREACH c IN ARRAY ARRAY[
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-OWN","division":"Sales","level":"staff"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-ALOK","division":"Sales","level":"staff"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-LEAD","division":"Sales","level":"lead"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-SADM","division":"Marketing","level":"staff","sales_admin":true}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-FIN","division":"Finance","level":"staff"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-OD","division":"","level":"","od":true}}'
+  ] LOOP
+    PERFORM set_config('request.jwt.claims', c, true);
+    IF (SELECT count(*) FROM kontrak_data WHERE attempt_id = 'PRSP-RLS-KTR1') <> 1
+    THEN RAISE EXCEPTION 'KONTRAK RLS: % harus membaca kontrak_data', c; END IF;
+    IF (SELECT count(*) FROM kontrak_draft WHERE attempt_id = 'PRSP-RLS-KTR1') <> 2
+    THEN RAISE EXCEPTION 'KONTRAK RLS: % harus membaca kedua draft', c; END IF;
+    IF (SELECT count(*) FROM kontrak_draft_versi WHERE kontrak_id IN ('KTR-RLS-DRAFT','KTR-RLS-FINAL')) <> 2
+    THEN RAISE EXCEPTION 'KONTRAK RLS: % harus membaca versi kedua draft', c; END IF;
+  END LOOP;
+END $$;
+
+-- (b) AM klien: draft [Final] + versinya saja; Lembar Data (NIK) & [Draft] NOL.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-KTR-AM","division":"Account","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM kontrak_draft WHERE attempt_id = 'PRSP-RLS-KTR1') <> 1
+     OR (SELECT status FROM kontrak_draft WHERE attempt_id = 'PRSP-RLS-KTR1') <> '[Final]'
+  THEN RAISE EXCEPTION 'KONTRAK RLS: AM klien hanya membaca draft [Final]'; END IF;
+  IF (SELECT count(*) FROM kontrak_draft_versi WHERE kontrak_id = 'KTR-RLS-DRAFT') <> 0
+  THEN RAISE EXCEPTION 'KONTRAK RLS: AM klien tidak boleh membaca versi draft yang belum Final'; END IF;
+  IF (SELECT count(*) FROM kontrak_data) <> 0
+  THEN RAISE EXCEPTION 'KONTRAK RLS: AM klien tidak boleh membaca Lembar Data (NIK/NPWP/NIB)'; END IF;
+END $$;
+
+-- (c) Kontrol negatif: Sales lain, lead divisi lain, kontak portal klien, klaim kosong.
+DO $$
+DECLARE c text;
+BEGIN
+  FOREACH c IN ARRAY ARRAY[
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-LAIN","division":"Sales","level":"staff"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-CRE","division":"Creative","level":"lead"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-ACC","division":"Account","level":"lead"}}',
+    '{"app_metadata":{"client_contact_id":"KONTAK-RLS-KTR","client_id":"CLI-RLS-KTR1"}}',
+    '{}'
+  ] LOOP
+    PERFORM set_config('request.jwt.claims', c, true);
+    IF (SELECT count(*) FROM kontrak_data) + (SELECT count(*) FROM kontrak_draft)
+       + (SELECT count(*) FROM kontrak_draft_versi) + (SELECT count(*) FROM kontrak_penyimpangan) <> 0
+    THEN RAISE EXCEPTION 'KONTRAK RLS: % harus membaca NOL baris kontrak', c; END IF;
+  END LOOP;
+END $$;
+
+-- (d) authenticated tidak punya jalur tulis.
+DO $$
+DECLARE ok boolean := false;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-KTR-LEAD","division":"Sales","level":"lead"}}', true);
+  BEGIN
+    UPDATE kontrak_draft SET status = '[Final]' WHERE id = 'KTR-RLS-DRAFT';
+  EXCEPTION WHEN insufficient_privilege THEN ok := true;
+  END;
+  IF NOT ok THEN RAISE EXCEPTION 'KONTRAK RLS: authenticated tidak boleh UPDATE kontrak_draft'; END IF;
+END $$;
+
+RESET ROLE;
+
 ROLLBACK;
 
 \echo 'rls_checks: PASS'
