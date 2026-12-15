@@ -164,6 +164,9 @@ export default function KontrakPanel(props: Sumber & { onPanel?: (p: Panel | nul
             jenis layanan. Bagian yang masih kosong ditandai kurung siku kuning di dokumen.
           </p>
 
+          {!panel.sales_head_diatur && panel.draft.length > 0 && (
+            <div className="alert alertWarning" role="status">Sales Head untuk kontrak belum diatur — draft belum bisa difinalkan, hubungi Director.</div>
+          )}
           {panel.pesan_tanpa_peta && (
             <div className="alert alertWarning" role="status">
               {panel.pesan_tanpa_peta}

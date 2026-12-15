@@ -128,6 +128,9 @@ export default function KontrakDetailPage({ params }: { params: Promise<{ id: st
           )}
         </div>
       )}
+      {!d.sales_head_diatur && aktif && (
+        <div className="alert alertWarning" role="status">Sales Head untuk kontrak belum diatur — draft belum bisa difinalkan, hubungi Director.</div>
+      )}
       {d.template_berubah && aktif && (
         <div className="alert alertWarning" role="status">Template Legal sudah diperbarui sejak versi ini. Buat ulang draft agar memakai teks terbaru.</div>
       )}

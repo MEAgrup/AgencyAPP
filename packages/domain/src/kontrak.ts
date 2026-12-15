@@ -34,9 +34,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { kontrak as k, money, notification, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
-import { canAttachContract, directorIds } from './finance';
+import { directorIds } from './finance';
 import {
-  canWriteAttempt, SALES_DIVISION, STATUS_CLOSED_SUCCESS, STATUS_NEG_APPROVED, STATUS_NEG_AUTO_APPROVE,
+  SALES_DIVISION, STATUS_CLOSED_SUCCESS, STATUS_NEG_APPROVED, STATUS_NEG_AUTO_APPROVE,
 } from './sales';
 
 export type Actor = permission.Actor;
@@ -64,9 +64,9 @@ export const MSG_NOT_FOUND = '[draft kontrak tidak ditemukan]';
 export const MSG_ATTEMPT_NOT_FOUND = '[prospek tidak ditemukan]';
 export const MSG_FORBIDDEN_BACA = '[anda tidak memiliki akses ke kontrak ini]';
 export const MSG_FORBIDDEN_TULIS = '[anda tidak memiliki akses untuk mengubah data kontrak ini]';
-export const MSG_FORBIDDEN_FINAL = '[hanya Sales Head atau Director yang dapat memfinalkan draft kontrak]';
-export const MSG_FORBIDDEN_FINAL_KUNING =
-  '[draft dengan penyimpangan KUNING hanya dapat difinalkan Director]';
+export const MSG_FORBIDDEN_FINAL = '[hanya Sales Head yang dapat memfinalkan draft kontrak]';
+export const MSG_SALES_HEAD_BELUM_DIATUR =
+  '[Sales Head untuk kontrak belum diatur — hubungi Director]';
 export const MSG_KUNING_BELUM_DISETUJUI =
   '[masih ada penyimpangan KUNING yang menunggu paraf Direksi — minta persetujuan Director sebelum Final]';
 export const MSG_FORBIDDEN_SETUJUI = '[hanya Director yang dapat menyetujui penyimpangan KUNING]';
@@ -276,34 +276,35 @@ export interface PihakKontrak {
   salesPicId: string | null;
   anggotaAlokasi: boolean;
   amKlien: string | null;
+  /** Actor = Sales Head yang dikonfigurasi (`kontrak_pengaturan`) dan aktif. */
+  salesHead: boolean;
 }
 
 /**
  * canWriteKontrak — isi/ubah Data Kontrak, Buat Ulang, [Draft]↔[Direview],
- * batalkan: Director; sales_admin; Sales pemilik attempt / Sales Head
- * (`sales.canWriteAttempt`); pasca-closing Sales PIC / anggota alokasi
- * (`finance.canAttachContract`). Finance & OD: TIDAK.
+ * batalkan: Director; sales_admin; Sales Head yang dikonfigurasi; orang divisi
+ * Sales yang memang pihak deal ini (pemilik attempt; pasca-closing Sales PIC /
+ * anggota alokasi). Lead Sales LAIN tidak mendapat akses se-divisi di modul ini
+ * (keputusan pemilik 15 Des 2026 20:01 WIB) — tidak bergantung pada
+ * `permission.isLead`, jadi tetap benar sebelum dan sesudah PR #615.
+ * Finance & OD: TIDAK.
  */
 export function canWriteKontrak(actor: Actor, p: PihakKontrak): boolean {
-  if (actor.role.director || permission.isSalesAdmin(actor)) return true;
-  if (canWriteAttempt(actor, p.attemptOwner)) return true;
-  if (p.clientId !== null && canAttachContract(actor, p.salesPicId ?? '', p.anggotaAlokasi)) return true;
-  return false;
+  if (actor.role.director || permission.isSalesAdmin(actor) || p.salesHead) return true;
+  if (actor.role.division !== SALES_DIVISION) return false;
+  if (actor.employeeId === p.attemptOwner) return true;
+  return p.clientId !== null && (actor.employeeId === p.salesPicId || p.anggotaAlokasi);
 }
 
 /**
- * canFinalkan — [Direview]→[Final]: Sales Head / Director; ada KUNING ⇒ Director saja.
- *
- * "Final cukup dari Sales Head" (keputusan pemilik 15 Des 2026). Sales Head =
- * kepala divisi Sales = Lead divisi Sales pada model peran sekarang (layered
- * `lead` atau `role_mappings.level = 'lead'`). Setelah PR #615 (Lead = cakupan
- * tim, SPV = se-divisi) masuk, cek ini WAJIB ditinjau ulang — lihat
- * `docs/decisions/open/kontrak-sales-head-setelah-615.md`.
+ * canFinalkan — [Direview]→[Final]: HANYA Sales Head yang dikonfigurasi
+ * ("Sales head memang Cena", keputusan pemilik 15 Des 2026 20:01 WIB).
+ * Director TIDAK memfinalkan (default; perlu konfirmasi pemilik) — Director
+ * menyetujui penyimpangan KUNING (`canSetujuiKuning`), lalu Sales Head yang
+ * menekan Final. KUNING yang belum disetujui ditolak terpisah di `ubahStatus`.
  */
-export function canFinalkan(actor: Actor, adaKuning: boolean): boolean {
-  if (actor.role.director) return true;
-  if (adaKuning) return false;
-  return permission.isLead(actor, SALES_DIVISION);
+export function canFinalkan(p: Pick<PihakKontrak, 'salesHead'>): boolean {
+  return p.salesHead;
 }
 
 /** canSetujuiKuning — Director saja. */
@@ -425,10 +426,26 @@ async function pihakDari(q: Queryable, actor: Actor, a: AttemptRow): Promise<Pih
        where client_id = ${a.client_id} and salesperson_id = ${actor.employeeId} limit 1`;
     anggota = r.length > 0;
   }
+  const head = await salesHeadId(q);
   return {
     attemptOwner: a.owner_employee_id, attemptCreatedBy: a.created_by, clientId: a.client_id,
     salesPicId: a.sales_pic_id, anggotaAlokasi: anggota, amKlien: a.assigned_am_id,
+    salesHead: head !== null && head === actor.employeeId,
   };
+}
+
+/**
+ * Sales Head yang dikonfigurasi (`kontrak_pengaturan.sales_head_employee_id`)
+ * dan masih aktif; null bila belum diatur atau karyawannya nonaktif. Cermin
+ * SQL: `private.jwt_is_sales_head_kontrak()`.
+ */
+export async function salesHeadId(q: Queryable): Promise<string | null> {
+  const r = await q<{ employee_id: string }[]>`
+    select e.employee_id
+      from kontrak_pengaturan k
+      join employees e on e.employee_id = k.nilai
+     where k.kunci = 'sales_head_employee_id' and e.status_aktif = true`;
+  return r.length === 0 ? null : r[0].employee_id;
 }
 
 /** Baris layanan disetujui (proposal versi terakhir) + varian petanya. */
@@ -762,28 +779,17 @@ async function pihakSalesIds(q: Queryable, attemptId: string): Promise<string[]>
 }
 
 /**
- * Penerima `m0.kontrak.perlu_review`: Sales Head + Director.
- *
- * Sales Head = karyawan aktif ber-divisi Sales yang ber-level lead — level
- * diturunkan PERSIS seperti klaim JWT (`build_cdps_claims`): layered role
- * `employee_layered_roles.role = 'lead'` (enabled) MENANG atas
- * `role_mappings.level`. Versi awal hanya membaca `role_mappings.level =
- * 'lead'`, padahal di produksi jabatan Sales dipetakan ke staff dan Lead
- * disimpan sebagai layered role — notifikasi hanya sampai ke Director.
+ * Penerima `m0.kontrak.perlu_review`: Sales Head yang dikonfigurasi — satu
+ * orang, bukan semua Lead Sales (keputusan pemilik 15 Des 2026 20:01 WIB).
+ * Bila Sales Head belum diatur / nonaktif, notifikasi jatuh ke Director supaya
+ * konfigurasi yang kosong terlihat (tidak ada yang bisa memfinalkan sampai
+ * diatur). Penyimpangan KUNING tetap memberi tahu Director lewat
+ * `m0.kontrak.perlu_paraf_direksi`.
  */
 export async function penyetujuFinalIds(q: Queryable): Promise<string[]> {
-  const leads = await q<{ employee_id: string }[]>`
-    select e.employee_id
-      from employees e
-      join role_mappings rm on rm.divisi = e.divisi and rm.jabatan = e.jabatan
-     where rm.division = ${SALES_DIVISION}
-       and e.status_aktif = true
-       and (rm.level = 'lead'
-            or exists (select 1 from employee_layered_roles l
-                        where l.employee_id = e.employee_id and l.role = 'lead' and l.enabled))`;
-  const ids = new Set<string>(leads.map((r) => r.employee_id));
-  for (const d of await directorIds(q)) ids.add(d);
-  return [...ids].sort();
+  const head = await salesHeadId(q);
+  if (head !== null) return [head];
+  return [...(await directorIds(q))].sort();
 }
 
 // ---------------------------------------------------------------------------
@@ -1170,6 +1176,8 @@ export interface DraftDetail extends DraftView {
   bolehTulis: boolean;
   bolehFinal: boolean;
   bolehSetujuiKuning: boolean;
+  /** Sales Head (satu-satunya pemfinal) sudah dikonfigurasi dan aktif. */
+  salesHeadDiatur: boolean;
   aksi: string[];
 }
 
@@ -1201,6 +1209,8 @@ export interface PanelKontrak {
   pesanTanpaPeta: string | null;
   bolehTulis: boolean;
   bolehBacaData: boolean;
+  /** Sales Head (satu-satunya pemfinal) sudah dikonfigurasi dan aktif. */
+  salesHeadDiatur: boolean;
   /** Draft Final terbaru (untuk isi otomatis Link Kontrak di Closing Form). */
   finalTerbaru: { id: string; nomorSpk: string; skemaBayar: k.SkemaBayar | null } | null;
 }
@@ -1225,6 +1235,7 @@ export async function panelAttempt(sql: Queryable, actor: Actor, attemptId: stri
   return {
     attemptId, attemptStatus: a.status, clientId: a.client_id, data,
     saran: bolehTulis ? await bacaSaran(sql, a) : null,
+    salesHeadDiatur: (await salesHeadId(sql)) !== null,
     kelengkapan, draft: terlihat.map(toDraftView),
     layananTanpaPeta: tanpaPeta.map((b) => b.nama),
     pesanTanpaPeta: tanpaPeta.length > 0 ? MSG_TANPA_PETA : null,
@@ -1282,9 +1293,11 @@ export async function getDraft(sql: Queryable, deps: Deps | null, actor: Actor, 
   if (bolehTulis && (d.status === STATUS_DRAFT || d.status === STATUS_DIREVIEW)) aksi.push('buat_ulang', 'batalkan', 'tambah_penyimpangan');
   if (bolehTulis && d.status === STATUS_DRAFT) aksi.push('ajukan_review');
   if (bolehTulis && d.status === STATUS_DIREVIEW) aksi.push('kembalikan_draft');
-  if (d.status === STATUS_DIREVIEW && canFinalkan(actor, adaKuning)) aksi.push('finalkan');
+  if (d.status === STATUS_DIREVIEW && canFinalkan(pihak)) aksi.push('finalkan');
+  const salesHeadDiatur = (await salesHeadId(sql)) !== null;
   return {
     ...toDraftView(d),
+    salesHeadDiatur,
     versi: versi.map((v) => ({
       noVersi: v.no_versi, alasan: v.alasan, final: v.final, dibuatOleh: v.dibuat_oleh, dibuatPada: v.dibuat_pada,
       ukuranBytes: v.ukuran_bytes, jumlahKurungSiku: Array.isArray(v.field_kosong) ? v.field_kosong.length : 0,
@@ -1299,7 +1312,7 @@ export async function getDraft(sql: Queryable, deps: Deps | null, actor: Actor, 
     dataBerubah,
     templateBerubah,
     bolehTulis,
-    bolehFinal: d.status === STATUS_DIREVIEW && canFinalkan(actor, adaKuning),
+    bolehFinal: d.status === STATUS_DIREVIEW && canFinalkan(pihak),
     bolehSetujuiKuning: canSetujuiKuning(actor),
     aksi,
   };
@@ -1356,8 +1369,8 @@ export async function ubahStatus(sql: Sql, deps: Deps, actor: Actor, id: string,
     if (aksi === 'finalkan') {
       const pny = await bacaPenyimpangan(tx, id);
       const kuning = pny.filter((p) => p.kategori === 'KUNING');
-      if (!canFinalkan(actor, kuning.length > 0)) {
-        throw new ForbiddenError(kuning.length > 0 ? MSG_FORBIDDEN_FINAL_KUNING : MSG_FORBIDDEN_FINAL);
+      if (!canFinalkan(pihak)) {
+        throw new ForbiddenError((await salesHeadId(tx)) === null ? MSG_SALES_HEAD_BELUM_DIATUR : MSG_FORBIDDEN_FINAL);
       }
       if (d.status !== STATUS_DIREVIEW) throw new ConflictError(MSG_TRANSISI_TIDAK_SAH);
       if (kuning.some((p) => p.disetujui_oleh === null)) throw new ConflictError(MSG_KUNING_BELUM_DISETUJUI);

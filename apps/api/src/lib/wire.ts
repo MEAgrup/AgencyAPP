@@ -12118,6 +12118,7 @@ export interface KontrakDraftDetailWire extends KontrakDraftWire {
   boleh_final: boolean;
   boleh_setujui_kuning: boolean;
   aksi: string[];
+  sales_head_diatur: boolean;
 }
 
 export function kontrakDraftDetailToWire(d: kontrak.DraftDetail): KontrakDraftDetailWire {
@@ -12142,6 +12143,7 @@ export function kontrakDraftDetailToWire(d: kontrak.DraftDetail): KontrakDraftDe
     },
     pratinjau_html: d.pratinjauHtml, data_berubah: d.dataBerubah, template_berubah: d.templateBerubah,
     boleh_tulis: d.bolehTulis, boleh_final: d.bolehFinal, boleh_setujui_kuning: d.bolehSetujuiKuning, aksi: d.aksi,
+    sales_head_diatur: d.salesHeadDiatur,
   };
 }
 
@@ -12180,6 +12182,7 @@ export interface KontrakPanelWire {
   pesan_tanpa_peta: string | null;
   boleh_tulis: boolean;
   boleh_baca_data: boolean;
+  sales_head_diatur: boolean;
   final_terbaru: KontrakFinalTerbaruWire | null;
 }
 
@@ -12196,7 +12199,7 @@ export function kontrakPanelToWire(p: kontrak.PanelKontrak): KontrakPanelWire {
     },
     kelengkapan: p.kelengkapan.map((x) => ({ varian: x.varian, lengkap: x.lengkap, kurang: x.kurang })),
     draft: p.draft.map(kontrakDraftToWire), layanan_tanpa_peta: p.layananTanpaPeta, pesan_tanpa_peta: p.pesanTanpaPeta,
-    boleh_tulis: p.bolehTulis, boleh_baca_data: p.bolehBacaData,
+    boleh_tulis: p.bolehTulis, boleh_baca_data: p.bolehBacaData, sales_head_diatur: p.salesHeadDiatur,
     final_terbaru: p.finalTerbaru === null ? null : {
       id: p.finalTerbaru.id, nomor_spk: p.finalTerbaru.nomorSpk, skema_bayar: p.finalTerbaru.skemaBayar,
     },

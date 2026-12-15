@@ -174,6 +174,8 @@ export interface KontrakDraftDetail extends KontrakDraft {
   boleh_final: boolean;
   boleh_setujui_kuning: boolean;
   aksi: string[];
+  /** false = Sales Head untuk kontrak belum diatur → draft belum bisa difinalkan siapa pun. */
+  sales_head_diatur: boolean;
 }
 
 export interface KontrakSaran {
@@ -211,6 +213,8 @@ export interface KontrakPanel {
   pesan_tanpa_peta: string | null;
   boleh_tulis: boolean;
   boleh_baca_data: boolean;
+  /** false = Sales Head untuk kontrak belum diatur → draft belum bisa difinalkan siapa pun. */
+  sales_head_diatur: boolean;
   final_terbaru: KontrakFinalTerbaru | null;
 }
 

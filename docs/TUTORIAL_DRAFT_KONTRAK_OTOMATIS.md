@@ -153,3 +153,27 @@ Menu **Keuangan → Peta Layanan Kontrak**. Pilih varian SPK (2A–2I) untuk set
   Content Service Premium, SHOPEE BOOSTER BASIC); dipasang setelah disetujui pemilik. Paket
   Premium/Pro/Event dan layanan lain masih dibahas. Selama belum dipetakan, layanan itu tidak
   dibuatkan draft otomatis.
+
+---
+
+## Pembaruan 15 Des 2026 malam (keputusan pemilik, 20:01 WIB)
+
+- **Yang memfinalkan HANYA Sales Head (Cena).** Sales Head ditentukan lewat pengaturan sistem,
+  bukan jabatan Lead. Lead Sales lain dan Director tidak punya tombol **Finalkan** (Director masih
+  menunggu konfirmasi pemilik). Bila ada penyimpangan **KUNING**, Sales Head baru bisa memfinalkan
+  setelah Director memberi paraf (**Setujui**). **MERAH** tetap tidak bisa dicatat.
+- Bila muncul peringatan kuning **"Sales Head untuk kontrak belum diatur — draft belum bisa
+  difinalkan, hubungi Director"**, berarti pengaturan Sales Head belum dipasang (atau karyawannya
+  nonaktif). Draft tetap bisa diisi dan diajukan review; hanya Final yang tertahan.
+- Notifikasi **"perlu review"** sekarang hanya ke Sales Head.
+- Lead Sales tidak lagi melihat semua kontrak divisi; yang melihat: pemilik attempt, Sales PIC,
+  anggota alokasi, Sales Head, Sales Admin, Finance/OD (lihat saja), Director.
+- **Peta Layanan Kontrak (usulan, dipasang setelah ACC):**
+  - Paket **Premium/Pro/Event** memakai template versi Basic-nya: GMV MAX → 2F, SHOPEE BOOSTER → 2I,
+    Buka Toko Online → 2G, Content Service Premium+ → 2H.
+  - **Endorsement/affiliate → 2E:** Massive Video Affiliate, Massive Video Basic 100 video, Shopee
+    Video Affiliate, Nano/Micro/Macro & Mega KOL. Paket **10/30/55 Kreator** dan durasi
+    **30/45/60 hari** tetap kamu pilih sendiri di Data Kontrak.
+  - **Tidak dipetakan** (draft tidak dibuat otomatis, pakai jalur manual): META ADS/TIKTOK ADS/GOOGLE
+    ADS, Traffic Tiktok Shop 360, Store Management, Jasa Iklan Shopee 10 SKU, traffic seo, Awareness &
+    Consideration Ads Spending, Massive Video Production (masih ditanyakan).

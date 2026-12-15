@@ -28,7 +28,15 @@
 --    tanpa reset tahunan/bulanan — keputusan pemilik 15 Des 2026 "tidak ada
 --    reset, jalan terus"; bulan/tahun di nomor = tanggal Final WIB).
 --
--- Gate: +5 tabel (211→216), +1 prefix KTR (50→51), +1 mesin #42 (41→42),
+-- 7. `kontrak_pengaturan` — konfigurasi kecil (kunci → nilai). Satu kunci:
+--    `sales_head_employee_id` = SATU-SATUNYA yang boleh memfinalkan draft
+--    (keputusan pemilik 15 Des 2026 20:01 WIB: "Sales head memang Cena").
+--    Sales Head dikenali lewat employee id ini — BUKAN level/role/klaim JWT —
+--    jadi tetap benar sebelum maupun sesudah PR #615 (Lead tim / SPV divisi).
+--    Migrasi TIDAK mengisi nilainya; skrip terpisah
+--    supabase/scripts/2026-12-15_set_sales_head.sql.
+--
+-- Gate: +6 tabel (211→217), +1 prefix KTR (50→51), +1 mesin #42 (41→42),
 --       +4 event katalog v32 m0.kontrak.* (109→113).
 --
 -- ⚠️ BELUM diterapkan ke produksi. Jangan `psql -f` — lewat apply_migration.
@@ -44,13 +52,15 @@ INSERT INTO sm_machines (name, initial_state, auto_computed, flags) VALUES
 INSERT INTO sm_terminal_states (machine, state) VALUES
     ('kontrak_draft', '[Final]'),
     ('kontrak_draft', '[Dibatalkan]');
--- [Direview] → [Final]: Sales Head (= Lead divisi Sales) / Director (require_lead + require_division
--- 'Sales'; Director selalu lolos). Bila ada penyimpangan KUNING, domain
--- mempersempit ke Director saja. Edge lain: gerbang peran di domain.
+-- [Direview] → [Final]: HANYA Sales Head yang dikonfigurasi (`kontrak_pengaturan`)
+-- — gerbangnya di domain (`kontrak.canFinalkan`), bukan di edge: sm_transition
+-- hanya mengenal divisi/level/Director, sedangkan Sales Head dikenali lewat
+-- employee id. Karena itu SEMUA edge di sini tanpa gerbang peran; transisi
+-- hanya ditulis domain lewat koneksi privileged setelah cek peran.
 INSERT INTO sm_edges (machine, from_state, to_state, require_lead, require_division) VALUES
     ('kontrak_draft', '[Draft]',    '[Direview]',   false, NULL),
     ('kontrak_draft', '[Direview]', '[Draft]',      false, NULL),
-    ('kontrak_draft', '[Direview]', '[Final]',      true,  'Sales'),
+    ('kontrak_draft', '[Direview]', '[Final]',      false, NULL),
     ('kontrak_draft', '[Draft]',    '[Dibatalkan]', false, NULL),
     ('kontrak_draft', '[Direview]', '[Dibatalkan]', false, NULL);
 
@@ -245,9 +255,42 @@ VALUES ('kontrak-draft', 'kontrak-draft', false, 10 * 1024 * 1024,
         ARRAY['application/vnd.openxmlformats-officedocument.wordprocessingml.document'])
 ON CONFLICT (id) DO NOTHING;
 
+-- 5b. Konfigurasi Draft Kontrak (lihat butir 7 di kepala berkas).
+CREATE TABLE kontrak_pengaturan (
+    kunci       varchar(64)  NOT NULL PRIMARY KEY,
+    nilai       varchar(64)  NOT NULL,
+    created_by  varchar(64)  NOT NULL,
+    created_at  timestamptz  NOT NULL DEFAULT now(),
+    updated_by  varchar(64)  NOT NULL,
+    updated_at  timestamptz  NOT NULL DEFAULT now(),
+    CONSTRAINT ck_kpg_kunci CHECK (kunci IN ('sales_head_employee_id'))
+);
+COMMENT ON TABLE kontrak_pengaturan IS
+  'Draft Kontrak Otomatis: konfigurasi. sales_head_employee_id = satu-satunya pemfinal draft SPK '
+  '(keputusan pemilik 2026-12-15). Diisi lewat skrip terpisah, bukan migrasi. Tanpa policy: '
+  'dibaca domain (privileged) dan helper private.jwt_is_sales_head_kontrak saja.';
+REVOKE ALL ON public.kontrak_pengaturan FROM anon;
+REVOKE ALL ON public.kontrak_pengaturan FROM authenticated;
+ALTER TABLE public.kontrak_pengaturan ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION private.jwt_is_sales_head_kontrak() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS
+$$
+  SELECT EXISTS (SELECT 1 FROM public.kontrak_pengaturan k
+                   JOIN public.employees e ON e.employee_id = k.nilai
+                  WHERE k.kunci = 'sales_head_employee_id'
+                    AND k.nilai = public.jwt_employee_id()
+                    AND e.status_aktif)
+$$;
+REVOKE EXECUTE ON FUNCTION private.jwt_is_sales_head_kontrak() FROM public, anon;
+GRANT  EXECUTE ON FUNCTION private.jwt_is_sales_head_kontrak() TO authenticated;
+COMMENT ON FUNCTION private.jwt_is_sales_head_kontrak() IS
+  'Draft Kontrak Otomatis: pemanggil = Sales Head yang dikonfigurasi (kontrak_pengaturan) dan aktif. '
+  'Menggantikan arm (jwt_is_lead() AND jwt_division()=''Sales'') — Lead Sales lain tidak membaca semua kontrak.';
+
 -- 6. RLS. Tulis hanya lewat domain (koneksi privileged): authenticated SELECT saja.
 --    Predikat baca (cermin `kontrak.canReadKontrak` di TS):
---      OD/Director (read-all) · Finance (baca) · Sales Head (Lead divisi Sales) · sales_admin ·
+--      OD/Director (read-all) · Finance (baca) · Sales Head (dikonfigurasi) · sales_admin ·
 --      pemilik/pembuat attempt · Sales PIC / anggota alokasi klien (pasca-closing).
 --    Draft [Final] juga terbaca AM klien. Portal klien: TIDAK ADA arm.
 CREATE OR REPLACE FUNCTION private.jwt_kontrak_pihak_sales(p_attempt_id text, p_client_id text) RETURNS boolean
@@ -273,7 +316,7 @@ $$
      WHERE d.id = p_kontrak_id
        AND (public.jwt_can_read_all()
             OR public.jwt_division() = 'Finance'
-            OR (public.jwt_is_lead() AND public.jwt_division() = 'Sales')
+            OR private.jwt_is_sales_head_kontrak()
             OR public.jwt_is_sales_admin()
             OR private.jwt_kontrak_pihak_sales(d.attempt_id, d.client_id)
             OR (d.status = '[Final]' AND d.client_id IS NOT NULL AND public.jwt_owns_client_am(d.client_id))))
@@ -291,7 +334,7 @@ ALTER TABLE public.kontrak_data ENABLE ROW LEVEL SECURITY;
 CREATE POLICY kontrak_data_select ON public.kontrak_data FOR SELECT TO authenticated
 USING (jwt_can_read_all()
        OR jwt_division() = 'Finance'
-       OR (jwt_is_lead() AND jwt_division() = 'Sales')
+       OR private.jwt_is_sales_head_kontrak()
        OR jwt_is_sales_admin()
        OR private.jwt_kontrak_pihak_sales(attempt_id, client_id));
 
@@ -310,7 +353,7 @@ ALTER TABLE public.kontrak_draft ENABLE ROW LEVEL SECURITY;
 CREATE POLICY kontrak_draft_select ON public.kontrak_draft FOR SELECT TO authenticated
 USING (jwt_can_read_all()
        OR jwt_division() = 'Finance'
-       OR (jwt_is_lead() AND jwt_division() = 'Sales')
+       OR private.jwt_is_sales_head_kontrak()
        OR jwt_is_sales_admin()
        OR private.jwt_kontrak_pihak_sales(attempt_id, client_id)
        OR (status = '[Final]' AND client_id IS NOT NULL AND jwt_owns_client_am(client_id)));
@@ -334,7 +377,7 @@ USING (private.jwt_can_read_kontrak_draft(kontrak_id));
 INSERT INTO notif_catalog_versions (version, description, event_count, decision_ref) VALUES
     (32,
      'Draft Kontrak Otomatis — 4 event (m0.kontrak.draft_dibuat → pemilik attempt/Sales PIC + alokasi; '
-     'm0.kontrak.perlu_review → Sales Head + Director; m0.kontrak.perlu_paraf_direksi → Director; '
+     'm0.kontrak.perlu_review → Sales Head yang dikonfigurasi (Director bila belum diatur); m0.kontrak.perlu_paraf_direksi → Director; '
      'm0.kontrak.final → pemilik attempt/Sales PIC).',
      4,
      'docs/DECISIONS.md 2026-12-15 (Draft Kontrak Otomatis — docs/decisions/2026-12-15-draft-kontrak-otomatis.md)');
@@ -344,7 +387,7 @@ INSERT INTO notif_events (event_type, description, resolver, catalog_version) VA
      'Draft kontrak (SPK) dibuat otomatis — ke pemilik attempt / Sales PIC dan anggota alokasi',
      'explicit', 32),
     ('m0.kontrak.perlu_review',
-     'Draft kontrak diajukan untuk direview sebelum Final — ke Sales Head dan Director',
+     'Draft kontrak diajukan untuk direview sebelum Final — ke Sales Head yang dikonfigurasi (Director bila belum diatur)',
      'explicit', 32),
     ('m0.kontrak.perlu_paraf_direksi',
      'Draft kontrak memuat penyimpangan KUNING yang menunggu persetujuan Direksi — ke Director',
