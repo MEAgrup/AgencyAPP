@@ -2302,7 +2302,7 @@ END $$;
 
 
 -- ---------------------------------------------------------------------------
--- 52. LEAD = cakupan TIM, SPV = cakupan SE-DIVISI (migrasi 20261231170000,
+-- 52. LEAD = cakupan TIM, SPV = cakupan SE-DIVISI (migrasi 20261231180000,
 --     keputusan 2026-12-15). Fixture lintas divisi meniru kasus Tim OD:
 --     Lead Account (Siti) dengan anggota Account (AM), KOL, Store Operation.
 -- ---------------------------------------------------------------------------

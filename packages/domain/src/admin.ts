@@ -867,7 +867,7 @@ export interface LayeredRole {
 /**
  * The layered roles this gate accepts.
  *
- * `spv` joined on 2026-12-15 (migrasi `20261231170000_lead_tim_spv_divisi`):
+ * `spv` joined on 2026-12-15 (migrasi `20261231180000_lead_tim_spv_divisi`):
  * SPV = cakupan SE-DIVISI, Lead = cakupan TIM. Bila keduanya aktif, SPV menang
  * (`employee_claims`).
  *

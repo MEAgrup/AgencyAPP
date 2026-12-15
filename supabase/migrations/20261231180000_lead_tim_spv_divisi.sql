@@ -54,11 +54,13 @@
 -- penggantian mekanis lead→spv; `notify_emit` (resolver `leadsOfDivision`
 -- tetap membaca `role_mappings.level='lead'`, perilaku lama dipertahankan).
 --
--- ⚠ PERINGATAN RILIS: begitu migrasi ini diterapkan TANPA pemetaan, setiap
--- Lead yang ada langsung menyempit ke cakupan tim — dan timnya masih kosong,
--- jadi praktis seperti staff. Urutan rilis: pemilik pilih siapa SPV →
--- terapkan migrasi → jalankan `supabase/scripts/2026-12-15_peta_lead_lama_ke_spv.sql`
--- + `supabase/scripts/2026-12-15_seed_tim_siti_sofie.sql` di jendela yang sama.
+-- ⚠ PERINGATAN RILIS: begitu migrasi ini diterapkan, setiap Lead yang ada
+-- langsung menyempit ke cakupan tim — dan timnya masih kosong, jadi praktis
+-- seperti staff. Keputusan Direktur 15 Des 2026: semua Lead dibiarkan apa
+-- adanya (tidak ada yang dijadikan SPV); `supabase/scripts/2026-12-15_peta_
+-- lead_lama_ke_spv.sql` kini default TANPA AKSI. Isi tim lewat Admin › Tim
+-- Lead atau `supabase/scripts/2026-12-15_seed_tim_siti_sofie.sql` di jendela
+-- yang sama.
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------

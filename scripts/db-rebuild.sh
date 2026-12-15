@@ -218,7 +218,7 @@ check "sm_machines"      "select count(*) from sm_machines"      "41"
 #     katalog v30 m7.script.* (104→106). Nol prefix/mesin baru (posisi review = log).
 # REFUND LAYANAN (20261231160000): +1 tabel service_refund_requests (210→211),
 #     +1 prefix RFD (49→50), +1 mesin #41 service_refund (40→41), +3 event katalog v31 m5.refund.* (106→109).
-# LEAD TIM / SPV DIVISI (20261231170000): +1 tabel lead_team_members (211→212).
+# LEAD TIM / SPV DIVISI (20261231180000): +1 tabel lead_team_members (211→212).
 #     Nol prefix/mesin/event baru (penugasan tim beraudit lewat audit_log).
 check "notif_events"     "select count(*) from notif_events"     "109"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------

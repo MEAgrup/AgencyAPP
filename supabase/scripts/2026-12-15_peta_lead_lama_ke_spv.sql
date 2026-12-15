@@ -2,17 +2,22 @@
 -- SKRIP OPERASIONAL — BUKAN MIGRASI. Jangan taruh di supabase/migrations/.
 -- Pemetaan Lead lama → SPV (keputusan 2026-12-15, Lead = tim / SPV = divisi).
 --
--- KAPAN DIJALANKAN: di jendela rilis yang SAMA dengan migrasi
--- 20261231170000_lead_tim_spv_divisi.sql, SESUDAH pemilik memilih siapa SPV.
--- Tanpa skrip ini, setiap Lead yang ada menyempit ke cakupan tim (tim kosong
--- ≈ staff) begitu migrasi diterapkan.
+-- Konteks: sesudah migrasi 20261231180000_lead_tim_spv_divisi.sql, setiap Lead
+-- yang ada menyempit ke cakupan tim (tim kosong ≈ staff) kecuali diberi SPV.
 --
--- OPSI (pilih SATU dengan mengedit `v_opsi` di bawah):
---   'A' — semua Lead aktif (layered `lead` enabled, karyawan aktif) → SPV,
---         KECUALI Siti Rohmah (2201280064) & Sofie Ratna Artanti (2612140766)
---         yang memang dibuat Lead TIM. Perilaku semua orang lain tidak berubah.
---   'B' — hanya employee_id di `v_daftar_b` yang diberi SPV (pilihan per orang
---         oleh Yohan). Lead lain menjadi Lead tim.
+-- KEPUTUSAN DIREKTUR 15 DES 2026: semua Lead DIBIARKAN APA ADANYA — tidak ada
+-- yang dijadikan SPV. Karena itu default skrip ini TANPA AKSI (`v_opsi` =
+-- 'TIDAK'): menjalankannya apa adanya hanya mencetak verifikasi level efektif
+-- dan tidak menulis apa pun.
+--
+-- !!! JANGAN DIJALANKAN dengan opsi lain tanpa keputusan Direktur baru !!!
+--
+--   'TIDAK' — default. Tanpa aksi.
+--   'B'     — hanya employee_id di `v_daftar_b` yang diberi SPV (per orang,
+--             atas keputusan Direktur yang tercatat). Lead lain tetap Lead tim.
+-- Opsi A lama ("semua Lead aktif → SPV kecuali Siti & Sofie") DIHAPUS sesuai
+-- keputusan 15 Des. SPV per orang juga bisa diberikan lewat Admin › Role
+-- Mapping (layered `spv`, khusus Direktur) — itu jalur yang disarankan.
 -- Opsi C (role_mappings LIVE STREAMING LEADER → level 'lead'/'spv') TIDAK
 -- disentuh skrip ini — itu keputusan terpisah lewat Admin › Role Mapping.
 --
@@ -29,15 +34,18 @@ BEGIN;
 
 DO $$
 DECLARE
-  v_opsi     text   := 'A';                       -- 'A' atau 'B'
+  v_opsi     text   := 'TIDAK';                   -- 'TIDAK' (default, tanpa aksi) atau 'B'
   v_aktor    text   := '200000001';               -- Direktur penyetuju (ganti bila perlu)
-  v_kecuali  text[] := ARRAY['2201280064', '2612140766'];  -- Siti, Sofie (Opsi A)
   v_daftar_b text[] := ARRAY[]::text[];           -- Opsi B: isi employee_id calon SPV
   r          record;
   v_n        int    := 0;
 BEGIN
-  IF v_opsi NOT IN ('A', 'B') THEN
-    RAISE EXCEPTION 'v_opsi harus A atau B';
+  IF v_opsi = 'TIDAK' THEN
+    RAISE NOTICE 'Tanpa aksi (keputusan Direktur 15 Des 2026: semua Lead dibiarkan apa adanya).';
+    RETURN;
+  END IF;
+  IF v_opsi <> 'B' THEN
+    RAISE EXCEPTION 'v_opsi harus TIDAK atau B (Opsi A sudah dihapus)';
   END IF;
   IF v_opsi = 'B' AND cardinality(v_daftar_b) = 0 THEN
     RAISE EXCEPTION 'Opsi B: v_daftar_b masih kosong';
@@ -51,10 +59,7 @@ BEGIN
       JOIN employees e ON e.employee_id = l.employee_id
      WHERE l.role = 'lead' AND l.enabled
        AND e.status_aktif AND e.resigned_at IS NULL
-       AND CASE v_opsi
-             WHEN 'A' THEN l.employee_id <> ALL (v_kecuali)
-             ELSE l.employee_id = ANY (v_daftar_b)
-           END
+       AND l.employee_id = ANY (v_daftar_b)
      ORDER BY l.employee_id
   LOOP
     CONTINUE WHEN r.spv_before IS TRUE;

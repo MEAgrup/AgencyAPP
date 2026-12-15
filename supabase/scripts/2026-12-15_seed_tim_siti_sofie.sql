@@ -1,7 +1,7 @@
 -- ============================================================================
 -- SKRIP OPERASIONAL — BUKAN MIGRASI. Isi tim Lead Siti & Sofie sesuai email
 -- Tim OD 14 Des 2026 "[CDPS] Penyesuaian Role Leader dengan Akses Monitoring
--- Khusus Tim". Jalankan SESUDAH migrasi 20261231170000 (tabel
+-- Khusus Tim". Jalankan SESUDAH migrasi 20261231180000 (tabel
 -- lead_team_members harus ada) dan di jendela rilis yang sama.
 --
 -- Prasyarat: Siti (2201280064) & Sofie (2612140766) berlevel efektif `lead`

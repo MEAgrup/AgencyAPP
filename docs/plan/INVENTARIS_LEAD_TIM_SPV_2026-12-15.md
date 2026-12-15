@@ -1,6 +1,6 @@
 # Inventaris LEAD = tim / SPV = divisi (keputusan 2026-12-15)
 
-Lampiran PR. Dibangkitkan dari DB lokal yang dibangun `scripts/db-rebuild.sh` (sebelum migrasi `20261231170000`) dan dari diff kode.
+Lampiran PR. Dibangkitkan dari DB lokal yang dibangun `scripts/db-rebuild.sh` (sebelum migrasi `20261231180000`) dan dari diff kode.
 
 ## A. Policy RLS yang memakai `jwt_is_lead()` (108 = 107 public + 1 storage)
 

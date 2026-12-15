@@ -603,7 +603,7 @@ jobs:
       # LSEB-28 (20261231150000): 210 = 209 + script_review_langkah (log append-only
       #       review script Account/Store Ops). View v_script_review_posisi BUKAN base table.
       # REFUND LAYANAN (20261231160000): 211 = 210 + service_refund_requests.
-      # LEAD TIM / SPV DIVISI (20261231170000): 212 = 211 + lead_team_members.
+      # LEAD TIM / SPV DIVISI (20261231180000): 212 = 211 + lead_team_members.
       - name: Verify table count (expect 212)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc \

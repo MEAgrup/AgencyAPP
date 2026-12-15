@@ -160,7 +160,7 @@ END $$;
 
 \echo 'auth_claims_checks: PASS'
 
--- 5. Level `spv` (migrasi 20261231170000, keputusan 2026-12-15): prioritas
+-- 5. Level `spv` (migrasi 20261231180000, keputusan 2026-12-15): prioritas
 --    resolver = layered spv > layered lead > role_mappings.level. Baris layered
 --    `enabled=false` diabaikan (pola Niken 2504240539). Division tidak bergeser.
 DO $$
