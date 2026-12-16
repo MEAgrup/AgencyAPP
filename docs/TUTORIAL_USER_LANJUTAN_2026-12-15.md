@@ -3,7 +3,7 @@
 > Bahan untuk ditambahkan ke Google Doc "Tutorial & Changelog CDPS (Agency App) MEA"
 > (append, bukan menimpa). Ditulis dari kode PR *Lead = cakupan tim, SPV = cakupan se-divisi*.
 > Keputusan: `docs/decisions/2026-12-15-lead-cakupan-tim-spv-divisi.md` (Yohan, 15 Des 2026).
-> Bagian 7 ditulis dari PR *PIC Brief KOL terisi dari Coordinator booking* (`docs/decisions/2026-12-15-pic-brief-kol-dari-coordinator.md`).
+> Bagian 8 ditulis dari PR *PIC Brief KOL terisi dari Coordinator booking* (`docs/decisions/2026-12-15-pic-brief-kol-dari-coordinator.md`).
 
 ---
 
@@ -101,7 +101,13 @@ Ini disengaja. Karyawan baru masuk sebagai **Staff** mengikuti pemetaan divisi/j
 
 ---
 
-## 7. Papan Divisi › KOL: PIC Brief otomatis = Coordinator booking pertama
+## 7. Task Saya untuk staff divisi eksekusi (perbaikan 16 Des 2026)
+
+Task Saya menampilkan semua Brief/Asset/Booking yang PIC-nya Anda. Kalau kosong padahal Lead sudah menetapkan PIC, laporkan; sementara itu buka Antrian Divisi dan cari nama Anda di kolom PIC.
+
+---
+
+## 8. Papan Divisi › KOL: PIC Brief otomatis = Coordinator booking pertama
 
 **Role:** Lead KOL, staff KOL (Coordinator), Director; yang membaca: AM, Head of Account, OD.
 
