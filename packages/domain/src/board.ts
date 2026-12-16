@@ -842,26 +842,32 @@ export async function myTasks(sql: Queryable, actor0: Actor, forEmployee = ''): 
   // P-2 (kecepatan loading): empat sumber unit kerja, satu `target` yang sama,
   // nol ketergantungan data di antaranya. Dikirim bersama; urutan kartu tetap
   // ditentukan oleh urutan perulangan di bawah, bukan oleh urutan kedatangan.
+  //
+  // client_id lewat `private.service_client_id` (SECURITY DEFINER), BUKAN
+  // `join services`: endpoint ini dibaca `readAsActor` (RLS menyala) dan
+  // `services_select` tidak punya lengan untuk staff divisi eksekusi — join
+  // itu membuang seluruh baris sehingga Task Saya tampak kosong (Meryntan
+  // 15-12). Penerapan O52 (b); `docs/decisions/2026-12-16-task-saya-tanpa-join-services.md`.
   const [briefRows, assetRows, bkgRows, lssRows] = await Promise.all([
     // Brief-as-task units the actor PICs (Ads and any single-unit Brief).
     sql<{ id: string; division: string; status: string; due_date: string | null; client_id: string }[]>`
-      select b.id, b.assigned_division as division, b.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, sv.client_id
-        from briefs b join services sv on sv.id = b.service_id
+      select b.id, b.assigned_division as division, b.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, private.service_client_id(b.service_id) as client_id
+        from briefs b
        where b.assigned_pic = ${target} order by b.id asc`,
     // Creative Assets the actor PICs.
     sql<{ id: string; division: string; status: string; due_date: string | null; client_id: string; brief_id: string }[]>`
-      select a.id, b.assigned_division as division, a.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, sv.client_id, a.brief_id
-        from assets a join briefs b on b.id = a.brief_id join services sv on sv.id = b.service_id
+      select a.id, b.assigned_division as division, a.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, private.service_client_id(b.service_id) as client_id, a.brief_id
+        from assets a join briefs b on b.id = a.brief_id
        where a.assigned_pic = ${target} order by a.id asc`,
     // KOL Bookings the actor coordinates.
     sql<{ id: string; division: string; status: string; due_date: string | null; client_id: string; brief_id: string }[]>`
-      select k.id, b.assigned_division as division, k.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, sv.client_id, k.brief_id
-        from creator_bookings k join briefs b on b.id = k.brief_id join services sv on sv.id = b.service_id
+      select k.id, b.assigned_division as division, k.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, private.service_client_id(b.service_id) as client_id, k.brief_id
+        from creator_bookings k join briefs b on b.id = k.brief_id
        where k.assigned_coordinator = ${target} order by k.id asc`,
     // Live Stream Sessions of Briefs the actor PICs (LS has no per-session PIC; the AM on the LS Brief owns them).
     sql<{ id: string; division: string; status: string; due_date: string | null; client_id: string; brief_id: string }[]>`
-      select l.id, b.assigned_division as division, l.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, sv.client_id, l.brief_id
-        from live_stream_sessions l join briefs b on b.id = l.brief_id join services sv on sv.id = b.service_id
+      select l.id, b.assigned_division as division, l.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, private.service_client_id(b.service_id) as client_id, l.brief_id
+        from live_stream_sessions l join briefs b on b.id = l.brief_id
        where b.assigned_pic = ${target} order by l.id asc`,
   ]);
 
