@@ -43,3 +43,43 @@ Kolom **Link hasil pengerjaan (wajib)** muncul untuk Brief divisi Creative, Ads,
 - `—` artinya belum ada link (Brief yang disubmit sebelum fitur ini ada).
 
 > Link hasil **tidak** tampil di Portal Klien.
+
+
+---
+
+# Bagian B — Notifikasi lonceng ke PIC saat Tetapkan PIC
+
+> Bahan untuk ditambahkan ke Google Doc "Tutorial & Changelog CDPS (Agency App) MEA"
+> (append, bukan menimpa). Ditulis dari kode PR *notifikasi lonceng ke PIC saat Tetapkan PIC*.
+> Keputusan: `docs/decisions/2026-12-16-notifikasi-pic-task-ditetapkan.md`.
+
+---
+
+## Changelog — Update 16 Des 2026
+
+| Perubahan | Pelapor | Role terdampak | Status |
+|---|---|---|---|
+| Staff mendapat **notifikasi lonceng** saat ditetapkan/diganti sebagai PIC lewat **Kelola Task › Tetapkan PIC** (Brief maupun Aset) | Meryntan (Lead AI Optimizer), 15 Des | Staff semua divisi eksekusi, Lead/SPV | Menunggu review |
+
+---
+
+## 1. Staff: tahu ada task baru dari lonceng
+
+Saat Lead menetapkan Anda sebagai PIC, lonceng kanan atas menampilkan notifikasi; klik untuk membuka task.
+
+- Judul notifikasi: **Anda ditetapkan sebagai PIC task**.
+- Baris kedua berisi **ID Brief/Aset · nama toko klien · judul brief**, contoh: `BRF-202612-0001 · Toko Alpha · Video Promo 12.12`.
+- Klik notifikasi → halaman **Detail Task** (`/tasks/{ID}`), tempat Anda menekan **Mulai Kerjakan**.
+- Angka merah di lonceng = jumlah notifikasi yang belum dibaca. Tandai dibaca di halaman **Notifikasi**.
+
+## 2. Lead/SPV: yang perlu diketahui
+
+- Notifikasi terkirim otomatis setiap **Tetapkan PIC** atau **Ganti PIC**, hanya ke **PIC baru**. Lead tidak perlu mengabari manual lagi.
+- Menetapkan PIC yang **sama** dua kali tidak mengirim notifikasi kedua.
+- PIC lama yang diganti **tidak** mendapat notifikasi.
+- Bila penetapan ditolak (misalnya karyawan bukan staff aktif divisi tujuan), tidak ada notifikasi yang terkirim.
+
+## 3. Yang belum dinotifikasi
+
+- Staff yang **mengambil sendiri** Brief tanpa PIC (Mulai Kerjakan) tidak mendapat notifikasi, karena dialah yang menekan tombolnya.
+- PIC Brief KOL yang terisi otomatis dari Coordinator booking belum dinotifikasi. Ini kandidat perbaikan berikutnya.

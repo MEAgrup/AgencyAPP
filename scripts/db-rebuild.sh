@@ -220,7 +220,9 @@ check "sm_machines"      "select count(*) from sm_machines"      "41"
 #     +1 prefix RFD (49→50), +1 mesin #41 service_refund (40→41), +3 event katalog v31 m5.refund.* (106→109).
 # LEAD TIM / SPV DIVISI (20261231180000): +1 tabel lead_team_members (211→212).
 #     Nol prefix/mesin/event baru (penugasan tim beraudit lewat audit_log).
-check "notif_events"     "select count(*) from notif_events"     "109"
+# NOTIF PIC TASK (20261231190000): +1 event katalog v32 m12.task.pic_ditugaskan (109→110).
+#     Nol tabel/prefix/mesin baru.
+check "notif_events"     "select count(*) from notif_events"     "110"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------
 # notif_events 79→82: +3 event katalog v20 (service_void_requested/
 #       service_voided/service_void_rejected). Nol tabel baru, nol mesin baru

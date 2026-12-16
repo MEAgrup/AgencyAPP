@@ -795,6 +795,60 @@ async function assign(sql: Sql, actor: Actor, src: TaskSource, id: string, picId
       beforeJson: { assigned_pic: r.assignedPic || null },
       afterJson: { assigned_pic: pic, assigned_by: actor.employeeId }, createdBy: actor.employeeId,
     });
+    if (pic !== r.assignedPic) {
+      await notifyPicDitugaskan(tx, actor, src, id, pic);
+    }
+  });
+}
+
+/**
+ * notifyPicDitugaskan — lonceng ke PIC BARU saat Kelola Task › Tetapkan/Ganti PIC
+ * (keluhan Meryntan 15-12-2026 (c); katalog v32,
+ * `docs/decisions/2026-12-16-notifikasi-pic-task-ditetapkan.md`). Dipanggil di
+ * transaksi `assign`, sesudah update + audit, jadi penolakan apa pun di atasnya
+ * berarti nol notifikasi. PIC yang sama dengan sebelumnya disaring pemanggil;
+ * aktor yang menetapkan dirinya sendiri disaring `notify_emit` (`notifyActor`
+ * default false).
+ *
+ * Deep link `/tasks/{id}?klien=…&judul=…` membawa nama toko + judul Brief supaya
+ * inbox bisa menampilkannya (`notificationDetail`); tujuannya tetap diturunkan
+ * dari `(entity_type, entity_id)` di web-internal.
+ *
+ * Guard katalog: `notify_emit` MELEMPAR `unknown event` bila `notif_events` belum
+ * berisi event ini, dan lemparan itu menggagalkan seluruh transaksi Tetapkan PIC.
+ * Kode bisa ter-deploy sebelum migrasi `20261231190000` diterapkan ke produksi;
+ * selama jeda itu penetapan PIC harus tetap jalan, tanpa notifikasi. Begitu
+ * migrasinya diterapkan, cek ini selalu lolos (gate CI/db-rebuild menjamin event
+ * terdaftar di DB yang dibangun ulang).
+ */
+async function notifyPicDitugaskan(tx: Queryable, actor: Actor, src: TaskSource, id: string, pic: string): Promise<void> {
+  const event = notification.EVENTS.TaskPicDitugaskan;
+  const terdaftar = await tx<{ ok: number }[]>`select 1 as ok from notif_events where event_type = ${event}`;
+  if (terdaftar.length === 0) {
+    return;
+  }
+  const info = src.table === 'assets'
+    ? await tx<{ judul: string; klien: string }[]>`
+        select b.title as judul, c.toko as klien
+          from assets a
+          join briefs b on b.id = a.brief_id
+          join services sv on sv.id = b.service_id
+          join clients c on c.id = sv.client_id
+         where a.id = ${id}`
+    : await tx<{ judul: string; klien: string }[]>`
+        select b.title as judul, c.toko as klien
+          from briefs b
+          join services sv on sv.id = b.service_id
+          join clients c on c.id = sv.client_id
+         where b.id = ${id}`;
+  const q = new URLSearchParams();
+  if (info[0]?.klien) q.set('klien', info[0].klien);
+  if (info[0]?.judul) q.set('judul', info[0].judul);
+  const qs = q.toString();
+  await notification.emit(executors(tx).notify, {
+    event, entityType: src.entityType, entityId: id, actor: actor.employeeId,
+    deepLink: `/tasks/${encodeURIComponent(id)}${qs ? `?${qs}` : ''}`,
+    explicitRecipients: [pic],
   });
 }
 

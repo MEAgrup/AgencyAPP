@@ -303,6 +303,12 @@ export const EVENTS = {
   RefundDisetujui: 'm5.refund.disetujui', // -> pengaju + Sales PIC
   RefundDitolak: 'm5.refund.ditolak', // -> pengaju + Sales PIC
 
+  // ----- catalog v32 (PIC Task M12 ditetapkan) — 1 event -----
+  // Emitter: packages/domain/src/task.ts `assign` (Kelola Task › Tetapkan PIC,
+  // Brief-as-task dan Asset), dalam transaksi yang sama dengan update + audit
+  // `pic_assigned`. Hanya ke PIC BARU; PIC sama / aktor sendiri ⇒ nol emisi.
+  TaskPicDitugaskan: 'm12.task.pic_ditugaskan', // -> PIC baru
+
 } as const;
 
 /** A cataloged event type. */
@@ -538,6 +544,14 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
       'Refund layanan — 3 event (m5.refund.diajukan → Finance + Director; m5.refund.disetujui / m5.refund.ditolak → pengaju + Sales PIC).',
     eventCount: 3,
     decisionRef: 'docs/DECISIONS.md 2026-12-11 (Refund layanan — docs/decisions/2026-12-11-refund-layanan.md)',
+  },
+  {
+    version: 32,
+    description:
+      'PIC Task M12 ditetapkan — 1 event (m12.task.pic_ditugaskan → PIC baru Brief-as-task / Asset lewat Kelola Task › Tetapkan PIC).',
+    eventCount: 1,
+    decisionRef:
+      'docs/DECISIONS.md 2026-12-16 (Notifikasi PIC Task ditetapkan — docs/decisions/2026-12-16-notifikasi-pic-task-ditetapkan.md, keluhan Meryntan 15-12)',
   },
 ] as const;
 
@@ -923,6 +937,12 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Pengajuan refund layanan ditolak Finance (dengan Catatan Finance) — ke pengaju dan Sales PIC',
     resolver: 'explicit',
     version: 31,
+  },
+  // --- v32 PIC Task M12, 20261231190000_notif_pic_task_ditetapkan.sql. ---
+  [EVENTS.TaskPicDitugaskan]: {
+    description: 'PIC Task (Brief/Asset) ditetapkan atau diganti lewat Kelola Task — ke PIC baru',
+    resolver: 'explicit',
+    version: 32,
   },
 };
 
