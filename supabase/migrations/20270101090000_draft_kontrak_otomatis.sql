@@ -36,7 +36,7 @@
 --    Migrasi TIDAK mengisi nilainya; skrip terpisah
 --    supabase/scripts/2026-12-15_set_sales_head.sql.
 --
--- Gate: +6 tabel (211→217), +1 prefix KTR (50→51), +1 mesin #42 (41→42),
+-- Gate: +6 tabel (212→218, sesudah lead_team_members #615), +1 prefix KTR (50→51), +1 mesin #42 (41→42),
 --       +4 event katalog v32 m0.kontrak.* (109→113).
 --
 -- ⚠️ BELUM diterapkan ke produksi. Jangan `psql -f` — lewat apply_migration.
