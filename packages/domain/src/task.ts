@@ -244,20 +244,46 @@ export function canAssignPic(actor: Actor, division: string): boolean {
  * transaksi pemanggil.
  */
 export async function klaimPicBilaKosong(tx: Queryable, actor: Actor, briefId: string): Promise<boolean> {
-  const rows = await tx<{ assigned_pic: string | null; assigned_division: string }[]>`
-    select assigned_pic, assigned_division from briefs where id = ${briefId} for update`;
+  const rows = await tx<{ assigned_division: string }[]>`
+    select assigned_division from briefs where id = ${briefId} for update`;
   const r = rows[0];
   if (
-    !r || (r.assigned_pic ?? '') !== '' || actor.employeeId === '' ||
+    !r || actor.employeeId === '' ||
     !permission.inDivision(actor, r.assigned_division) || !permission.isStaffOrTeamLead(actor)
   ) {
     return false;
   }
-  await tx`update briefs set assigned_pic = ${actor.employeeId} where id = ${briefId}`;
+  return isiPicBriefBilaKosong(tx, briefId, actor.employeeId, actor, 'ambil_sendiri');
+}
+
+/**
+ * isiPicBriefBilaKosong mengisi `briefs.assigned_pic` = `picId` HANYA bila Brief
+ * belum ber-PIC — PIC yang sudah terisi tidak pernah ditimpa (penggantian tetap
+ * lewat Kelola Task / `assignPic`). Diaudit `pic_assigned` dengan `via` sebagai
+ * jejak jalurnya (`ambil_sendiri`, `coordinator_booking`). Pemanggil wajib sudah
+ * memvalidasi `picId` (staff aktif divisi tujuan) dan memanggilnya di dalam
+ * transaksinya sendiri. Dipakai `klaimPicBilaKosong` dan jalur Coordinator
+ * booking KOL (`kol.createBooking` / `kol.assignCoordinator`, keputusan
+ * 2026-12-15 pic-brief-kol-dari-coordinator).
+ */
+export async function isiPicBriefBilaKosong(
+  tx: Queryable, briefId: string, picId: string, actor: Actor, via: string,
+): Promise<boolean> {
+  const pic = (picId ?? '').trim();
+  if (pic === '') {
+    return false;
+  }
+  const rows = await tx<{ assigned_pic: string | null }[]>`
+    select assigned_pic from briefs where id = ${briefId} for update`;
+  const r = rows[0];
+  if (!r || (r.assigned_pic ?? '') !== '') {
+    return false;
+  }
+  await tx`update briefs set assigned_pic = ${pic} where id = ${briefId}`;
   await executors(tx).audit.insertAudit({
     entityType: SOURCE_BRIEF.entityType, entityId: briefId, actorEmployeeId: actor.employeeId, action: 'pic_assigned',
     beforeJson: { assigned_pic: null },
-    afterJson: { assigned_pic: actor.employeeId, assigned_by: actor.employeeId, via: 'ambil_sendiri' },
+    afterJson: { assigned_pic: pic, assigned_by: actor.employeeId, via },
     createdBy: actor.employeeId,
   });
   return true;

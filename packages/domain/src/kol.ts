@@ -30,7 +30,7 @@ import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import { withLeadTeam } from './leadteam';
 import { onBriefLeavesToDo } from './account';
 import { ConflictError as BoardConflictError, onBriefReachedTerminal, validateBriefApproval } from './board';
-import { computeMetrics, notifyAmOnRollupEdge, STATUS_APPROVED, STATUS_BLOCKED, STATUS_IN_PROGRESS, STATUS_IN_REVIEW, STATUS_REVISION_REQ, STATUS_SUBMITTED, type Transition } from './task';
+import { computeMetrics, isiPicBriefBilaKosong, notifyAmOnRollupEdge, STATUS_APPROVED, STATUS_BLOCKED, STATUS_IN_PROGRESS, STATUS_IN_REVIEW, STATUS_REVISION_REQ, STATUS_SUBMITTED, type Transition } from './task';
 
 /** Authenticated employee + resolved role. */
 export type Actor = permission.Actor;
@@ -460,6 +460,10 @@ export async function createBooking(sql: Sql, actor0: Actor, briefId: string, in
       beforeJson: null, afterJson: { status: BKG_SOURCING, brief_id: briefId, source_pool: pool, agreed_rate: money.decimal(rate) },
       createdBy: actor.employeeId,
     });
+    // PIC Brief KOL = Coordinator booking pertama, hanya bila Brief belum ber-PIC
+    // (Yulianti 14-12; DECISIONS 2026-12-15). Brief KOL maju lewat roll-up
+    // booking, bukan edge Mulai/Terima, jadi `klaimPicBilaKosong` tak pernah jalan.
+    await isiPicBriefBilaKosong(tx, briefId, coord, actor, 'coordinator_booking');
     return {
       id, briefId, creatorName, creatorHandle: (input.creatorHandle ?? '').trim(), platform,
       niche: (input.niche ?? '').trim(), sourcePool: pool, poolReference: (input.poolReference ?? '').trim(),
@@ -701,6 +705,8 @@ export async function assignCoordinator(sql: Sql, actor0: Actor, bookingId: stri
       action: reassign ? 'coordinator_reassigned' : 'coordinator_assigned',
       beforeJson: { assigned_coordinator: r.coordinator || null }, afterJson: after, createdBy: actor.employeeId,
     });
+    // Isi PIC Brief hanya bila masih kosong — tidak pernah menimpa (DECISIONS 2026-12-15).
+    await isiPicBriefBilaKosong(tx, r.briefId, coord, actor, 'coordinator_booking');
   });
 }
 
