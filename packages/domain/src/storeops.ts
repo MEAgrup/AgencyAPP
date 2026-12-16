@@ -124,7 +124,7 @@ export function canWriteResult(actor: Actor): boolean {
   if (actor.role.director) return true;
   if (actor.role.od) return false;
   return (
-    actor.role.division === DIVISION &&
+    permission.inDivision(actor, DIVISION) &&
     (permission.hasDivisionLevel(actor))
   );
 }
@@ -157,7 +157,7 @@ export function canView(actor: Actor, r: { ownerAm: string; assignedPic: string;
   if (actor.employeeId === r.createdBy) return true;
   // Lead (tim, 2026-12-15) — cermin store_ops_skus_lead_tim.
   if (permission.isTeamLeadOfAny(actor, [r.assignedPic, r.ownerAm, r.createdBy])) return true;
-  if (actor.role.division !== DIVISION) return false;
+  if (!permission.inDivision(actor, DIVISION)) return false;
   if (actor.role.level === permission.LevelSpv) return true;
   return actor.employeeId === r.assignedPic;
 }

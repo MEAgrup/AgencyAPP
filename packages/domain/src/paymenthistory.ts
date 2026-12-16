@@ -159,9 +159,9 @@ export interface ClientOwners {
 /** canReadPaymentHistory — cermin `transactions_select` (lihat header). */
 export function canReadPaymentHistory(actor: Actor, owners: ClientOwners): boolean {
   if (actor.role.director || permission.canReadAll(actor)) return true;
-  if (actor.role.division === FINANCE_DIVISION) return true;
+  if (permission.inDivision(actor, FINANCE_DIVISION)) return true;
   if (actor.role.level === permission.LevelSpv &&
-      (actor.role.division === SALES_DIVISION || actor.role.division === ACCOUNT_DIVISION)) {
+      (permission.inDivision(actor, SALES_DIVISION) || permission.inDivision(actor, ACCOUNT_DIVISION))) {
     return true;
   }
   const id = actor.employeeId;
@@ -171,7 +171,7 @@ export function canReadPaymentHistory(actor: Actor, owners: ClientOwners): boole
 /** canWritePenyesuaian — Finance (staff/lead) atau Director (cermin `finance.canVerifyPayment`). */
 export function canWritePenyesuaian(actor: Actor): boolean {
   if (actor.role.director) return true;
-  return actor.role.division === FINANCE_DIVISION &&
+  return permission.inDivision(actor, FINANCE_DIVISION) &&
     (actor.role.level === permission.LevelSpv || permission.isStaffOrTeamLead(actor));
 }
 

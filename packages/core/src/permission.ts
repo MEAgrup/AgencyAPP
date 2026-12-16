@@ -42,6 +42,14 @@ export interface Role {
    * pada akun yang memegangnya, supaya bentuk Role semua akun lain tidak berubah.
    */
   salesAdmin?: boolean;
+  /**
+   * SPV multi-divisi (keputusan 2026-12-16, migrasi 20270101100000): divisi
+   * SPV TAMBAHAN di luar `division`. Hanya hadir (non-kosong) bila level =
+   * `spv`; tidak pernah memuat `division`. Aktor dengan divisi tambahan D
+   * diperlakukan persis seperti SPV asli divisi D — lihat `inDivision` dan
+   * `isSpvOf`. Opsional supaya bentuk Role akun lain tidak berubah.
+   */
+  spvDivisiTambahan?: readonly string[];
 }
 
 /**
@@ -108,6 +116,9 @@ export function makeRole(partial: Partial<Role>): Role {
     od: partial.od ?? false,
     director: partial.director ?? false,
     ...(partial.salesAdmin ? { salesAdmin: true } : {}),
+    ...(partial.spvDivisiTambahan && partial.spvDivisiTambahan.length > 0
+      ? { spvDivisiTambahan: [...partial.spvDivisiTambahan] }
+      : {}),
   };
 }
 
@@ -139,7 +150,39 @@ export function isSpv(a: Actor, division: string): boolean {
   if (a.role.director) {
     return true;
   }
-  return a.role.level === LevelSpv && division !== '' && a.role.division === division;
+  return isSpvOf(a, division);
+}
+
+/**
+ * spvDivisions — semua divisi yang dicakup SPV (utama + tambahan, keputusan
+ * 2026-12-16). Kosong bila level bukan `spv` atau divisi utama kosong.
+ * Cermin SQL `jwt_divisions()` untuk aktor ber-level spv.
+ */
+export function spvDivisions(a: Actor): string[] {
+  if (a.role.level !== LevelSpv || a.role.division === '') {
+    return [];
+  }
+  const extra = (a.role.spvDivisiTambahan ?? []).filter((d) => d !== '' && d !== a.role.division);
+  return [a.role.division, ...extra];
+}
+
+/**
+ * isSpvOf — SPV (BUKAN Director) yang mencakup `division`, lewat divisi utama
+ * atau divisi tambahan. Pengganti pola `level === spv && role.division === X`.
+ */
+export function isSpvOf(a: Actor, division: string): boolean {
+  return division !== '' && spvDivisions(a).includes(division);
+}
+
+/**
+ * inDivision — aktor bertindak sebagai anggota `division`: divisi utamanya,
+ * atau divisi SPV tambahan (keputusan 2026-12-16: SPV dengan divisi tambahan
+ * D = SPV asli D). Pengganti `role.division === X`; untuk aktor tanpa divisi
+ * tambahan nilainya IDENTIK dengan kesamaan itu (cermin SQL `x = ANY
+ * (jwt_divisions())`).
+ */
+export function inDivision(a: Actor, division: string): boolean {
+  return a.role.division === division || isSpvOf(a, division);
 }
 
 /**
@@ -268,6 +311,8 @@ export interface AppMetadataClaims {
   director?: boolean;
   /** Layered `sales_admin` (migrasi 20261230010000). */
   sales_admin?: boolean;
+  /** Divisi SPV tambahan (migrasi 20270101100000); hanya untuk level spv. */
+  spv_divisi_tambahan?: string[];
 }
 
 /**
@@ -293,6 +338,12 @@ export function actorFromClaims(claims: unknown): Actor {
   const rawLevel = typeof m.level === 'string' ? m.level : '';
   // Only the three known levels carry authority; anything else is empty scope.
   const level = rawLevel === LevelLead || rawLevel === LevelStaff || rawLevel === LevelSpv ? rawLevel : '';
+  // Divisi SPV tambahan: hanya bermakna untuk spv dengan divisi utama (cermin
+  // SQL `jwt_spv_divisi_tambahan()`); selain itu diabaikan, tidak pernah melebar.
+  const extra =
+    level === LevelSpv && division !== '' && Array.isArray(m.spv_divisi_tambahan)
+      ? [...new Set(m.spv_divisi_tambahan.filter((d): d is string => typeof d === 'string' && d !== '' && d !== division))]
+      : [];
   return {
     employeeId,
     role: {
@@ -301,6 +352,7 @@ export function actorFromClaims(claims: unknown): Actor {
       od: m.od === true,
       director: m.director === true,
       ...(m.sales_admin === true ? { salesAdmin: true } : {}),
+      ...(extra.length > 0 ? { spvDivisiTambahan: extra } : {}),
     },
   };
 }

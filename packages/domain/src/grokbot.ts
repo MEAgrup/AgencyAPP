@@ -485,7 +485,7 @@ export async function list(
   const readAll = permission.canReadAll(actor);
   const lead = actor.role.level === permission.LevelSpv && actor.role.division !== '';
   const own = sql`(t.created_by = ${me} or exists (select 1 from grok_task_members m where m.task_id = t.id and m.employee_id = ${me}))`;
-  const scope = filter.mine ? own : readAll ? sql`true` : lead ? sql`(t.division = ${actor.role.division} or ${own})` : own;
+  const scope = filter.mine ? own : readAll ? sql`true` : lead ? sql`(t.division = any(${permission.spvDivisions(actor)}::text[]) or ${own})` : own;
   const status = (filter.status ?? '').trim();
   const b = page.sqlBounds(req);
   const rows = await sql<Row[]>`

@@ -606,12 +606,13 @@ jobs:
       #       review script Account/Store Ops). View v_script_review_posisi BUKAN base table.
       # REFUND LAYANAN (20261231160000): 211 = 210 + service_refund_requests.
       # LEAD TIM / SPV DIVISI (20261231180000): 212 = 211 + lead_team_members.
-      - name: Verify table count (expect 212)
+      # SPV MULTI-DIVISI (20270101100000): 213 = 212 + spv_divisi_tambahan.
+      - name: Verify table count (expect 213)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc \
             "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE';")
           echo "public base tables: $n"
-          test "$n" -eq 212
+          test "$n" -eq 213
       # M6A §7: the prefix registry is the DB half of a two-mechanism guarantee —
       # 26 as-built prefixes + STRG/PLAN/VND + CTR (O57) + ITV (Interview). The TS
       # half (PREFIXES in packages/core/src/ident.ts) is asserted against this

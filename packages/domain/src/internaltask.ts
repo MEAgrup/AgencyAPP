@@ -135,7 +135,7 @@ export function canAssign(actor: Actor): boolean {
 /** canAssignToDivision: SPV hands out work inside their own division only. */
 export function canAssignToDivision(actor: Actor, division: string): boolean {
   if (actor.role.director) return true;
-  return actor.role.level === permission.LevelSpv && actor.role.division !== '' && actor.role.division === division;
+  return actor.role.level === permission.LevelSpv && actor.role.division !== '' && permission.inDivision(actor, division);
 }
 
 /**
@@ -154,7 +154,7 @@ export function canAssignTo(actor: Actor, assigneeId: string, division: string):
  */
 export function canView(actor: Actor, t: { assigneeId: string; assigneeDivision: string; createdBy: string }): boolean {
   if (actor.role.director || actor.role.od) return true;
-  if (actor.role.level === permission.LevelSpv && actor.role.division === t.assigneeDivision) return true;
+  if (actor.role.level === permission.LevelSpv && permission.inDivision(actor, t.assigneeDivision)) return true;
   // Lead (tim): tugas yang PIC-nya atau pemberinya anggota tim — cermin internal_tasks_lead_tim.
   if (permission.isTeamLeadOfAny(actor, [t.assigneeId, t.createdBy])) return true;
   return actor.employeeId === t.assigneeId || actor.employeeId === t.createdBy;
@@ -179,7 +179,7 @@ export function canCancel(
   if (actor.employeeId === t.createdBy) return true;
   // Lead (tim): atas tugas anggota timnya — tidak atas tugasnya sendiri sebagai PIC.
   if (t.assigneeId && t.assigneeId !== actor.employeeId && permission.isTeamLeadOf(actor, t.assigneeId)) return true;
-  return actor.role.level === permission.LevelSpv && actor.role.division === t.assigneeDivision;
+  return actor.role.level === permission.LevelSpv && permission.inDivision(actor, t.assigneeDivision);
 }
 
 // ---------------------------------------------------------------------------
@@ -338,7 +338,7 @@ async function resolveAssignee(tx: Queryable, actor: Actor, assigneeId: string):
   // yang terpetakan — keanggotaan tim adalah penugasan eksplisit Direktur/SPV.
   if (permission.isTeamLeadOf(actor, assigneeId)) return division;
   // SPV: own division, staff level only.
-  if (division !== actor.role.division || level !== permission.LevelStaff) {
+  if (!permission.inDivision(actor, division) || level !== permission.LevelStaff) {
     throw new ValidationError(MSG_ASSIGNEE_INVALID);
   }
   return division;
@@ -437,7 +437,7 @@ export async function listTasks(
   const scope = readAll || permission.isTeamLead(actor)
     ? sql`true`
     : isSpv
-      ? sql`(assignee_division = ${actor.role.division}
+      ? sql`(assignee_division = any(${permission.spvDivisions(actor)}::text[])
              or assignee_id = ${actor.employeeId} or created_by = ${actor.employeeId})`
       : sql`(assignee_id = ${actor.employeeId} or created_by = ${actor.employeeId})`;
 

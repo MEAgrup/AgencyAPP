@@ -194,7 +194,7 @@ export function canVerifyPayment(actor: Actor): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === FINANCE_DIVISION &&
+  return permission.inDivision(actor, FINANCE_DIVISION) &&
     (actor.role.level === permission.LevelSpv || permission.isStaffOrTeamLead(actor));
 }
 
@@ -209,7 +209,7 @@ export const ACCOUNT_DIVISION = 'Account';
  */
 export function canManageScheme(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === FINANCE_DIVISION && actor.role.level === permission.LevelSpv);
+    (permission.inDivision(actor, FINANCE_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 /**
@@ -230,7 +230,7 @@ export function canVoteBermasalah(actor: Actor): boolean {
     return true;
   }
   return actor.role.level === permission.LevelSpv &&
-    (actor.role.division === FINANCE_DIVISION || actor.role.division === ACCOUNT_DIVISION);
+    (permission.inDivision(actor, FINANCE_DIVISION) || permission.inDivision(actor, ACCOUNT_DIVISION));
 }
 
 /**
@@ -646,7 +646,7 @@ export function canAttachContract(actor: Actor, salesPicId: string, allocationMe
   if (permission.isSalesAdmin(actor)) {
     return true;
   }
-  if (actor.role.division !== SALES_DIVISION) {
+  if (!permission.inDivision(actor, SALES_DIVISION)) {
     return false;
   }
   return actor.role.level === permission.LevelSpv ||
@@ -660,7 +660,7 @@ export function canAttachContract(actor: Actor, salesPicId: string, allocationMe
  * previous one and is audited (§7 Rule 4).
  */
 export async function attachContract(sql: Sql, actor: Actor, transactionId: string, link: string): Promise<void> {
-  if (!actor.role.director && actor.role.division !== SALES_DIVISION && !permission.isSalesAdmin(actor)) {
+  if (!actor.role.director && !permission.inDivision(actor, SALES_DIVISION) && !permission.isSalesAdmin(actor)) {
     throw new ForbiddenError();
   }
   const trimmed = (link ?? '').trim();
@@ -1975,7 +1975,7 @@ export const SALES_DIVISION = 'Sales';
  * a general report.
  */
 export function canReadFinanceQueue(actor: Actor): boolean {
-  return actor.role.director || actor.role.od || actor.role.division === FINANCE_DIVISION;
+  return actor.role.director || actor.role.od || permission.inDivision(actor, FINANCE_DIVISION);
 }
 
 /**
@@ -1997,7 +1997,7 @@ export function canReadTransaction(actor: Actor): boolean {
  * the assigned AM. Director/OD/Finance/Sales are unaffected.
  */
 function accountReleasedOnly(actor: Actor): boolean {
-  return !actor.role.director && !actor.role.od && actor.role.division === ACCOUNT_DIVISION;
+  return !actor.role.director && !actor.role.od && permission.inDivision(actor, ACCOUNT_DIVISION);
 }
 
 /** The Transaction aggregate M5 read endpoints return (Go TransactionRecord). */

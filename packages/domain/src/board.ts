@@ -237,7 +237,7 @@ export function canCreateDependency(actor: Actor, ownerAm: string): boolean {
     return true;
   }
   return (
-    actor.role.division === ACCOUNT_DIVISION &&
+    permission.inDivision(actor, ACCOUNT_DIVISION) &&
     permission.isStaffOrTeamLead(actor) &&
     ownerAm !== '' &&
     actor.employeeId === ownerAm
@@ -423,7 +423,7 @@ export async function canSeeClient(sql: Queryable, actor0: Actor, clientId: stri
   // Sales PIC klien (yang closing), read-only — keputusan 2026-11-27
   // `sales-pic-delivery-klien-baca`. Cermin RLS `jwt_is_sales_pic_client`:
   // divisi Sales DAN clients.sales_pic_id = aktor.
-  if (actor.role.division === SALES_DIVISION && actor.employeeId !== '' && owner[0].sales_pic_id === actor.employeeId) {
+  if (permission.inDivision(actor, SALES_DIVISION) && actor.employeeId !== '' && owner[0].sales_pic_id === actor.employeeId) {
     return true;
   }
   // Division staff/lead who is PIC of some unit of this Client.

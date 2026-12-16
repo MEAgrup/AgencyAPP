@@ -164,7 +164,7 @@ export function canWriteUnavailability(actor: Actor): boolean {
 export function canReadSchedule(actor: Actor): boolean {
   return permission.canReadAll(actor)
     || permission.isSpv(actor, DIVISION)
-    || actor.role.division === DIVISION;
+    || permission.inDivision(actor, DIVISION);
 }
 
 /** true ⇒ aktor hanya boleh melihat barisnya sendiri (staff Creative biasa). */
