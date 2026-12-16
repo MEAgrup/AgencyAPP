@@ -35,8 +35,9 @@
 --    reset, jalan terus"; bulan/tahun di nomor = tanggal Final WIB).
 --
 -- 7. `kontrak_pengaturan` — konfigurasi kecil (kunci → nilai). Satu kunci:
---    `sales_head_employee_id` = SATU-SATUNYA yang boleh memfinalkan draft
---    (keputusan pemilik 15 Des 2026 20:01 WIB: "Sales head memang Cena").
+--    `sales_head_employee_id` = Sales Head yang boleh memfinalkan draft
+--    (keputusan pemilik 15 Des 2026 20:01 WIB: "Sales head memang Cena");
+--    Director juga boleh memfinalkan (keputusan pemilik 16 Des 2026).
 --    Sales Head dikenali lewat employee id ini — BUKAN level/role/klaim JWT —
 --    jadi tetap benar sebelum maupun sesudah PR #615 (Lead tim / SPV divisi).
 --    Migrasi TIDAK mengisi nilainya; skrip terpisah
@@ -58,7 +59,7 @@ INSERT INTO sm_machines (name, initial_state, auto_computed, flags) VALUES
 INSERT INTO sm_terminal_states (machine, state) VALUES
     ('kontrak_draft', '[Final]'),
     ('kontrak_draft', '[Dibatalkan]');
--- [Direview] → [Final]: HANYA Sales Head yang dikonfigurasi (`kontrak_pengaturan`)
+-- [Direview] → [Final]: Sales Head yang dikonfigurasi (`kontrak_pengaturan`) atau Director
 -- — gerbangnya di domain (`kontrak.canFinalkan`), bukan di edge: sm_transition
 -- hanya mengenal divisi/level/Director, sedangkan Sales Head dikenali lewat
 -- employee id. Karena itu SEMUA edge di sini tanpa gerbang peran; transisi

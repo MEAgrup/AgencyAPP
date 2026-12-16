@@ -65,7 +65,7 @@ export const MSG_NOT_FOUND = '[draft kontrak tidak ditemukan]';
 export const MSG_ATTEMPT_NOT_FOUND = '[prospek tidak ditemukan]';
 export const MSG_FORBIDDEN_BACA = '[anda tidak memiliki akses ke kontrak ini]';
 export const MSG_FORBIDDEN_TULIS = '[anda tidak memiliki akses untuk mengubah data kontrak ini]';
-export const MSG_FORBIDDEN_FINAL = '[hanya Sales Head yang dapat memfinalkan draft kontrak]';
+export const MSG_FORBIDDEN_FINAL = '[hanya Sales Head atau Director yang dapat memfinalkan draft kontrak]';
 export const MSG_SALES_HEAD_BELUM_DIATUR =
   '[Sales Head untuk kontrak belum diatur — hubungi Director]';
 export const MSG_KUNING_BELUM_DISETUJUI =
@@ -307,14 +307,14 @@ export function canWriteKontrak(actor: Actor, p: PihakKontrak): boolean {
 }
 
 /**
- * canFinalkan — [Direview]→[Final]: HANYA Sales Head yang dikonfigurasi
- * ("Sales head memang Cena", keputusan pemilik 15 Des 2026 20:01 WIB).
- * Director TIDAK memfinalkan (default; perlu konfirmasi pemilik) — Director
- * menyetujui penyimpangan KUNING (`canSetujuiKuning`), lalu Sales Head yang
- * menekan Final. KUNING yang belum disetujui ditolak terpisah di `ubahStatus`.
+ * canFinalkan — [Direview]→[Final]: Sales Head yang dikonfigurasi ("Sales head
+ * memang Cena", keputusan pemilik 15 Des 2026 20:01 WIB) ATAU Director
+ * (keputusan pemilik 16 Des 2026: "Direktur juga boleh memfinalisasi").
+ * Penyimpangan KUNING tetap harus disetujui Director lebih dulu
+ * (`canSetujuiKuning`); KUNING yang belum disetujui ditolak terpisah di `ubahStatus`.
  */
-export function canFinalkan(p: Pick<PihakKontrak, 'salesHead'>): boolean {
-  return p.salesHead;
+export function canFinalkan(actor: Pick<Actor, 'role'>, p: Pick<PihakKontrak, 'salesHead'>): boolean {
+  return actor.role.director || p.salesHead;
 }
 
 /** canSetujuiKuning — Director saja. */
@@ -941,17 +941,18 @@ async function pihakSalesIds(q: Queryable, attemptId: string): Promise<string[]>
 }
 
 /**
- * Penerima `m0.kontrak.perlu_review`: Sales Head yang dikonfigurasi — satu
- * orang, bukan semua Lead Sales (keputusan pemilik 15 Des 2026 20:01 WIB).
- * Bila Sales Head belum diatur / nonaktif, notifikasi jatuh ke Director supaya
- * konfigurasi yang kosong terlihat (tidak ada yang bisa memfinalkan sampai
- * diatur). Penyimpangan KUNING tetap memberi tahu Director lewat
+ * Penerima `m0.kontrak.perlu_review`: semua yang boleh memfinalkan — Sales
+ * Head yang dikonfigurasi (bukan semua Lead Sales, keputusan pemilik 15 Des
+ * 2026 20:01 WIB) DAN Director aktif (keputusan pemilik 16 Des 2026: Director
+ * juga boleh Final). Bila Sales Head belum diatur / nonaktif, hanya Director.
+ * Penyimpangan KUNING tetap memberi tahu Director lewat
  * `m0.kontrak.perlu_paraf_direksi`.
  */
 export async function penyetujuFinalIds(q: Queryable): Promise<string[]> {
   const head = await salesHeadId(q);
-  if (head !== null) return [head];
-  return [...(await directorIds(q))].sort();
+  const ids = new Set<string>(await directorIds(q));
+  if (head !== null) ids.add(head);
+  return [...ids].sort();
 }
 
 // ---------------------------------------------------------------------------
@@ -1596,7 +1597,7 @@ export async function getDraft(sql: Queryable, deps: Deps | null, actor: Actor, 
   if (bolehTulis && (d.status === STATUS_DRAFT || d.status === STATUS_DIREVIEW)) aksi.push('buat_ulang', 'batalkan', 'tambah_penyimpangan');
   if (bolehTulis && d.status === STATUS_DRAFT) aksi.push('ajukan_review');
   if (bolehTulis && d.status === STATUS_DIREVIEW) aksi.push('kembalikan_draft');
-  if (d.status === STATUS_DIREVIEW && canFinalkan(pihak)) aksi.push('finalkan');
+  if (d.status === STATUS_DIREVIEW && canFinalkan(actor, pihak)) aksi.push('finalkan');
   const salesHeadDiatur = (await salesHeadId(sql)) !== null;
   const katalog = await bacaKatalog(sql);
   const pk = d.kode_paket === null ? undefined : katalog.get(d.kode_paket);
@@ -1629,7 +1630,7 @@ export async function getDraft(sql: Queryable, deps: Deps | null, actor: Actor, 
     dataBerubah,
     templateBerubah,
     bolehTulis,
-    bolehFinal: d.status === STATUS_DIREVIEW && canFinalkan(pihak),
+    bolehFinal: d.status === STATUS_DIREVIEW && canFinalkan(actor, pihak),
     bolehSetujuiKuning: canSetujuiKuning(actor),
     aksi,
   };
@@ -1686,7 +1687,7 @@ export async function ubahStatus(sql: Sql, deps: Deps, actor: Actor, id: string,
     if (aksi === 'finalkan') {
       const pny = await bacaPenyimpangan(tx, id);
       const kuning = pny.filter((p) => p.kategori === 'KUNING');
-      if (!canFinalkan(pihak)) {
+      if (!canFinalkan(actor, pihak)) {
         throw new ForbiddenError((await salesHeadId(tx)) === null ? MSG_SALES_HEAD_BELUM_DIATUR : MSG_FORBIDDEN_FINAL);
       }
       if (d.status !== STATUS_DIREVIEW) throw new ConflictError(MSG_TRANSISI_TIDAK_SAH);

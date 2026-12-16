@@ -119,9 +119,10 @@ describe('gerbang peran (PERMISSIONS.md — Draft Kontrak Otomatis)', () => {
     for (const a of [salesLead(), salesLain(), fin(), od(), am(), creative()]) expect(canWriteKontrak(a, pihak)).toBe(false);
     expect(canWriteKontrak(salesLain(), { ...pihak, anggotaAlokasi: true })).toBe(true);
   });
-  it('final: HANYA Sales Head yang dikonfigurasi — bukan Director, Lead Sales lain, staf, atau sales_admin', () => {
-    expect(canFinalkan({ salesHead: true })).toBe(true);
-    expect(canFinalkan({ salesHead: false })).toBe(false);
+  it('final: Sales Head yang dikonfigurasi atau Director — bukan Lead Sales lain, staf, atau sales_admin', () => {
+    expect(canFinalkan(salesLead(), { salesHead: true })).toBe(true);
+    expect(canFinalkan(director(), { salesHead: false })).toBe(true);
+    for (const a of [salesLead(), owner(), salesAdmin(), od(), fin()]) expect(canFinalkan(a, { salesHead: false })).toBe(false);
     expect(canSetujuiKuning(director())).toBe(true);
     for (const a of [salesLead(), owner(), od()]) expect(canSetujuiKuning(a)).toBe(false);
   });
@@ -393,6 +394,14 @@ describeDb('mesin status, KUNING, penomoran', () => {
     return { attemptId: id, b: ds[0].id, g: ds[1].id };
   }
 
+  it('Director juga boleh memfinalkan (keputusan pemilik 16 Des 2026)', async () => {
+    const { b } = await siap();
+    await ubahStatus(sql, deps(), owner(), b, 'ajukan_review', NOW);
+    const det = await ubahStatus(sql, deps(), director(), b, 'finalkan', NOW);
+    expect(det.status).toBe('[Final]');
+    expect(det.nomorSpk).not.toBeNull();
+  });
+
   it('[Draft]→[Direview]→[Final] oleh Sales Lead; staff tidak boleh finalkan; Final terminal', async () => {
     const { b } = await siap();
     await expect(ubahStatus(sql, deps(), salesHead(), b, 'finalkan', NOW)).rejects.toBeInstanceOf(ConflictError); // Draft→Final tidak sah
@@ -400,9 +409,8 @@ describeDb('mesin status, KUNING, penomoran', () => {
     await expect(ubahStatus(sql, deps(), owner(), b, 'finalkan', NOW)).rejects.toBeInstanceOf(ForbiddenError);
     await expect(ubahStatus(sql, deps(), salesAdmin(), b, 'finalkan', NOW)).rejects.toBeInstanceOf(ForbiddenError);
     const n0 = await urutBerikut();
-    // Lead Sales lain & Director tidak memfinalkan; hanya Sales Head.
+    // Lead Sales lain tidak memfinalkan; Sales Head (dan Director, diuji terpisah) boleh.
     await expect(ubahStatus(sql, deps(), salesLead(), b, 'finalkan', NOW)).rejects.toThrow(MSG_FORBIDDEN_FINAL);
-    await expect(ubahStatus(sql, deps(), director(), b, 'finalkan', NOW)).rejects.toBeInstanceOf(ForbiddenError);
     const det = await ubahStatus(sql, deps(), salesHead(), b, 'finalkan', NOW);
     expect(det.status).toBe('[Final]');
     expect(det.nomorSpk).toBe(`${n0}/JS/ADM-MEA/SPK/XII/2099`);
@@ -682,11 +690,11 @@ describeDb('Sales Head dikonfigurasi (keputusan pemilik 15 Des 2026 20:01 WIB)',
     await sql`update employees set status_aktif = true where employee_id = ${SALES_HEAD_ID}`;
   });
 
-  it('penerima "perlu review" = Sales Head saja (bukan semua Lead Sales); kosong/nonaktif ⇒ Director', async () => {
-    expect(await penyetujuFinalIds(sql)).toEqual([SALES_HEAD_ID]);
+  it('penerima "perlu review" = Sales Head + Director (bukan semua Lead Sales); kosong/nonaktif ⇒ Director saja', async () => {
     const dir = (await sql<{ employee_id: string }[]>`
       select r.employee_id from employee_layered_roles r join employees e on e.employee_id = r.employee_id
        where r.role = 'director' and r.enabled and e.status_aktif order by 1`).map((r) => r.employee_id);
+    expect(await penyetujuFinalIds(sql)).toEqual([...new Set([...dir, SALES_HEAD_ID])].sort());
     await pasangSalesHead(null);
     expect(await penyetujuFinalIds(sql)).toEqual(dir);
     await pasangSalesHead(SALES_HEAD_ID);

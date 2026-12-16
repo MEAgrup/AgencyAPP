@@ -209,3 +209,9 @@ Bagian ini menggantikan "Peta Layanan Kontrak" pada dua pembaruan di atas.
 - **Siapa yang bisa melihat:** selain yang sudah disebut di atas, **SPV Sales** melihat semua kontrak Sales dan
   **Lead** melihat kontrak anggota timnya. Keduanya hanya melihat, tidak mengubah.
 - Menu **Peta Layanan Kontrak** sekarang laporan saja: daftar layanan yang namanya belum cocok dengan peta.
+
+## Pembaruan 16 Des 2026 malam — Director juga bisa Finalkan
+
+- Tombol **Finalkan** kini muncul untuk **Sales Head (Bu Cena)** dan **Director**. Lead Sales lain, staf Sales, dan sales_admin tetap tidak bisa memfinalkan.
+- Notifikasi "draft kontrak perlu direview" dikirim ke Sales Head dan Director.
+- Draft yang punya penyimpangan **KUNING** tetap harus disetujui Director dulu sebelum bisa Final.
