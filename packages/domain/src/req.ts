@@ -120,7 +120,7 @@ export function canCreate(actor: Actor, jenis: string): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === creatingDivisionFor(jenis);
+  return permission.inDivision(actor, creatingDivisionFor(jenis));
 }
 
 /**
@@ -160,7 +160,7 @@ export function canProcess(actor: Actor, tujuanDivisi: string, tujuanEmployeeId:
   if (tujuanEmployeeId !== null && actor.employeeId === tujuanEmployeeId) {
     return true;
   }
-  return actor.role.division === tujuanDivisi;
+  return permission.inDivision(actor, tujuanDivisi);
 }
 
 // --- Types ---
@@ -683,7 +683,7 @@ export async function listPermintaanForClient(sql: Queryable, actor: Actor, clie
 
 /** listPermintaanQueue — the antrian for one destination division (Account/Finance leads + Director). */
 export async function listPermintaanQueue(sql: Queryable, actor: Actor, tujuanDivisi: string, now: Date = new Date()): Promise<Permintaan[]> {
-  if (!actor.role.director && !permission.isSpv(actor, tujuanDivisi) && actor.role.division !== tujuanDivisi) {
+  if (!actor.role.director && !permission.isSpv(actor, tujuanDivisi) && !permission.inDivision(actor, tujuanDivisi)) {
     throw new ForbiddenError(MSG_VIEW_FORBIDDEN);
   }
   const rows = await sql<PermintaanRow[]>`

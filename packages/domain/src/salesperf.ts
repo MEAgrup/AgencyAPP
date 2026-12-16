@@ -326,7 +326,7 @@ export interface SetTargetInput {
 
 /** canViewSalesPerf: any level of Sales, plus the read-everywhere layer (OD/Director). */
 export function canViewSalesPerf(actor: Actor): boolean {
-  return actor.role.director || actor.role.od || actor.role.division === SALES_DIVISION;
+  return actor.role.director || actor.role.od || permission.inDivision(actor, SALES_DIVISION);
 }
 
 export interface SalesPerfScope {
@@ -344,7 +344,7 @@ export function scopeFor(actor: Actor): SalesPerfScope | null {
   if (actor.role.director || actor.role.od) {
     return { ownOnly: false };
   }
-  if (actor.role.division === SALES_DIVISION) {
+  if (permission.inDivision(actor, SALES_DIVISION)) {
     return { ownOnly: actor.role.level !== permission.LevelSpv };
   }
   return null;
@@ -379,7 +379,7 @@ const FINANCE_DIVISION = 'Finance';
 
 /** canViewSalesReport: Sales (level apa pun), Finance (level apa pun), plus lapisan baca-semua (OD/Director). */
 export function canViewSalesReport(actor: Actor): boolean {
-  return canViewSalesPerf(actor) || actor.role.division === FINANCE_DIVISION;
+  return canViewSalesPerf(actor) || permission.inDivision(actor, FINANCE_DIVISION);
 }
 
 /**
@@ -394,7 +394,7 @@ export function canViewSalesReport(actor: Actor): boolean {
  * berbohong. Lebih baik ia melihat barisnya sendiri, dan itu benar.
  */
 export function reportScopeFor(actor: Actor): SalesPerfScope | null {
-  if (actor.role.division === FINANCE_DIVISION) {
+  if (permission.inDivision(actor, FINANCE_DIVISION)) {
     return { ownOnly: false };
   }
   return scopeFor(actor);

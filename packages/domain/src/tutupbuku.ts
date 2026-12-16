@@ -127,7 +127,7 @@ const PERIODE_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
  */
 export function bolehTutupBuku(actor: permission.Actor): boolean {
   if (actor.role.director) return true;
-  return actor.role.level === permission.LevelSpv && actor.role.division === DIVISI_FINANCE;
+  return actor.role.level === permission.LevelSpv && permission.inDivision(actor, DIVISI_FINANCE);
 }
 
 /** Boleh membuka kembali: Director SAJA (`sm_edges.require_director`). */

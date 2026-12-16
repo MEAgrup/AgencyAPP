@@ -78,8 +78,8 @@ export const AUDIT_ENTITY_SHOWCASE = 'showcase';
  */
 export function canReadShowcase(actor: Actor): boolean {
   if (permission.canReadAll(actor)) return true; // OD + Director
-  if (actor.role.division === ACCOUNT_DIVISION) return true; // AM & lead Account
-  if (actor.role.division === SALES_DIVISION) return true; // C-1, keputusan pemilik 2026-09-07
+  if (permission.inDivision(actor, ACCOUNT_DIVISION)) return true; // AM & lead Account
+  if (permission.inDivision(actor, SALES_DIVISION)) return true; // C-1, keputusan pemilik 2026-09-07
   return false;
 }
 
@@ -94,7 +94,7 @@ export function canReadShowcase(actor: Actor): boolean {
  */
 export function melihatSebagaiSales(actor: Actor): boolean {
   if (permission.canReadAll(actor)) return false; // OD/Director melihat dengan haknya sendiri
-  return actor.role.division === SALES_DIVISION;
+  return permission.inDivision(actor, SALES_DIVISION);
 }
 
 /**

@@ -148,7 +148,7 @@ export function canCreateBooking(actor: Actor): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === KOL_DIVISION &&
+  return permission.inDivision(actor, KOL_DIVISION) &&
     (permission.hasDivisionLevel(actor));
 }
 
@@ -157,7 +157,7 @@ export function canExecute(actor: Actor, r: { division: string; coordinator: str
   if (actor.role.director) {
     return true;
   }
-  if (actor.role.division !== KOL_DIVISION ||
+  if (!permission.inDivision(actor, KOL_DIVISION) ||
     (!permission.hasDivisionLevel(actor))) {
     return false;
   }
@@ -263,7 +263,7 @@ export function canLogHours(actor: Actor, r: { coordinator: string }): boolean {
 
 /** canFinance: Admin & Finance (any level) or Director (§8 Rule 1). */
 export function canFinance(actor: Actor): boolean {
-  return actor.role.director || actor.role.division === FINANCE_DIVISION;
+  return actor.role.director || permission.inDivision(actor, FINANCE_DIVISION);
 }
 
 /** canSeeBooking is the §10.1 read predicate. */
@@ -277,7 +277,7 @@ export function canSeeBooking(actor: Actor, ownerAm: string, division: string): 
   if (actor.employeeId === ownerAm) {
     return true;
   }
-  return actor.role.division === division &&
+  return permission.inDivision(actor, division) &&
     (permission.hasDivisionLevel(actor));
 }
 
@@ -293,7 +293,7 @@ export function canSeeMonthlyReport(actor: Actor, coordinatorId: string): boolea
   if (permission.isSpv(actor, KOL_DIVISION)) {
     return true; // KOL Team Leader / SPV
   }
-  return actor.role.division === KOL_DIVISION &&
+  return permission.inDivision(actor, KOL_DIVISION) &&
     permission.isStaffOrTeamLead(actor) && actor.employeeId === coordinatorId; // own
 }
 
@@ -305,7 +305,7 @@ export function canManageCreatorList(actor: Actor, ownerAm: string): boolean {
   if (actor.employeeId === ownerAm) {
     return true;
   }
-  return actor.role.division === KOL_DIVISION &&
+  return permission.inDivision(actor, KOL_DIVISION) &&
     (permission.hasDivisionLevel(actor));
 }
 
@@ -441,7 +441,7 @@ export async function createBooking(sql: Sql, actor0: Actor, briefId: string, in
     const qtyVideo = normQty(input.qtyVideo);
     const qtyLive = normQty(input.qtyLive);
     let coord = (input.assignedCoordinator ?? '').trim();
-    if (coord === '' && actor.role.division === KOL_DIVISION && permission.isStaffOrTeamLead(actor)) {
+    if (coord === '' && permission.inDivision(actor, KOL_DIVISION) && permission.isStaffOrTeamLead(actor)) {
       coord = actor.employeeId; // self-claim (§3)
     }
     if (coord !== '') {

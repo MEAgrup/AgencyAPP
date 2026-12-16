@@ -369,6 +369,7 @@ describe('M6 account wire mappers', () => {
     creativeNeedType: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
+    outputLink: null,
     };
     expect(briefToWire(b)).toEqual({
       id: 'BRF-202607-0001', service_id: 'SVC-1', assigned_division: 'Creative', deliverable_type: 'Video',
@@ -381,7 +382,7 @@ describe('M6 account wire mappers', () => {
       // A-req-1/2/3 — nol omitempty di sini, jadi keempatnya SELALU terkirim:
       // `''`/`null`/`0` adalah jawaban ("belum diisi"), kunci yang hilang bukan.
       tanggal_mulai: '', tanggal_akhir: '', budget: null,
-      source_creative_brief_id: null, creative_need_type: null, jumlah_anak: 0, intake_state: 'menunggu',
+      source_creative_brief_id: null, creative_need_type: null, jumlah_anak: 0, intake_state: 'menunggu', output_link: null,
     });
   });
 
@@ -401,6 +402,7 @@ describe('M6 account wire mappers', () => {
     creativeNeedType: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
+    outputLink: null,
     };
     const w = briefToWire(b);
     expect(w.strategy_id).toBe('STR-1');

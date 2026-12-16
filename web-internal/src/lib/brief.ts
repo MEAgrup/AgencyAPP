@@ -43,6 +43,7 @@
  * Menyatukan ke bentuk yang lebih sempit akan MENGHAPUS field dari halaman yang
  * hari ini merendernya.
  */
+import { BRIEF_DIVISIONS } from '@/lib/account';
 
 /** Satu Brief, persis seperti yang dikirim `BriefWire` (snake_case, wire). */
 export interface Brief {
@@ -107,6 +108,23 @@ export interface Brief {
    * `dikembalikan` (= HOLD, brief ada di tangan AM untuk direvisi).
    */
   intake_state: BriefIntakeState;
+  /**
+   * Link hasil pengerjaan Brief-as-task (keputusan 2026-12-16-link-hasil-brief-task),
+   * ditulis server saat Submit. `null` = belum ada (eksplisit, bukan kunci hilang).
+   */
+  output_link: string | null;
+}
+
+/**
+ * Divisi yang WAJIB melampirkan link hasil saat Submit Brief-as-task — cermin
+ * `task.BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS` (packages/domain/src/task.ts),
+ * yang tetap jadi penegak akhirnya. Keputusan Yohan 16 Des 2026: wajib untuk
+ * SEMUA divisi eksekusi = `BRIEF_DIVISIONS` (divisi yang boleh menerima Brief).
+ */
+export const BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS: readonly string[] = BRIEF_DIVISIONS;
+
+export function briefOutputLinkRequired(division: string): boolean {
+  return BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS.includes(division);
 }
 
 export type BriefIntakeState = 'menunggu' | 'diterima' | 'dikembalikan';

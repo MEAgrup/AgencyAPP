@@ -3452,7 +3452,7 @@ export async function listStrategiQueue(
        order by s.id desc`;
     return rows.map(rowToStrategiQueue);
   }
-  if ((actor.role.division === ACCOUNT_DIVISION && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
+  if ((permission.inDivision(actor, ACCOUNT_DIVISION) && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
     const rows = await sql<StrategiQueueDbRow[]>`
       select s.id, s.contract_id, s.client_id, c.toko as client_toko, s.versi_no, s.status,
              s.growth_thesis, ct.tanggal_mulai as tanggal_mulai_kontrak,

@@ -58,7 +58,7 @@ export async function getPeranSaya(sql: Queryable, actor: Actor): Promise<PeranC
 
 const isCreativeLead = (a: Actor): boolean => permission.isSpv(a, CREATIVE_DIVISION);
 const isStoreOps = (a: Actor): boolean =>
-  a.role.division === STORE_OPS_DIVISION
+  permission.inDivision(a, STORE_OPS_DIVISION)
   && (permission.hasDivisionLevel(a));
 
 // ---------------------------------------------------------------------------
@@ -356,8 +356,8 @@ export interface PeranPicRow {
 /** Siapa boleh melihat daftar peran: Creative (semua level), Account, OD/Director. */
 export function canSeePeranPic(actor: Actor): boolean {
   return permission.canReadAll(actor)
-    || actor.role.division === CREATIVE_DIVISION
-    || actor.role.division === 'Account';
+    || permission.inDivision(actor, CREATIVE_DIVISION)
+    || permission.inDivision(actor, 'Account');
 }
 
 /** Siapa boleh mengatur peran: Leader Creative / Director. */

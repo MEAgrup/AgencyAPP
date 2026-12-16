@@ -261,7 +261,7 @@ function canExecuteStage(actor: Actor, targetDivision: string, assignedPic: stri
   if (actor.role.director) {
     return true;
   }
-  if (actor.role.division !== targetDivision || (!permission.hasDivisionLevel(actor))) {
+  if (!permission.inDivision(actor, targetDivision) || (!permission.hasDivisionLevel(actor))) {
     return false;
   }
   if (assignedPic !== '') {
@@ -276,7 +276,7 @@ function canReviewBrief(actor: Actor, targetDivision: string): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === targetDivision && (permission.hasDivisionLevel(actor));
+  return permission.inDivision(actor, targetDivision) && (permission.hasDivisionLevel(actor));
 }
 
 /** canViewBriefStage mirrors `task.canViewTask` (M6 §6/§9.1): OD/Director, owning AM, or the target division. */
@@ -287,7 +287,7 @@ export function canViewBriefStage(actor: Actor, ownerAm: string, targetDivision:
   if (actor.employeeId === ownerAm) {
     return true;
   }
-  return actor.role.division === targetDivision;
+  return permission.inDivision(actor, targetDivision);
 }
 
 function transitionError(res: statemachine.TransitionResult & { ok: false }): Error {

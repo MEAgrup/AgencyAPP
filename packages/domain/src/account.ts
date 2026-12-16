@@ -1189,7 +1189,7 @@ export async function listStrategies(sql: Queryable, actor0: Actor): Promise<Str
   let rows: StrategyRow[];
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
     rows = await sql<StrategyRow[]>`select ${cols} from strategy_plans sp order by sp.id desc`;
-  } else if ((actor.role.division === ACCOUNT_DIVISION && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
+  } else if ((permission.inDivision(actor, ACCOUNT_DIVISION) && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
     rows = await sql<StrategyRow[]>`
       select ${cols} from strategy_plans sp
         join services sv on sv.id = sp.service_id
@@ -1430,7 +1430,7 @@ export async function serviceQueue(sql: Queryable, actor0: Actor): Promise<Servi
        where c.released_to_account_at is not null
          and not sv.tagihan_komisi
        order by c.released_to_account_at asc, sv.id asc`;
-  } else if ((actor.role.division === ACCOUNT_DIVISION && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
+  } else if ((permission.inDivision(actor, ACCOUNT_DIVISION) && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
     rows = await sql<ServiceQueueDbRow[]>`
       select ${cols}
         from services sv
@@ -1995,6 +1995,12 @@ export interface Brief {
    * tersimpan; `status` mesin `brief_task` tidak disentuh.
    */
   intakeState: BriefIntakeState;
+  /**
+   * Link hasil pengerjaan (keputusan 2026-12-16-link-hasil-brief-task) —
+   * ditulis engine M12 saat [In Progress]→[Submitted]. `null` = belum ada.
+   * Hanya dibaca permukaan internal; portal klien tidak memilih kolom ini.
+   */
+  outputLink: string | null;
 }
 
 /** Status intake turunan sebuah Brief (lihat `Brief.intakeState`). */
@@ -2247,6 +2253,8 @@ export async function insertBrief(
     jumlahAnak: 0,
     // Brief yang baru lahir belum dinilai divisi.
     intakeState: 'menunggu',
+    // Belum pernah disubmit.
+    outputLink: null,
   };
 }
 
@@ -2614,7 +2622,7 @@ export function canSeeBrief(actor: Actor, ownerAm: string | null, division: stri
     return true; // Lead (tim, 2026-12-15): klien AM anggota tim
   }
   return (
-    actor.role.division === division &&
+    permission.inDivision(actor, division) &&
     (permission.hasDivisionLevel(actor))
   );
 }
@@ -2634,7 +2642,7 @@ export async function listDivisionQueue(sql: Queryable, actor: Actor, division: 
     // Lead (tim, 2026-12-15): antrean divisi mana pun; RLS (briefs_lead_tim)
     // menyempitkan baris ke brief milik dirinya + anggota timnya.
     permission.isTeamLead(actor) ||
-    (actor.role.division === division &&
+    (permission.inDivision(actor, division) &&
       (permission.hasDivisionLevel(actor)));
   if (!allowed) {
     throw new ForbiddenError(MSG_QUEUE_FORBIDDEN);
@@ -2848,6 +2856,7 @@ interface BriefRow {
   creative_need_type: string | null;
   jumlah_anak: number | string | null;
   intake_state: string | null;
+  output_link: string | null;
 }
 
 /**
@@ -2873,6 +2882,7 @@ function briefCols(sql: Queryable) {
     b.recurring_end_date, b.instructions, b.reference_attachments, b.title, b.status, b.created_by, b.created_at,
     b.stage_pipeline_code, b.production_stage,
     b.tanggal_mulai, b.tanggal_akhir, b.budget, b.source_creative_brief_id, b.creative_need_type,
+    b.output_link,
     private.brief_jumlah_anak(b.id) as jumlah_anak,
     private.brief_intake_state(b.id) as intake_state,
     private.brief_client_id(b.id) as client_id,
@@ -2904,6 +2914,7 @@ function rowToBrief(r: BriefRow): Brief {
     creativeNeedType: needTypeOrNull(r.creative_need_type),
     jumlahAnak: Number(r.jumlah_anak ?? 0),
     intakeState: toIntakeState(r.intake_state),
+    outputLink: r.output_link ?? null,
   };
 }
 
@@ -3027,7 +3038,7 @@ export function canSeeComplaint(actor: Actor, ownerAm: string | null, relatedBri
     return true; // owning AM / Lead (tim) atas AM anggota tim
   }
   return (
-    relatedBriefDivision !== '' && actor.role.division === relatedBriefDivision &&
+    relatedBriefDivision !== '' && permission.inDivision(actor, relatedBriefDivision) &&
     (permission.hasDivisionLevel(actor))
   );
 }

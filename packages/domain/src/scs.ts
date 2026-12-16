@@ -217,7 +217,7 @@ export function canReviewTask(actor: Actor): boolean {
 export function canReadQueue(actor: Actor): boolean {
   return permission.canReadAll(actor)
     || permission.isSpv(actor, DIVISION)
-    || actor.role.division === DIVISION;
+    || permission.inDivision(actor, DIVISION);
 }
 
 /** true ⇒ aktor hanya boleh melihat barisnya sendiri (staff Creative biasa). */
