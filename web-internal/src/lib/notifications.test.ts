@@ -110,3 +110,18 @@ describe('Laporan PDT siap terbit (P7, katalog v22)', () => {
     expect(eventLabel('pdt.laporan.siap_terbit')).toBe('Laporan PDT siap diterbitkan');
   });
 });
+
+describe('m12.task.pic_ditugaskan (katalog v32 — Tetapkan PIC)', () => {
+  const link = '/tasks/BRF-202612-0001?klien=Toko+Alpha&judul=Video+Promo+12.12';
+  it('has a human label', () => {
+    expect(eventLabel('m12.task.pic_ditugaskan')).toBe('Anda ditetapkan sebagai PIC task');
+  });
+  it('shows id · klien · judul from the deep link, and still opens /tasks/{id}', () => {
+    const b = { entity_type: 'brief', entity_id: 'BRF-202612-0001', deep_link: link };
+    expect(notificationDetail(b)).toBe('BRF-202612-0001 · Toko Alpha · Video Promo 12.12');
+    expect(notificationHref(b)).toBe('/tasks/BRF-202612-0001');
+    const a = { entity_type: 'asset', entity_id: 'AST-202612-0003', deep_link: '/tasks/AST-202612-0003?klien=Toko+Alpha' };
+    expect(notificationDetail(a)).toBe('AST-202612-0003 · Toko Alpha');
+    expect(notificationHref(a)).toBe('/tasks/AST-202612-0003');
+  });
+});

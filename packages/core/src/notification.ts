@@ -303,7 +303,13 @@ export const EVENTS = {
   RefundDisetujui: 'm5.refund.disetujui', // -> pengaju + Sales PIC
   RefundDitolak: 'm5.refund.ditolak', // -> pengaju + Sales PIC
 
-  // ----- catalog v32 (Draft Kontrak Otomatis) — 4 event -----
+  // ----- catalog v32 (PIC Task M12 ditetapkan) — 1 event -----
+  // Emitter: packages/domain/src/task.ts `assign` (Kelola Task › Tetapkan PIC,
+  // Brief-as-task dan Asset), dalam transaksi yang sama dengan update + audit
+  // `pic_assigned`. Hanya ke PIC BARU; PIC sama / aktor sendiri ⇒ nol emisi.
+  TaskPicDitugaskan: 'm12.task.pic_ditugaskan', // -> PIC baru
+
+  // ----- catalog v33 (Draft Kontrak Otomatis) — 4 event -----
   // Emitter: packages/domain/src/kontrak.ts. Isi notifikasi hanya id draft +
   // varian — TIDAK PERNAH NIK/NPWP/nominal (keputusan 2026-12-15).
   KontrakDraftDibuat: 'm0.kontrak.draft_dibuat', // -> pemilik attempt / Sales PIC + alokasi
@@ -549,6 +555,14 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
   },
   {
     version: 32,
+    description:
+      'PIC Task M12 ditetapkan — 1 event (m12.task.pic_ditugaskan → PIC baru Brief-as-task / Asset lewat Kelola Task › Tetapkan PIC).',
+    eventCount: 1,
+    decisionRef:
+      'docs/DECISIONS.md 2026-12-16 (Notifikasi PIC Task ditetapkan — docs/decisions/2026-12-16-notifikasi-pic-task-ditetapkan.md, keluhan Meryntan 15-12)',
+  },
+  {
+    version: 33,
     description:
       'Draft Kontrak Otomatis — 4 event (m0.kontrak.draft_dibuat → pemilik attempt/Sales PIC + alokasi; m0.kontrak.perlu_review → Sales Head yang dikonfigurasi (Director bila belum diatur); m0.kontrak.perlu_paraf_direksi → Director; m0.kontrak.final → pemilik attempt/Sales PIC).',
     eventCount: 4,
@@ -939,26 +953,32 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     resolver: 'explicit',
     version: 31,
   },
-  // --- v32 Draft Kontrak Otomatis, 20270101090000_draft_kontrak_otomatis.sql. ---
+  // --- v32 PIC Task M12, 20261231200000_notif_pic_task_ditetapkan.sql. ---
+  [EVENTS.TaskPicDitugaskan]: {
+    description: 'PIC Task (Brief/Asset) ditetapkan atau diganti lewat Kelola Task — ke PIC baru',
+    resolver: 'explicit',
+    version: 32,
+  },
+  // --- v33 Draft Kontrak Otomatis, 20270101090000_draft_kontrak_otomatis.sql. ---
   [EVENTS.KontrakDraftDibuat]: {
     description: 'Draft kontrak (SPK) dibuat otomatis — ke pemilik attempt / Sales PIC dan anggota alokasi',
     resolver: 'explicit',
-    version: 32,
+    version: 33,
   },
   [EVENTS.KontrakPerluReview]: {
     description: 'Draft kontrak diajukan untuk direview sebelum Final — ke Sales Head yang dikonfigurasi (Director bila belum diatur)',
     resolver: 'explicit',
-    version: 32,
+    version: 33,
   },
   [EVENTS.KontrakPerluParafDireksi]: {
     description: 'Draft kontrak memuat penyimpangan KUNING yang menunggu persetujuan Direksi — ke Director',
     resolver: 'explicit',
-    version: 32,
+    version: 33,
   },
   [EVENTS.KontrakFinal]: {
     description: 'Draft kontrak difinalkan dan diberi nomor SPK — ke pemilik attempt / Sales PIC',
     resolver: 'explicit',
-    version: 32,
+    version: 33,
   },
 };
 

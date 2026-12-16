@@ -117,7 +117,7 @@ describeDb('butir 2 — brief yang dikembalikan = HOLD', () => {
     const b = await createBrief(sql, am(amId), svcId, adsBrief());
     await startTask(sql, ads(), b.id);
     await briefIntake.reviewIntake(sql, ads(), b.id, { keputusan: 'Dikembalikan', alasanKode: 'Brief kurang jelas' });
-    await expect(submitTask(sql, ads(), b.id)).rejects.toThrow(MSG_BRIEF_DITAHAN);
+    await expect(submitTask(sql, ads(), b.id, 'https://drive.google.com/hasil')).rejects.toThrow(MSG_BRIEF_DITAHAN);
   });
 });
 

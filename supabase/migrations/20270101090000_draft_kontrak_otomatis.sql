@@ -43,7 +43,7 @@
 --    supabase/scripts/2026-12-15_set_sales_head.sql.
 --
 -- Gate: +9 tabel (212→221, sesudah lead_team_members #615), +1 prefix KTR (50→51), +1 mesin #42 (41→42),
---       +4 event katalog v32 m0.kontrak.* (109→113).
+--       +4 event katalog v33 m0.kontrak.* (110→114; v32 dipakai m12.task.pic_ditugaskan #622).
 --
 -- ⚠️ BELUM diterapkan ke produksi. Jangan `psql -f` — lewat apply_migration.
 -- ============================================================================
@@ -502,10 +502,10 @@ ALTER TABLE public.kontrak_penyimpangan ENABLE ROW LEVEL SECURITY;
 CREATE POLICY kontrak_penyimpangan_select ON public.kontrak_penyimpangan FOR SELECT TO authenticated
 USING (private.jwt_can_read_kontrak_draft(kontrak_id));
 
--- 7. Katalog notifikasi v32 (+4 event): 109 → 113. Isi notifikasi tidak memuat
+-- 7. Katalog notifikasi v33 (+4 event): 110 → 114 (v32 = m12.task.pic_ditugaskan, #622). Isi notifikasi tidak memuat
 --    NIK/NPWP/nominal — hanya id draft + varian.
 INSERT INTO notif_catalog_versions (version, description, event_count, decision_ref) VALUES
-    (32,
+    (33,
      'Draft Kontrak Otomatis — 4 event (m0.kontrak.draft_dibuat → pemilik attempt/Sales PIC + alokasi; '
      'm0.kontrak.perlu_review → Sales Head yang dikonfigurasi (Director bila belum diatur); m0.kontrak.perlu_paraf_direksi → Director; '
      'm0.kontrak.final → pemilik attempt/Sales PIC).',
@@ -515,13 +515,13 @@ INSERT INTO notif_catalog_versions (version, description, event_count, decision_
 INSERT INTO notif_events (event_type, description, resolver, catalog_version) VALUES
     ('m0.kontrak.draft_dibuat',
      'Draft kontrak (SPK) dibuat otomatis — ke pemilik attempt / Sales PIC dan anggota alokasi',
-     'explicit', 32),
+     'explicit', 33),
     ('m0.kontrak.perlu_review',
      'Draft kontrak diajukan untuk direview sebelum Final — ke Sales Head yang dikonfigurasi (Director bila belum diatur)',
-     'explicit', 32),
+     'explicit', 33),
     ('m0.kontrak.perlu_paraf_direksi',
      'Draft kontrak memuat penyimpangan KUNING yang menunggu persetujuan Direksi — ke Director',
-     'explicit', 32),
+     'explicit', 33),
     ('m0.kontrak.final',
      'Draft kontrak difinalkan dan diberi nomor SPK — ke pemilik attempt / Sales PIC',
-     'explicit', 32);
+     'explicit', 33);

@@ -22,6 +22,7 @@ import StatusBadge from '@/components/StatusBadge';
 import { briefDisplayStatus, creativeNeedLabel } from '@/lib/brief';
 import StageTimelinePanel from '@/components/StageTimelinePanel';
 import BriefRevisiPanel from '@/components/BriefRevisiPanel';
+import { BriefOutputLinkView } from '@/components/BriefOutputLink';
 import { transitionTo } from '@/lib/transition';
 
 export default function BriefDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -207,6 +208,10 @@ export default function BriefDetailPage({ params }: { params: Promise<{ id: stri
             <div>{brief.revision_count}</div>
           </div>
           <div>
+            <div className="muted" style={{ fontSize: 12 }}>Hasil Pengerjaan</div>
+            <div><BriefOutputLinkView link={brief.output_link} /></div>
+          </div>
+          <div>
             <div className="muted" style={{ fontSize: 12 }}>Instruksi</div>
             <div style={{ whiteSpace: 'pre-wrap' }}>{brief.instructions || '—'}</div>
           </div>
@@ -258,6 +263,11 @@ export default function BriefDetailPage({ params }: { params: Promise<{ id: stri
           <div className="cardHeader">
             <h2>Review Brief (AM)</h2>
           </div>
+          {/* 2026-12-16 — periksa hasil divisi sebelum Setujui / Minta Revisi. */}
+          <p style={{ marginBottom: 10 }}>
+            <span className="muted">Hasil pengerjaan: </span>
+            <BriefOutputLinkView link={brief.output_link} />
+          </p>
           {actionError && <div className="alert alertError" role="alert">{actionError}</div>}
           {actionMessage && <div className="alert alertSuccess" role="status">{actionMessage}</div>}
           <div className="row" style={{ gap: 10 }}>

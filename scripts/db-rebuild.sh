@@ -220,10 +220,12 @@ check "sm_machines"      "select count(*) from sm_machines"      "42"
 #     +1 prefix RFD (49→50), +1 mesin #41 service_refund (40→41), +3 event katalog v31 m5.refund.* (106→109).
 # LEAD TIM / SPV DIVISI (20261231180000): +1 tabel lead_team_members (211→212).
 #     Nol prefix/mesin/event baru (penugasan tim beraudit lewat audit_log).
+# NOTIF PIC TASK (20261231200000): +1 event katalog v32 m12.task.pic_ditugaskan (109→110).
+#     Nol tabel/prefix/mesin baru.
 # DRAFT KONTRAK OTOMATIS (20270101090000): +9 tabel kontrak_data, kontrak_paket(+_isian, +_peta_jasa, +_pilihan),
 #     kontrak_draft, kontrak_draft_versi, kontrak_penyimpangan, kontrak_pengaturan (212→221), +1 prefix KTR (50→51),
-#     +1 mesin #42 kontrak_draft (41→42), +4 event katalog v32 m0.kontrak.* (109→113).
-check "notif_events"     "select count(*) from notif_events"     "113"
+#     +1 mesin #42 kontrak_draft (41→42), +4 event katalog v33 m0.kontrak.* (110→114).
+check "notif_events"     "select count(*) from notif_events"     "114"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------
 # notif_events 79→82: +3 event katalog v20 (service_void_requested/
 #       service_voided/service_void_rejected). Nol tabel baru, nol mesin baru
