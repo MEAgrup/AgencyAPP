@@ -18,7 +18,7 @@
 --    → kode_paket; lebih dari satu baris per nama = dropdown pilihan paket),
 --    `kontrak_paket_pilihan` (pilihan manual tim untuk jasa yang namanya tidak
 --    cocok / berpilihan, atau jalur MSA+SOW). Isinya di migrasi seed terpisah
---    20270101090100_kontrak_paket_seed.sql (data master, bukan data klien).
+--    20270101110100_kontrak_paket_seed.sql (data master, bukan data klien).
 -- 3. `kontrak_draft` (KTR-, mesin #42 `kontrak_draft`) — satu draft aktif per
 --    (attempt, varian = kode template); kode_paket + isian_paket (qty manual per
 --    kontrak, prefill dari default paket); [Draft] → [Direview] → [Final]; [Direview] → [Draft];
@@ -43,7 +43,7 @@
 --    Migrasi TIDAK mengisi nilainya; skrip terpisah
 --    supabase/scripts/2026-12-15_set_sales_head.sql.
 --
--- Gate: +9 tabel (212→221, sesudah lead_team_members #615), +1 prefix KTR (50→51), +1 mesin #42 (41→42),
+-- Gate: +9 tabel (213→222, sesudah spv_divisi_tambahan #623), +1 prefix KTR (50→51), +1 mesin #42 (41→42),
 --       +4 event katalog v33 m0.kontrak.* (110→114; v32 dipakai m12.task.pic_ditugaskan #622).
 --
 -- ⚠️ BELUM diterapkan ke produksi. Jangan `psql -f` — lewat apply_migration.
@@ -417,8 +417,8 @@ $$
     SELECT 1 FROM public.kontrak_draft d
      WHERE d.id = p_kontrak_id
        AND (public.jwt_can_read_all()
-            OR public.jwt_division() = 'Finance'
-            OR (public.jwt_is_spv() AND public.jwt_division() = 'Sales')
+            OR 'Finance' = ANY (public.jwt_divisions())
+            OR (public.jwt_is_spv() AND 'Sales' = ANY (public.jwt_divisions()))
             OR private.jwt_is_sales_head_kontrak()
             OR public.jwt_is_sales_admin()
             OR private.jwt_kontrak_pihak_sales(d.attempt_id, d.client_id)
@@ -437,8 +437,8 @@ GRANT SELECT ON public.kontrak_data TO authenticated;
 ALTER TABLE public.kontrak_data ENABLE ROW LEVEL SECURITY;
 CREATE POLICY kontrak_data_select ON public.kontrak_data FOR SELECT TO authenticated
 USING (jwt_can_read_all()
-       OR jwt_division() = 'Finance'
-       OR (jwt_is_spv() AND jwt_division() = 'Sales')
+       OR 'Finance' = ANY (jwt_divisions())
+       OR (jwt_is_spv() AND 'Sales' = ANY (jwt_divisions()))
        OR private.jwt_is_sales_head_kontrak()
        OR jwt_is_sales_admin()
        OR private.jwt_kontrak_pihak_sales(attempt_id, client_id));
@@ -453,11 +453,11 @@ ALTER TABLE public.kontrak_paket ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.kontrak_paket_isian ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.kontrak_paket_peta_jasa ENABLE ROW LEVEL SECURITY;
 CREATE POLICY kontrak_paket_select ON public.kontrak_paket FOR SELECT TO authenticated
-USING (jwt_can_read_all() OR jwt_is_sales_admin() OR jwt_division() IN ('Sales', 'Finance'));
+USING (jwt_can_read_all() OR jwt_is_sales_admin() OR jwt_divisions() && ARRAY['Sales', 'Finance']::text[]);
 CREATE POLICY kontrak_paket_isian_select ON public.kontrak_paket_isian FOR SELECT TO authenticated
-USING (jwt_can_read_all() OR jwt_is_sales_admin() OR jwt_division() IN ('Sales', 'Finance'));
+USING (jwt_can_read_all() OR jwt_is_sales_admin() OR jwt_divisions() && ARRAY['Sales', 'Finance']::text[]);
 CREATE POLICY kontrak_paket_peta_jasa_select ON public.kontrak_paket_peta_jasa FOR SELECT TO authenticated
-USING (jwt_can_read_all() OR jwt_is_sales_admin() OR jwt_division() IN ('Sales', 'Finance'));
+USING (jwt_can_read_all() OR jwt_is_sales_admin() OR jwt_divisions() && ARRAY['Sales', 'Finance']::text[]);
 
 -- Pilihan paket per attempt: sama dengan pembaca Data Kontrak (tanpa data sensitif).
 REVOKE ALL ON public.kontrak_paket_pilihan FROM anon;
@@ -466,8 +466,8 @@ GRANT SELECT ON public.kontrak_paket_pilihan TO authenticated;
 ALTER TABLE public.kontrak_paket_pilihan ENABLE ROW LEVEL SECURITY;
 CREATE POLICY kontrak_paket_pilihan_select ON public.kontrak_paket_pilihan FOR SELECT TO authenticated
 USING (jwt_can_read_all()
-       OR jwt_division() = 'Finance'
-       OR (jwt_is_spv() AND jwt_division() = 'Sales')
+       OR 'Finance' = ANY (jwt_divisions())
+       OR (jwt_is_spv() AND 'Sales' = ANY (jwt_divisions()))
        OR private.jwt_is_sales_head_kontrak()
        OR jwt_is_sales_admin()
        OR private.jwt_kontrak_pihak_sales(attempt_id, NULL));
@@ -480,8 +480,8 @@ GRANT SELECT ON public.kontrak_draft TO authenticated;
 ALTER TABLE public.kontrak_draft ENABLE ROW LEVEL SECURITY;
 CREATE POLICY kontrak_draft_select ON public.kontrak_draft FOR SELECT TO authenticated
 USING (jwt_can_read_all()
-       OR jwt_division() = 'Finance'
-       OR (jwt_is_spv() AND jwt_division() = 'Sales')
+       OR 'Finance' = ANY (jwt_divisions())
+       OR (jwt_is_spv() AND 'Sales' = ANY (jwt_divisions()))
        OR private.jwt_is_sales_head_kontrak()
        OR jwt_is_sales_admin()
        OR private.jwt_kontrak_pihak_sales(attempt_id, client_id)

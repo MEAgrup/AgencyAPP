@@ -27,7 +27,7 @@
  *
  * NIK/NPWP/NIB: tidak pernah di notifikasi, tidak di audit mentah (disamarkan),
  * tidak ke portal klien. Bacaan berjalan di koneksi privileged dengan gerbang
- * TS sebagai dinding utama; RLS (20270101090000) mencerminkan gerbang yang sama.
+ * TS sebagai dinding utama; RLS (20270101110000) mencerminkan gerbang yang sama.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -273,7 +273,7 @@ export function isKontrakDataLengkap(syaratKomisi: k.Varian | boolean, d: Kontra
 }
 
 // ---------------------------------------------------------------------------
-// Permission (cermin RLS 20270101090000)
+// Permission (cermin RLS 20270101110000)
 // ---------------------------------------------------------------------------
 
 /** Pihak sales sebuah attempt/klien — bahan gerbang. */
@@ -301,7 +301,7 @@ export interface PihakKontrak {
  */
 export function canWriteKontrak(actor: Actor, p: PihakKontrak): boolean {
   if (actor.role.director || permission.isSalesAdmin(actor) || p.salesHead) return true;
-  if (actor.role.division !== SALES_DIVISION) return false;
+  if (!permission.inDivision(actor, SALES_DIVISION)) return false;
   if (actor.employeeId === p.attemptOwner) return true;
   return p.clientId !== null && (actor.employeeId === p.salesPicId || p.anggotaAlokasi);
 }
@@ -326,7 +326,7 @@ export function canSetujuiKuning(actor: Actor): boolean {
 export function canBacaKatalog(actor: Actor): boolean {
   if (permission.isClientContactActor(actor) || permission.isVendorActor(actor)) return false;
   return permission.canReadAll(actor) || permission.isSalesAdmin(actor) ||
-    actor.role.division === SALES_DIVISION || actor.role.division === FINANCE_DIVISION;
+    permission.inDivision(actor, SALES_DIVISION) || permission.inDivision(actor, FINANCE_DIVISION);
 }
 
 /**
@@ -339,9 +339,9 @@ export function canBacaKatalog(actor: Actor): boolean {
 export function canReadKontrak(actor: Actor, p: PihakKontrak, status: string | null): boolean {
   if (permission.isClientContactActor(actor) || permission.isVendorActor(actor)) return false;
   if (canWriteKontrak(actor, p) || permission.canReadAll(actor)) return true;
-  if (actor.role.division === FINANCE_DIVISION) return true;
+  if (permission.inDivision(actor, FINANCE_DIVISION)) return true;
   if (permission.isSpv(actor, SALES_DIVISION) || p.timLead) return true;
-  if (actor.employeeId === p.attemptCreatedBy && actor.role.division === SALES_DIVISION) return true;
+  if (actor.employeeId === p.attemptCreatedBy && permission.inDivision(actor, SALES_DIVISION)) return true;
   return status === STATUS_FINAL && p.amKlien !== null && p.amKlien === actor.employeeId;
 }
 

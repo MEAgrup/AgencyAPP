@@ -93,7 +93,7 @@ BEGIN
                              -- narasi dan isian append-only, konfig berversi.
                              'brand_deck_kiriman', 'brand_deck_narasi',
                              'brand_deck_isian', 'brand_deck_konfig',
-                             -- Draft Kontrak Otomatis (20270101090000): versi
+                             -- Draft Kontrak Otomatis (20270101110000): versi
                              -- dokumen (path docx + snapshot isian) append-only.
                              'kontrak_draft_versi'] LOOP
         ASSERT (

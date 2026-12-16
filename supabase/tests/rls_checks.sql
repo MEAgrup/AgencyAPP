@@ -2577,7 +2577,7 @@ END $$;
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
--- 55. DRAFT KONTRAK OTOMATIS (migrasi 20270101090000, keputusan 2026-12-15).
+-- 55. DRAFT KONTRAK OTOMATIS (migrasi 20270101110000, keputusan 2026-12-15).
 --     kontrak_data memuat NIK/NPWP/NIB: terbaca HANYA pemilik attempt, Sales
 --     PIC/anggota alokasi, Sales Head yang DIKONFIGURASI (kontrak_pengaturan,
 --     keputusan pemilik 15 Des 2026 20:01 WIB), sales_admin, Finance, OD/Director.
