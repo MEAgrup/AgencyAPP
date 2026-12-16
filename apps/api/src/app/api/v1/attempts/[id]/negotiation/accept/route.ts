@@ -6,6 +6,7 @@
 import { sales } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { pemicuKontrak } from '@/lib/kontrak-storage';
 import { handle, transitionResponse } from '@/lib/http';
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -13,6 +14,9 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const actor = requireActor(request);
     const { id } = await ctx.params;
     const result = await sales.acceptCounter(db(), actor, id);
+    // Draft Kontrak otomatis (2026-12-15): attempt baru Approved/Auto Approved
+    // ⇒ pemicu idempoten; tidak pernah menggagalkan respons negosiasi.
+    if (result.ok) await pemicuKontrak(db(), id);
     return transitionResponse(result);
   });
 }

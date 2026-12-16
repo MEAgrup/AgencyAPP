@@ -46,6 +46,8 @@ import { ACTIVITY_TYPES, type ActivityRow, type EffortSummary } from '@/lib/lead
 import { PLATFORM_OPTIONS } from '@/lib/clients';
 import StatusBadge from '@/components/StatusBadge';
 import WaButton from '@/components/WaButton';
+import KontrakPanel from '@/components/kontrak/KontrakPanel';
+import { labelSkemaBayar, skemaBayarDariClosing, tautanDraft, type KontrakPanel as KontrakPanelData } from '@/lib/kontrak';
 
 // Status literals mirrored from ATTEMPT_STATUSES (module0_sales/sales.go).
 const S_NEW = 'New Lead';
@@ -454,6 +456,9 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
   const [contractLink, setContractLink] = useState('');
   // Catatan Closing — WAJIB; tampil di Identitas & Baseline untuk tim operasional.
   const [catatanClosing, setCatatanClosing] = useState('');
+  // Draft Kontrak Otomatis (2026-12-15): panel Kontrak memberi tahu draft Final
+  // terbaru → tawarkan isi otomatis Link Kontrak + peringatan skema bayar beda.
+  const [kontrakPanel, setKontrakPanel] = useState<KontrakPanelData | null>(null);
   const [installments, setInstallments] = useState<InstallmentRow[]>([]);
   const [closeSubmitting, setCloseSubmitting] = useState(false);
   const [closeError, setCloseError] = useState<string | null>(null);
@@ -1952,6 +1957,12 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
         </section>
       )}
 
+      {/* Draft Kontrak (SPK) Otomatis — keputusan 2026-12-15. Data Kontrak boleh
+          diisi sejak Qualified; draft lahir otomatis saat Approved + data lengkap. */}
+      {[S_QUALIFIED, S_PENDING, S_AUTO, S_APPROVED, S_REVISION, 'Closed-Success'].includes(status) && (
+        <KontrakPanel attemptId={attempt.id} onPanel={setKontrakPanel} />
+      )}
+
       {/* Negotiation - Approved / Auto Approved → Closing Form */}
       {showLostAtClosing && canAct && (
         <section className="card">
@@ -2188,6 +2199,29 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
                     Wajib diisi sebelum Submit Closing. Link ini ikut ke transaksi yang dikirim ke
                     Finance &mdash; Finance hanya melihatnya, tidak lagi mengisinya.
                   </p>
+                  {kontrakPanel?.final_terbaru ? (
+                    <div className="alert alertSuccess" role="status" style={{ marginTop: 6 }}>
+                      Draft kontrak Final tersedia: <strong>{kontrakPanel.final_terbaru.nomor_spk}</strong>.{' '}
+                      <button
+                        type="button"
+                        className="btn btnSm btnSecondary"
+                        onClick={() => setContractLink(tautanDraft(kontrakPanel.final_terbaru!.id, window.location.origin))}
+                      >
+                        Pakai link draft Final
+                      </button>
+                      {kontrakPanel.final_terbaru.skema_bayar &&
+                        kontrakPanel.final_terbaru.skema_bayar !== skemaBayarDariClosing(paymentScheme) && (
+                          <div style={{ marginTop: 6 }}>
+                            ⚠ Skema bayar di kontrak ({labelSkemaBayar(kontrakPanel.final_terbaru.skema_bayar)}) berbeda
+                            dengan skema yang dipilih di Closing Form ({paymentScheme}). Periksa lagi sebelum Submit.
+                          </div>
+                        )}
+                    </div>
+                  ) : kontrakPanel && kontrakPanel.draft.length > 0 ? (
+                    <p className="muted" style={{ fontSize: 12 }}>
+                      Draft kontrak otomatis sudah ada tetapi belum Final — lihat panel Kontrak (SPK) di atas.
+                    </p>
+                  ) : null}
                 </div>
               </div>
 

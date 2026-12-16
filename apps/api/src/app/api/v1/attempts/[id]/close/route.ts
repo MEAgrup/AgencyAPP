@@ -7,6 +7,7 @@
 import { sales } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { pemicuKontrak } from '@/lib/kontrak-storage';
 import { handle, json, readJson } from '@/lib/http';
 
 interface AllocationBody {
@@ -67,6 +68,10 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       contractAttachment: b.contract_attachment ?? '',
       catatanClosing: b.catatan_closing ?? '',
     });
+    // Cadangan Draft Kontrak (2026-12-15): closing tanpa draft ⇒ draft dari data
+    // yang ada (kurung siku kuning). Berjalan SETELAH closing commit dan tidak
+    // pernah menggagalkan closing.
+    await pemicuKontrak(db(), id, { cadangan: true });
     return json({ client_id: result.clientId, transaction_id: result.transactionId }, 201);
   });
 }
