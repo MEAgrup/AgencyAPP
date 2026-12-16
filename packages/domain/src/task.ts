@@ -816,7 +816,7 @@ async function assign(sql: Sql, actor: Actor, src: TaskSource, id: string, picId
  *
  * Guard katalog: `notify_emit` MELEMPAR `unknown event` bila `notif_events` belum
  * berisi event ini, dan lemparan itu menggagalkan seluruh transaksi Tetapkan PIC.
- * Kode bisa ter-deploy sebelum migrasi `20261231190000` diterapkan ke produksi;
+ * Kode bisa ter-deploy sebelum migrasi `20261231200000` diterapkan ke produksi;
  * selama jeda itu penetapan PIC harus tetap jalan, tanpa notifikasi. Begitu
  * migrasinya diterapkan, cek ini selalu lolos (gate CI/db-rebuild menjamin event
  * terdaftar di DB yang dibangun ulang).

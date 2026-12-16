@@ -314,7 +314,7 @@ jobs:
       # (104→106). sm_machines TETAP 40 — posisi review script adalah log.
       # REFUND LAYANAN (20261231160000_refund_layanan.sql): +1 mesin #41
       # `service_refund` (40→41) + 3 event katalog v31 `m5.refund.*` (106→109).
-      # NOTIF PIC TASK (20261231190000_notif_pic_task_ditetapkan.sql): +1 event
+      # NOTIF PIC TASK (20261231200000_notif_pic_task_ditetapkan.sql): +1 event
       # katalog v32 `m12.task.pic_ditugaskan` (109→110). sm_machines TETAP 41.
       - name: Verify migration seed counts (41 machines, 110 events, catalog registry consistent)
         run: |

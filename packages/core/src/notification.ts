@@ -938,7 +938,7 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     resolver: 'explicit',
     version: 31,
   },
-  // --- v32 PIC Task M12, 20261231190000_notif_pic_task_ditetapkan.sql. ---
+  // --- v32 PIC Task M12, 20261231200000_notif_pic_task_ditetapkan.sql. ---
   [EVENTS.TaskPicDitugaskan]: {
     description: 'PIC Task (Brief/Asset) ditetapkan atau diganti lewat Kelola Task — ke PIC baru',
     resolver: 'explicit',
