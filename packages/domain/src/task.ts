@@ -33,7 +33,7 @@
  * Reference: archive/backend-go/internal/module12_task/{source,task,assign,block,metrics}.go.
  */
 
-import { bi, notification, permission, statemachine, storeops, tz } from '@cdps/core';
+import { bi, division, notification, permission, statemachine, storeops, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import * as qcNotify from './creative-qc-notify';
 import { withLeadTeam } from './leadteam';
@@ -116,11 +116,14 @@ export interface TaskSource {
 /**
  * Divisions whose Brief-as-task MUST carry a "Link hasil pengerjaan" before
  * [In Progress] → [Submitted] (keputusan 2026-12-16-link-hasil-brief-task —
- * Meryntan, Lead AI Optimizer, 15 Des 2026). Every other division may submit
- * with or without a link. This is the ONE place to add a division: the engine,
- * the API and the UI all read it from here.
+ * Meryntan, Lead AI Optimizer, 15 Des 2026; diperluas oleh Yohan 16 Des 2026
+ * 19:33 WIB: WAJIB untuk SEMUA divisi eksekusi). "Divisi eksekusi" = divisi
+ * registry M16 yang boleh menerima Brief (`division.briefAssignableNames()`,
+ * sama dengan `account.BRIEF_ASSIGNABLE_DIVISIONS`), jadi divisi baru yang
+ * briefAssignable otomatis ikut wajib. Brief dengan label divisi di luar
+ * registry (data lama) tetap opsional.
  */
-export const BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS: readonly string[] = ['AI Optimizer'];
+export const BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS: readonly string[] = division.briefAssignableNames();
 
 /** briefOutputLinkRequired — is a link mandatory when submitting a Brief of this division? */
 export function briefOutputLinkRequired(division: string): boolean {
@@ -129,8 +132,8 @@ export function briefOutputLinkRequired(division: string): boolean {
 
 /**
  * The Brief-as-task source (Ads / single-unit). Parent = Service. Submit takes
- * an optional output link (`briefs.output_link`), mandatory only for the
- * divisions in BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS.
+ * an optional output link (`briefs.output_link`), mandatory for every execution
+ * division (BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS).
  */
 export const SOURCE_BRIEF: TaskSource = {
   entityType: 'brief', table: 'briefs', submitLinkCol: 'output_link', submitLinkRequired: briefOutputLinkRequired,
@@ -366,8 +369,8 @@ export function startTask(sql: Sql, actor: Actor, briefId: string): Promise<stat
  * submitTask drives a Brief-as-task [In Progress] → [Submitted] (§3 step 3).
  * `outputLink` = "Link hasil pengerjaan", written atomically with the move;
  * mandatory for BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS (else
- * `[link output wajib diisi sebelum submit]`), optional for every other
- * division. A resubmit after rework may replace it (not frozen before [Approved]).
+ * `[link output wajib diisi sebelum submit]`), optional only for legacy
+ * division labels outside the registry. A resubmit after rework may replace it (not frozen before [Approved]).
  */
 export function submitTask(sql: Sql, actor: Actor, briefId: string, outputLink = ''): Promise<statemachine.TransitionResult> {
   return driveExecEdge(sql, actor, SOURCE_BRIEF, briefId, STATUS_IN_PROGRESS, STATUS_SUBMITTED, outputLink);

@@ -9,7 +9,7 @@
  *   request queue with its notifications, and taskMetrics recompute-from-log.
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { bi, permission } from '@cdps/core';
+import { bi, division, permission } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import {
   approveBlockRequest,
@@ -339,7 +339,7 @@ describeDb('execution edges (§3)', () => {
   it('submit + rework cycle stays on the same brief', async () => {
     const { briefId } = await briefFixture();
     await startTask(sql, creativeStaff(), briefId);
-    expect((await submitTask(sql, creativeStaff(), briefId)).ok).toBe(true);
+    expect((await submitTask(sql, creativeStaff(), briefId, 'https://drive.google.com/hasil')).ok).toBe(true);
     expect(await briefStatus(briefId)).toBe('[Submitted]');
     // Drive to Revision Requested via the AM review edges is M6; here set it directly is not allowed —
     // instead verify rework from a Revision-Requested fixture.
@@ -372,10 +372,12 @@ describeDb('execution edges (§3)', () => {
 // Link hasil pengerjaan Brief-as-task (keputusan 2026-12-16, Meryntan 15-12).
 // ---------------------------------------------------------------------------
 describe('BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS', () => {
-  it('awalnya hanya AI Optimizer yang wajib', () => {
-    expect(BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS).toEqual(['AI Optimizer']);
-    expect(briefOutputLinkRequired('AI Optimizer')).toBe(true);
-    for (const d of ['Store Operation', 'Creative', 'Ads', 'KOL']) expect(briefOutputLinkRequired(d)).toBe(false);
+  it('wajib untuk SEMUA divisi eksekusi (= divisi yang boleh menerima Brief; keputusan Yohan 16-12)', () => {
+    expect(BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS).toEqual(division.briefAssignableNames());
+    for (const d of ['AI Optimizer', 'Store Operation', 'Creative', 'Ads', 'KOL', 'Live Stream']) {
+      expect(briefOutputLinkRequired(d)).toBe(true);
+    }
+    expect(briefOutputLinkRequired('Divisi Lama Tak Terdaftar')).toBe(false);
   });
 });
 
@@ -402,10 +404,10 @@ describeDb('submitTask — link hasil pengerjaan (2026-12-16)', () => {
     expect(await briefTransitionAuditCount(briefId)).toBe(before);
   });
 
-  it('Store Operation: link opsional — submit tanpa link tetap lolos; dengan link tersimpan', async () => {
+  it('Store Operation: link juga wajib (semua divisi eksekusi) — tanpa link ditolak; dengan link tersimpan', async () => {
     const a = await briefFixture('[In Progress]', 'ZZ-SO', 'Store Operation');
-    expect((await submitTask(sql, storeOpsStaff(), a.briefId)).ok).toBe(true);
-    expect(await briefStatus(a.briefId)).toBe('[Submitted]');
+    await expect(submitTask(sql, storeOpsStaff(), a.briefId)).rejects.toMatchObject({ message: MSG_OUTPUT_LINK_REQUIRED });
+    expect(await briefStatus(a.briefId)).toBe('[In Progress]');
     expect(await briefLink(a.briefId)).toBeNull();
     const b = await briefFixture('[In Progress]', 'ZZ-SO', 'Store Operation');
     expect((await submitTask(sql, storeOpsStaff(), b.briefId, 'https://docs.google.com/y')).ok).toBe(true);

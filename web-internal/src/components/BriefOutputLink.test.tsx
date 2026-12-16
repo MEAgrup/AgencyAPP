@@ -1,7 +1,7 @@
 /**
  * Link hasil pengerjaan Brief-as-task (keputusan 2026-12-16-link-hasil-brief-task,
- * Meryntan 15-12): field tampil di samping Submit, wajib untuk AI Optimizer,
- * opsional untuk divisi lain; Submit mengirim `{ output_link }`; "Lihat Hasil"
+ * Meryntan 15-12): field tampil di samping Submit, wajib untuk semua divisi
+ * eksekusi (keputusan Yohan 16-12); Submit mengirim `{ output_link }`; "Lihat Hasil"
  * hanya untuk http(s).
  */
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -34,15 +34,21 @@ describe('BriefOutputLinkField', () => {
     expect(html).toContain('required=""');
   });
 
-  it('divisi lain: opsional, tidak required', () => {
+  it('divisi eksekusi lain (Store Operation): juga wajib', () => {
     const html = renderToStaticMarkup(<BriefOutputLinkField division="Store Operation" value="" onChange={() => {}} />);
+    expect(html).toContain('(wajib)');
+    expect(html).toContain('required=""');
+  });
+
+  it('label divisi di luar daftar (data lama): opsional', () => {
+    const html = renderToStaticMarkup(<BriefOutputLinkField division="Divisi Lama" value="" onChange={() => {}} />);
     expect(html).toContain('(opsional)');
     expect(html).not.toContain('required=""');
   });
 
-  it('daftar divisi wajib mencerminkan domain (awalnya AI Optimizer saja)', () => {
-    expect(BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS).toEqual(['AI Optimizer']);
-    expect(briefOutputLinkRequired('Creative')).toBe(false);
+  it('daftar divisi wajib = semua divisi eksekusi (BRIEF_DIVISIONS, keputusan Yohan 16-12)', () => {
+    expect(BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS).toEqual(['Creative', 'Ads', 'KOL', 'Live Stream', 'AI Optimizer', 'Store Operation']);
+    for (const d of ['Creative', 'Ads', 'KOL', 'AI Optimizer', 'Store Operation']) expect(briefOutputLinkRequired(d)).toBe(true);
   });
 });
 

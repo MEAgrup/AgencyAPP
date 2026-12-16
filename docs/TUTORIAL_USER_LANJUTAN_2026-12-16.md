@@ -11,12 +11,12 @@
 | Perubahan | Pelapor | Role terdampak | Status |
 |---|---|---|---|
 | Field **Link hasil pengerjaan** di samping tombol **Submit** pada Detail Brief (`/tasks/BRF-...`) | Meryntan (Lead AI Optimizer), 15 Des | Staff & Lead semua divisi yang mengerjakan Brief lewat Task Execution | Menunggu review |
-| Link **wajib** untuk Brief divisi **AI Optimizer**; divisi lain **opsional** | Meryntan, 15 Des | AI Optimizer | Menunggu review |
+| Link **wajib** untuk Brief **semua divisi eksekusi** (Creative, Ads, KOL, Live Stream, AI Optimizer, Store Operation) — keputusan Yohan 16 Des | Meryntan, 15 Des | Semua divisi eksekusi | Menunggu review |
 | **Hasil Pengerjaan → Lihat Hasil** tampil di Detail Brief dan di halaman review AM | Meryntan, 15 Des | Lead divisi, AM, Head of Account | Menunggu review |
 
 ---
 
-## 1. Staff AI Optimizer: Mulai Kerjakan → isi Link hasil pengerjaan → Submit
+## 1. Staff divisi eksekusi: Mulai Kerjakan → isi Link hasil pengerjaan → Submit
 
 1. Buka **Task Execution**, lalu klik Brief Anda (alamatnya `/tasks/BRF-...`).
 2. Di kartu **Aksi Eksekusi**, klik **Mulai Kerjakan**. Status berubah jadi `[In Progress]`.
@@ -32,14 +32,14 @@ Kalau kolom dikosongkan, Submit ditolak dengan pesan **`[link output wajib diisi
 2. Perbaiki hasilnya. Boleh pakai link yang sama atau link baru.
 3. Isi lagi **Link hasil pengerjaan**, lalu **Submit**. Link baru **menggantikan** link lama. Link baru terkunci setelah Brief `[Approved]`.
 
-## 3. Divisi lain (Store Operation, Ads, dst.)
+## 3. Berlaku untuk semua divisi eksekusi
 
-Kolom **Link hasil pengerjaan (opsional)** juga muncul. Boleh diisi supaya AM bisa langsung memeriksa hasil. Boleh juga dikosongkan, Submit tetap jalan.
+Kolom **Link hasil pengerjaan (wajib)** muncul untuk Brief divisi Creative, Ads, KOL, Live Stream, AI Optimizer, dan Store Operation (keputusan Yohan 16 Des 2026). Tanpa link, Submit ditolak.
 
 ## 4. Lead divisi & AM: memeriksa hasil
 
 - **Detail Brief** (`/tasks/BRF-...`): kartu ringkasan punya baris **Hasil Pengerjaan** dengan tautan **Lihat Hasil**.
 - **Halaman review AM** (Account › Brief › detail): baris **Hasil Pengerjaan** di ringkasan, dan di kartu **Review Brief (AM)** tepat di atas tombol **Setujui / Minta Revisi**. Buka link-nya dulu sebelum menyetujui.
-- `—` artinya belum ada link (Brief lama, atau divisi opsional yang tidak mengisi).
+- `—` artinya belum ada link (Brief yang disubmit sebelum fitur ini ada).
 
 > Link hasil **tidak** tampil di Portal Klien.

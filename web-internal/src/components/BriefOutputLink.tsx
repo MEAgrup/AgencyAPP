@@ -5,7 +5,7 @@
  * - `BriefOutputLinkField`: input URL di samping tombol Submit saat Brief
  *   `[In Progress]`. Wajib untuk divisi di `BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS`
  *   (server tetap penegak akhirnya: `[link output wajib diisi sebelum submit]`),
- *   opsional untuk divisi lain.
+ *   wajib untuk semua divisi eksekusi (keputusan 16 Des 2026).
  * - `BriefOutputLinkView`: "Lihat Hasil" — cermin tampilan `asset.output_link`.
  */
 import { briefOutputLinkRequired } from '@/lib/brief';
