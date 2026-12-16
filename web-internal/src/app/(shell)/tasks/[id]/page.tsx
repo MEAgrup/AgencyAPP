@@ -30,6 +30,7 @@ import {
 import StatusBadge from '@/components/StatusBadge';
 import { briefDisplayStatus } from '@/lib/brief';
 import RollupBlockerPanel from '@/components/RollupBlockerPanel';
+import { BriefOutputLinkField, BriefOutputLinkView } from '@/components/BriefOutputLink';
 import StageTimelinePanel from '@/components/StageTimelinePanel';
 import { transitionLabel, type TransitionResult } from '@/lib/transition';
 
@@ -77,6 +78,9 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
   const [transitionSubmitting, setTransitionSubmitting] = useState(false);
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [transitionMessage, setTransitionMessage] = useState<string | null>(null);
+
+  // Link hasil pengerjaan saat Submit Brief-as-task (2026-12-16).
+  const [outputLinkInput, setOutputLinkInput] = useState('');
 
   // Ajukan Block (request)
   const [blockSubmitting, setBlockSubmitting] = useState(false);
@@ -222,7 +226,13 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
       runTransition(() => submitTask(source, id, link), 'Task disubmit');
       return;
     }
-    runTransition(() => submitTask(source, id), 'Task disubmit');
+    // Brief-as-task: link dari field "Link hasil pengerjaan" (wajib/opsional
+    // per divisi — server yang menegakkan, pesan BI-nya tampil di alert).
+    runTransition(async () => {
+      const res = await submitTask(source, id, outputLinkInput);
+      setOutputLinkInput('');
+      return res;
+    }, 'Task disubmit');
   }
 
   function handleRework() {
@@ -439,6 +449,10 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
                 <div className="muted" style={{ fontSize: 12 }}>Target Kuantitas</div>
                 <div>{brief.quantity_target}</div>
               </div>
+              <div>
+                <div className="muted" style={{ fontSize: 12 }}>Hasil Pengerjaan</div>
+                <div><BriefOutputLinkView link={brief.output_link} /></div>
+              </div>
             </>
           ) : null}
         </div>
@@ -550,6 +564,14 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
         {blockError && <div className="alert alertError" role="alert">{blockError}</div>}
         {blockMessage && <div className="alert alertSuccess" role="status">{blockMessage}</div>}
 
+        {showSubmit && source === 'brief' && (
+          <BriefOutputLinkField
+            division={taskDivision}
+            value={outputLinkInput}
+            onChange={setOutputLinkInput}
+            disabled={transitionSubmitting}
+          />
+        )}
         {hasAnyExecutionAction ? (
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             {showStart && (

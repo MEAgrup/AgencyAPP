@@ -631,12 +631,12 @@ describeDb('submit guard (§4 Rule 3) + reads', () => {
     // Register the Advertiser as the brief PIC and drive the brief so submitTask is reachable.
     await sql`update briefs set assigned_pic = 'ZZ-ADV' where id = ${briefId}`;
     // Brief is [In Progress]; submit blocked (ads.ConflictError from the M8 guard).
-    await expect(submitTask(sql, adsStaff(), briefId)).rejects.toBeInstanceOf(ConflictError);
+    await expect(submitTask(sql, adsStaff(), briefId, 'https://drive.google.com/hasil')).rejects.toBeInstanceOf(ConflictError);
     // Create a campaign + link an asset → submit passes.
     const c = await createCampaign(sql, adsStaff(), briefId, goodInput());
     const asset = await approvedAsset(clientId);
     await linkAsset(sql, adsStaff(), c.id, asset);
-    expect((await submitTask(sql, adsStaff(), briefId)).ok).toBe(true);
+    expect((await submitTask(sql, adsStaff(), briefId, 'https://drive.google.com/hasil')).ok).toBe(true);
   });
 
   it('read gates + listMetricEntries', async () => {

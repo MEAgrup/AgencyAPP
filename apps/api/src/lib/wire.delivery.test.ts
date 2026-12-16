@@ -210,6 +210,7 @@ describe('M6 briefToWire (Brief entity — creative.ts/tasks.ts Brief)', () => {
     creativeNeedType: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
+    outputLink: null,
   };
 
   it('maps every Brief field to its snake_case wire key', () => {
@@ -249,6 +250,7 @@ describe('M6 briefToWire (Brief entity — creative.ts/tasks.ts Brief)', () => {
       creative_need_type: null,
       jumlah_anak: 0,
       intake_state: 'menunggu',
+      output_link: null,
     });
     expectNoCamelKeys(briefToWire(full));
   });
@@ -267,6 +269,7 @@ describe('M6 briefToWire (Brief entity — creative.ts/tasks.ts Brief)', () => {
     sourceCreativeBriefId: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
+    outputLink: null,
     };
     const wire = briefToWire(bare) as unknown as Record<string, unknown>;
     for (const k of ['strategy_id', 'assigned_pic', 'recurring_frequency',

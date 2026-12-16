@@ -9,11 +9,13 @@
  *   request queue with its notifications, and taskMetrics recompute-from-log.
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { bi, permission } from '@cdps/core';
+import { bi, division, permission } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import {
   approveBlockRequest,
   assignPic,
+  BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS,
+  briefOutputLinkRequired,
   canExecute,
   canManageTask,
   canRequestBlock,
@@ -45,6 +47,12 @@ const creativeStaff = (id = 'ZZ-C'): Actor => ({
 });
 const creativeLead = (id = 'ZZ-CLEAD'): Actor => ({
   employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }),
+});
+const aiOptStaff = (id = 'ZZ-AIO'): Actor => ({
+  employeeId: id, divisi: 'AI Optimizer', role: permission.makeRole({ division: 'AI Optimizer', level: 'staff' }),
+});
+const storeOpsStaff = (id = 'ZZ-SO'): Actor => ({
+  employeeId: id, divisi: 'Store Operation', role: permission.makeRole({ division: 'Store Operation', level: 'staff' }),
 });
 const adsStaff = (id = 'ZZ-A'): Actor => ({
   employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }),
@@ -331,7 +339,7 @@ describeDb('execution edges (§3)', () => {
   it('submit + rework cycle stays on the same brief', async () => {
     const { briefId } = await briefFixture();
     await startTask(sql, creativeStaff(), briefId);
-    expect((await submitTask(sql, creativeStaff(), briefId)).ok).toBe(true);
+    expect((await submitTask(sql, creativeStaff(), briefId, 'https://drive.google.com/hasil')).ok).toBe(true);
     expect(await briefStatus(briefId)).toBe('[Submitted]');
     // Drive to Revision Requested via the AM review edges is M6; here set it directly is not allowed —
     // instead verify rework from a Revision-Requested fixture.
@@ -357,6 +365,62 @@ describeDb('execution edges (§3)', () => {
     const ls = await briefFixture('[Dispatched to Vendor]');
     await expect(startTask(sql, creativeStaff(), ls.briefId)).rejects.toBeInstanceOf(ConflictError);
     await expect(startTask(sql, creativeStaff(), 'BRF-GHOST-0')).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Link hasil pengerjaan Brief-as-task (keputusan 2026-12-16, Meryntan 15-12).
+// ---------------------------------------------------------------------------
+describe('BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS', () => {
+  it('wajib untuk SEMUA divisi eksekusi (= divisi yang boleh menerima Brief; keputusan Yohan 16-12)', () => {
+    expect(BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS).toEqual(division.briefAssignableNames());
+    for (const d of ['AI Optimizer', 'Store Operation', 'Creative', 'Ads', 'KOL', 'Live Stream']) {
+      expect(briefOutputLinkRequired(d)).toBe(true);
+    }
+    expect(briefOutputLinkRequired('Divisi Lama Tak Terdaftar')).toBe(false);
+  });
+});
+
+describeDb('submitTask — link hasil pengerjaan (2026-12-16)', () => {
+  const briefLink = async (id: string): Promise<string | null> =>
+    (await sql<{ output_link: string | null }[]>`select output_link from briefs where id = ${id}`)[0].output_link;
+
+  it('AI Optimizer: submit dengan link → [Submitted] dan link tersimpan (di-trim)', async () => {
+    const { briefId } = await briefFixture('[In Progress]', 'ZZ-AIO', 'AI Optimizer');
+    expect((await submitTask(sql, aiOptStaff(), briefId, '  https://drive.google.com/x  ')).ok).toBe(true);
+    expect(await briefStatus(briefId)).toBe('[Submitted]');
+    expect(await briefLink(briefId)).toBe('https://drive.google.com/x');
+  });
+
+  it('AI Optimizer: tanpa link → MSG_OUTPUT_LINK_REQUIRED, status tetap [In Progress], nol transisi', async () => {
+    const { briefId } = await briefFixture('[In Progress]', 'ZZ-AIO', 'AI Optimizer');
+    const before = await briefTransitionAuditCount(briefId);
+    for (const link of [undefined, '', '   ']) {
+      await expect(submitTask(sql, aiOptStaff(), briefId, link)).rejects.toMatchObject({ message: MSG_OUTPUT_LINK_REQUIRED });
+      await expect(submitTask(sql, aiOptStaff(), briefId, link)).rejects.toBeInstanceOf(ValidationError);
+    }
+    expect(await briefStatus(briefId)).toBe('[In Progress]');
+    expect(await briefLink(briefId)).toBeNull();
+    expect(await briefTransitionAuditCount(briefId)).toBe(before);
+  });
+
+  it('Store Operation: link juga wajib (semua divisi eksekusi) — tanpa link ditolak; dengan link tersimpan', async () => {
+    const a = await briefFixture('[In Progress]', 'ZZ-SO', 'Store Operation');
+    await expect(submitTask(sql, storeOpsStaff(), a.briefId)).rejects.toMatchObject({ message: MSG_OUTPUT_LINK_REQUIRED });
+    expect(await briefStatus(a.briefId)).toBe('[In Progress]');
+    expect(await briefLink(a.briefId)).toBeNull();
+    const b = await briefFixture('[In Progress]', 'ZZ-SO', 'Store Operation');
+    expect((await submitTask(sql, storeOpsStaff(), b.briefId, 'https://docs.google.com/y')).ok).toBe(true);
+    expect(await briefLink(b.briefId)).toBe('https://docs.google.com/y');
+  });
+
+  it('rework → submit ulang dengan link baru: link terganti (tidak beku sebelum [Approved])', async () => {
+    const { briefId } = await briefFixture('[Revision Requested]', 'ZZ-AIO', 'AI Optimizer');
+    await sql`update briefs set output_link = 'https://drive.google.com/lama' where id = ${briefId}`;
+    expect((await reworkTask(sql, aiOptStaff(), briefId)).ok).toBe(true);
+    expect((await submitTask(sql, aiOptStaff(), briefId, 'https://drive.google.com/baru')).ok).toBe(true);
+    expect(await briefStatus(briefId)).toBe('[Submitted]');
+    expect(await briefLink(briefId)).toBe('https://drive.google.com/baru');
   });
 });
 

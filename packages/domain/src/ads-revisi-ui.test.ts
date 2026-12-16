@@ -228,9 +228,9 @@ describeDb('R5 — aset kreatif opsional', () => {
   it('brief Ads bisa submit dengan kampanye TANPA aset; Mulai Iklan juga', async () => {
     const { briefId } = await adsBrief();
     await sql`update briefs set assigned_pic = 'ZZ-ADV' where id = ${briefId}`;
-    await expect(submitTask(sql, adsStaff(), briefId)).rejects.toBeInstanceOf(ConflictError); // nol kampanye
+    await expect(submitTask(sql, adsStaff(), briefId, 'https://drive.google.com/hasil')).rejects.toBeInstanceOf(ConflictError); // nol kampanye
     const c = await createCampaign(sql, adsStaff(), briefId, input());
-    expect((await submitTask(sql, adsStaff(), briefId)).ok).toBe(true);
+    expect((await submitTask(sql, adsStaff(), briefId, 'https://drive.google.com/hasil')).ok).toBe(true);
     await sql`update briefs set status = '[Approved]' where id = ${briefId}`;
     expect((await launchCampaign(sql, adsStaff(), c.id)).ok).toBe(true);
   });
