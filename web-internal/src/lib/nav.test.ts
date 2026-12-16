@@ -99,6 +99,19 @@ describe('visibleNav — universal items', () => {
   });
 });
 
+describe('visibleNav — Peta Layanan Kontrak (Draft Kontrak Otomatis, 2026-12-15)', () => {
+  it('Sales, Finance, Director, OD dan Sales Admin melihat; divisi delivery tidak', () => {
+    expect(hrefs(role('Sales', 'staff'))).toContain('/kontrak/peta');
+    expect(hrefs(role('Finance', 'staff'))).toContain('/kontrak/peta');
+    expect(hrefs({ division: 'Management', level: '', od: false, director: true })).toContain('/kontrak/peta');
+    expect(hrefs({ division: 'Management', level: '', od: true, director: false })).toContain('/kontrak/peta');
+    expect(hrefs({ division: 'Marketing', level: 'staff', od: false, director: false, sales_admin: true })).toContain('/kontrak/peta');
+    for (const d of ['Creative', 'Account', 'Ads', 'KOL']) {
+      expect(hrefs(role(d, 'lead')), d).not.toContain('/kontrak/peta');
+    }
+  });
+});
+
 describe('visibleNav — Sales', () => {
   it('gives Sales staff its own workspace and hides every other division', () => {
     const seen = hrefs(role('Sales', 'staff'));
@@ -821,6 +834,7 @@ describe('Sidebar IA v3 — struktur 9 grup', () => {
       '/admin/employees', '/admin/role-mappings', '/admin/hari-libur',
       '/admin/vendor-accounts', '/admin/client-contacts', '/px/eligibility-policy',
       '/px/kandidat', '/px/katalog', '/admin/interview-template',
+      '/kontrak/peta',
     ]) {
       expect(ALL_HREFS, `${href} hilang dari model navigasi`).toContain(href);
     }
@@ -955,7 +969,7 @@ describe('perilaku rail (Sidebar IA v3 §5)', () => {
     it('judul grup yang cocok mempertahankan SELURUH isinya', () => {
       // Mencari nama grup harus memperlihatkan isinya, bukan grup kosong.
       expect(titles('keuangan')).toEqual(['Keuangan']);
-      expect(labels('keuangan')).toEqual(['Finance', 'Antrean Refund', 'Reminder Pembayaran', 'Rekap Selisih Pembayaran', 'Tutup Buku', 'Bridge MSDPS (MEAGO!)']);
+      expect(labels('keuangan')).toEqual(['Finance', 'Antrean Refund', 'Reminder Pembayaran', 'Rekap Selisih Pembayaran', 'Tutup Buku', 'Bridge MSDPS (MEAGO!)', 'Peta Layanan Kontrak']);
     });
 
     it('mencari ke DALAM sub-grup, dan judul sub-grup yang cocok membawa seluruh papannya', () => {

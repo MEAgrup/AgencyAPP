@@ -107,3 +107,7 @@ export * as grokbot from './grokbot-tools';
 // payload `cdps.branddeck.v1` + rumus + QC-1..16 + narasi revisi 0 +
 // `proyeksiKlien`. PRD `docs/prd/CDPS_Module22_Brand_Deck.md`.
 export * as branddeck from './branddeck';
+// Draft Kontrak (SPK) Otomatis (Yohan 2026-12-15): generator isi dari template
+// `docs/legal/templates/` (dibaca pemanggil saat runtime), terbilang, nomor SPK,
+// penulis .docx murni. Keputusan `docs/decisions/2026-12-15-draft-kontrak-otomatis.md`.
+export * as kontrak from './kontrak';

@@ -203,6 +203,10 @@ export const PREFIXES = {
   // Klien ke Antrean Refund Finance; machine #41 `service_refund`, registered
   // by 20261231160000_refund_layanan.sql.
   RFD: { entity: 'Pengajuan Refund Layanan — Delivery Klien → Antrean Refund Finance', module: 'M5 (Refund)' },
+  // Draft Kontrak (SPK) Otomatis (Yohan 2026-12-15): satu draft per attempt
+  // per varian SPK; machine #42 `kontrak_draft`, registered by
+  // 20270101110000_draft_kontrak_otomatis.sql.
+  KTR: { entity: 'Draft Kontrak (SPK) otomatis — satu per attempt per varian', module: 'M0 (Kontrak)' },
 } as const satisfies Record<string, PrefixInfo>;
 
 /** A registered prefix string (e.g. 'CLI', 'TRX'). */

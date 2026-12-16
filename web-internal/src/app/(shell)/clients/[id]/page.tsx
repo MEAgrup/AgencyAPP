@@ -66,6 +66,7 @@ import ContractSection from '@/components/clients/ContractSection';
 import PaymentHistoryPanel from '@/components/clients/PaymentHistoryPanel';
 import { canManageContractWindow } from '@/lib/contract';
 import ClientActivityLogPanel from '@/components/ClientActivityLogPanel';
+import KontrakPanel from '@/components/kontrak/KontrakPanel';
 import {
   SERVICE_REFUNDED,
   STATUS_RFD_DISETUJUI,
@@ -819,6 +820,9 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
           </details>
         )}
       </section>
+
+      {/* Draft Kontrak (SPK) Otomatis (2026-12-15) — AM klien hanya melihat draft Final. */}
+      <KontrakPanel clientId={id} />
 
       <section className="card">
         <div className="cardHeader">
