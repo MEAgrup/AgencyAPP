@@ -32,6 +32,7 @@ function emp(
     employee_id: id, nama: `Nama ${id}`, email: `${id}@mea.id`,
     divisi, jabatan, status_aktif: aktif, flagged: false, resigned_at: resignedAt,
     hris_connected: false, office_email: null,
+    level_akses: 'staff', akses_od: false, akses_director: false, akses_sales_admin: false, jumlah_anggota_tim: 0,
   };
 }
 function map(id: string, divisi: string, jabatan: string, division: string, level: string): RoleMapping {

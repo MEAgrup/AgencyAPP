@@ -28,7 +28,8 @@ export default function TeamPortalPage() {
   // ber-skor M14 (Sales ikut sejak 2026-11-06) — lead divisi lain (Finance/Marketing) mendapat 404 dari
   // rollup (edge terdokumentasi DECISIONS W3-M15-C1), jadi jangan ditembak.
   const isDirector = Boolean(role?.director);
-  const isLead = role?.level === 'lead';
+  // 2026-12-15: SPV = rollup se-divisi; Lead = rollup timnya (RLS menyempitkan).
+  const isLead = role?.level === 'spv' || role?.level === 'lead';
   const ownDivision = role?.division ?? '';
   const ownScored = (PORTAL_TEAM_DIVISIONS as readonly string[]).some(
     (d) => d.toLowerCase() === ownDivision.toLowerCase(),

@@ -205,7 +205,7 @@ export function canCreateAsset(actor: Actor): boolean {
   }
   return (
     actor.role.division === CREATIVE_DIVISION &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead)
+    (permission.hasDivisionLevel(actor))
   );
 }
 
@@ -219,7 +219,7 @@ export function canCreateAsset(actor: Actor): boolean {
  * ELSE's workload, and that is the leader's call now.
  */
 export function canAssignAssetBatch(actor: Actor): boolean {
-  return permission.isLead(actor, CREATIVE_DIVISION);
+  return permission.isSpv(actor, CREATIVE_DIVISION);
 }
 
 // ---------------------------------------------------------------------------
@@ -313,7 +313,7 @@ export function canQcAksi(actor: Actor, aksi: QcAksi, ctx: QcKonteks): boolean {
   switch (aksi) {
     case 'smo_lolos':
     case 'smo_revisi':
-      return permission.isLead(actor, ctx.division)
+      return permission.isSpv(actor, ctx.division)
         || (ctx.isSmo && ctx.division === CREATIVE_DIVISION && actor.role.division === CREATIVE_DIVISION);
     case 'am_approve':
     case 'am_revisi':
@@ -439,7 +439,7 @@ export function canSeeAsset(actor: Actor, ownerAm: string, division: string): bo
 function isDivisionStaffOrLead(actor: Actor, division: string): boolean {
   return (
     actor.role.division === division &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead)
+    (permission.hasDivisionLevel(actor))
   );
 }
 
@@ -448,7 +448,7 @@ export function canLogHours(actor: Actor, division: string, assignedPic: string)
   if (actor.role.director) {
     return true;
   }
-  if (permission.isLead(actor, division)) {
+  if (permission.isSpv(actor, division)) {
     return true;
   }
   return assignedPic !== '' && actor.employeeId === assignedPic;
@@ -647,7 +647,7 @@ async function lockAssetableBrief(tx: Queryable, actor: Actor, briefId: string):
  */
 async function resolveAssetPic(tx: Queryable, actor: Actor, assignedPic?: string): Promise<string> {
   let picId = (assignedPic ?? '').trim();
-  if (picId === '' && actor.role.division === CREATIVE_DIVISION && actor.role.level === permission.LevelStaff) {
+  if (picId === '' && actor.role.division === CREATIVE_DIVISION && permission.isStaffOrTeamLead(actor)) {
     picId = actor.employeeId; // self-claim (§4 Flow 1)
   }
   if (picId !== '') {
@@ -857,8 +857,8 @@ function rowToPicInstruksi(r: PicInstruksiRow): PicInstruksi {
  */
 function seesAllPicInstruksi(actor: Actor, ownerAm: string, division: string): boolean {
   return permission.canReadAll(actor)
-    || permission.isLead(actor, division) // Leader divisi pelaksana (Creative)
-    || permission.isLead(actor, ACCOUNT_DIVISION)
+    || permission.isSpv(actor, division) // Leader divisi pelaksana (Creative)
+    || permission.isSpv(actor, ACCOUNT_DIVISION)
     || actor.employeeId === ownerAm;
 }
 
@@ -1769,7 +1769,7 @@ export function canSeeDailyOutput(actor: Actor, pic: string): boolean {
   if (permission.canReadAll(actor)) {
     return true; // OD / Director
   }
-  if (permission.isLead(actor, CREATIVE_DIVISION)) {
+  if (permission.isSpv(actor, CREATIVE_DIVISION)) {
     return true; // Creative Team Leader
   }
   return actor.employeeId === pic; // own

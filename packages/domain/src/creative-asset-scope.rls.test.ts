@@ -145,14 +145,14 @@ dDb('B-4 — arm AM pemilik klien di assets_select', () => {
   });
 
   it('Account lead melihat keduanya — division-wide (Phase 0 §4 Role Matrix)', async () => {
-    const v = await terlihat({ employeeId: 'EMP-ZAS-ALEAD', division: 'Account', level: 'lead' });
+    const v = await terlihat({ employeeId: 'EMP-ZAS-ALEAD', division: 'Account', level: 'spv' });
     expect(v).toEqual([...SEMUA, AST_LAIN]);
   });
 
   it('arm lead divisi pelaksana (O48 Grup B) masih utuh', async () => {
     // Migrasi ini menulis ulang seluruh policy, jadi arm yang SUDAH ada harus
     // ikut di-assert — kalau tidak, kehilangannya senyap.
-    expect(await terlihat({ employeeId: 'EMP-ZAS-CLEAD', division: 'Creative', level: 'lead' }))
+    expect(await terlihat({ employeeId: 'EMP-ZAS-CLEAD', division: 'Creative', level: 'spv' }))
       .toEqual([...SEMUA, AST_LAIN]);
   });
 
@@ -173,7 +173,7 @@ dDb('B-5/K-3 — arm baca divisi Ads di assets_select', () => {
   });
 
   it('lead Ads sama — arm ini digerbang DIVISI, bukan level', async () => {
-    expect(await terlihat({ employeeId: 'EMP-ZAS-ADSLEAD', division: 'Ads', level: 'lead' }))
+    expect(await terlihat({ employeeId: 'EMP-ZAS-ADSLEAD', division: 'Ads', level: 'spv' }))
       .toEqual([...SEMUA, AST_LAIN]);
   });
 
@@ -183,7 +183,7 @@ dDb('B-5/K-3 — arm baca divisi Ads di assets_select', () => {
     // (`canSeeAsset`) juga menolak KOL, dan keduanya harus setuju.
     expect(await terlihat({ employeeId: 'EMP-ZAS-KOL', division: 'KOL', level: 'staff' }))
       .toEqual([]);
-    expect(await terlihat({ employeeId: 'EMP-ZAS-KOLLEAD', division: 'KOL', level: 'lead' }))
+    expect(await terlihat({ employeeId: 'EMP-ZAS-KOLLEAD', division: 'KOL', level: 'spv' }))
       .toEqual([]);
   });
 

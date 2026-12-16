@@ -25,6 +25,7 @@
 
 import { bi, money, notification, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql, type TransactionSql } from '@cdps/db';
+import { withLeadTeam } from './leadteam';
 
 /** Authenticated employee + resolved role. */
 export type Actor = permission.Actor;
@@ -129,7 +130,7 @@ export function canManageCampaign(actor: Actor): boolean {
     return true;
   }
   return actor.role.division === ADS_DIVISION &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead);
+    (permission.hasDivisionLevel(actor));
 }
 
 /** canViewCampaign is the §9.1 read predicate: OD/Director, Account lead, owning AM, Ads staff/lead. */
@@ -143,8 +144,11 @@ export function canViewCampaign(actor: Actor, ownerAm: string): boolean {
   if (actor.employeeId === ownerAm) {
     return true;
   }
+  if (permission.isTeamLeadOf(actor, ownerAm)) {
+    return true; // Lead (tim, 2026-12-15): klien AM anggota tim
+  }
   return actor.role.division === ADS_DIVISION &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead);
+    (permission.hasDivisionLevel(actor));
 }
 
 /** hasBudgetSignOff (M8-OA-3): a >50% budget change needs the Ads lead, owning AM, or Director. */
@@ -155,7 +159,7 @@ export function hasBudgetSignOff(actor: Actor, ownerAm: string): boolean {
   if (actor.employeeId === ownerAm) {
     return true;
   }
-  return actor.role.division === ADS_DIVISION && actor.role.level === permission.LevelLead;
+  return actor.role.division === ADS_DIVISION && actor.role.level === permission.LevelSpv;
 }
 
 /**
@@ -399,7 +403,8 @@ export interface Optimization {
  * [Setting] (M16 LT-40 — not launched yet, no real spend). One Brief can spawn
  * multiple.
  */
-export async function createCampaign(sql: Sql, actor: Actor, briefId: string, input: CampaignInput): Promise<Campaign> {
+export async function createCampaign(sql: Sql, actor0: Actor, briefId: string, input: CampaignInput): Promise<Campaign> {
+  const actor = await withLeadTeam(sql, actor0);
   const now = new Date();
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
@@ -636,7 +641,8 @@ async function driveLifecycle(
  * negative; `end_date` (computed by `computeAdsManagementEndDate`) simply moves
  * with it, since nothing derived is stored.
  */
-export async function setAdditionalDays(sql: Sql, actor: Actor, campaignId: string, days: number): Promise<void> {
+export async function setAdditionalDays(sql: Sql, actor0: Actor, campaignId: string, days: number): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     await lockCampaign(tx, campaignId);
@@ -692,7 +698,8 @@ export async function setAdditionalDays(sql: Sql, actor: Actor, campaignId: stri
  * it yet — the PRD is explicit that the date "bergerak sendiri setiap iklan
  * di-resume", i.e. at resume time, not while still held.
  */
-export async function computeAdsManagementEndDate(sql: Queryable, actor: Actor, campaignId: string): Promise<AdsManagementDate> {
+export async function computeAdsManagementEndDate(sql: Queryable, actor0: Actor, campaignId: string): Promise<AdsManagementDate> {
+  const actor = await withLeadTeam(sql, actor0);
   await campaignViewGate(sql, actor, campaignId);
   // ADS-PERIODE-IKLAN-AKTUAL: jangkarnya tanggal iklan SUNGGUHAN mulai bila
   // sudah dicatat (keputusan durasi Q4 2026-09-07: "durasi dihitung dari start
@@ -776,7 +783,8 @@ async function linkedAssetsAllApproved(tx: Queryable, campaignId: string): Promi
 // --- Creative Asset linkage (§4 Rule 2) ---
 
 /** linkAsset links an approved Creative Asset of the same client to an Ad Campaign (§4 Rule 2). */
-export async function linkAsset(sql: Sql, actor: Actor, campaignId: string, assetId: string): Promise<void> {
+export async function linkAsset(sql: Sql, actor0: Actor, campaignId: string, assetId: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const r = await lockCampaign(tx, campaignId);
     if (!canManageCampaign(actor)) {
@@ -807,7 +815,8 @@ async function linkAssetTx(tx: Queryable, actor: Actor, r: CampaignRow, assetId:
 }
 
 /** unlinkAsset removes a currently-linked Asset (sets unlinked_at, never deletes — rule 3). */
-export async function unlinkAsset(sql: Sql, actor: Actor, campaignId: string, assetId: string): Promise<void> {
+export async function unlinkAsset(sql: Sql, actor0: Actor, campaignId: string, assetId: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const r = await lockCampaign(tx, campaignId);
     if (!canManageCampaign(actor)) {
@@ -856,7 +865,8 @@ async function currentlyLinkedAssets(sql: Queryable, campaignId: string): Promis
  * the owning AM may also record one. A >50% Budget change requires AM/SPV-Ads
  * authority (M8-OA-3); a Creative Swap atomically re-points the Asset linkage.
  */
-export async function logOptimization(sql: Sql, actor: Actor, campaignId: string, input: OptimizationInput): Promise<Optimization> {
+export async function logOptimization(sql: Sql, actor0: Actor, campaignId: string, input: OptimizationInput): Promise<Optimization> {
+  const actor = await withLeadTeam(sql, actor0);
   const now = new Date();
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
@@ -938,7 +948,8 @@ function budgetChangeOver50(before: string, after: string): boolean {
  * Attributed GMV of every Asset the entry touched (§7 Flow 1). Ads staff/lead or
  * Director. Spend/GMV are additive raw inputs; running totals + ROAS derive on read.
  */
-export async function logMetricEntry(sql: Sql, actor: Actor, campaignId: string, input: MetricInput): Promise<MetricEntry> {
+export async function logMetricEntry(sql: Sql, actor0: Actor, campaignId: string, input: MetricInput): Promise<MetricEntry> {
+  const actor = await withLeadTeam(sql, actor0);
   const now = new Date();
   return withTransaction(sql, async (tx) => {
     const r = await lockCampaign(tx, campaignId);
@@ -1267,7 +1278,8 @@ async function recomputeAssetAttribution(tx: Queryable, assetId: string): Promis
 // --- Reads (§5 derived) ---
 
 /** getCampaign returns an Ad Campaign with its derived metrics, if the actor may view it (§9.1). */
-export async function getCampaign(sql: Queryable, actor: Actor, campaignId: string): Promise<Campaign> {
+export async function getCampaign(sql: Queryable, actor0: Actor, campaignId: string): Promise<Campaign> {
+  const actor = await withLeadTeam(sql, actor0);
   const rows = await sql<
     { id: string; brief_id: string; client_id: string; platform: string; objective: string; budget: string;
       start_date: string | Date; end_date: string | Date | null; target_kpi: string; status: string; created_by: string;
@@ -1393,7 +1405,8 @@ async function kpiWarisanBrief(tx: Queryable, briefId: string): Promise<string> 
  * Ads under RLS) behind the campaign gates: an Ads Brief, read by whoever may
  * create (`canManageCampaign`) or view (`canViewCampaign`) its campaigns.
  */
-export async function targetKpiBrief(sql: Queryable, actor: Actor, briefId: string): Promise<{ targetKpi: string; sumber: SumberKpi }> {
+export async function targetKpiBrief(sql: Queryable, actor0: Actor, briefId: string): Promise<{ targetKpi: string; sumber: SumberKpi }> {
+  const actor = await withLeadTeam(sql, actor0);
   const rows = await sql<{ assigned_division: string; assigned_am_id: string | null }[]>`
     select b.assigned_division, cl.assigned_am_id
       from briefs b join services sv on sv.id = b.service_id join clients cl on cl.id = sv.client_id
@@ -1459,7 +1472,7 @@ const LIST_CAMPAIGNS_LIMIT = 500;
  * their own campaigns (Phase 0 §4: staff = own data). Run under `readAsActor`.
  */
 export async function listCampaigns(sql: Queryable, actor: Actor, opts: ListCampaignsOpts = {}): Promise<CampaignListRow[]> {
-  const isAdsStaff = actor.role.division === ADS_DIVISION && actor.role.level === permission.LevelStaff &&
+  const isAdsStaff = actor.role.division === ADS_DIVISION && permission.isStaffOrTeamLead(actor) &&
     !actor.role.director && !permission.canReadAll(actor);
   const advertiser = isAdsStaff ? actor.employeeId : (opts.advertiser ?? '').trim();
   const term = (opts.q ?? '').trim();
@@ -1501,7 +1514,8 @@ export async function listCampaigns(sql: Queryable, actor: Actor, opts: ListCamp
 }
 
 /** listMetricEntries returns a campaign's Metric Entries in period order (§5), view-gated. */
-export async function listMetricEntries(sql: Queryable, actor: Actor, campaignId: string): Promise<MetricEntry[]> {
+export async function listMetricEntries(sql: Queryable, actor0: Actor, campaignId: string): Promise<MetricEntry[]> {
+  const actor = await withLeadTeam(sql, actor0);
   await campaignViewGate(sql, actor, campaignId);
   const rows = await sql<
     { id: string; campaign_id: string; period_start: string | Date; period_end: string | Date; spend: string; gmv: string; entry_method: string; entered_by: string; created_at: Date }[]
@@ -1516,7 +1530,8 @@ export async function listMetricEntries(sql: Queryable, actor: Actor, campaignId
 }
 
 /** listOptimizations returns a campaign's Optimization Log in id order (§6), view-gated. */
-export async function listOptimizations(sql: Queryable, actor: Actor, campaignId: string): Promise<Optimization[]> {
+export async function listOptimizations(sql: Queryable, actor0: Actor, campaignId: string): Promise<Optimization[]> {
+  const actor = await withLeadTeam(sql, actor0);
   await campaignViewGate(sql, actor, campaignId);
   const rows = await sql<
     { id: string; campaign_id: string; change_type: string; before_value: string; after_value: string; reason: string; actor: string; created_at: Date }[]
@@ -1981,7 +1996,7 @@ export function canFileWeeklyReport(actor: Actor, assignedPic: string): boolean 
   if (assignedPic !== '' && actor.employeeId === assignedPic) {
     return true;
   }
-  return actor.role.division === ADS_DIVISION && actor.role.level === permission.LevelLead;
+  return actor.role.division === ADS_DIVISION && actor.role.level === permission.LevelSpv;
 }
 
 /** The parent-brief facts the weekly-report functions need. */
@@ -2018,11 +2033,12 @@ async function loadAdsBrief(sql: Queryable, briefId: string): Promise<AdsBriefRo
  */
 export async function listWeeklyReports(
   sql: Queryable,
-  actor: Actor,
+  actor0: Actor,
   briefId: string,
   now: Date = new Date(),
   jenis: string = JENIS_LAPORAN_DEFAULT,
 ): Promise<WeeklyReportView> {
+  const actor = await withLeadTeam(sql, actor0);
   const brief = await loadAdsBrief(sql, briefId);
   if (!canViewCampaign(actor, brief.ownerAm)) {
     throw new ForbiddenError(MSG_CAMPAIGN_VIEW_FORBIDDEN);
@@ -2073,11 +2089,12 @@ export async function listWeeklyReports(
  */
 export async function fileWeeklyReport(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   briefId: string,
   input: WeeklyReportInput,
   now: Date = new Date(),
 ): Promise<WeeklyReportRow> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const brief = await loadAdsBrief(tx, briefId);
     if (!canFileWeeklyReport(actor, brief.assignedPic)) {

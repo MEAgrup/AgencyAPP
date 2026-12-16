@@ -56,10 +56,10 @@ const otherAm = (): Actor => ({
   employeeId: 'ZZ-AM2', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }),
 });
 const accountLead = (): Actor => ({
-  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const kolLead = (): Actor => ({
-  employeeId: 'ZZ-KLEAD', divisi: 'KOL', role: permission.makeRole({ division: 'KOL', level: 'lead' }),
+  employeeId: 'ZZ-KLEAD', divisi: 'KOL', role: permission.makeRole({ division: 'KOL', level: 'spv' }),
 });
 const od = (): Actor => ({ employeeId: 'ZZ-OD', divisi: 'Management', role: permission.makeRole({ od: true }) });
 const director = (): Actor => ({ employeeId: 'ZZ-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) });

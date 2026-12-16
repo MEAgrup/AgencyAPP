@@ -25,7 +25,7 @@ const SEED_CSV = fileURLToPath(new URL('../../../../supabase/seed/msl_kalkulator
 const seedText = readFileSync(SEED_CSV, 'utf8');
 
 const salesLead = (): msl.Actor => ({
-  employeeId: 'ZZ-SLEAD', role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  employeeId: 'ZZ-SLEAD', role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 const salesStaff = (): msl.Actor => ({
   employeeId: 'ZZ-SSTAFF', role: permission.makeRole({ division: 'Sales', level: 'staff' }),

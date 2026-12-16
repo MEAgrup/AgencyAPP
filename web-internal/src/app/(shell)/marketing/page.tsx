@@ -27,7 +27,7 @@ export default function MarketingWorkspacePage() {
   const canCreate = Boolean(
     role &&
       (role.director ||
-        (role.division.toLowerCase() === 'marketing' && (role.level === 'staff' || role.level === 'lead'))),
+        (role.division.toLowerCase() === 'marketing' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv'))),
   );
 
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);

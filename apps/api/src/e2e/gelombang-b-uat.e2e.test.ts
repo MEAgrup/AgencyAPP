@@ -81,7 +81,7 @@ const AM = 'ZZ-UATB-AM';
 const LEAD = 'ZZ-UATB-LEAD';
 const SALES = 'ZZ-UATB-SALES';
 const amToken = sign({ employeeId: AM, division: 'Account', level: 'staff' });
-const leadToken = sign({ employeeId: LEAD, division: 'Account', level: 'lead' });
+const leadToken = sign({ employeeId: LEAD, division: 'Account', level: 'spv' });
 
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 const ctx2 = (id: string, channelId: string) => ({ params: Promise.resolve({ id, channelId }) });

@@ -58,7 +58,7 @@ export class ConflictError extends Error {
 export function canView(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director || actor.role.od) return true;
   if (actor.role.division === ACCOUNT_DIVISION) {
-    if (actor.role.level === permission.LevelLead) return true;
+    if (actor.role.level === permission.LevelSpv) return true;
     return actor.employeeId === ownerAm;
   }
   return false;

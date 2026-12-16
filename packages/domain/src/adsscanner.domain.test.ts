@@ -116,7 +116,7 @@ const AM = 'ZZAS-AM';
 // — the layered-role shape CLAUDE.md rule #6 describes.
 const actorAdvertiser: Actor = { employeeId: 'ZZAS-ADV', divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }) };
 const actorAdvertiser2: Actor = { employeeId: 'ZZAS-ADV2', divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }) };
-const actorAdsLead: Actor = { employeeId: 'ZZAS-ADSLEAD', divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'lead' }) };
+const actorAdsLead: Actor = { employeeId: 'ZZAS-ADSLEAD', divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'spv' }) };
 const actorAm: Actor = { employeeId: AM, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }) };
 const actorCreative: Actor = { employeeId: 'ZZAS-CRE', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }) };
 const actorDirector: Actor = { employeeId: 'ZZAS-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) };

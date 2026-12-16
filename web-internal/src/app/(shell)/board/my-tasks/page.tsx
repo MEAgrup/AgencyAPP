@@ -14,7 +14,9 @@ export default function MyTasksPage() {
   // else server-side (brief §1 GET /my-tasks, board.go:322-329) — this is
   // UX-only gating, the backend 403s regardless if a staff user forces it.
   // division dari /me mengikuti casing role-mapping backend ('Account') — bandingkan case-insensitive.
-  const canViewOthers = Boolean(role && (role.od || role.director || (role.division.toLowerCase() === 'account' && role.level === 'lead')));
+  const canViewOthers = Boolean(role && (role.od || role.director || (role.division.toLowerCase() === 'account' && role.level === 'spv')
+    // 2026-12-15: Lead melihat tugas anggota timnya (server menolak non-anggota).
+    || role.level === 'lead'));
 
   const [employeeInput, setEmployeeInput] = useState('');
   const [appliedEmployee, setAppliedEmployee] = useState<string>('');

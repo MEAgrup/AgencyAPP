@@ -34,7 +34,7 @@ function attempt(id: string, ownerEmployeeId: string, status: string): LeadAttem
 }
 
 const SALES_STAFF = role('Sales', 'staff');
-const SALES_LEAD = role('Sales', 'lead');
+const SALES_LEAD = role('Sales', 'spv');
 const DIRECTOR = role('', 'staff', { director: true });
 const OD_ONLY = role('', 'staff', { od: true });
 const OD_DIRECTOR = role('', 'staff', { od: true, director: true });

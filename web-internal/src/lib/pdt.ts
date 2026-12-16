@@ -175,7 +175,7 @@ export interface PdtKonfirmasiIdentitas {
 
 /** Gerbang tampilan tombol koreksi akun konten toko — Lead Account atau Director (server tetap otoritas, `permission.isLead`). */
 export function bolehKoreksiAkunKonten(role: Role | null): boolean {
-  return Boolean(role?.director) || (role?.division === 'Account' && role?.level === 'lead');
+  return Boolean(role?.director) || (role?.division === 'Account' && role?.level === 'spv');
 }
 
 /**

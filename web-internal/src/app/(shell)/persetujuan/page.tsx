@@ -1269,7 +1269,7 @@ export default function PerluPersetujuanPage() {
   // halaman /tasks/block-requests yang sudah ada daripada menembakkan panggilan
   // yang pasti gagal. Director tanpa divisi bawaan juga 403 (`docs/handoff/
   // FE_SMOKE_REPORT_20260719.md` #1), jadi hanya tembak kalau divisinya ada.
-  const canViewBlockQueue = Boolean(role?.level === 'lead' || (role?.director && role.division));
+  const canViewBlockQueue = Boolean(role?.level === 'spv' || role?.level === 'lead' || (role?.director && role.division));
 
   // A-2 — `req.listPermintaanQueue` 403 untuk siapa pun di luar divisi Finance
   // (dan Director). Digerbangi di sini dengan alasan yang sama seperti
@@ -1295,7 +1295,7 @@ export default function PerluPersetujuanPage() {
   const canDecideNego = !readOnly && (isSalesLead(role) || isDirector);
   const canDecideRenewal = !readOnly && canDecideRenewalUi(role);
   const canDecideTcr = !readOnly && isDirector;
-  const canDecideLeadDelete = !readOnly && (isDirector || role?.level === 'lead');
+  const canDecideLeadDelete = !readOnly && (isDirector || role?.level === 'spv');
   const canDecideHold = !readOnly && (isAccountLead(role) || isDirector);
   // Narrower than Hold (O75 owner decision): Director only, no Account Lead fallback.
   const canDecideClosure = !readOnly && isDirector;

@@ -48,8 +48,8 @@ import { ConflictError, ForbiddenError, ValidationError } from './account';
 // Pure gate unit tests (no DB)
 // ---------------------------------------------------------------------------
 const am = (id = 'ZZR-AM') => ({ employeeId: id, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = () => ({ employeeId: 'ZZR-SPV', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
-const creativeLead = () => ({ employeeId: 'ZZR-CRE', role: permission.makeRole({ division: 'Creative', level: 'lead' }) });
+const accountLead = () => ({ employeeId: 'ZZR-SPV', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
+const creativeLead = () => ({ employeeId: 'ZZR-CRE', role: permission.makeRole({ division: 'Creative', level: 'spv' }) });
 const director = () => ({ employeeId: 'ZZR-DIR', role: permission.makeRole({ division: 'Account', level: 'staff', director: true }) });
 const od = () => ({ employeeId: 'ZZR-OD', role: permission.makeRole({ division: 'Account', level: 'staff', od: true }) });
 

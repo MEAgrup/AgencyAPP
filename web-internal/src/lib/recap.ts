@@ -169,7 +169,7 @@ function inDivision(role: Role | null, division: string): boolean {
   return !!role && role.division.toLowerCase() === division.toLowerCase();
 }
 function isLeadOf(role: Role | null, division: string): boolean {
-  return !!role && role.level === 'lead' && inDivision(role, division);
+  return !!role && role.level === 'spv' && inDivision(role, division);
 }
 function isAccountLead(role: Role | null): boolean {
   return isLeadOf(role, 'Account');

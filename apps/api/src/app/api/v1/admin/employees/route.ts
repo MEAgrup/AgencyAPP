@@ -32,7 +32,11 @@ export async function GET(request: Request): Promise<Response> {
       return json({ error: admin.MSG_ADMIN_READ_DENIED }, 403);
     }
     const rows = await readAsActor(actor, (sql) => admin.listEmployees(sql));
-    return json({ data: rows.map(adminEmployeeToWire) });
+    // Level Akses (2026-12-15): employee_claims() tidak bisa dieksekusi
+    // `authenticated`, jadi dilampirkan lewat klien istimewa — HANYA untuk id
+    // yang sudah lolos RLS employees_select di atas.
+    const withAccess = await admin.attachEmployeeAccess(db(), rows);
+    return json({ data: withAccess.map(adminEmployeeToWire) });
   });
 }
 

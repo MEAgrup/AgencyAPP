@@ -5,7 +5,10 @@
  *
  * Universal pattern:
  *   - Staff        = own data only
- *   - Lead/SPV     = division-wide (own division)
+ *   - Lead         = own data + anggota tim yang ditugaskan (lintas divisi)
+ *                    — keputusan 2026-12-15, tabel `lead_team_members`
+ *   - SPV          = division-wide (own division) — perilaku "Lead" sebelum
+ *                    2026-12-15
  *   - OD           = read-only everywhere + manages OKR (NEVER writes)
  *   - Director     = full view + manage employees / role mappings / layered roles
  *
@@ -20,11 +23,16 @@
 /** Division seniority level from role_mappings. */
 export const LevelStaff = 'staff';
 export const LevelLead = 'lead';
+/**
+ * Supervisor (keputusan 2026-12-15): cakupan SE-DIVISI — persis perilaku
+ * `lead` sebelum 2026-12-15. Diberikan per orang lewat layered role `spv`.
+ */
+export const LevelSpv = 'spv';
 
 /** Resolved CDPS role for an authenticated employee. */
 export interface Role {
   division: string; // CDPS division from role mapping (may be "" if unmapped)
-  level: string; // staff | lead
+  level: string; // staff | lead (tim) | spv (se-divisi)
   od: boolean; // layered read-only-everywhere role
   director: boolean; // layered full-access role
   /**
@@ -46,7 +54,7 @@ export interface Role {
  * merely a non-empty, human-legible, guaranteed-non-HRIS-colliding identifier
  * for `sm_transition`/`audit_log`, which require a non-empty actor id — and
  * `role` is always `makeRole({})` (every field empty/false). Every OTHER gate
- * in the system keys off `role.division`/`role.director`/`role.od`/`isLead`,
+ * in the system keys off `role.division`/`role.director`/`role.od`/`isSpv`,
  * so a vendor Actor is a no-op everywhere except the few call sites that
  * explicitly check `vendorId` (packages/domain/src/livestream.ts). See
  * docs/prd/CDPS_Module10_Addendum_LT61_Vendor_Portal_Spec.md.
@@ -72,6 +80,14 @@ export interface Actor {
   vendorId?: string; // LT-61: set ONLY for a Live Stream vendor Actor.
   clientContactId?: string; // M15-C2: set ONLY for a Client Portal contact Actor.
   clientId?: string; // M15-C2: the Client `clientContactId` is scoped to.
+  /**
+   * Keputusan 2026-12-15: employee_id anggota tim AKTIF milik seorang Lead
+   * (`lead_team_members`). TIDAK berasal dari JWT — dibaca dari tabel per
+   * permintaan oleh domain (`leadteam.withLeadTeam`) supaya perubahan tim
+   * berlaku tanpa refresh token. `undefined` = belum dimuat ⇒ setiap gerbang
+   * tim fail-closed (false).
+   */
+  teamMemberIds?: readonly string[];
 }
 
 /** isVendorActor reports whether `a` is a vendor Actor (LT-61), not an employee. */
@@ -107,7 +123,7 @@ export function makeRole(partial: Partial<Role>): Role {
  * TIDAK memberi: approval negosiasi, reassign PIC, edit profil/baseline/target
  * klien, verifikasi Finance, Kinerja Sales, attach/detach Service ke kontrak,
  * data divisi lain, atau apa pun milik OD/Director. Karena itu ia sengaja TIDAK
- * dibaca oleh `isLead`/`canReadAll`/`canReadDivision` — setiap gerbang yang
+ * dibaca oleh `isSpv`/`canReadAll`/`canReadDivision` — setiap gerbang yang
  * menghormatinya harus memanggil fungsi ini secara eksplisit.
  */
 export function isSalesAdmin(a: Actor): boolean {
@@ -115,14 +131,59 @@ export function isSalesAdmin(a: Actor): boolean {
 }
 
 /**
- * isLead reports whether the actor acts with lead/SPV authority in division.
- * Directors carry lead authority everywhere. OD does NOT (read-only).
+ * isSpv — otoritas SE-DIVISI (keputusan 2026-12-15; dulu bernama `isLead`).
+ * Directors carry it everywhere. OD does NOT (read-only). Divisi kosong tidak
+ * pernah cocok (invarian `jwt_division() <> ''`).
  */
-export function isLead(a: Actor, division: string): boolean {
+export function isSpv(a: Actor, division: string): boolean {
   if (a.role.director) {
     return true;
   }
-  return a.role.level === LevelLead && a.role.division === division;
+  return a.role.level === LevelSpv && division !== '' && a.role.division === division;
+}
+
+/**
+ * isTeamLead — aktor ber-level `lead` (cakupan TIM). Tidak memberi apa pun
+ * se-divisi; pakai `isTeamLeadOf` untuk gerbang per entitas.
+ */
+export function isTeamLead(a: Actor): boolean {
+  return a.role.level === LevelLead;
+}
+
+/**
+ * isTeamLeadOf — Lead yang `employeeId`-nya anggota tim aktifnya. Fail-closed
+ * bila tim belum dimuat (`teamMemberIds` undefined) atau id kosong.
+ */
+export function isTeamLeadOf(a: Actor, employeeId: string | null | undefined): boolean {
+  if (!isTeamLead(a) || !employeeId) {
+    return false;
+  }
+  return (a.teamMemberIds ?? []).includes(employeeId);
+}
+
+/** isTeamLeadOfAny — `isTeamLeadOf` untuk salah satu dari beberapa PIC. */
+export function isTeamLeadOfAny(a: Actor, employeeIds: ReadonlyArray<string | null | undefined>): boolean {
+  return employeeIds.some((id) => isTeamLeadOf(a, id));
+}
+
+/**
+ * isStaffOrTeamLead — level `staff` atau `lead`. Keputusan 2026-12-15: Lead
+ * melihat/mengerjakan DATANYA SENDIRI persis seperti staff (Lead ⊇ staff),
+ * plus anggota tim. Pengganti pola lama `level === staff` pada cabang
+ * "milik sendiri" — sebelumnya lead lolos lewat cabang se-divisi; kini cabang
+ * itu milik SPV, jadi cabang milik-sendiri wajib menerima lead juga.
+ */
+export function isStaffOrTeamLead(a: Actor): boolean {
+  return a.role.level === LevelStaff || a.role.level === LevelLead;
+}
+
+/**
+ * hasDivisionLevel — aktor punya level berdivisi yang dikenal (staff, lead,
+ * atau spv). Pengganti pola lama `level === staff || level === lead`: SPV
+ * tetap anggota divisinya dan mengerjakan pekerjaan staff.
+ */
+export function hasDivisionLevel(a: Actor): boolean {
+  return a.role.level === LevelStaff || a.role.level === LevelLead || a.role.level === LevelSpv;
 }
 
 /**
@@ -184,10 +245,7 @@ export function canReadDivision(a: Actor, division: string): boolean {
   if (a.role.director || a.role.od) {
     return true;
   }
-  if (a.role.level === LevelLead && a.role.division === division) {
-    return true;
-  }
-  return false;
+  return isSpv(a, division);
 }
 
 /** canReadAll reports cross-division read access (OD / Director). */
@@ -233,8 +291,8 @@ export function actorFromClaims(claims: unknown): Actor {
   }
   const division = typeof m.division === 'string' ? m.division : '';
   const rawLevel = typeof m.level === 'string' ? m.level : '';
-  // Only the two known levels carry authority; anything else is empty scope.
-  const level = rawLevel === LevelLead || rawLevel === LevelStaff ? rawLevel : '';
+  // Only the three known levels carry authority; anything else is empty scope.
+  const level = rawLevel === LevelLead || rawLevel === LevelStaff || rawLevel === LevelSpv ? rawLevel : '';
   return {
     employeeId,
     role: {

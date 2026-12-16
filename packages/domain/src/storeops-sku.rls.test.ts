@@ -231,18 +231,18 @@ dDb('M18 §9 — cakupan baca `store_ops_skus_select`', () => {
     // Lewat `private.jwt_division_owns_brief` — pintu SECURITY DEFINER, bukan
     // join ke `briefs`: join langsung akan dipersempit `briefs_select` dan
     // MEMBUANG barisnya, bukan mengosongkan kolomnya (perangkap O52).
-    expect(await terlihat({ employeeId: 'EMP-ZSO-LEAD', division: 'Store Operation', level: 'lead' }))
+    expect(await terlihat({ employeeId: 'EMP-ZSO-LEAD', division: 'Store Operation', level: 'spv' }))
       .toEqual(SEMUA);
   });
 
   it('divisi lain TIDAK melihat apa pun — staff maupun lead', async () => {
     expect(await terlihat({ employeeId: 'EMP-ZSO-CRE', division: 'Creative', level: 'staff' }))
       .toEqual([]);
-    expect(await terlihat({ employeeId: 'EMP-ZSO-KOL', division: 'KOL', level: 'lead' }))
+    expect(await terlihat({ employeeId: 'EMP-ZSO-KOL', division: 'KOL', level: 'spv' }))
       .toEqual([]);
     // Ads punya lengan buta-klien di `assets_select` (B-5). Ia TIDAK diperluas
     // ke baris SKU — kalau seseorang menyalin policy Asset bulat-bulat, merah.
-    expect(await terlihat({ employeeId: 'EMP-ZSO-ADS', division: 'Ads', level: 'lead' }))
+    expect(await terlihat({ employeeId: 'EMP-ZSO-ADS', division: 'Ads', level: 'spv' }))
       .toEqual([]);
   });
 

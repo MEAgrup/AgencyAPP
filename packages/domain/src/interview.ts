@@ -110,7 +110,7 @@ function ownsAm(actor: Actor, ownerAm: string | null): boolean {
 
 /** Account lead/SPV authority (division-wide within Account). */
 function isAccountLead(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION);
+  return permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 /**
@@ -153,7 +153,7 @@ function isSalesPic(actor: Actor, salesPic: string | null): boolean {
  */
 export function canReadVerdict(actor: Actor, ownerAm: string | null, salesClosingId: string | null): boolean {
   if (canReadInterview(actor, ownerAm)) return true;
-  if (permission.isLead(actor, SALES_DIVISION)) return true;
+  if (permission.isSpv(actor, SALES_DIVISION)) return true;
   return actor.role.division === SALES_DIVISION && salesClosingId != null && actor.employeeId === salesClosingId;
 }
 

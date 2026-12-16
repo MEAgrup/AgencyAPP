@@ -146,12 +146,12 @@ describe('visibleNav — Sales', () => {
     //
     // Sejak ketokan pemilik 2026-09-14 gerbangnya DIVISI, bukan level: tim OD
     // berisi satu lead dan dua staff yang memikul pekerjaan HR yang sama.
-    const seen = hrefs(role('HR', 'lead'));
+    const seen = hrefs(role('HR', 'spv'));
     expect(seen).toContain('/admin/employees');
     expect(hrefs(role('HR', 'staff'))).toContain('/admin/employees');
     // TIDAK melebar jadi "lead mana pun": Lead divisi lain tetap tidak melihatnya.
-    expect(hrefs(role('Sales', 'lead'))).not.toContain('/admin/employees');
-    expect(hrefs(role('Finance', 'lead'))).not.toContain('/admin/employees');
+    expect(hrefs(role('Sales', 'spv'))).not.toContain('/admin/employees');
+    expect(hrefs(role('Finance', 'spv'))).not.toContain('/admin/employees');
     // Role Mapping tetap Director/OD — dan inilah yang menahan eskalasi: HR
     // menempatkan orang pada posisi yang SUDAH ada, ia tidak mengarang posisi
     // baru yang lebih tinggi lalu pindah ke sana.
@@ -168,7 +168,7 @@ describe('visibleNav — Sales', () => {
   });
 
   it('adds Portal Tim for a Sales lead (division lead), still no cross-division menus', () => {
-    const seen = hrefs(role('Sales', 'lead'));
+    const seen = hrefs(role('Sales', 'spv'));
     expect(seen).toContain('/portal/team');
     expect(seen).not.toContain('/creative');
     expect(seen).not.toContain('/finance');
@@ -247,7 +247,7 @@ describe('visibleNav — the delivery divisions (symmetry)', () => {
 describe('visibleNav — Screening SKU (Gelombang 3)', () => {
   it('is on the menu for Ads staff and Ads lead', () => {
     expect(hrefs(role('Ads', 'staff'))).toContain('/ads/screening');
-    expect(hrefs(role('Ads', 'lead'))).toContain('/ads/screening');
+    expect(hrefs(role('Ads', 'spv'))).toContain('/ads/screening');
   });
 
   it('is NOT on the menu for the other delivery divisions', () => {
@@ -262,7 +262,7 @@ describe('visibleNav — Screening SKU (Gelombang 3)', () => {
     // dispatch monitoring. The screener is not a queue: it is the Ads division's
     // own pre-campaign tool, gated by `canUseSkuScreener` (which mirrors the
     // server write gate). This asymmetry is the point, so it is asserted.
-    const seen = hrefs(role('Account', 'lead'));
+    const seen = hrefs(role('Account', 'spv'));
     expect(seen).toContain('/ads');
     expect(seen).not.toContain('/ads/screening');
   });
@@ -291,15 +291,15 @@ describe('visibleNav — Account', () => {
 
   it('Account staff (AM), lead, dan divisi Ads see Laporan PDT (G2-01, PDT-ADS-BANTU-AM); other divisions do not', () => {
     expect(hrefs(role('Account', 'staff'))).toContain('/account/pdt/laporan');
-    expect(hrefs(role('Account', 'lead'))).toContain('/account/pdt/laporan');
+    expect(hrefs(role('Account', 'spv'))).toContain('/account/pdt/laporan');
     // Ads membantu AM menyunting laporan — gerbang baris sesungguhnya
     // (`canKirimLaporan`: divisi Ads, seluruh klien) ada di server.
     expect(hrefs(role('Ads', 'staff'))).toContain('/account/pdt/laporan');
-    expect(hrefs(role('Ads', 'lead'))).toContain('/account/pdt/laporan');
+    expect(hrefs(role('Ads', 'spv'))).toContain('/account/pdt/laporan');
     // PDT-SALES-BACA (2026-11-19): Sales melihat menu (read-only); gerbang
     // baris Sales PIC (`canBacaLaporanPdt` + RLS) ada di server.
     expect(hrefs(role('Sales', 'staff'))).toContain('/account/pdt/laporan');
-    expect(hrefs(role('Sales', 'lead'))).toContain('/account/pdt/laporan');
+    expect(hrefs(role('Sales', 'spv'))).toContain('/account/pdt/laporan');
     for (const division of ['Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
       expect(hrefs(role(division, 'staff')), `${division} must not see /account/pdt/laporan`)
         .not.toContain('/account/pdt/laporan');
@@ -307,7 +307,7 @@ describe('visibleNav — Account', () => {
   });
 
   it('Brand Deck (M22) mirrors canBacaDeck: Account + Sales (PIC, read-only) + OD/Director; Ads and others do not', () => {
-    for (const r of [role('Account', 'staff'), role('Account', 'lead'), role('Sales', 'staff'), role('Sales', 'lead')]) {
+    for (const r of [role('Account', 'staff'), role('Account', 'spv'), role('Sales', 'staff'), role('Sales', 'spv')]) {
       expect(hrefs(r)).toContain('/account/brand-deck');
     }
     for (const division of ['Ads', 'Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
@@ -317,7 +317,7 @@ describe('visibleNav — Account', () => {
 
   it('Kepatuhan Brand Analysis (M22 Fase 5) mirrors canLihatKepatuhan: Account only (+ OD/Director); Sales and others do not', () => {
     expect(hrefs(role('Account', 'staff'))).toContain('/account/brand-deck/kepatuhan');
-    expect(hrefs(role('Account', 'lead'))).toContain('/account/brand-deck/kepatuhan');
+    expect(hrefs(role('Account', 'spv'))).toContain('/account/brand-deck/kepatuhan');
     for (const division of ['Sales', 'Ads', 'Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
       expect(hrefs(role(division, 'staff')), `${division} must not see kepatuhan`).not.toContain('/account/brand-deck/kepatuhan');
     }
@@ -325,9 +325,9 @@ describe('visibleNav — Account', () => {
 
   it('Account staff (AM), lead, dan divisi Ads see Upload Data Toko PDT (G1-09 sub-langkah 3, PDT-ADS-BANTU-AM); other divisions do not', () => {
     expect(hrefs(role('Account', 'staff'))).toContain('/account/pdt/upload');
-    expect(hrefs(role('Account', 'lead'))).toContain('/account/pdt/upload');
+    expect(hrefs(role('Account', 'spv'))).toContain('/account/pdt/upload');
     expect(hrefs(role('Ads', 'staff'))).toContain('/account/pdt/upload');
-    expect(hrefs(role('Ads', 'lead'))).toContain('/account/pdt/upload');
+    expect(hrefs(role('Ads', 'spv'))).toContain('/account/pdt/upload');
     for (const division of ['Sales', 'Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
       expect(hrefs(role(division, 'staff')), `${division} must not see /account/pdt/upload`)
         .not.toContain('/account/pdt/upload');
@@ -342,21 +342,21 @@ describe('visibleNav — Account', () => {
   });
 
   it('Account LEAD sees all four Brief queues (dispatch monitoring)', () => {
-    const seen = hrefs(role('Account', 'lead'));
+    const seen = hrefs(role('Account', 'spv'));
     for (const href of ['/creative', '/ads', '/kol', '/livestream']) {
       expect(seen, `Account lead should see ${href}`).toContain(href);
     }
   });
 
   it('Account lead still does not get the Sales or Marketing workspaces', () => {
-    const seen = hrefs(role('Account', 'lead'));
+    const seen = hrefs(role('Account', 'spv'));
     expect(seen).not.toContain('/sales');
     expect(seen).not.toContain('/marketing');
     expect(seen).not.toContain('/leads');
   });
 
   it('Account LEAD sees Akun Vendor (LT-61 follow-up); staff does not', () => {
-    expect(hrefs(role('Account', 'lead'))).toContain('/admin/vendor-accounts');
+    expect(hrefs(role('Account', 'spv'))).toContain('/admin/vendor-accounts');
     expect(hrefs(role('Account', 'staff'))).not.toContain('/admin/vendor-accounts');
   });
 });
@@ -446,10 +446,10 @@ describe('visibleNav — grup "MEA AI Tools" (daftar alat bantu HTML)', () => {
     withGrokFlag(() => {
       expect(grok(role('Creative', 'staff'))).toBe(true);
       expect(grok(role('Sales', 'staff', { od: true }))).toBe(true);
-      expect(grok(role('Ads', 'lead'))).toBe(true);
+      expect(grok(role('Ads', 'spv'))).toBe(true);
       // Tim AI Optimizer (M17; divisi CDPS persis `AI Optimizer`) — keputusan 2026-11-11.
       expect(grok(role('AI Optimizer', 'staff'))).toBe(true);
-      expect(grok(role('AI Optimizer', 'lead'))).toBe(true);
+      expect(grok(role('AI Optimizer', 'spv'))).toBe(true);
     });
   });
 
@@ -465,7 +465,7 @@ describe('visibleNav — grup "MEA AI Tools" (daftar alat bantu HTML)', () => {
   it('judul grup MUNCUL untuk Ads dan layer read-all', () => {
     for (const r of [
       role('Ads', 'staff'),
-      role('Ads', 'lead'),
+      role('Ads', 'spv'),
       role('Sales', 'staff', { director: true }),
       role('Sales', 'staff', { od: true }),
     ]) {
@@ -492,7 +492,7 @@ describe('visibleNav — grup "MEA AI Tools" (daftar alat bantu HTML)', () => {
     // `visibleNav` membuang seksinya untuk mereka, dan itu BENAR: judul grup
     // tanpa satu pun baris yang bisa dibuka hanya menjanjikan sesuatu yang tidak
     // ada. Penggantinya bukan menu, melainkan editor pilar manual di Section E.
-    for (const r of [role('Account', 'staff'), role('Account', 'lead'), role('Creative', 'staff')]) {
+    for (const r of [role('Account', 'staff'), role('Account', 'spv'), role('Creative', 'staff')]) {
       expect(
         toolsSection(r),
         `${r.division}/${r.level} tidak boleh melihat judul grup ${TITLE} lagi`,
@@ -540,7 +540,7 @@ describe('visibleNav — alat HTML ter-embed sudah pensiun', () => {
   const PERAN = [
     null,
     role('Account', 'staff'),
-    role('Account', 'lead'),
+    role('Account', 'spv'),
     role('Creative', 'staff'),
     role('Ads', 'staff'),
     role('Sales', 'staff', { director: true }),
@@ -558,14 +558,14 @@ describe('visibleNav — alat HTML ter-embed sudah pensiun', () => {
 describe('visibleNav — Rekap Mingguan (M6D two-party access)', () => {
   it('Account staff and lead see the weekly recap worklist', () => {
     expect(hrefs(role('Account', 'staff'))).toContain('/account/rekap');
-    expect(hrefs(role('Account', 'lead'))).toContain('/account/rekap');
+    expect(hrefs(role('Account', 'spv'))).toContain('/account/rekap');
   });
 
   it('a lead of a touching execution division sees it (fills their division note)', () => {
     // AI Optimizer joined this list in M17 (wrr_divisi/wrr_catatan_divisi CHECK,
     // migration 20260831060000) — recap.ts DIVISIONS now includes it.
     for (const division of ['Creative', 'Ads', 'KOL', 'Live Stream', 'AI Optimizer']) {
-      expect(hrefs(role(division, 'lead')), `${division} lead should see /account/rekap`).toContain('/account/rekap');
+      expect(hrefs(role(division, 'spv')), `${division} lead should see /account/rekap`).toContain('/account/rekap');
     }
   });
 
@@ -576,13 +576,13 @@ describe('visibleNav — Rekap Mingguan (M6D two-party access)', () => {
   });
 
   it('Store Operation never sees it (no task-quota / wrr_divisi row yet, LT-2 open)', () => {
-    expect(hrefs(role('Store Operation', 'lead'))).not.toContain('/account/rekap');
+    expect(hrefs(role('Store Operation', 'spv'))).not.toContain('/account/rekap');
     expect(hrefs(role('Store Operation', 'staff'))).not.toContain('/account/rekap');
   });
 
   it('Sales / Marketing / Finance leads never see it (not a touching division)', () => {
     for (const division of ['Sales', 'Marketing', 'Finance']) {
-      expect(hrefs(role(division, 'lead')), `${division} lead must not see /account/rekap`).not.toContain('/account/rekap');
+      expect(hrefs(role(division, 'spv')), `${division} lead must not see /account/rekap`).not.toContain('/account/rekap');
     }
   });
 
@@ -607,11 +607,11 @@ describe('visibleNav — Marketing & Finance', () => {
     // Yang diuji bukan kosmetik: menu ini menunjuk ke satu-satunya halaman
     // yang bisa mengunci angka keuangan, jadi siapa yang MELIHATnya harus
     // sesengaja siapa yang boleh menekannya.
-    expect(hrefs(role('Finance', 'lead'))).toContain('/finance/tutup-buku');
+    expect(hrefs(role('Finance', 'spv'))).toContain('/finance/tutup-buku');
     expect(hrefs(role('Finance', 'staff'))).not.toContain('/finance/tutup-buku');
     // Lead divisi lain tidak — `require_division = 'Finance'` di sm_edges.
-    expect(hrefs(role('Creative', 'lead'))).not.toContain('/finance/tutup-buku');
-    expect(hrefs(role('Sales', 'lead'))).not.toContain('/finance/tutup-buku');
+    expect(hrefs(role('Creative', 'spv'))).not.toContain('/finance/tutup-buku');
+    expect(hrefs(role('Sales', 'spv'))).not.toContain('/finance/tutup-buku');
   });
 
   it('Bridge MSDPS inbox: lead Account, Director, dan OD melihatnya — bukan divisi/level lain', () => {
@@ -619,12 +619,12 @@ describe('visibleNav — Marketing & Finance', () => {
     // 2026-09-10): lead Account ATAU Director bisa Accept/Reject; OD melihat
     // lewat canReadAll (read-only everywhere) tapi digerbang lagi di halaman
     // itu sendiri untuk aksinya.
-    expect(hrefs(role('Account', 'lead'))).toContain('/bridge/inbox');
+    expect(hrefs(role('Account', 'spv'))).toContain('/bridge/inbox');
     expect(hrefs(role('Account', 'staff'))).not.toContain('/bridge/inbox');
     expect(hrefs(role('Sales', 'lead', { director: true }))).toContain('/bridge/inbox');
     expect(hrefs(role('Sales', 'staff', { od: true }))).toContain('/bridge/inbox');
-    expect(hrefs(role('Creative', 'lead'))).not.toContain('/bridge/inbox');
-    expect(hrefs(role('Sales', 'lead'))).not.toContain('/bridge/inbox');
+    expect(hrefs(role('Creative', 'spv'))).not.toContain('/bridge/inbox');
+    expect(hrefs(role('Sales', 'spv'))).not.toContain('/bridge/inbox');
   });
 
   it('Finance staff sees the payment queue + reminders + clients only', () => {
@@ -652,13 +652,13 @@ describe('visibleNav — Marketing & Finance', () => {
     // kegagalan yang dilarang kepala berkas nav.ts ("hiding something
     // reachable = a silent functional regression").
     expect(hrefs(role('Finance', 'staff'))).toContain('/sales/kinerja');
-    expect(hrefs(role('Finance', 'lead'))).toContain('/sales/kinerja');
+    expect(hrefs(role('Finance', 'spv'))).toContain('/sales/kinerja');
     // Batas atas: Finance TETAP bukan pemilik Sales Workspace / Kalkulator.
     expect(hrefs(role('Finance', 'staff'))).not.toContain('/sales');
     expect(hrefs(role('Finance', 'staff'))).not.toContain('/sales/kalkulator');
     // Dan divisi lain tetap tidak melihatnya sama sekali.
-    expect(hrefs(role('Creative', 'lead'))).not.toContain('/sales/kinerja');
-    expect(hrefs(role('Marketing', 'lead'))).not.toContain('/sales/kinerja');
+    expect(hrefs(role('Creative', 'spv'))).not.toContain('/sales/kinerja');
+    expect(hrefs(role('Marketing', 'spv'))).not.toContain('/sales/kinerja');
   });
 });
 
@@ -718,7 +718,7 @@ describe('visibleNav — layered OD / Director', () => {
 
   it('Kandidat PX (M3-B): AM divisi Account (staff maupun lead) + Director; OD murni (divisi lain) TIDAK', () => {
     expect(hrefs(role('Account', 'staff'))).toContain('/px/kandidat');
-    expect(hrefs(role('Account', 'lead'))).toContain('/px/kandidat');
+    expect(hrefs(role('Account', 'spv'))).toContain('/px/kandidat');
     expect(hrefs(role('Account', 'staff', { director: true }))).toContain('/px/kandidat');
     // Staff+OD berlapis di divisi Account TETAP melihat menu divisinya sendiri
     // (pola sama "a staff+OD layered account keeps its own division menus too").
@@ -729,7 +729,7 @@ describe('visibleNav — layered OD / Director', () => {
   });
 
   it('Katalog PX (M3-B): Lead Account/Director/OD; AM staff TIDAK', () => {
-    expect(hrefs(role('Account', 'lead'))).toContain('/px/katalog');
+    expect(hrefs(role('Account', 'spv'))).toContain('/px/katalog');
     expect(hrefs(role('Account', 'staff', { director: true }))).toContain('/px/katalog');
     expect(hrefs(role('Account', 'lead', { od: true }))).toContain('/px/katalog');
     expect(hrefs(role('Ads', 'staff', { od: true }))).toContain('/px/katalog'); // OD lintas-divisi
@@ -744,7 +744,7 @@ describe('visibleNav — section shape', () => {
       role('Sales', 'staff'),
       role('Creative', 'staff'),
       role('Finance', 'staff'),
-      role('Account', 'lead'),
+      role('Account', 'spv'),
       role('Sales', 'staff', { od: true }),
     ]) {
       for (const section of visibleNav(r)) {
@@ -862,9 +862,9 @@ describe('Sidebar IA v3 — struktur 9 grup', () => {
       };
       expect(papanOf(role('Creative', 'staff'))).toEqual(['Creative', ...CREATIVE_PERAN]);
       // Leader Creative juga melihat Leader Overview Dashboard (PR-B).
-      expect(papanOf(role('Creative', 'lead'))).toEqual(['Creative', ...CREATIVE_PERAN, 'Leader Overview Dashboard']);
+      expect(papanOf(role('Creative', 'spv'))).toEqual(['Creative', ...CREATIVE_PERAN, 'Leader Overview Dashboard']);
       expect(papanOf(role('KOL', 'staff'))).toEqual(['KOL']);
-      expect(papanOf(role('Live Stream', 'lead'))).toEqual(['Live Stream']);
+      expect(papanOf(role('Live Stream', 'spv'))).toEqual(['Live Stream']);
     });
 
     it('auto-scope (§5.6): Direktur/OD melihat ketujuhnya + 4 menu peran Creative (PR-B)', () => {
@@ -1018,7 +1018,7 @@ describe('accordion benar-benar melipat (regresi CSS, 2026-09-04)', () => {
 describe('visibleNav — Showcase Klien Terbaik (C-1)', () => {
   it('Sales staff DAN Sales lead melihatnya — inilah pengecualiannya', () => {
     expect(hrefs(role('Sales', 'staff'))).toContain('/showcase');
-    expect(hrefs(role('Sales', 'lead'))).toContain('/showcase');
+    expect(hrefs(role('Sales', 'spv'))).toContain('/showcase');
   });
 
   it('...dan pengecualian itu berhenti di SATU halaman: Sales tetap tak melihat halaman klien lain', () => {
@@ -1033,7 +1033,7 @@ describe('visibleNav — Showcase Klien Terbaik (C-1)', () => {
 
   it('Account (AM & lead), OD, dan Director melihatnya', () => {
     expect(hrefs(role('Account', 'staff'))).toContain('/showcase');
-    expect(hrefs(role('Account', 'lead'))).toContain('/showcase');
+    expect(hrefs(role('Account', 'spv'))).toContain('/showcase');
     expect(hrefs(role('Sales', 'staff', { od: true }))).toContain('/showcase');
     expect(hrefs(role('Sales', 'staff', { director: true }))).toContain('/showcase');
   });
@@ -1041,7 +1041,7 @@ describe('visibleNav — Showcase Klien Terbaik (C-1)', () => {
   it('divisi lain TIDAK — pengecualiannya untuk Sales, bukan untuk "bukan Account"', () => {
     for (const d of ['Creative', 'Ads', 'KOL', 'Live Stream', 'Finance', 'Marketing']) {
       expect(hrefs(role(d, 'staff')), `${d} tidak boleh melihat /showcase`).not.toContain('/showcase');
-      expect(hrefs(role(d, 'lead')), `${d} lead tidak boleh melihat /showcase`).not.toContain('/showcase');
+      expect(hrefs(role(d, 'spv')), `${d} lead tidak boleh melihat /showcase`).not.toContain('/showcase');
     }
   });
 });
@@ -1057,7 +1057,7 @@ describe('navFeatureOf / navTotalFor — penyedia angka cakupan fitur', () => {
     // yang pertama menang, setiap kunjungan ke Kinerja Sales akan dilaporkan
     // sebagai kunjungan ke Sales Workspace — dan "Fitur Dibuka" jadi angka
     // yang mengukur hal lain.
-    const r = role('Sales', 'lead');
+    const r = role('Sales', 'spv');
     expect(navFeatureOf(r, '/sales/kinerja')).toBe('/sales/kinerja');
     expect(navFeatureOf(r, '/sales')).toBe('/sales');
   });
@@ -1106,12 +1106,12 @@ describe('visibleNav — Adopsi Sistem', () => {
     // — dan penyaringan barisnya ada di server, bukan di menu ini.
     expect(hrefs(role('Sales', 'staff', { od: true }))).toContain('/admin/adopsi');
     expect(hrefs(role('Sales', 'staff', { director: true }))).toContain('/admin/adopsi');
-    expect(hrefs(role('Sales', 'lead'))).toContain('/admin/adopsi');
-    expect(hrefs(role('HR', 'lead'))).toContain('/admin/adopsi');
-    expect(hrefs(role('Finance', 'lead'))).toContain('/admin/adopsi');
+    expect(hrefs(role('Sales', 'spv'))).toContain('/admin/adopsi');
+    expect(hrefs(role('HR', 'spv'))).toContain('/admin/adopsi');
+    expect(hrefs(role('Finance', 'spv'))).toContain('/admin/adopsi');
     // Batas bawahnya tetap: staff tidak pernah, dan lead tanpa divisi ter-map
     // bukan lead divisi mana pun.
     expect(hrefs(role('Sales', 'staff'))).not.toContain('/admin/adopsi');
-    expect(hrefs(role('', 'lead'))).not.toContain('/admin/adopsi');
+    expect(hrefs(role('', 'spv'))).not.toContain('/admin/adopsi');
   });
 });

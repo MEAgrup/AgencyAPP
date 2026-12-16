@@ -102,7 +102,7 @@ export function verifikasiPenyesuaian(
 export function canWritePenyesuaian(role: Role | null | undefined): boolean {
   if (!role) return false;
   if (role.director) return true;
-  return role.division === FINANCE_DIVISION && (role.level === 'lead' || role.level === 'staff');
+  return role.division === FINANCE_DIVISION && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv');
 }
 
 /** Cermin `canVerifikasiPenyesuaian`: penulis sah DAN bukan penginputnya (empat mata). */

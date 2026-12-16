@@ -34,13 +34,13 @@ import {
 } from './msl';
 
 const salesLead = (): Actor => ({
-  employeeId: 'ZZ-SLEAD', role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  employeeId: 'ZZ-SLEAD', role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 const salesStaff = (): Actor => ({
   employeeId: 'ZZ-SSTAFF', role: permission.makeRole({ division: 'Sales', level: 'staff' }),
 });
 const director = (): Actor => ({
-  employeeId: 'ZZ-DIR', role: permission.makeRole({ division: 'OD', level: 'lead', director: true }),
+  employeeId: 'ZZ-DIR', role: permission.makeRole({ division: 'OD', level: 'spv', director: true }),
 });
 
 // ---------------------------------------------------------------------------
@@ -52,7 +52,7 @@ describe('canEditMasterServices', () => {
     expect(canEditMasterServices(director())).toBe(true);
     expect(canEditMasterServices(salesStaff())).toBe(false);
     expect(canEditMasterServices({
-      employeeId: 'ZZ-CLEAD', role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+      employeeId: 'ZZ-CLEAD', role: permission.makeRole({ division: 'Creative', level: 'spv' }),
     })).toBe(false);
   });
 });

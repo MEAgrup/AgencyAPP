@@ -12,10 +12,10 @@ describe('canViewAdopsi (cermin adopsi.canViewAdopsi)', () => {
     // Ketokan pemilik 2026-09-11 (`PR4-SIAPA-BOLEH-LIHAT`). Cakupan barisnya —
     // lead hanya melihat divisinya — diputuskan server, dan sengaja TIDAK
     // dicerminkan di sini: dua penyaring berarti dua yang bisa berselisih.
-    expect(canViewAdopsi({ level: 'lead', division: 'Sales' })).toBe(true);
-    expect(canViewAdopsi({ level: 'lead', division: 'HR' })).toBe(true);
+    expect(canViewAdopsi({ level: 'spv', division: 'Sales' })).toBe(true);
+    expect(canViewAdopsi({ level: 'spv', division: 'HR' })).toBe(true);
     expect(canViewAdopsi({ level: 'staff', division: 'Sales' })).toBe(false);
-    expect(canViewAdopsi({ level: 'lead', division: '' })).toBe(false);
+    expect(canViewAdopsi({ level: 'spv', division: '' })).toBe(false);
     expect(canViewAdopsi({})).toBe(false);
     expect(canViewAdopsi(null)).toBe(false);
   });

@@ -47,10 +47,10 @@ if (RUN) sql = createClient(URL!);
 // --- Actors (one account per pilot role) --------------------------------------
 const budi = (): Actor => ({ employeeId: 'ZZ-BUDI', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
 const andi = (): Actor => ({ employeeId: 'ZZ-ANDI', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
-const salesLead = (): Actor => ({ employeeId: 'ZZ-SLEAD', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+const salesLead = (): Actor => ({ employeeId: 'ZZ-SLEAD', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
 const finance = (): Actor => ({ employeeId: 'ZZ-FIN', divisi: 'Finance', role: permission.makeRole({ division: 'Finance', level: 'staff' }) });
-const financeLead = (): Actor => ({ employeeId: 'ZZ-FINSPV', divisi: 'Finance', role: permission.makeRole({ division: 'Finance', level: 'lead' }) });
-const accountLead = (): Actor => ({ employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const financeLead = (): Actor => ({ employeeId: 'ZZ-FINSPV', divisi: 'Finance', role: permission.makeRole({ division: 'Finance', level: 'spv' }) });
+const accountLead = (): Actor => ({ employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 
 const rp = (s: string): bigint => money.parse(s);
 const fmt = (s: string): string => money.format(money.parse(s));

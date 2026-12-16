@@ -398,7 +398,7 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
   // the server owns the gate, and a hidden button is not a permission.
   const pendingChange = changeRequests.find((r) => r.status === 'pending') ?? null;
   const decidedChanges = changeRequests.filter((r) => r.status !== 'pending');
-  const canRequestChange = !!role && (role.director || (role.division === 'Finance' && role.level === 'lead'));
+  const canRequestChange = !!role && (role.director || (role.division === 'Finance' && role.level === 'spv'));
   const canDecide = !!role?.director;
   const canCancelChange =
     !!pendingChange && !!employee && pendingChange.requested_by === employee.employee_id;

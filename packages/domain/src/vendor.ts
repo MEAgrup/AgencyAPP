@@ -196,13 +196,13 @@ function documentsFromDb(v: unknown): VendorDocument[] {
 /**
  * canManageVendor: Account lead / Head of Account, or a Director.
  *
- * `permission.isLead(actor, 'Account')` already grants Directors lead authority
+ * `permission.isSpv(actor, 'Account')` already grants Directors lead authority
  * everywhere (the same helper `canApproveStrategy` uses), so the two arms are
  * not redundant — the explicit director check documents the intent for readers
  * who do not know that.
  */
 export function canManageVendor(actor: Actor): boolean {
-  return actor.role.director || permission.isLead(actor, ACCOUNT_DIVISION);
+  return actor.role.director || permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 // ---------------------------------------------------------------------------

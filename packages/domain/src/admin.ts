@@ -61,7 +61,7 @@ export const MSG_ROLE_MAPPING_DENIED = '[hanya Director yang dapat mengelola rol
 /** Layered-role write denied (Go: handleSetLayeredRole). */
 export const MSG_LAYERED_ROLE_DENIED = '[hanya Director yang dapat mengelola layered role]';
 /** Go: admin.ErrBadLevel, wrapped in brackets by the handler. */
-export const MSG_BAD_LEVEL = "[level harus 'staff' atau 'lead']";
+export const MSG_BAD_LEVEL = "[level harus 'staff', 'lead' atau 'spv']";
 /**
  * Go: admin.ErrBadRole, wrapped in brackets by the handler.
  *
@@ -69,7 +69,7 @@ export const MSG_BAD_LEVEL = "[level harus 'staff' atau 'lead']";
  * so the message enumerates three roles. Go is retired (CLAUDE.md §Stack), so it
  * is no longer the parity oracle for this string.
  */
-export const MSG_BAD_ROLE = "[role harus 'od', 'director', atau 'lead']";
+export const MSG_BAD_ROLE = "[role harus 'od', 'director', 'spv', atau 'lead']";
 /** House default mandatory-field gate (CLAUDE.md #5). */
 export const MSG_INCOMPLETE = '[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]';
 /**
@@ -249,6 +249,65 @@ export interface EmployeeRow {
    * next sync, a resigned one never can, and one boolean cannot say both.
    */
   resignedAt: Date | null;
+  /**
+   * Level akses efektif (keputusan 2026-12-15) — turunan `employee_claims()`,
+   * TIDAK dihitung ulang di TS. `null` bila belum dilampirkan
+   * (`attachEmployeeAccess`).
+   */
+  akses?: EmployeeAccess | null;
+}
+
+/** Level akses efektif satu karyawan, persis keluaran `employee_claims()`. */
+export interface EmployeeAccess {
+  /** 'staff' | 'lead' | 'spv' | '' (tidak terpetakan). */
+  level: string;
+  od: boolean;
+  director: boolean;
+  salesAdmin: boolean;
+  /** Jumlah anggota tim AKTIF (bermakna untuk level lead). */
+  jumlahAnggotaTim: number;
+}
+
+/**
+ * attachEmployeeAccess melampirkan level akses efektif ke baris direktori.
+ *
+ * Membaca `public.employee_claims()` (sumber tunggal aturan resolusi level:
+ * spv > lead > role_mappings) — fungsi itu sengaja tidak bisa dieksekusi
+ * `authenticated`, jadi HARUS dipanggil dengan klien istimewa. Aman: hanya id
+ * yang sudah lolos RLS `employees_select` (baris `rows`) yang dibaca.
+ */
+export async function attachEmployeeAccess(sql: Queryable, rows: EmployeeRow[]): Promise<EmployeeRow[]> {
+  if (rows.length === 0) return rows;
+  const ids = rows.map((r) => r.employeeId);
+  const res = await sql<
+    { employee_id: string; level: string | null; od: boolean | null; director: boolean | null;
+      sales_admin: boolean | null; jumlah: number }[]
+  >`
+    select x.employee_id,
+           c->>'level' as level,
+           (c->>'od')::boolean as od,
+           (c->>'director')::boolean as director,
+           (c->>'sales_admin')::boolean as sales_admin,
+           (select count(*)::int from lead_team_members m
+             where m.lead_employee_id = x.employee_id and m.aktif) as jumlah
+      from unnest(${ids}::text[]) as x(employee_id)
+      cross join lateral (select public.employee_claims(x.employee_id) as c) cc`;
+  const byId = new Map(res.map((r) => [r.employee_id, r]));
+  return rows.map((r) => {
+    const a = byId.get(r.employeeId);
+    return {
+      ...r,
+      akses: a
+        ? {
+            level: a.level ?? '',
+            od: a.od === true,
+            director: a.director === true,
+            salesAdmin: a.sales_admin === true,
+            jumlahAnggotaTim: a.jumlah,
+          }
+        : null,
+    };
+  });
 }
 
 /**
@@ -765,7 +824,7 @@ export async function upsertRoleMapping(sql: Sql, actor: Actor, input: RoleMappi
   if (divisi === '' || jabatan === '' || division === '') {
     throw new ValidationError(MSG_INCOMPLETE);
   }
-  if (level !== permission.LevelStaff && level !== permission.LevelLead) {
+  if (level !== permission.LevelStaff && level !== permission.LevelLead && level !== permission.LevelSpv) {
     throw new ValidationError(MSG_BAD_LEVEL);
   }
   return withTransaction(sql, async (tx) => {
@@ -838,6 +897,10 @@ export interface LayeredRole {
 /**
  * The layered roles this gate accepts.
  *
+ * `spv` joined on 2026-12-15 (migrasi `20261231180000_lead_tim_spv_divisi`):
+ * SPV = cakupan SE-DIVISI, Lead = cakupan TIM. Bila keduanya aktif, SPV menang
+ * (`employee_claims`).
+ *
  * `lead` was added by migrasi `20260730154210_layered_lead_role`: `employee_claims`
  * already lets an enabled layered `lead` win over `role_mappings.level`, and
  * `layered_roles_riil.csv` ships three such rows. Until this set matched, the DB
@@ -850,7 +913,7 @@ export interface LayeredRole {
  * is silent until `--apply` runs against a real deployment, which is exactly how
  * the `lead` gap shipped.
  */
-export const LAYERED_ROLES = new Set(['od', 'director', 'lead']);
+export const LAYERED_ROLES = new Set(['od', 'director', 'lead', 'spv']);
 
 /**
  * listLayeredRoles returns every layered-role assignment, ordered as Go does.
@@ -1033,4 +1096,212 @@ export async function removeHariLibur(sql: Sql, actor: Actor, tanggal: string): 
       createdBy: actor.employeeId,
     });
   });
+}
+
+// ---------------------------------------------------------------------------
+// Tim Lead — `lead_team_members` (keputusan 2026-12-15)
+// ---------------------------------------------------------------------------
+
+export const MSG_LEAD_TEAM_DENIED =
+  '[hanya Direktur atau SPV sedivisi yang dapat mengatur anggota tim Lead ini]';
+export const MSG_LEAD_TEAM_READ_DENIED = '[anda tidak memiliki akses ke tim Lead ini]';
+export const MSG_LEAD_TEAM_SELF = '[Lead tidak dapat menjadi anggota timnya sendiri]';
+export const MSG_LEAD_TEAM_NOT_LEAD =
+  '[karyawan ini belum berlevel Lead — aktifkan Lead di Admin › Role Mapping lebih dulu]';
+export const MSG_LEAD_TEAM_MEMBER_INACTIVE = '[anggota tim harus karyawan aktif]';
+
+/** Satu baris penugasan anggota tim (+ nama untuk tampilan). */
+export interface LeadTeamMember {
+  id: string;
+  leadEmployeeId: string;
+  memberEmployeeId: string;
+  memberNama: string;
+  memberDivisi: string;
+  memberJabatan: string;
+  /** Divisi CDPS anggota (turunan role_mappings), '' bila tak terpetakan. */
+  memberDivision: string;
+  aktif: boolean;
+  createdAt: Date;
+  createdBy: string;
+}
+
+/** Divisi CDPS + level efektif seorang karyawan, dari `employee_claims()`. */
+async function claimsOf(sql: Queryable, employeeId: string): Promise<{ division: string; level: string } | null> {
+  const r = await sql<{ c: { division?: string; level?: string } | null }[]>`
+    select public.employee_claims(${employeeId}) as c`;
+  const c = r[0]?.c;
+  if (!c) return null;
+  return { division: c.division ?? '', level: c.level ?? '' };
+}
+
+/**
+ * canManageLeadTeam — Direktur selalu; SPV hanya untuk Lead yang SEDIVISI
+ * dengannya (anggota boleh lintas divisi). Lead sendiri, staff, OD, HR: tidak.
+ */
+export function canManageLeadTeam(actor: Actor, leadDivision: string): boolean {
+  if (permission.canManageAdmin(actor)) return true;
+  return permission.isSpv(actor, leadDivision);
+}
+
+/**
+ * canReadLeadTeam — pembaca admin (Direktur/OD/HR), SPV sedivisi Lead, dan
+ * Lead itu sendiri. Cermin `lead_team_members_select`.
+ */
+export function canReadLeadTeam(actor: Actor, leadEmployeeId: string, leadDivision: string): boolean {
+  if (canReadAdmin(actor)) return true;
+  if (permission.isSpv(actor, leadDivision)) return true;
+  return permission.isTeamLead(actor) && actor.employeeId === leadEmployeeId;
+}
+
+/**
+ * listLeadTeamMembers — anggota tim (aktif dan nonaktif) satu Lead. Klien
+ * istimewa (nama anggota lintas divisi tidak terbaca lewat RLS employees bagi
+ * SPV); gerbangnya `canReadLeadTeam`, di sini.
+ */
+export async function listLeadTeamMembers(
+  sql: Queryable,
+  actor: Actor,
+  leadEmployeeId: string,
+): Promise<LeadTeamMember[]> {
+  const lead = leadEmployeeId.trim();
+  if (lead === '') throw new ValidationError(MSG_INCOMPLETE);
+  const lc = await claimsOf(sql, lead);
+  if (!lc) throw new NotFoundError(MSG_EMPLOYEE_NOT_FOUND);
+  if (!canReadLeadTeam(actor, lead, lc.division)) {
+    throw new ForbiddenError(MSG_LEAD_TEAM_READ_DENIED);
+  }
+  const rows = await sql<
+    { id: string; lead_employee_id: string; member_employee_id: string; nama: string; divisi: string;
+      jabatan: string; division: string | null; aktif: boolean; created_at: Date; created_by: string }[]
+  >`
+    select m.id, m.lead_employee_id, m.member_employee_id, e.nama, e.divisi, e.jabatan,
+           public.employee_claims(m.member_employee_id)->>'division' as division,
+           m.aktif, m.created_at, m.created_by
+      from lead_team_members m
+      join employees e on e.employee_id = m.member_employee_id
+     where m.lead_employee_id = ${lead}
+     order by m.aktif desc, e.nama`;
+  return rows.map((r) => ({
+    id: String(r.id),
+    leadEmployeeId: r.lead_employee_id,
+    memberEmployeeId: r.member_employee_id,
+    memberNama: r.nama,
+    memberDivisi: r.divisi,
+    memberJabatan: r.jabatan,
+    memberDivision: r.division ?? '',
+    aktif: r.aktif,
+    createdAt: r.created_at,
+    createdBy: r.created_by,
+  }));
+}
+
+/**
+ * setLeadTeamMember menambah / mengaktifkan ulang / menonaktifkan satu anggota
+ * tim seorang Lead (+ audit `entity_type='lead_team_member'`). Tidak pernah
+ * menghapus (pola `setLayeredRole`). Gerbang: `canManageLeadTeam` atas divisi
+ * Lead. Lead harus berlevel efektif `lead`; anggota harus karyawan aktif bila
+ * diaktifkan. Lead tidak bisa mengubah timnya sendiri (kecuali ia Direktur).
+ */
+export async function setLeadTeamMember(
+  sql: Sql,
+  actor: Actor,
+  leadEmployeeId: string,
+  memberEmployeeId: string,
+  aktif: boolean,
+): Promise<void> {
+  const lead = leadEmployeeId.trim();
+  const member = memberEmployeeId.trim();
+  if (lead === '' || member === '') {
+    throw new ValidationError(MSG_INCOMPLETE);
+  }
+  if (lead === member) {
+    throw new ValidationError(MSG_LEAD_TEAM_SELF);
+  }
+  const lc = await claimsOf(sql, lead);
+  if (!lc) throw new NotFoundError(MSG_EMPLOYEE_NOT_FOUND);
+  if (!canManageLeadTeam(actor, lc.division)) {
+    throw new ForbiddenError(MSG_LEAD_TEAM_DENIED);
+  }
+  if (lc.level !== permission.LevelLead) {
+    throw new ValidationError(MSG_LEAD_TEAM_NOT_LEAD);
+  }
+  const mem = await sql<{ status_aktif: boolean; resigned_at: Date | null }[]>`
+    select status_aktif, resigned_at from employees where employee_id = ${member}`;
+  if (mem.length === 0) throw new NotFoundError(MSG_EMPLOYEE_NOT_FOUND);
+  if (aktif && (!mem[0].status_aktif || mem[0].resigned_at !== null)) {
+    throw new ValidationError(MSG_LEAD_TEAM_MEMBER_INACTIVE);
+  }
+  await withTransaction(sql, async (tx) => {
+    const before = await tx<{ aktif: boolean }[]>`
+      select aktif from lead_team_members
+       where lead_employee_id = ${lead} and member_employee_id = ${member}
+       for update`;
+    if (before.length === 0 && !aktif) {
+      return; // menonaktifkan yang tidak pernah ada: no-op, tanpa audit.
+    }
+    if (before[0] && before[0].aktif === aktif) {
+      return; // idempoten
+    }
+    await tx`
+      insert into lead_team_members (lead_employee_id, member_employee_id, aktif, created_by)
+      values (${lead}, ${member}, ${aktif}, ${actor.employeeId})
+      on conflict (lead_employee_id, member_employee_id) do update set aktif = excluded.aktif`;
+    await executors(tx).audit.insertAudit({
+      entityType: 'lead_team_member',
+      entityId: lead,
+      actorEmployeeId: actor.employeeId,
+      action: aktif ? 'add_member' : 'remove_member',
+      beforeJson: before[0] ? { member_employee_id: member, aktif: before[0].aktif } : null,
+      afterJson: { member_employee_id: member, aktif },
+      createdBy: actor.employeeId,
+    });
+  });
+}
+
+/** Satu Lead (level efektif `lead`) untuk halaman Tim Lead. */
+export interface LeadSummary {
+  employeeId: string;
+  nama: string;
+  divisi: string;
+  jabatan: string;
+  /** Divisi CDPS Lead (turunan role_mappings). */
+  division: string;
+  jumlahAnggotaTim: number;
+}
+
+/**
+ * listLeads — karyawan aktif berlevel efektif `lead` (employee_claims) yang
+ * boleh dilihat aktor: Direktur/OD/HR semua; SPV hanya Lead sedivisi; Lead
+ * hanya dirinya. Klien istimewa (employee_claims tidak terbuka untuk
+ * authenticated); gerbang = cermin `canReadLeadTeam`.
+ */
+export async function listLeads(sql: Queryable, actor: Actor): Promise<LeadSummary[]> {
+  const readAll = canReadAdmin(actor);
+  const spvDiv = actor.role.level === permission.LevelSpv ? actor.role.division : '';
+  const selfLead = permission.isTeamLead(actor) ? actor.employeeId : '';
+  if (!readAll && spvDiv === '' && selfLead === '') {
+    throw new ForbiddenError(MSG_LEAD_TEAM_READ_DENIED);
+  }
+  const rows = await sql<
+    { employee_id: string; nama: string; divisi: string; jabatan: string; division: string; jumlah: number }[]
+  >`
+    select e.employee_id, e.nama, e.divisi, e.jabatan,
+           coalesce(c->>'division', '') as division,
+           (select count(*)::int from lead_team_members m
+             where m.lead_employee_id = e.employee_id and m.aktif) as jumlah
+      from employees e
+      cross join lateral (select public.employee_claims(e.employee_id) as c) cc
+     where e.status_aktif and e.resigned_at is null
+       and c->>'level' = 'lead'
+     order by e.nama`;
+  return rows
+    .filter((r) => readAll || (spvDiv !== '' && r.division === spvDiv) || r.employee_id === selfLead)
+    .map((r) => ({
+      employeeId: r.employee_id,
+      nama: r.nama,
+      divisi: r.divisi,
+      jabatan: r.jabatan,
+      division: r.division,
+      jumlahAnggotaTim: r.jumlah,
+    }));
 }

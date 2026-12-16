@@ -24,12 +24,12 @@ const actor = (employeeId: string, division: string, level: string, extra: { od?
 
 const AM = actor('EMP-0001', 'Account', 'staff');
 const AM_LAIN = actor('EMP-0002', 'Account', 'staff');
-const HEAD_ACC = actor('EMP-0003', 'Account', 'lead');
+const HEAD_ACC = actor('EMP-0003', 'Account', 'spv');
 const OD = actor('EMP-0004', '', 'staff', { od: true });
 const DIRECTOR = actor('EMP-0005', '', 'staff', { director: true });
 const SALES = actor('EMP-0006', 'Sales', 'staff');
-const SALES_LEAD = actor('EMP-0007', 'Sales', 'lead');
-const CREATIVE_LEAD = actor('EMP-0008', 'Creative', 'lead');
+const SALES_LEAD = actor('EMP-0007', 'Sales', 'spv');
+const CREATIVE_LEAD = actor('EMP-0008', 'Creative', 'spv');
 
 describe('interview-template permission predicates', () => {
   it('canManageTemplate: Head of Account + Director saja', () => {

@@ -160,7 +160,7 @@ export interface ClientOwners {
 export function canReadPaymentHistory(actor: Actor, owners: ClientOwners): boolean {
   if (actor.role.director || permission.canReadAll(actor)) return true;
   if (actor.role.division === FINANCE_DIVISION) return true;
-  if (actor.role.level === permission.LevelLead &&
+  if (actor.role.level === permission.LevelSpv &&
       (actor.role.division === SALES_DIVISION || actor.role.division === ACCOUNT_DIVISION)) {
     return true;
   }
@@ -172,7 +172,7 @@ export function canReadPaymentHistory(actor: Actor, owners: ClientOwners): boole
 export function canWritePenyesuaian(actor: Actor): boolean {
   if (actor.role.director) return true;
   return actor.role.division === FINANCE_DIVISION &&
-    (actor.role.level === permission.LevelLead || actor.role.level === permission.LevelStaff);
+    (actor.role.level === permission.LevelSpv || permission.isStaffOrTeamLead(actor));
 }
 
 /** canVerifikasiPenyesuaian — penulis yang sah DAN bukan penginputnya (empat mata). */
@@ -497,7 +497,7 @@ export async function verifikatorIds(tx: Queryable): Promise<string[]> {
     select e.employee_id
       from employees e
       join role_mappings rm on rm.divisi = e.divisi and rm.jabatan = e.jabatan
-     where rm.division = ${FINANCE_DIVISION} and rm.level in ('staff', 'lead') and e.status_aktif = true`;
+     where rm.division = ${FINANCE_DIVISION} and rm.level in ('staff', 'lead', 'spv') and e.status_aktif = true`;
   const ids = new Set<string>(fin.map((r) => r.employee_id));
   for (const d of await directorIds(tx)) ids.add(d);
   return [...ids].sort();

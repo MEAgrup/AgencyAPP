@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import Link from 'next/link';
+import { levelAksesLabel } from '@/lib/lead-team';
 import type {
   AdminEmployee,
   CredentialInfo,
@@ -61,7 +63,9 @@ export default function AdminEmployeesPage() {
 
   // Mutasi (edit divisi/jabatan) — Director or HR-division Lead only. Server is
   // the real gate (the button is a cosmetic hide, per house convention).
-  const canMutate = !!role?.director || (role?.level === 'lead' && role?.division === 'HR');
+  // Cermin `permission.canManageHr` (Director atau divisi HR, level apa pun —
+  // keputusan 2026-09-14); sebelumnya halaman ini masih lead-only.
+  const canMutate = !!role?.director || role?.division === 'HR';
   const [editId, setEditId] = useState<string | null>(null);
   const [editDivisi, setEditDivisi] = useState('');
   const [editJabatan, setEditJabatan] = useState('');
@@ -362,7 +366,7 @@ export default function AdminEmployeesPage() {
           <h2>Reset password (password sementara)</h2>
           <p className="muted">
             Jalur pemulihan untuk karyawan yang lupa password. Director dapat
-            mereset siapa pun; Lead divisi hanya karyawan di divisinya sendiri.
+            mereset siapa pun; SPV divisi hanya karyawan di divisinya sendiri.
             Setelah direset, sesi lama karyawan itu dimatikan dan ia{' '}
             <strong>wajib mengganti password saat login berikutnya</strong>. Akun yang
             terkonek HRIS tidak ada di daftar ini — passwordnya direset lewat HRIS.
@@ -494,6 +498,13 @@ export default function AdminEmployeesPage() {
                 )}
               </label>
             </div>
+            <p className="muted" style={{ fontSize: 12 }} data-testid="tambah-karyawan-level-hint">
+              Form ini memang tidak punya Level Akses: level mengikuti pemetaan divisi/jabatan di
+              Admin › Role Mapping (Staff). Untuk menjadikan seseorang <strong>SPV</strong> (se-divisi)
+              atau <strong>Lead</strong> (hanya anggota timnya), Direktur menekan tombol Aktifkan SPV /
+              Aktifkan Lead di Admin › Role Mapping setelah karyawan ditambahkan; anggota tim Lead diatur
+              di Admin › Tim Lead.
+            </p>
             {addError && <div className="alert alertError">{addError}</div>}
             <div className="row">
               <button
@@ -638,6 +649,7 @@ export default function AdminEmployeesPage() {
                   <th>Email</th>
                   <th>Divisi</th>
                   <th>Jabatan</th>
+                  <th>Level Akses</th>
                   <th>HRIS</th>
                   <th>Punya Password</th>
                   <th>Wajib Ganti</th>
@@ -684,6 +696,21 @@ export default function AdminEmployeesPage() {
                         )}
                       </td>
                       {!editing && <td>{c.jabatan}</td>}
+                      <td data-testid={`level-akses-${c.employee_id}`}>
+                        {/* Turunan server dari employee_claims() — tidak dihitung ulang di sini. */}
+                        <span>{levelAksesLabel(c.level_akses)}</span>
+                        {c.level_akses === 'lead' && (
+                          <>
+                            {' '}
+                            <Link href={`/admin/tim-lead?lead=${encodeURIComponent(c.employee_id)}`} className="muted" style={{ fontSize: 11 }}>
+                              ({c.jumlah_anggota_tim} anggota · Atur Anggota Tim)
+                            </Link>
+                          </>
+                        )}
+                        {c.akses_od && <span className="badge badge-blue" style={{ marginLeft: 4 }}>OD</span>}
+                        {c.akses_director && <span className="badge badge-purple" style={{ marginLeft: 4 }}>Direktur</span>}
+                        {c.akses_sales_admin && <span className="badge badge-orange" style={{ marginLeft: 4 }}>Sales Admin</span>}
+                      </td>
                       <td>
                         {c.hris_connected ? (
                           <span className="badge badge-green">Terkonek</span>

@@ -183,7 +183,7 @@ function rowToRenewal(r: RenewalRow): RenewalRequest {
 export function canWriteRenewal(actor: Actor, salesPicId: string | null): boolean {
   if (actor.role.director) return true;
   if (actor.role.division !== SALES_DIVISION) return false;
-  if (actor.role.level === permission.LevelLead) return true;
+  if (actor.role.level === permission.LevelSpv) return true;
   return salesPicId !== null && salesPicId === actor.employeeId;
 }
 

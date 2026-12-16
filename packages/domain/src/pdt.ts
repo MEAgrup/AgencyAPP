@@ -55,7 +55,7 @@ function bantuanAds(actor: Actor): boolean {
  * divisi Ads (PDT-ADS-BANTU-AM, PDT-ADS-SEMUA-KLIEN).
  */
 export function canUploadBatch(actor: Actor, lingkup: PdtLingkupKlien): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true; // Director membawa lead di mana pun
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true; // Director membawa lead di mana pun
   if (lingkup.ownerAm !== null && lingkup.ownerAm === actor.employeeId) return true;
   return bantuanAds(actor);
 }
@@ -116,7 +116,7 @@ export function canBacaLaporanPdt(actor: Actor, lingkup: PdtLingkupKlien): boole
  * klien (PDT-ADS-BANTU-AM).
  */
 export function canTerbitkanLaporan(actor: Actor, ownerAm: string | null): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
@@ -2677,7 +2677,7 @@ async function koreksiAkunKontenToko(
   cpRow: ClientPlatformRow,
   koreksi: PdtKoreksiAkunKontenInput,
 ): Promise<PdtKonfirmasiIdentitasHasil> {
-  if (!permission.isLead(actor, ACCOUNT_DIVISION)) throw new ForbiddenError();
+  if (!permission.isSpv(actor, ACCOUNT_DIVISION)) throw new ForbiddenError();
   if (koreksi.mode !== 'tambah' && koreksi.mode !== 'ganti') {
     throw new ValidationError("[mode koreksi harus 'tambah' atau 'ganti']");
   }

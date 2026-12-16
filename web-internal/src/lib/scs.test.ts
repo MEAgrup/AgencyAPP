@@ -25,9 +25,9 @@ const role = (o: Partial<Role>): Role => ({
   division: '', level: '', od: false, director: false, ...o,
 } as Role);
 
-const creativeLead = role({ division: 'Creative', level: 'lead' });
+const creativeLead = role({ division: 'Creative', level: 'spv' });
 const creativeStaff = role({ division: 'Creative', level: 'staff' });
-const adsLead = role({ division: 'Ads', level: 'lead' });
+const adsLead = role({ division: 'Ads', level: 'spv' });
 const od = role({ od: true });
 const director = role({ director: true });
 const staffOD = role({ division: 'Creative', level: 'staff', od: true });

@@ -29,9 +29,9 @@ import {
 // Pure gate unit tests (no DB)
 // ---------------------------------------------------------------------------
 const am = (id = 'ZZD-AM') => ({ employeeId: id, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = () => ({ employeeId: 'ZZD-SPV', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
-const creativeLead = () => ({ employeeId: 'ZZD-CRE', role: permission.makeRole({ division: 'Creative', level: 'lead' }) });
-const adsLead = () => ({ employeeId: 'ZZD-ADS', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const accountLead = () => ({ employeeId: 'ZZD-SPV', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
+const creativeLead = () => ({ employeeId: 'ZZD-CRE', role: permission.makeRole({ division: 'Creative', level: 'spv' }) });
+const adsLead = () => ({ employeeId: 'ZZD-ADS', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const director = () => ({ employeeId: 'ZZD-DIR', role: permission.makeRole({ division: 'Account', level: 'staff', director: true }) });
 const od = () => ({ employeeId: 'ZZD-OD', role: permission.makeRole({ division: 'Account', level: 'staff', od: true }) });
 
@@ -106,8 +106,8 @@ async function makeCloseable(recap: string): Promise<void> {
   }
 }
 const actorAm = { employeeId: OWNER, role: permission.makeRole({ division: 'Account', level: 'staff' }) };
-const actorCreativeLead = { employeeId: 'ZZD-CRE', role: permission.makeRole({ division: 'Creative', level: 'lead' }) };
-const actorHead = { employeeId: 'ZZD-HEAD', role: permission.makeRole({ division: 'Account', level: 'lead' }) };
+const actorCreativeLead = { employeeId: 'ZZD-CRE', role: permission.makeRole({ division: 'Creative', level: 'spv' }) };
+const actorHead = { employeeId: 'ZZD-HEAD', role: permission.makeRole({ division: 'Account', level: 'spv' }) };
 
 afterEach(async () => {
   if (!sql) return;
@@ -299,7 +299,7 @@ describeDb('division note RM-D6 (D-09)', () => {
     const note = await addRecapCatatanDivisi(sql, actorCreativeLead, recap, 'Creative', '4 video approved minggu ini.');
     expect(note.catatan).toContain('4 video');
     // Ads lead cannot write a Creative note; and a division that did not touch is refused.
-    const adsLeadActor = { employeeId: 'ZZD-ADS', role: permission.makeRole({ division: 'Ads', level: 'lead' }) };
+    const adsLeadActor = { employeeId: 'ZZD-ADS', role: permission.makeRole({ division: 'Ads', level: 'spv' }) };
     await expect(addRecapCatatanDivisi(sql, adsLeadActor, recap, 'Creative', 'x')).rejects.toThrow(/akses/);
     await expect(addRecapCatatanDivisi(sql, adsLeadActor, recap, 'Ads', 'x')).rejects.toThrow(/tidak menyentuh/);
   });

@@ -52,7 +52,7 @@ const mk = (id: string, division: string, level: string): Actor => ({
 });
 const cc = () => mk('ZZ-LCC', 'Creative', 'staff');
 const cs = () => mk('ZZ-LCS', 'Creative', 'staff');
-const lead = () => mk('ZZ-LLEAD', 'Creative', 'lead');
+const lead = () => mk('ZZ-LLEAD', 'Creative', 'spv');
 /** CRO pemilik klien — `clients.assigned_am_id` (CRO dipetakan ke divisi Account). */
 const cro = () => mk('ZZ-LCRO', 'Account', 'staff');
 const amLain = () => mk('ZZ-LAM2', 'Account', 'staff');

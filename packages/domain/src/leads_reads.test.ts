@@ -258,7 +258,7 @@ describe('read-scope gates (O37)', () => {
   describe('canReadPool', () => {
     it('admits Sales at any level', () => {
       expect(canReadPool(role('Sales', 'staff'))).toBe(true);
-      expect(canReadPool(role('Sales', 'lead'))).toBe(true);
+      expect(canReadPool(role('Sales', 'spv'))).toBe(true);
     });
 
     it('admits the read-everywhere layered roles', () => {
@@ -267,7 +267,7 @@ describe('read-scope gates (O37)', () => {
     });
 
     it('refuses every other division — including a Marketing lead', () => {
-      expect(canReadPool(role('Marketing', 'lead'))).toBe(false);
+      expect(canReadPool(role('Marketing', 'spv'))).toBe(false);
       expect(canReadPool(role('Creative', 'staff'))).toBe(false);
       expect(canReadPool(role('', ''))).toBe(false);
     });
@@ -281,7 +281,7 @@ describe('read-scope gates (O37)', () => {
 
     it('narrows Marketing staff to their own leads, but not a Marketing lead', () => {
       expect(leadListScope(role('Marketing', 'staff'))).toEqual({ marketingStaffScope: true });
-      expect(leadListScope(role('Marketing', 'lead'))).toEqual({ marketingStaffScope: false });
+      expect(leadListScope(role('Marketing', 'spv'))).toEqual({ marketingStaffScope: false });
     });
 
     // Diubah 2026-08-06 (QA pemilik): Sales staff DULU ditolak di sini, yang
@@ -289,12 +289,12 @@ describe('read-scope gates (O37)', () => {
     // lead scouted lahir `active` sehingga tidak pernah muncul di Pool. Yang
     // membatasi barisnya tetap RLS `leads_select`, bukan gate endpoint ini.
     it('admits Sales at every level (rows still narrowed by RLS)', () => {
-      expect(leadListScope(role('Sales', 'lead'))).toEqual({ marketingStaffScope: false });
+      expect(leadListScope(role('Sales', 'spv'))).toEqual({ marketingStaffScope: false });
       expect(leadListScope(role('Sales', 'staff'))).toEqual({ marketingStaffScope: false });
     });
 
     it('denies an unrelated or unmapped division', () => {
-      expect(leadListScope(role('Creative', 'lead'))).toBeNull();
+      expect(leadListScope(role('Creative', 'spv'))).toBeNull();
       expect(leadListScope(role('', ''))).toBeNull();
     });
   });

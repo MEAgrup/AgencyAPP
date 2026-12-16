@@ -506,7 +506,7 @@ export function recordTrackerAfter(
 export function canUseSkuScreener(role: Role | null): boolean {
   if (!role) return false;
   if (role.director || role.od) return true;
-  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead');
+  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv');
 }
 
 /** Can this role WRITE (run a screening, log a decision, open a tracker row)? Mirrors `canWriteSku` exactly — OD is read-only. */
@@ -514,5 +514,5 @@ export function canWriteSkuScreener(role: Role | null): boolean {
   if (!role) return false;
   if (role.director) return true;
   if (role.od) return false;
-  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead');
+  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv');
 }

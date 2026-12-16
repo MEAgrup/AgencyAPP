@@ -36,7 +36,7 @@ import {
 import { submitTask } from './task';
 
 const adsStaff = (id = 'ZZ-ADV'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-const adsLead = (id = 'ZZ-ADSLEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const adsLead = (id = 'ZZ-ADSLEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const am = (id = 'ZZ-SINTA'): Actor => ({ employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
 const creativeStaff = (): Actor => ({ employeeId: 'ZZ-C', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });
 
@@ -295,16 +295,16 @@ describeDb('R1 + R4 — estimasi budget & daftar kampanye', () => {
       listCampaigns(tx, adsStaff('ZZ-ADV'), { advertiser: 'ZZ-ADV2' }));
     expect(ids(intip)).toEqual([milikAdv.id]);
 
-    const lead = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'lead'), (tx) => listCampaigns(tx, adsLead()));
+    const lead = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'spv'), (tx) => listCampaigns(tx, adsLead()));
     expect(ids(lead)).toEqual([milikAdv.id, milikAdv2.id].sort());
-    const leadFilter = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'lead'), (tx) =>
+    const leadFilter = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'spv'), (tx) =>
       listCampaigns(tx, adsLead(), { advertiser: 'ZZ-ADV2' }));
     expect(ids(leadFilter)).toEqual([milikAdv2.id]);
 
     const creative = await withClaims(sql, klaim('ZZ-C', 'Creative', 'staff'), (tx) => listCampaigns(tx, creativeStaff()));
     expect(ids(creative)).toEqual([]);
 
-    const cari = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'lead'), (tx) => listCampaigns(tx, adsLead(), { q: 'pigeon' }));
+    const cari = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'spv'), (tx) => listCampaigns(tx, adsLead(), { q: 'pigeon' }));
     expect(ids(cari)).toEqual([milikAdv2.id]);
 
     const row = lead.find((r) => r.id === milikAdv.id)!;

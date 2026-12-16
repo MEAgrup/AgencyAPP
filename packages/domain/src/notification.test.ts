@@ -194,7 +194,7 @@ describeDb('notification inbox under real RLS (O37 read path)', () => {
     await emitTo(owner, `${RUN}-E10`);
 
     const directorClaims = JSON.stringify({
-      app_metadata: { employee_id: `${RUN}-DIR`, division: 'Sales', level: 'lead', od: false, director: true },
+      app_metadata: { employee_id: `${RUN}-DIR`, division: 'Sales', level: 'spv', od: false, director: true },
     });
     const seen = await withClaims(sql, directorClaims, (tx) => list(tx, staff(owner)));
     expect(seen).toEqual([]);

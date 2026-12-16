@@ -38,7 +38,7 @@ import {
 const AM_OWNER = 'EMP-0002'; // divisi Account (seed Alpha Digital)
 const am = (id = AM_OWNER): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
 const otherAm = (): Actor => ({ employeeId: 'EMP-0006', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = (): Actor => ({ employeeId: 'ZPXM3-SPV', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = (): Actor => ({ employeeId: 'ZPXM3-SPV', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const director = (): Actor => ({ employeeId: 'EMP-0008', role: permission.makeRole({ division: 'Account', level: 'staff', director: true }) });
 const od = (): Actor => ({ employeeId: 'ZPXM3-OD', role: permission.makeRole({ division: 'Account', level: 'staff', od: true }) });
 const ads = (): Actor => ({ employeeId: 'EMP-0004', role: permission.makeRole({ division: 'Ads', level: 'staff' }) });

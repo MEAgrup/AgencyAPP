@@ -54,13 +54,13 @@ import {
 // ---------------------------------------------------------------------------
 const OWNER = 'ZSC-AM';
 const am = (id = OWNER) => ({ employeeId: id, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = () => ({ employeeId: 'ZSC-SPV', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = () => ({ employeeId: 'ZSC-SPV', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const director = () => ({ employeeId: 'ZSC-DIR', role: permission.makeRole({ division: 'Account', level: 'staff', director: true }) });
 const od = () => ({ employeeId: 'ZSC-OD', role: permission.makeRole({ division: 'Account', level: 'staff', od: true }) });
 const sales = (id = 'ZSC-SALES') => ({ employeeId: id, role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
-const salesLead = () => ({ employeeId: 'ZSC-SLEAD', role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+const salesLead = () => ({ employeeId: 'ZSC-SLEAD', role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
 const creative = () => ({ employeeId: 'ZSC-CRE', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });
-const creativeLead = () => ({ employeeId: 'ZSC-CLEAD', role: permission.makeRole({ division: 'Creative', level: 'lead' }) });
+const creativeLead = () => ({ employeeId: 'ZSC-CLEAD', role: permission.makeRole({ division: 'Creative', level: 'spv' }) });
 /** Director yang KEBETULAN terpetakan ke divisi Sales — haknya dari peran berlapis. */
 const directorDiSales = () => ({ employeeId: 'ZSC-DS', role: permission.makeRole({ division: 'Sales', level: 'staff', director: true }) });
 

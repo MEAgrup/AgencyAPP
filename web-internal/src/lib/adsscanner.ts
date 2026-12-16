@@ -361,7 +361,7 @@ export function adsScanHtmlUrl(id: string): string {
 export function canUseAdsScanner(role: Role | null): boolean {
   if (!role) return false;
   if (role.director || role.od) return true;
-  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead');
+  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv');
 }
 
 /** Can this role RUN a scan? Mirrors `canWriteAdsScan` exactly — OD is read-only. */
@@ -369,5 +369,5 @@ export function canRunAdsScan(role: Role | null): boolean {
   if (!role) return false;
   if (role.director) return true;
   if (role.od) return false;
-  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead');
+  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv');
 }

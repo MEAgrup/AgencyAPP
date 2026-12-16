@@ -62,7 +62,7 @@ Standalone internal system covering MEA Agency's full client lifecycle: lead int
 3. **Immutable history:** every transition/edit appends to an audit log (actor, action, before→after, timestamp). No UPDATE/DELETE path exists for history rows. All duration metrics derive from these timestamps.
 4. **Auto-calculated fields are read-only:** ROAS, CPL, Speed Score, Health Score, commission, turnaround, all rollups — computed, never user-typed, always recomputable from the event/timestamp log.
 5. **Validation messages:** Bahasa Indonesia in square brackets. Default: `[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]`. Use the exact strings from the PRDs.
-6. **Permissions:** Phase 0 §4 Role Matrix. Staff = own data only; Lead/SPV = division-wide; OD = read-only everywhere + OKR; Director = full. OD/Director are layered roles on one employee account. Every endpoint has permission tests.
+6. **Permissions:** Phase 0 §4 Role Matrix. Staff = own data only; Lead = own + anggota tim yang ditugaskan (lintas divisi); SPV = division-wide (keputusan 2026-12-15); OD = read-only everywhere + OKR; Director = full. OD/Director are layered roles on one employee account. Every endpoint has permission tests.
 7. **IDR formatting:** `Rp. X.XXX.XXX,00`. Division-by-zero in metrics renders `—`, never an error.
 8. **Notifications:** in-app only (v1), derived from the audit log, event catalog in Phase 0 v2 §9. Never deletable, only read/unread.
 

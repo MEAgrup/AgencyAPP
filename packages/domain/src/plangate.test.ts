@@ -327,7 +327,7 @@ const am = (id = 'ZZ-AM'): { employeeId: string; role: permission.Role } => ({
 });
 const spv = (): { employeeId: string; role: permission.Role } => ({
   employeeId: 'ZZ-SPV',
-  role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 
 afterAll(async () => {

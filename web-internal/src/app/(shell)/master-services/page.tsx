@@ -100,7 +100,7 @@ export default function MasterServicesPage() {
   // yang menentukan apakah tombolnya DITAWARKAN, dan menawarkan tombol yang
   // pasti gagal kepada peran read-only (OD) adalah cara mengajari orang bahwa
   // 403 itu normal.
-  const canEdit = !!role?.director || (role?.division === 'Sales' && role?.level === 'lead');
+  const canEdit = !!role?.director || (role?.division === 'Sales' && role?.level === 'spv');
 
   const [effectiveAt, setEffectiveAt] = useState(todayISO());
   const [services, setServices] = useState<MasterService[] | null>(null);

@@ -193,7 +193,7 @@ describeDb('M6D auto-metric block under RLS + trigger (D-03 frozen invariant)', 
   it('keeps private.jwt_can_write_recap ≡ TS canWriteRecap (must not diverge)', async () => {
     await seed();
     const owner = { employeeId: OWNER_AM, role: actorRole('Account', 'staff') };
-    const lead = { employeeId: 'ZZW-LEAD', role: actorRole('Account', 'lead') };
+    const lead = { employeeId: 'ZZW-LEAD', role: actorRole('Account', 'spv') };
     const outsider = { employeeId: OTHER_AM, role: actorRole('Account', 'staff') };
 
     for (const [who, expected] of [

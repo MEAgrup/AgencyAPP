@@ -52,7 +52,7 @@ export default function AdCampaignDetailPage({ params }: { params: Promise<{ id:
   // compare case-insensitively. UX-only gate; backend re-checks on every write.
   const canManage = Boolean(
     role &&
-      ((role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead')) ||
+      ((role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv')) ||
         role.director),
   );
   // Optimization may also be logged by the owning AM (m8 brief §1.11). The campaign

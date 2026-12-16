@@ -27,7 +27,7 @@ import {
 } from './adopsi';
 
 const staff = (id: string, division = 'Sales'): Actor => ({ employeeId: id, role: permission.makeRole({ division, level: 'staff' }) });
-const lead = (id: string, division = 'Sales'): Actor => ({ employeeId: id, role: permission.makeRole({ division, level: 'lead' }) });
+const lead = (id: string, division = 'Sales'): Actor => ({ employeeId: id, role: permission.makeRole({ division, level: 'spv' }) });
 const od = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Management', level: 'staff', od: true }) });
 const director = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Management', level: 'staff', director: true }) });
 

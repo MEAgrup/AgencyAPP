@@ -42,9 +42,9 @@ import {
 // ---------------------------------------------------------------------------
 
 const adsStaff = (id: string): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-const adsLead = (id = 'ZZ-ADSLEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const adsLead = (id = 'ZZ-ADSLEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const creativeStaff = (id: string): Actor => ({ employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });
-const creativeLead = (id = 'ZZ-CRELEAD'): Actor => ({ employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'lead' }) });
+const creativeLead = (id = 'ZZ-CRELEAD'): Actor => ({ employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }) });
 const director = (id = 'ZZ-DIR'): Actor => ({ employeeId: id, divisi: 'Management', role: permission.makeRole({ director: true }) });
 const odActor = (id = 'ZZ-OD'): Actor => ({ employeeId: id, divisi: 'Management', role: permission.makeRole({ od: true }) });
 
@@ -309,7 +309,7 @@ describeDb('management dashboard (Rule 11)', () => {
 
 // Keputusan 2026-11-06 `portal-tim-progres-layanan-sales` (Yohan ACC, pelapor Cena).
 describeDb('Progres Layanan Klien untuk Head Sales (Portal Tim)', () => {
-  const salesLead = (id = 'ZZ-SLEAD'): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+  const salesLead = (id = 'ZZ-SLEAD'): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
   const salesStaff = (id = 'ZZ-SSTAFF'): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
 
   it('Head Sales & Director melihat services.status apa adanya (tanpa yang di-void); lead divisi lain dan OD ditolak', async () => {

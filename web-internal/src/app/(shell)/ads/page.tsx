@@ -59,7 +59,7 @@ export default function AdsWorkspacePage() {
   const isAds = Boolean(role && role.division.toLowerCase() === 'ads');
   const isAdsStaff = isAds && role?.level === 'staff' && !role?.director && !role?.od;
   const canManage = Boolean(
-    role && ((isAds && (role.level === 'staff' || role.level === 'lead')) || role.director),
+    role && ((isAds && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv')) || role.director),
   );
 
   const [briefs, setBriefs] = useState<AdsBrief[] | null>(null);

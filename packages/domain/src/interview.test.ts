@@ -23,11 +23,11 @@ const actor = (employeeId: string, division: string, level: string, extra: { od?
 
 const OWNER = actor('EMP-0001', 'Account', 'staff');
 const NONOWNER = actor('EMP-0002', 'Account', 'staff');
-const ACC_LEAD = actor('EMP-0003', 'Account', 'lead');
+const ACC_LEAD = actor('EMP-0003', 'Account', 'spv');
 const OD = actor('EMP-0004', '', 'staff', { od: true });
 const DIRECTOR = actor('EMP-0005', '', 'staff', { director: true });
 const SALES = actor('EMP-0006', 'Sales', 'staff');
-const SALES_LEAD = actor('EMP-0007', 'Sales', 'lead');
+const SALES_LEAD = actor('EMP-0007', 'Sales', 'spv');
 const OTHER = actor('EMP-0008', 'Creative', 'staff');
 
 describe('interview permission predicates', () => {

@@ -64,7 +64,7 @@ const LABEL_MAX = 500;
 
 /** canManageTemplate: Head of Account (lead divisi Account) atau Director. OD tidak (read-only). */
 export function canManageTemplate(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION);
+  return permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 /** canReadTemplate: siapa pun yang mengelola, OD/Director, dan staf divisi Account (AM pengisi form). */

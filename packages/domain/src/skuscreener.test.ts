@@ -97,7 +97,7 @@ let seq = 0;
 const uid = (p: string): string => `${p}-ZZSK-${RUN}-${seq++}`;
 
 const adsStaff = (id = 'ZZSK-ADV') => ({ employeeId: id, role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-const adsLead = () => ({ employeeId: 'ZZSK-ADSLEAD', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const adsLead = () => ({ employeeId: 'ZZSK-ADSLEAD', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const accountAm = () => ({ employeeId: OWNER, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
 const strayAds = () => ({ employeeId: 'ZZSK-STRAY', role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
 const od = () => ({ employeeId: 'ZZSK-OD', role: permission.makeRole({ division: 'Account', level: 'staff', od: true }) });

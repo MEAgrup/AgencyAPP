@@ -36,10 +36,10 @@ import {
 } from './salesperf';
 
 const salesStaff = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
-const salesLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+const salesLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
 const marketingStaff = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Marketing', level: 'staff' }) });
 const financeStaff = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Finance', level: 'staff' }) });
-const financeLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Finance', level: 'lead' }) });
+const financeLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Finance', level: 'spv' }) });
 const odActor = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Management', level: 'staff', od: true }) });
 const director = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Management', level: 'staff', director: true }) });
 

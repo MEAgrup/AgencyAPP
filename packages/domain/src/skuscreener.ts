@@ -81,12 +81,12 @@ export function canReadSku(actor: Actor, createdBy: string | null, clientOwners:
   if (permission.canReadAll(actor)) return true;
   if (createdBy !== null && actor.employeeId === createdBy) return true;
   if (clientOwners.has(actor.employeeId)) return true;
-  return permission.isLead(actor, ADS_DIVISION);
+  return permission.isSpv(actor, ADS_DIVISION);
 }
 
 /** True when the actor may read ANY row for this client regardless of who created it (used to decide whether a list query needs a created_by filter). */
 function hasBroadReadAccess(actor: Actor, clientOwners: ReadonlySet<string>): boolean {
-  return permission.canReadAll(actor) || clientOwners.has(actor.employeeId) || permission.isLead(actor, ADS_DIVISION);
+  return permission.canReadAll(actor) || clientOwners.has(actor.employeeId) || permission.isSpv(actor, ADS_DIVISION);
 }
 
 /** Mirrors `jwt_owns_client`: the client's sales PIC, assigned AM, commission PIC, or creator. */
