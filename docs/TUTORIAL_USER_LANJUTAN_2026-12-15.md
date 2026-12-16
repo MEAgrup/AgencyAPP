@@ -96,3 +96,9 @@ Ini disengaja. Karyawan baru masuk sebagai **Staff** mengikuti pemetaan divisi/j
 - **My Tasks**: bisa membuka tugas anggota tim (isi Employee ID anggota).
 - **Health**, **Kinerja Divisi / Team Performance**, **Antrean Layanan Klien**, **Strategi**: klien dan skor anggota timnya.
 - **Admin › Tim Lead**: melihat daftar anggota timnya sendiri.
+
+---
+
+## 7. Task Saya untuk staff divisi eksekusi (perbaikan 16 Des 2026)
+
+Task Saya menampilkan semua Brief/Asset/Booking yang PIC-nya Anda. Kalau kosong padahal Lead sudah menetapkan PIC, laporkan; sementara itu buka Antrian Divisi dan cari nama Anda di kolom PIC.
