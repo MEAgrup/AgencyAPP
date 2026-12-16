@@ -425,7 +425,7 @@ describeDb('mesin status, KUNING, penomoran', () => {
     expect(n[0].n).toBeGreaterThan(0);
   });
 
-  it('KUNING: Final hanya Director dan hanya setelah disetujui; MERAH ditolak', async () => {
+  it('KUNING: Final (Sales Head / Director) hanya setelah Director menyetujui; MERAH ditolak', async () => {
     const { b } = await siap();
     await expect(tambahPenyimpangan(sql, deps(), owner(), b, { kategori: 'MERAH', teks: 'tanpa denda' }, NOW))
       .rejects.toThrow(MSG_MERAH_DITOLAK);
@@ -437,7 +437,8 @@ describeDb('mesin status, KUNING, penomoran', () => {
     await buatUlang(sql, deps(), owner(), b, NOW);
     await ubahStatus(sql, deps(), owner(), b, 'ajukan_review', NOW);
     await expect(ubahStatus(sql, deps(), salesLead(), b, 'finalkan', NOW)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(ubahStatus(sql, deps(), director(), b, 'finalkan', NOW)).rejects.toBeInstanceOf(ForbiddenError);
+    // Director boleh Final (keputusan 16 Des 2026), tapi KUNING belum diparaf tetap menahan siapa pun.
+    await expect(ubahStatus(sql, deps(), director(), b, 'finalkan', NOW)).rejects.toThrow(MSG_KUNING_BELUM_DISETUJUI);
     // Sales Head pun ditolak selama KUNING belum diparaf Director.
     await expect(ubahStatus(sql, deps(), salesHead(), b, 'finalkan', NOW)).rejects.toThrow(MSG_KUNING_BELUM_DISETUJUI);
     await expect(setujuiPenyimpangan(sql, deps(), salesHead(), b, pid, NOW)).rejects.toBeInstanceOf(ForbiddenError);
@@ -702,7 +703,7 @@ describeDb('Sales Head dikonfigurasi (keputusan pemilik 15 Des 2026 20:01 WIB)',
     expect(await penyetujuFinalIds(sql)).toEqual(dir);
   });
 
-  it('konfigurasi kosong ⇒ tidak ada yang bisa memfinalkan; Lead Sales lain tidak membaca kontrak orang lain', async () => {
+  it('konfigurasi kosong ⇒ hanya Director yang bisa memfinalkan; Lead Sales lain tidak membaca kontrak orang lain', async () => {
     const id = await attemptQualified();
     await simpanData(sql, deps(), owner(), id, DATA_LENGKAP, NOW);
     await approve(id);
@@ -717,10 +718,11 @@ describeDb('Sales Head dikonfigurasi (keputusan pemilik 15 Des 2026 20:01 WIB)',
     expect(p.bolehBacaData).toBe(true);
     expect(p.data?.npwp).toBe('000000000000000');
     expect((await getDraft(sql, deps(), salesHead(), d.id, NOW)).aksi).toContain('finalkan');
-    // Konfigurasi dikosongkan ⇒ siapa pun ditolak dengan pesan "belum diatur".
+    // Konfigurasi dikosongkan ⇒ bekas Sales Head ditolak "belum diatur"; Director tetap bisa Final
+    // (keputusan pemilik 16 Des 2026, docs/decisions/2026-12-16-draft-kontrak-director-final.md).
     await pasangSalesHead(null);
     await expect(ubahStatus(sql, deps(), salesHead(), d.id, 'finalkan', NOW)).rejects.toThrow(MSG_SALES_HEAD_BELUM_DIATUR);
-    await expect(ubahStatus(sql, deps(), director(), d.id, 'finalkan', NOW)).rejects.toThrow(MSG_SALES_HEAD_BELUM_DIATUR);
     expect((await getDraft(sql, deps(), owner(), d.id, NOW)).salesHeadDiatur).toBe(false);
+    expect((await ubahStatus(sql, deps(), director(), d.id, 'finalkan', NOW)).status).toBe('[Final]');
   });
 });

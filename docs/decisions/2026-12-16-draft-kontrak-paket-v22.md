@@ -62,7 +62,7 @@ Tabel `kontrak_varian_map` dan skrip `supabase/scripts/2026-12-15_usulan_peta_va
 
 ## Asumsi yang perlu dikonfirmasi
 
-1. Director tetap **tidak** memfinalkan (asumsi follow-up 2).
+1. ~~Director tetap tidak memfinalkan~~ — **terjawab 16 Des 2026:** Director juga boleh memfinalkan (`2026-12-16-draft-kontrak-director-final.md`).
 2. Klasifikasi arah pelindung per kolom (mana `naik_bebas`, `turun_kuning`, `tidak_ada`) dan satuan
    (mis. batas Free Ads = angka tanpa satuan) disusun dari dokumen 05 v2.2 — mohon dicek Legal/Sales Head.
 3. Pencocokan nama **peka huruf besar/kecil** (persis seperti diminta); beda kapital = tidak cocok.
