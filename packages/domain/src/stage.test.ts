@@ -357,7 +357,7 @@ describeDb('submitTask guard (M16 §2 Rule 11)', () => {
     const { svcId, amId } = await fixture();
     const b = await createBrief(sql, accountStaff(amId), svcId, creativeBrief());
     await startTask(sql, creativeStaff(), b.id);
-    await expect(submitTask(sql, creativeStaff(), b.id)).rejects.toMatchObject({ message: MSG_STAGE_NOT_COMPLETE });
+    await expect(submitTask(sql, creativeStaff(), b.id, 'https://drive.google.com/hasil')).rejects.toMatchObject({ message: MSG_STAGE_NOT_COMPLETE });
   });
 
   it('allows [Submitted] once production_stage is the pipeline terminal', async () => {
@@ -368,7 +368,7 @@ describeDb('submitTask guard (M16 §2 Rule 11)', () => {
       await advanceStage(sql, creativeStaff(), b.id, s);
     }
     await startTask(sql, creativeStaff(), b.id);
-    const res = await submitTask(sql, creativeStaff(), b.id);
+    const res = await submitTask(sql, creativeStaff(), b.id, 'https://drive.google.com/hasil');
     expect(res.ok).toBe(true);
   });
 
@@ -378,7 +378,7 @@ describeDb('submitTask guard (M16 §2 Rule 11)', () => {
     const soStaff: Actor = { employeeId: 'ZZ-STG-SO3', divisi: 'Store Operation', role: permission.makeRole({ division: 'Store Operation', level: 'staff' }) };
     await registerEmployee('ZZ-STG-SO3', 'Store Operation', 'ZZ-STG-SO3-JAB');
     await startTask(sql, soStaff, b.id);
-    const res = await submitTask(sql, soStaff, b.id);
+    const res = await submitTask(sql, soStaff, b.id, 'https://drive.google.com/hasil');
     expect(res.ok).toBe(true);
   });
 });
@@ -415,7 +415,7 @@ describeDb('getStageOverview / lead time (PRD §5.3, Rule 9)', () => {
       await advanceStage(sql, creativeStaff(), b.id, s);
     }
     await startTask(sql, creativeStaff(), b.id);
-    await submitTask(sql, creativeStaff(), b.id);
+    await submitTask(sql, creativeStaff(), b.id, 'https://drive.google.com/hasil');
     // AM pulls it into review then sends it back for revision — brief_task
     // machine, entity_type='brief', completely separate from `brief_stage`.
     const { reviewBrief: accountReviewBrief } = await import('./account');

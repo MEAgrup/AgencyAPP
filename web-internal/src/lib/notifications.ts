@@ -116,6 +116,8 @@ const EVENT_LABELS: Record<string, string> = {
   penugasan_dibatalkan: 'Penugasan dibatalkan',
   // P7 (katalog v22) — kiriman [Draf] menunggu Terbitkan AM pemilik / Lead Account.
   'pdt.laporan.siap_terbit': 'Laporan PDT siap diterbitkan',
+  // Katalog v32 — Kelola Task › Tetapkan PIC (keluhan Meryntan 15-12).
+  'm12.task.pic_ditugaskan': 'Anda ditetapkan sebagai PIC task',
 };
 
 /**
@@ -144,6 +146,15 @@ export function notificationDetail(n: Pick<NotificationItem, 'entity_type' | 'en
       const jenis = link?.searchParams.get('jenis') === 'mingguan' ? 'minggu' : 'periode';
       return `${nama} · ${jenis} ${periode}`;
     }
+  }
+  if ((n.entity_type === 'brief' || n.entity_type === 'asset') && n.deep_link?.startsWith('/tasks/')) {
+    // m12.task.pic_ditugaskan membawa nama toko + judul Brief di deep link-nya
+    // (task.ts notifyPicDitugaskan). Notifikasi Brief lain tanpa parameter itu
+    // jatuh ke entity id seperti biasa.
+    const link = new URL(n.deep_link, 'http://cdps.local');
+    const bagian = [n.entity_id, link.searchParams.get('klien'), link.searchParams.get('judul')]
+      .filter((x): x is string => !!x && x.trim() !== '');
+    return bagian.join(' · ');
   }
   return n.entity_id;
 }

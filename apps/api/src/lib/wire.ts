@@ -582,6 +582,8 @@ export interface BriefWire {
   jumlah_anak: number;
   /** BRIEF-KEMBALI-SIKLUS — menunggu | diterima | dikembalikan (= HOLD, menunggu revisi AM). */
   intake_state: string;
+  /** Link hasil pengerjaan Brief-as-task (2026-12-16); `null` = belum ada. */
+  output_link: string | null;
 }
 
 export function briefToWire(b: account.Brief): BriefWire {
@@ -624,6 +626,7 @@ export function briefToWire(b: account.Brief): BriefWire {
     creative_need_type: b.creativeNeedType,
     jumlah_anak: b.jumlahAnak,
     intake_state: b.intakeState,
+    output_link: b.outputLink,
   };
 }
 

@@ -1995,6 +1995,12 @@ export interface Brief {
    * tersimpan; `status` mesin `brief_task` tidak disentuh.
    */
   intakeState: BriefIntakeState;
+  /**
+   * Link hasil pengerjaan (keputusan 2026-12-16-link-hasil-brief-task) —
+   * ditulis engine M12 saat [In Progress]→[Submitted]. `null` = belum ada.
+   * Hanya dibaca permukaan internal; portal klien tidak memilih kolom ini.
+   */
+  outputLink: string | null;
 }
 
 /** Status intake turunan sebuah Brief (lihat `Brief.intakeState`). */
@@ -2247,6 +2253,8 @@ export async function insertBrief(
     jumlahAnak: 0,
     // Brief yang baru lahir belum dinilai divisi.
     intakeState: 'menunggu',
+    // Belum pernah disubmit.
+    outputLink: null,
   };
 }
 
@@ -2848,6 +2856,7 @@ interface BriefRow {
   creative_need_type: string | null;
   jumlah_anak: number | string | null;
   intake_state: string | null;
+  output_link: string | null;
 }
 
 /**
@@ -2873,6 +2882,7 @@ function briefCols(sql: Queryable) {
     b.recurring_end_date, b.instructions, b.reference_attachments, b.title, b.status, b.created_by, b.created_at,
     b.stage_pipeline_code, b.production_stage,
     b.tanggal_mulai, b.tanggal_akhir, b.budget, b.source_creative_brief_id, b.creative_need_type,
+    b.output_link,
     private.brief_jumlah_anak(b.id) as jumlah_anak,
     private.brief_intake_state(b.id) as intake_state,
     private.brief_client_id(b.id) as client_id,
@@ -2904,6 +2914,7 @@ function rowToBrief(r: BriefRow): Brief {
     creativeNeedType: needTypeOrNull(r.creative_need_type),
     jumlahAnak: Number(r.jumlah_anak ?? 0),
     intakeState: toIntakeState(r.intake_state),
+    outputLink: r.output_link ?? null,
   };
 }
 
