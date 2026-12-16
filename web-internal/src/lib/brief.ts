@@ -107,6 +107,22 @@ export interface Brief {
    * `dikembalikan` (= HOLD, brief ada di tangan AM untuk direvisi).
    */
   intake_state: BriefIntakeState;
+  /**
+   * Link hasil pengerjaan Brief-as-task (keputusan 2026-12-16-link-hasil-brief-task),
+   * ditulis server saat Submit. `null` = belum ada (eksplisit, bukan kunci hilang).
+   */
+  output_link: string | null;
+}
+
+/**
+ * Divisi yang WAJIB melampirkan link hasil saat Submit Brief-as-task — cermin
+ * `task.BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS` (packages/domain/src/task.ts),
+ * yang tetap jadi penegak akhirnya. Divisi lain: opsional.
+ */
+export const BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS: readonly string[] = ['AI Optimizer'];
+
+export function briefOutputLinkRequired(division: string): boolean {
+  return BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS.includes(division);
 }
 
 export type BriefIntakeState = 'menunggu' | 'diterima' | 'dikembalikan';

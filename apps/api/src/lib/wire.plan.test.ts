@@ -371,6 +371,7 @@ describe('briefInheritResultToWire (RAB-16 — one-click inheritance)', () => {
     creativeNeedType: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
+    outputLink: null,
         },
       ],
       skipped: [{ planRowId: 7, reason: 'di_luar' }],

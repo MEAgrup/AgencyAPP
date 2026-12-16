@@ -96,17 +96,45 @@ export const MSG_BRIEF_DITAHAN = '[brief sedang dikembalikan ke AM (Hold) — tu
 export interface TaskSource {
   entityType: 'brief' | 'asset';
   table: 'briefs' | 'assets';
-  /** A column that MUST be non-empty before the row may enter [Submitted] (Asset output link, §4 Rule 3). */
+  /**
+   * The output-link column written atomically when the row enters [Submitted]
+   * (Asset output link, M7 §4 Rule 3; Brief-as-task link hasil, 2026-12-16).
+   */
   submitLinkCol?: string;
+  /**
+   * Whether the link is MANDATORY for a row of the given division. Absent ⇒
+   * always mandatory (Asset). Present ⇒ an empty link is accepted (and the
+   * stored link is left untouched) unless this returns true.
+   */
+  submitLinkRequired?: (division: string) => boolean;
   /** Block-request queue backing this source. */
   blockTable: string;
   blockFkCol: string;
   blockIdPrefix: string;
 }
 
-/** The Brief-as-task source (Ads / single-unit). Parent = Service. */
+/**
+ * Divisions whose Brief-as-task MUST carry a "Link hasil pengerjaan" before
+ * [In Progress] → [Submitted] (keputusan 2026-12-16-link-hasil-brief-task —
+ * Meryntan, Lead AI Optimizer, 15 Des 2026). Every other division may submit
+ * with or without a link. This is the ONE place to add a division: the engine,
+ * the API and the UI all read it from here.
+ */
+export const BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS: readonly string[] = ['AI Optimizer'];
+
+/** briefOutputLinkRequired — is a link mandatory when submitting a Brief of this division? */
+export function briefOutputLinkRequired(division: string): boolean {
+  return BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS.includes(division);
+}
+
+/**
+ * The Brief-as-task source (Ads / single-unit). Parent = Service. Submit takes
+ * an optional output link (`briefs.output_link`), mandatory only for the
+ * divisions in BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS.
+ */
 export const SOURCE_BRIEF: TaskSource = {
-  entityType: 'brief', table: 'briefs', blockTable: 'brief_block_requests', blockFkCol: 'brief_id', blockIdPrefix: 'BBR',
+  entityType: 'brief', table: 'briefs', submitLinkCol: 'output_link', submitLinkRequired: briefOutputLinkRequired,
+  blockTable: 'brief_block_requests', blockFkCol: 'brief_id', blockIdPrefix: 'BBR',
 };
 /** The Creative Asset source (M7). Parent = Brief (roll-up, M7 §2); submit requires an output link. */
 export const SOURCE_ASSET: TaskSource = {
@@ -334,9 +362,15 @@ export function startTask(sql: Sql, actor: Actor, briefId: string): Promise<stat
   return driveExecEdge(sql, actor, SOURCE_BRIEF, briefId, STATUS_TODO, STATUS_IN_PROGRESS, '');
 }
 
-/** submitTask drives a Brief-as-task [In Progress] → [Submitted] (§3 step 3). */
-export function submitTask(sql: Sql, actor: Actor, briefId: string): Promise<statemachine.TransitionResult> {
-  return driveExecEdge(sql, actor, SOURCE_BRIEF, briefId, STATUS_IN_PROGRESS, STATUS_SUBMITTED, '');
+/**
+ * submitTask drives a Brief-as-task [In Progress] → [Submitted] (§3 step 3).
+ * `outputLink` = "Link hasil pengerjaan", written atomically with the move;
+ * mandatory for BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS (else
+ * `[link output wajib diisi sebelum submit]`), optional for every other
+ * division. A resubmit after rework may replace it (not frozen before [Approved]).
+ */
+export function submitTask(sql: Sql, actor: Actor, briefId: string, outputLink = ''): Promise<statemachine.TransitionResult> {
+  return driveExecEdge(sql, actor, SOURCE_BRIEF, briefId, STATUS_IN_PROGRESS, STATUS_SUBMITTED, outputLink);
 }
 
 /**
@@ -372,8 +406,8 @@ export function reworkAsset(sql: Sql, actor: Actor, assetId: string): Promise<st
  * (C2's batch primitives) can drive many edges inside ONE transaction instead of
  * one-transaction-per-edge. requireFrom pins the expected current state so Start
  * and Rework stay distinct even though both target [In Progress]; a wrong source
- * state is rejected (nothing changes). submitLink is persisted when a link-gated
- * source (Asset) enters [Submitted] (§4 Rule 3). After the move, effects
+ * state is rejected (nothing changes). submitLink is persisted when a link-carrying
+ * source enters [Submitted] (Asset §4 Rule 3; Brief-as-task 2026-12-16). After the move, effects
  * propagate atomically: a Brief-as-task leaving [To Do] advances its Service; an
  * Asset transition recomputes its parent Brief's roll-up (which itself advances
  * the Service) — UNLESS `opts.propagate` is explicitly `false` (a batch caller
@@ -418,14 +452,20 @@ async function execEdgeTx(
     await validateBriefSubmit(tx, id, r.division);
     await validateStageComplete(tx, id); // M16 §2 Rule 11 (LT-26) — one-way guard, see comment on the function
   }
-  // Link gate: a link-requiring source (Asset) must carry an output link before
-  // [Submitted] (§4 Rule 3). Persist it in the same transaction as the move.
+  // Link gate: a link-carrying source persists its output link in the same
+  // transaction as the move into [Submitted]. Mandatory for Asset (§4 Rule 3)
+  // and for Brief-as-task of BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS; for any
+  // other Brief an empty link is accepted and the stored one is left as is.
   if (to === STATUS_SUBMITTED && src.submitLinkCol) {
     const link = (submitLink ?? '').trim();
+    const required = src.submitLinkRequired ? src.submitLinkRequired(r.division) : true;
     if (link === '') {
-      throw new ValidationError(MSG_OUTPUT_LINK_REQUIRED);
+      if (required) {
+        throw new ValidationError(MSG_OUTPUT_LINK_REQUIRED);
+      }
+    } else {
+      await tx`update ${tx(src.table)} set ${tx(src.submitLinkCol)} = ${link} where id = ${id}`;
     }
-    await tx`update ${tx(src.table)} set ${tx(src.submitLinkCol)} = ${link} where id = ${id}`;
   }
   const res = await statemachine.transition(ex.sm, {
     machine: MACHINE_BRIEF_TASK, entityType: src.entityType, table: src.table, entityId: id, to, actor,
