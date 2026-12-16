@@ -316,7 +316,7 @@ jobs:
       # `service_refund` (40→41) + 3 event katalog v31 `m5.refund.*` (106→109).
       # NOTIF PIC TASK (20261231200000_notif_pic_task_ditetapkan.sql): +1 event
       # katalog v32 `m12.task.pic_ditugaskan` (109→110). sm_machines TETAP 41.
-      # DRAFT KONTRAK OTOMATIS (20270101090000_draft_kontrak_otomatis.sql): +1 mesin #42
+      # DRAFT KONTRAK OTOMATIS (20270101110000_draft_kontrak_otomatis.sql): +1 mesin #42
       # `kontrak_draft` (41→42) + 4 event katalog v33 `m0.kontrak.*` (110→114).
       - name: Verify migration seed counts (42 machines, 114 events, catalog registry consistent)
         run: |
@@ -608,15 +608,16 @@ jobs:
       #       review script Account/Store Ops). View v_script_review_posisi BUKAN base table.
       # REFUND LAYANAN (20261231160000): 211 = 210 + service_refund_requests.
       # LEAD TIM / SPV DIVISI (20261231180000): 212 = 211 + lead_team_members.
-      # DRAFT KONTRAK OTOMATIS (20270101090000): 221 = 212 + kontrak_data, kontrak_paket, kontrak_paket_isian,
+      # SPV MULTI-DIVISI (20270101100000): 213 = 212 + spv_divisi_tambahan.
+      # DRAFT KONTRAK OTOMATIS (20270101110000): 222 = 213 + kontrak_data, kontrak_paket, kontrak_paket_isian,
       #       kontrak_paket_peta_jasa, kontrak_paket_pilihan, kontrak_draft, kontrak_draft_versi,
       #       kontrak_penyimpangan, kontrak_pengaturan.
-      - name: Verify table count (expect 221)
+      - name: Verify table count (expect 222)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc \
             "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE';")
           echo "public base tables: $n"
-          test "$n" -eq 221
+          test "$n" -eq 222
       # M6A §7: the prefix registry is the DB half of a two-mechanism guarantee —
       # 26 as-built prefixes + STRG/PLAN/VND + CTR (O57) + ITV (Interview). The TS
       # half (PREFIXES in packages/core/src/ident.ts) is asserted against this
@@ -654,7 +655,7 @@ jobs:
       # M22 BRAND DECK: 48 = 47 + BDK (20261231010000_m22_brand_deck.sql).
       # PAYMENT HISTORY: 49 = 48 + PAD (20261231080000_payment_history_penyesuaian.sql).
       # REFUND LAYANAN: 50 = 49 + RFD. DRAFT KONTRAK OTOMATIS: 51 = 50 + KTR
-      #      (20270101090000_draft_kontrak_otomatis.sql).
+      #      (20270101110000_draft_kontrak_otomatis.sql).
       - name: Verify entity_prefix registry (expect 51)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc "select count(*) from entity_prefix;")

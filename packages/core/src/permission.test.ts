@@ -11,6 +11,9 @@ import {
   canWrite,
   isClientContactActor,
   isSpv,
+  isSpvOf,
+  inDivision,
+  spvDivisions,
   isTeamLead,
   isTeamLeadOf,
   hasDivisionLevel,
@@ -253,5 +256,65 @@ describe('keputusan 2026-12-15: Lead = tim, SPV = se-divisi', () => {
       expect(hasDivisionLevel(actorFromClaims({ employee_id: 'E', division: 'KOL', level }))).toBe(true);
     }
     expect(hasDivisionLevel(actorFromClaims({ employee_id: 'E', division: 'KOL', level: '' }))).toBe(false);
+  });
+});
+
+// Keputusan 2026-12-16 (migrasi 20270101100000): SPV multi-divisi.
+describe('SPV multi-divisi', () => {
+  const multi = actorFromClaims({
+    employee_id: 'Y', division: 'Account', level: 'spv',
+    spv_divisi_tambahan: ['KOL', 'Store Operation', 'Account', '', 7],
+  });
+  const single = actorFromClaims({ employee_id: 'S', division: 'Account', level: 'spv' });
+
+  it('actorFromClaims: membaca divisi tambahan, buang utama/kosong/non-string', () => {
+    expect(multi.role.spvDivisiTambahan).toEqual(['KOL', 'Store Operation']);
+    expect(spvDivisions(multi)).toEqual(['Account', 'KOL', 'Store Operation']);
+  });
+
+  it('SPV dua divisi: gate SPV & keanggotaan berlaku di semua divisi yang dicakup', () => {
+    for (const d of ['Account', 'KOL', 'Store Operation']) {
+      expect(isSpv(multi, d)).toBe(true);
+      expect(isSpvOf(multi, d)).toBe(true);
+      expect(inDivision(multi, d)).toBe(true);
+      expect(canReadDivision(multi, d)).toBe(true);
+    }
+    expect(isSpv(multi, 'Creative')).toBe(false);
+    expect(inDivision(multi, 'Creative')).toBe(false);
+    expect(isSpvOf(multi, '')).toBe(false);
+  });
+
+  it('SPV satu divisi TIDAK berubah: bentuk Role & hasil gate identik', () => {
+    expect(single.role).toEqual({ division: 'Account', level: 'spv', od: false, director: false });
+    expect(isSpv(single, 'Account')).toBe(true);
+    expect(isSpv(single, 'KOL')).toBe(false);
+    expect(inDivision(single, 'KOL')).toBe(false);
+    expect(spvDivisions(single)).toEqual(['Account']);
+  });
+
+  it('klaim tambahan diabaikan untuk staff/lead/divisi kosong/non-array', () => {
+    for (const c of [
+      { employee_id: 'E', division: 'Account', level: 'staff', spv_divisi_tambahan: ['KOL'] },
+      { employee_id: 'E', division: 'Account', level: 'lead', spv_divisi_tambahan: ['KOL'] },
+      { employee_id: 'E', division: '', level: 'spv', spv_divisi_tambahan: ['KOL'] },
+      { employee_id: 'E', division: 'Account', level: 'spv', spv_divisi_tambahan: 'KOL' },
+    ]) {
+      const a = actorFromClaims(c);
+      expect(a.role.spvDivisiTambahan).toBeUndefined();
+      expect(inDivision(a, 'KOL')).toBe(false);
+      expect(isSpvOf(a, 'KOL')).toBe(false);
+    }
+  });
+
+  it('inDivision tanpa divisi tambahan = kesamaan persis (termasuk string kosong)', () => {
+    const unmapped = actorFromClaims({ employee_id: 'E', division: '', level: '' });
+    expect(inDivision(unmapped, '')).toBe(true);
+    expect(inDivision(single, 'Account')).toBe(true);
+  });
+
+  it('Director tetap SPV di mana pun; isSpvOf tidak memberi Director', () => {
+    const dir = actor('D', { director: true });
+    expect(isSpv(dir, 'KOL')).toBe(true);
+    expect(isSpvOf(dir, 'KOL')).toBe(false);
   });
 });

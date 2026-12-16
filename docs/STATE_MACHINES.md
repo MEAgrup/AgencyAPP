@@ -660,7 +660,7 @@ Jenis: `Top-up Saldo` (Ads → **Finance**, LT-11), `Contract Creator` (KOL → 
 - Notifikasi katalog **v31** (+3, `notif_events` 106→109): `m5.refund.diajukan` (→ Finance + Director, bukan pengaju; ditandai terbaca saat diputus), `m5.refund.disetujui`, `m5.refund.ditolak` (→ pengaju + Sales PIC). Prefix `RFD-YYYYMM-NNNN` (`entity_prefix` 49→50).
 
 ## 31. Draft Kontrak (SPK) `kontrak_draft` (`KTR-`, Draft Kontrak Otomatis) — mesin #42 (`sm_machines` 41→42)
-`[Draft]` → `[Direview]` → `[Final]`; `[Direview]` → `[Draft]`; `[Draft]`/`[Direview]` → `[Dibatalkan]`. `[Final]` dan `[Dibatalkan]` terminal. Draft lahir OTOMATIS (aktor `SYSTEM`) saat attempt `Negotiation - Approved`/`- Auto Approved` dan Data Kontrak lengkap untuk varian itu, atau sebagai cadangan sesudah Closing (keputusan `docs/decisions/2026-12-15-draft-kontrak-otomatis.md`). Migrasi `20270101090000_draft_kontrak_otomatis.sql`.
+`[Draft]` → `[Direview]` → `[Final]`; `[Direview]` → `[Draft]`; `[Draft]`/`[Direview]` → `[Dibatalkan]`. `[Final]` dan `[Dibatalkan]` terminal. Draft lahir OTOMATIS (aktor `SYSTEM`) saat attempt `Negotiation - Approved`/`- Auto Approved` dan Data Kontrak lengkap untuk varian itu, atau sebagai cadangan sesudah Closing (keputusan `docs/decisions/2026-12-15-draft-kontrak-otomatis.md`). Migrasi `20270101110000_draft_kontrak_otomatis.sql`.
 
 | # | From | To | Who | Effect |
 |---|---|---|---|---|

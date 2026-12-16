@@ -46,7 +46,7 @@ export interface PdtLingkupKlien {
  * `clients_select`/`client_platforms_select` (migrasi 20261218010000).
  */
 function bantuanAds(actor: Actor): boolean {
-  return actor.role.division === ads.ADS_DIVISION;
+  return permission.inDivision(actor, ads.ADS_DIVISION);
 }
 
 /**
@@ -101,7 +101,7 @@ const SALES_DIVISION_PDT = 'Sales';
 export function canBacaLaporanPdt(actor: Actor, lingkup: PdtLingkupKlien): boolean {
   if (canKirimLaporan(actor, lingkup)) return true;
   return (
-    actor.role.division === SALES_DIVISION_PDT
+    permission.inDivision(actor, SALES_DIVISION_PDT)
     && lingkup.salesPic != null
     && lingkup.salesPic === actor.employeeId
   );

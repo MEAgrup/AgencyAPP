@@ -69,7 +69,7 @@ export function canManageTemplate(actor: Actor): boolean {
 
 /** canReadTemplate: siapa pun yang mengelola, OD/Director, dan staf divisi Account (AM pengisi form). */
 export function canReadTemplate(actor: Actor): boolean {
-  return canManageTemplate(actor) || permission.canReadAll(actor) || actor.role.division === ACCOUNT_DIVISION;
+  return canManageTemplate(actor) || permission.canReadAll(actor) || permission.inDivision(actor, ACCOUNT_DIVISION);
 }
 
 // ---------------------------------------------------------------------------

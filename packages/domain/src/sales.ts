@@ -758,7 +758,7 @@ export function canWriteAttempt(actor: Actor, ownerId: string): boolean {
   if (actor.role.director) {
     return true;
   }
-  if (actor.role.division !== SALES_DIVISION) {
+  if (!permission.inDivision(actor, SALES_DIVISION)) {
     return false;
   }
   if (actor.role.level === permission.LevelSpv) {

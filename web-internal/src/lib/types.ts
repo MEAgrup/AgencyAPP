@@ -21,6 +21,11 @@ export interface Role {
    * 2026-11-24; opsional di sini supaya sesi/fixture lama tetap valid.
    */
   sales_admin?: boolean;
+  /**
+   * Divisi SPV tambahan (keputusan 2026-12-16). Dikirim `/me` sejak
+   * 2026-12-16 (array kosong bila tidak ada); opsional untuk sesi lama.
+   */
+  spv_divisi_tambahan?: string[];
 }
 
 export interface MeResponse {

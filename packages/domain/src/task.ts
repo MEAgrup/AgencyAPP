@@ -202,7 +202,7 @@ export function canExecute(actor: Actor, r: { division: string; assignedPic: str
     return true;
   }
   if (
-    actor.role.division !== r.division ||
+    !permission.inDivision(actor, r.division) ||
     (!permission.hasDivisionLevel(actor))
   ) {
     return false;
@@ -249,7 +249,7 @@ export async function klaimPicBilaKosong(tx: Queryable, actor: Actor, briefId: s
   const r = rows[0];
   if (
     !r || (r.assigned_pic ?? '') !== '' || actor.employeeId === '' ||
-    actor.role.division !== r.assigned_division || !permission.isStaffOrTeamLead(actor)
+    !permission.inDivision(actor, r.assigned_division) || !permission.isStaffOrTeamLead(actor)
   ) {
     return false;
   }
@@ -272,7 +272,7 @@ export function canRequestBlock(actor: Actor, r: { division: string; ownerAm: st
     return true;
   }
   return (
-    actor.role.division === r.division &&
+    permission.inDivision(actor, r.division) &&
     (permission.hasDivisionLevel(actor))
   );
 }
@@ -289,7 +289,7 @@ export function canViewTask(actor: Actor, ownerAm: string, division: string): bo
     return true; // owning AM
   }
   return (
-    actor.role.division === division &&
+    permission.inDivision(actor, division) &&
     (permission.hasDivisionLevel(actor))
   );
 }

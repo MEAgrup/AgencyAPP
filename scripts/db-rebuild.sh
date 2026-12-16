@@ -183,7 +183,7 @@ check() { # nama · sql · harapan
   if [[ "$got" == "$3" ]]; then printf '   ✓ %-28s %s\n' "$1" "$got"
   else printf '   ✗ %-28s %s (harusnya %s)\n' "$1" "$got" "$3"; fail=1; fi
 }
-check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "221"
+check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "222"
 check "entity_prefix"    "select count(*) from entity_prefix"    "51"
 check "sm_machines"      "select count(*) from sm_machines"      "42"
 # --- BRIEF-KEMBALI-SIKLUS (20261213010000): +1 tabel brief_kirim_ulang (186→187),
@@ -222,8 +222,10 @@ check "sm_machines"      "select count(*) from sm_machines"      "42"
 #     Nol prefix/mesin/event baru (penugasan tim beraudit lewat audit_log).
 # NOTIF PIC TASK (20261231200000): +1 event katalog v32 m12.task.pic_ditugaskan (109→110).
 #     Nol tabel/prefix/mesin baru.
-# DRAFT KONTRAK OTOMATIS (20270101090000): +9 tabel kontrak_data, kontrak_paket(+_isian, +_peta_jasa, +_pilihan),
-#     kontrak_draft, kontrak_draft_versi, kontrak_penyimpangan, kontrak_pengaturan (212→221), +1 prefix KTR (50→51),
+# SPV MULTI-DIVISI (20270101100000): +1 tabel spv_divisi_tambahan (212→213).
+#     Nol prefix/mesin/event baru.
+# DRAFT KONTRAK OTOMATIS (20270101110000): +9 tabel kontrak_data, kontrak_paket(+_isian, +_peta_jasa, +_pilihan),
+#     kontrak_draft, kontrak_draft_versi, kontrak_penyimpangan, kontrak_pengaturan (213→222), +1 prefix KTR (50→51),
 #     +1 mesin #42 kontrak_draft (41→42), +4 event katalog v33 m0.kontrak.* (110→114).
 check "notif_events"     "select count(*) from notif_events"     "114"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------

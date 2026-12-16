@@ -2473,10 +2473,111 @@ BEGIN
 END $$;
 SET LOCAL ROLE authenticated;
 
+-- ---------------------------------------------------------------------------
+-- 53. SPV MULTI-DIVISI (migrasi 20270101100000, keputusan 2026-12-16).
+--     Memakai fixture §52 (tugas KOL & Store Operation, tim Lead Account) +
+--     satu tugas Creative. Klaim `spv_divisi_tambahan` disuntik langsung,
+--     persis bentuk yang dikeluarkan employee_claims.
+-- ---------------------------------------------------------------------------
+RESET ROLE;
+INSERT INTO internal_tasks (id, judul, assignee_id, assignee_division, due_date, created_by) VALUES
+  ('ITK-T53-CRE', 'x', 'EMP-T52-AMX', 'Creative', current_date, 'EMP-T52-AMX');
+SET LOCAL ROLE authenticated;
+
+-- (a) SPV SATU divisi (KOL, tanpa klaim tambahan) — TIDAK BERUBAH: KOL saja.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T53-SPV1","division":"KOL","level":"spv"}}', true);
+DO $$ BEGIN
+  IF public.jwt_divisions() IS DISTINCT FROM ARRAY['KOL']
+  THEN RAISE EXCEPTION 'T53: jwt_divisions() SPV satu divisi harus ARRAY[KOL], dapat %', public.jwt_divisions(); END IF;
+  IF cardinality(public.jwt_spv_divisi_tambahan()) <> 0
+  THEN RAISE EXCEPTION 'T53: SPV satu divisi tidak punya divisi tambahan'; END IF;
+  IF (SELECT count(*) FROM internal_tasks WHERE id IN ('ITK-T52-KOL','ITK-T52-KOLX')) <> 2
+  THEN RAISE EXCEPTION 'T53: SPV KOL harus melihat seluruh tugas KOL'; END IF;
+  IF (SELECT count(*) FROM internal_tasks WHERE id IN ('ITK-T52-SO','ITK-T52-SOX','ITK-T53-CRE')) <> 0
+  THEN RAISE EXCEPTION 'T53: SPV KOL satu divisi TIDAK boleh melihat tugas Store Op/Creative'; END IF;
+  -- Helper (jwt_same_division): tim Lead Account tidak terlihat oleh SPV KOL.
+  IF (SELECT count(*) FROM lead_team_members WHERE lead_employee_id = 'EMP-T52-LEAD') <> 0
+  THEN RAISE EXCEPTION 'T53: SPV KOL satu divisi tidak boleh membaca tim Lead Account'; END IF;
+END $$;
+
+-- (b) SPV DUA divisi: utama KOL + tambahan Store Operation (+ Account untuk
+--     menguji jalur helper). Creative tetap tertutup.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T53-SPV2","division":"KOL","level":"spv","spv_divisi_tambahan":["Store Operation","Account"]}}', true);
+DO $$ BEGIN
+  IF NOT (public.jwt_divisions() @> ARRAY['KOL','Store Operation','Account'] AND cardinality(public.jwt_divisions()) = 3)
+  THEN RAISE EXCEPTION 'T53: jwt_divisions() SPV multi-divisi salah: %', public.jwt_divisions(); END IF;
+  IF (SELECT count(*) FROM internal_tasks WHERE id IN ('ITK-T52-KOL','ITK-T52-KOLX','ITK-T52-SO','ITK-T52-SOX')) <> 4
+  THEN RAISE EXCEPTION 'T53: SPV KOL+Store Op harus melihat tugas KEDUA divisi'; END IF;
+  IF (SELECT count(*) FROM internal_tasks WHERE id = 'ITK-T53-CRE') <> 0
+  THEN RAISE EXCEPTION 'T53: divisi yang TIDAK dicakup (Creative) harus tetap tertutup'; END IF;
+  -- Lewat helper SECURITY DEFINER (jwt_same_division → keanggotaan): Lead Account terlihat.
+  IF (SELECT count(*) FROM lead_team_members WHERE lead_employee_id = 'EMP-T52-LEAD') <> 4
+  THEN RAISE EXCEPTION 'T53: SPV dengan divisi tambahan Account harus membaca tim Lead Account (helper)'; END IF;
+  -- Lengan inline SPV Account (clients_select): seluruh klien Account terlihat.
+  IF (SELECT count(*) FROM clients WHERE id IN ('CLI-T52-OWN','CLI-T52-TIM','CLI-T52-LAIN','CLI-T52-OFF')) <> 4
+  THEN RAISE EXCEPTION 'T53: SPV dengan divisi tambahan Account harus melihat seluruh klien (lengan SPV Account)'; END IF;
+END $$;
+
+-- (c) Klaim tambahan pada level BUKAN spv diabaikan (staff/lead tidak pernah
+--     melebar walau token membawa kunci itu).
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T53-STF","division":"KOL","level":"staff","spv_divisi_tambahan":["Store Operation"]}}', true);
+DO $$ BEGIN
+  IF public.jwt_divisions() IS DISTINCT FROM ARRAY['KOL']
+  THEN RAISE EXCEPTION 'T53: staff tidak boleh punya divisi tambahan, dapat %', public.jwt_divisions(); END IF;
+  IF (SELECT count(*) FROM internal_tasks WHERE id LIKE 'ITK-T5%') <> 0
+  THEN RAISE EXCEPTION 'T53: staff dengan klaim tambahan tetap own-only'; END IF;
+END $$;
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T53-LD","division":"KOL","level":"lead","spv_divisi_tambahan":["Store Operation"]}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM internal_tasks WHERE id IN ('ITK-T52-SO','ITK-T52-SOX')) <> 0
+  THEN RAISE EXCEPTION 'T53: lead dengan klaim tambahan tidak boleh melihat Store Op'; END IF;
+END $$;
+
+-- (d) Klaim cacat (bukan array) → diabaikan, tidak error.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-T53-SPV3","division":"KOL","level":"spv","spv_divisi_tambahan":"Store Operation"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM internal_tasks WHERE id IN ('ITK-T52-SO','ITK-T52-SOX')) <> 0
+  THEN RAISE EXCEPTION 'T53: klaim spv_divisi_tambahan non-array harus diabaikan'; END IF;
+END $$;
+
+-- (e) Tabel spv_divisi_tambahan: tulis default-deny untuk authenticated.
+DO $$ BEGIN
+  BEGIN
+    INSERT INTO spv_divisi_tambahan (employee_id, divisi, created_by) VALUES ('EMP-T52-AMX', 'KOL', 'EMP-T52-AMX');
+    RAISE EXCEPTION 'T53: INSERT spv_divisi_tambahan oleh authenticated harus ditolak';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+
+-- (f) Validasi nama divisi (service role / postgres).
+RESET ROLE;
+DO $$ BEGIN
+  BEGIN
+    INSERT INTO spv_divisi_tambahan (employee_id, divisi, created_by) VALUES ('EMP-T52-AMX', 'Advertiser', 'SYSTEM');
+    RAISE EXCEPTION 'T53: nama divisi tak dikenal harus ditolak';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE '[divisi Advertiser tidak dikenal%' THEN RAISE; END IF;
+  END;
+END $$;
+
+-- (g) Pagar: setiap policy yang memakai jwt_division() membawa lengan tambahan.
+DO $$
+DECLARE sisa text;
+BEGIN
+  SELECT string_agg(schemaname || '.' || policyname, ', ') INTO sisa
+    FROM pg_policies
+   WHERE schemaname IN ('public','storage')
+     AND (coalesce(qual,'') || coalesce(with_check,'')) ~ '(^|[^A-Za-z0-9_.])jwt_division\(\)'
+     AND (coalesce(qual,'') || coalesce(with_check,'')) !~ 'jwt_spv_divisi_tambahan';
+  IF sisa IS NOT NULL THEN
+    RAISE EXCEPTION 'T53: policy dengan jwt_division() tanpa lengan divisi SPV tambahan: %', sisa;
+  END IF;
+END $$;
+
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
--- 55. DRAFT KONTRAK OTOMATIS (migrasi 20270101090000, keputusan 2026-12-15).
+-- 55. DRAFT KONTRAK OTOMATIS (migrasi 20270101110000, keputusan 2026-12-15).
 --     kontrak_data memuat NIK/NPWP/NIB: terbaca HANYA pemilik attempt, Sales
 --     PIC/anggota alokasi, Sales Head yang DIKONFIGURASI (kontrak_pengaturan,
 --     keputusan pemilik 15 Des 2026 20:01 WIB), sales_admin, Finance, OD/Director.

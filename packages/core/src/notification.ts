@@ -959,7 +959,7 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     resolver: 'explicit',
     version: 32,
   },
-  // --- v33 Draft Kontrak Otomatis, 20270101090000_draft_kontrak_otomatis.sql. ---
+  // --- v33 Draft Kontrak Otomatis, 20270101110000_draft_kontrak_otomatis.sql. ---
   [EVENTS.KontrakDraftDibuat]: {
     description: 'Draft kontrak (SPK) dibuat otomatis — ke pemilik attempt / Sales PIC dan anggota alokasi',
     resolver: 'explicit',

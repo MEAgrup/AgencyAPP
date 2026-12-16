@@ -1,7 +1,7 @@
 /**
  * GET /api/v1/kontrak/peta — laporan peta nama jasa CDPS → paket kontrak
  * (05-PETA-JASA-KE-SPK v2.2, follow-up 3 16 Des 2026). READ-ONLY: peta diisi
- * migrasi seed `20270101090100_kontrak_paket_seed.sql`; nama jasa yang tidak
+ * migrasi seed `20270101110100_kontrak_paket_seed.sql`; nama jasa yang tidak
  * cocok dipilih paketnya per attempt (`PUT /attempts/{id}/kontrak/pilihan-paket`).
  * Pengganti PUT peta varian (follow-up 1/2) — dicabut.
  */

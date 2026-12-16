@@ -14,7 +14,7 @@ Tabel `kontrak_varian_map` dan skrip `supabase/scripts/2026-12-15_usulan_peta_va
    **2T** KOL; Massive Video Production masuk **2S**. **2E dibekukan** untuk kontrak baru (draft lama tetap
    jalan); **2C tidak dijual** ke klien baru.
 
-## Model (migrasi `20270101090000` + seed `20270101090100_kontrak_paket_seed.sql`)
+## Model (migrasi `20270101110000` + seed `20270101110100_kontrak_paket_seed.sql`)
 
 - `kontrak_paket` (kode_paket, kode_template 2A–2T / `40-MEAGO`, nama_paket, modul_a/b/c ya|tidak|opsional,
   durasi_default_hari, status siap | default_perlu_konfirmasi | bukan_kontrak_agency, aktif).

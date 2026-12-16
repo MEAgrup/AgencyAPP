@@ -256,7 +256,7 @@ export function canTahapAksi(actor: Actor, aksi: TahapAksi, ctx: TahapGateCtx): 
     case 'qc_revisi':
       if (ctx.tahap === 'content_guideline') return lead ? null : MSG_APPROVE_GUIDELINE_FORBIDDEN;
       if (lead) return null;
-      return actor.role.division === CREATIVE_DIVISION
+      return permission.inDivision(actor, CREATIVE_DIVISION)
         && ctx.peranAktor.includes('content_strategist')
         && actor.employeeId !== ctx.pic
         ? null : MSG_QC_SCRIPT_FORBIDDEN;
@@ -266,7 +266,7 @@ export function canTahapAksi(actor: Actor, aksi: TahapAksi, ctx: TahapGateCtx): 
       return ctx.ownerAm !== '' && actor.employeeId === ctx.ownerAm ? null : MSG_APPROVAL_SCRIPT_FORBIDDEN;
     case 'store_ops_lolos':
     case 'store_ops_revisi':
-      return actor.role.division === STORE_OPS_DIVISION && actor.employeeId !== '' ? null : MSG_STORE_OPS_SCRIPT_FORBIDDEN;
+      return permission.inDivision(actor, STORE_OPS_DIVISION) && actor.employeeId !== '' ? null : MSG_STORE_OPS_SCRIPT_FORBIDDEN;
   }
 }
 
@@ -363,9 +363,9 @@ function todayWib(now: Date = new Date()): string {
 export async function listTahapTugas(sql: Queryable, actor: Actor, f: TahapFilter = {}): Promise<TahapTugas[]> {
   const semua = seesAllTahap(actor);
   const peran = semua ? [] : await peranOf(sql, actor.employeeId);
-  const isCs = actor.role.division === CREATIVE_DIVISION && peran.includes('content_strategist');
-  const isSmo = actor.role.division === CREATIVE_DIVISION && peran.includes('smo');
-  const isStoreOps = actor.role.division === STORE_OPS_DIVISION && actor.employeeId !== '';
+  const isCs = permission.inDivision(actor, CREATIVE_DIVISION) && peran.includes('content_strategist');
+  const isSmo = permission.inDivision(actor, CREATIVE_DIVISION) && peran.includes('smo');
+  const isStoreOps = permission.inDivision(actor, STORE_OPS_DIVISION) && actor.employeeId !== '';
   const posisi = f.reviewPosisi && f.reviewPosisi.length > 0 ? [...f.reviewPosisi] : null;
   const tahap = f.tahap && f.tahap.length > 0 ? [...f.tahap] : null;
   const status = f.status && f.status.length > 0 ? [...f.status] : null;

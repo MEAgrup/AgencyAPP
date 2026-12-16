@@ -204,7 +204,7 @@ export function canCreateAsset(actor: Actor): boolean {
     return true;
   }
   return (
-    actor.role.division === CREATIVE_DIVISION &&
+    permission.inDivision(actor, CREATIVE_DIVISION) &&
     (permission.hasDivisionLevel(actor))
   );
 }
@@ -314,7 +314,7 @@ export function canQcAksi(actor: Actor, aksi: QcAksi, ctx: QcKonteks): boolean {
     case 'smo_lolos':
     case 'smo_revisi':
       return permission.isSpv(actor, ctx.division)
-        || (ctx.isSmo && ctx.division === CREATIVE_DIVISION && actor.role.division === CREATIVE_DIVISION);
+        || (ctx.isSmo && ctx.division === CREATIVE_DIVISION && permission.inDivision(actor, CREATIVE_DIVISION));
     case 'am_approve':
     case 'am_revisi':
     case 'teruskan_store_ops':
@@ -438,7 +438,7 @@ export function canSeeAsset(actor: Actor, ownerAm: string, division: string): bo
 /** The "works in this division, at either level" shape these predicates share. */
 function isDivisionStaffOrLead(actor: Actor, division: string): boolean {
   return (
-    actor.role.division === division &&
+    permission.inDivision(actor, division) &&
     (permission.hasDivisionLevel(actor))
   );
 }
@@ -647,7 +647,7 @@ async function lockAssetableBrief(tx: Queryable, actor: Actor, briefId: string):
  */
 async function resolveAssetPic(tx: Queryable, actor: Actor, assignedPic?: string): Promise<string> {
   let picId = (assignedPic ?? '').trim();
-  if (picId === '' && actor.role.division === CREATIVE_DIVISION && permission.isStaffOrTeamLead(actor)) {
+  if (picId === '' && permission.inDivision(actor, CREATIVE_DIVISION) && permission.isStaffOrTeamLead(actor)) {
     picId = actor.employeeId; // self-claim (§4 Flow 1)
   }
   if (picId !== '') {
@@ -1913,7 +1913,7 @@ export function canRunHoursReminderScan(actor: Actor): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === CREATIVE_DIVISION;
+  return permission.inDivision(actor, CREATIVE_DIVISION);
 }
 
 /**

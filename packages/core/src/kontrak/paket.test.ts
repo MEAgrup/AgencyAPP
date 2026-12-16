@@ -2,7 +2,7 @@
  * Uji paket kontrak (follow-up 3 PR #616): validasi KUNING, Free Ads kosong
  * tidak dicetak, kerangka sementara 2J–2T, modul per paket. Memakai template
  * & placeholder ASLI di `docs/legal/templates/`; definisi paket di sini
- * meniru seed `20270101090100_kontrak_paket_seed.sql` (data fiktif klien).
+ * meniru seed `20270101110100_kontrak_paket_seed.sql` (data fiktif klien).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

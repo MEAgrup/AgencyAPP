@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Sales Head untuk Draft Kontrak (SPK) Otomatis — 2026-12-15
 --
--- BUKAN migrasi. Migrasi 20270101090000 sengaja TIDAK mengisi
+-- BUKAN migrasi. Migrasi 20270101110000 sengaja TIDAK mengisi
 -- `kontrak_pengaturan` (tidak ada data produksi di migrasi).
 --
 -- Keputusan pemilik 15 Des 2026 20:01 WIB: "Sales head memang cena".
