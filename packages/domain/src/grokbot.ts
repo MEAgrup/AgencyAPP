@@ -125,7 +125,7 @@ export function canAccept(a: Actor, t: Scope): boolean {
 export function canCancel(a: Actor, t: Scope): boolean {
   if (isExternal(a) || !permission.canWrite(a)) return false;
   if (a.employeeId === t.createdBy) return true;
-  return t.division !== '' ? permission.isLead(a, t.division) : a.role.director;
+  return t.division !== '' ? permission.isSpv(a, t.division) : a.role.director;
 }
 
 /** canManageMembers: pembuat saja. */
@@ -483,7 +483,7 @@ export async function list(
   if (isExternal(actor)) throw new ForbiddenError();
   const me = actor.employeeId;
   const readAll = permission.canReadAll(actor);
-  const lead = actor.role.level === permission.LevelLead && actor.role.division !== '';
+  const lead = actor.role.level === permission.LevelSpv && actor.role.division !== '';
   const own = sql`(t.created_by = ${me} or exists (select 1 from grok_task_members m where m.task_id = t.id and m.employee_id = ${me}))`;
   const scope = filter.mine ? own : readAll ? sql`true` : lead ? sql`(t.division = ${actor.role.division} or ${own})` : own;
   const status = (filter.status ?? '').trim();

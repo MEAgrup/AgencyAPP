@@ -19,8 +19,8 @@ describe('canAttachContract (UI)', () => {
   });
   it('jalur lama tidak berubah: PIC, Sales lead, Director boleh; Finance tidak', () => {
     expect(canAttachContract(role({ division: 'Sales', level: 'staff' }), 'EMP-PIC', client)).toBe(true);
-    expect(canAttachContract(role({ division: 'Sales', level: 'lead' }), 'EMP-X', client)).toBe(true);
+    expect(canAttachContract(role({ division: 'Sales', level: 'spv' }), 'EMP-X', client)).toBe(true);
     expect(canAttachContract(role({ director: true }), 'EMP-X', client)).toBe(true);
-    expect(canAttachContract(role({ division: 'Finance', level: 'lead' }), 'EMP-X', client)).toBe(false);
+    expect(canAttachContract(role({ division: 'Finance', level: 'spv' }), 'EMP-X', client)).toBe(false);
   });
 });

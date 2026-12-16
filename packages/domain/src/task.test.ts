@@ -44,13 +44,13 @@ const creativeStaff = (id = 'ZZ-C'): Actor => ({
   employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }),
 });
 const creativeLead = (id = 'ZZ-CLEAD'): Actor => ({
-  employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+  employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }),
 });
 const adsStaff = (id = 'ZZ-A'): Actor => ({
   employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }),
 });
 const accountLead = (): Actor => ({
-  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const am = (id = 'ZZ-SINTA'): Actor => ({
   employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }),

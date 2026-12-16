@@ -38,6 +38,7 @@ import { bi, division, money, notification, permission, statemachine } from '@cd
 import { executors, withTransaction, type Queryable, type Sql, type TransactionSql } from '@cdps/db';
 import { onBriefReachedTerminal, validateBriefApproval } from './board';
 import * as stage from './stage';
+import { withLeadTeam } from './leadteam';
 import {
   effectiveGate,
   MSG_TIER_LOCKED,
@@ -121,7 +122,7 @@ export class ConflictError extends Error {
  * lead) or Director. OD (read-only) and any staff/AM are denied.
  */
 export function canManageAssignment(a: Actor): boolean {
-  return permission.isLead(a, ACCOUNT_DIVISION);
+  return permission.isSpv(a, ACCOUNT_DIVISION);
 }
 
 /**
@@ -659,7 +660,7 @@ export interface StrategyRequirement {
  * Director (isLead grants Directors lead authority everywhere).
  */
 export function canApproveStrategy(a: Actor): boolean {
-  return permission.isLead(a, ACCOUNT_DIVISION);
+  return permission.isSpv(a, ACCOUNT_DIVISION);
 }
 
 // --- Input validation ---
@@ -1180,17 +1181,20 @@ export async function getStrategy(sql: Queryable, actor: Actor, strategyId: stri
  * Account lead / OD / Director see all; an Account staff AM sees those on clients
  * they own; anyone else is forbidden.
  */
-export async function listStrategies(sql: Queryable, actor: Actor): Promise<Strategy[]> {
+export async function listStrategies(sql: Queryable, actor0: Actor): Promise<Strategy[]> {
+  const actor = await withLeadTeam(sql, actor0);
+  // Lead (tim, 2026-12-15): AM pemilik = diri sendiri + anggota tim aktif.
+  const ownerIds = [actor.employeeId, ...(actor.teamMemberIds ?? [])];
   const cols = strategyCols(sql);
   let rows: StrategyRow[];
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
     rows = await sql<StrategyRow[]>`select ${cols} from strategy_plans sp order by sp.id desc`;
-  } else if (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelStaff) {
+  } else if ((actor.role.division === ACCOUNT_DIVISION && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
     rows = await sql<StrategyRow[]>`
       select ${cols} from strategy_plans sp
         join services sv on sv.id = sp.service_id
         join clients c on c.id = sv.client_id
-       where c.assigned_am_id = ${actor.employeeId}
+       where c.assigned_am_id = any(${ownerIds}::text[])
        order by sp.id desc`;
   } else {
     throw new ForbiddenError(MSG_STRATEGY_FORBIDDEN);
@@ -1409,7 +1413,10 @@ function serviceQueueCols(sql: Queryable) {
  * renewal jenis `bayar_komisi`) adalah tagihan, bukan layanan yang di-onboard —
  * ia tidak pernah masuk antrean ini (Yulianti 2026-11-25).
  */
-export async function serviceQueue(sql: Queryable, actor: Actor): Promise<ServiceQueueRow[]> {
+export async function serviceQueue(sql: Queryable, actor0: Actor): Promise<ServiceQueueRow[]> {
+  const actor = await withLeadTeam(sql, actor0);
+  // Lead (tim, 2026-12-15): AM pemilik = diri sendiri + anggota tim aktif.
+  const ownerIds = [actor.employeeId, ...(actor.teamMemberIds ?? [])];
   const cols = serviceQueueCols(sql);
   let rows: ServiceQueueDbRow[];
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
@@ -1423,13 +1430,13 @@ export async function serviceQueue(sql: Queryable, actor: Actor): Promise<Servic
        where c.released_to_account_at is not null
          and not sv.tagihan_komisi
        order by c.released_to_account_at asc, sv.id asc`;
-  } else if (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelStaff) {
+  } else if ((actor.role.division === ACCOUNT_DIVISION && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
     rows = await sql<ServiceQueueDbRow[]>`
       select ${cols}
         from services sv
         join clients c on c.id = sv.client_id
         left join strategy_plans sp on sp.service_id = sv.id
-       where c.assigned_am_id = ${actor.employeeId}
+       where c.assigned_am_id = any(${ownerIds}::text[])
          and not sv.tagihan_komisi
        order by c.released_to_account_at asc, sv.id asc`;
   } else {
@@ -1591,7 +1598,7 @@ export async function setStrategyRequirement(
     const svc = rows[0];
     // M6-OA-1: owning AM OR Account lead/SPV OR Director. OD is read-only.
     const isOwnerAm = svc.assigned_am_id === actor.employeeId;
-    if (!(permission.isLead(actor, ACCOUNT_DIVISION) || isOwnerAm)) {
+    if (!(permission.isSpv(actor, ACCOUNT_DIVISION) || isOwnerAm)) {
       throw new ForbiddenError(MSG_OVERRIDE_FORBIDDEN);
     }
     if (svc.status !== SERVICE_STATUS_AWAITING_ONBOARDING) {
@@ -1620,7 +1627,7 @@ export async function setStrategyRequirement(
     // or Director authority (M6C Rule 12) — the owning AM may still ADD a Plan.
     // Same predicate as `plangate.canApproveDeescalation`, which cannot be
     // imported here (plangate imports account).
-    if (!requires && !(actor.role.director || permission.isLead(actor, ACCOUNT_DIVISION))) {
+    if (!requires && !(actor.role.director || permission.isSpv(actor, ACCOUNT_DIVISION))) {
       throw new ForbiddenError(MSG_OVERRIDE_FORBIDDEN);
     }
     const strategiDraftId = strategi.find((r) => r.status === 'Draft')?.id ?? null;
@@ -2581,7 +2588,8 @@ export async function applyBriefRevisi(tx: Queryable, briefId: string, patch: Br
  * may see it (§6/§9.1): OD/Director everywhere; Account lead (division-wide); the
  * owning AM; and staff/lead of the Brief's target division.
  */
-export async function getBrief(sql: Queryable, actor: Actor, briefId: string): Promise<Brief> {
+export async function getBrief(sql: Queryable, actor0: Actor, briefId: string): Promise<Brief> {
+  const actor = await withLeadTeam(sql, actor0);
   const { brief, ownerAm } = await loadBrief(sql, briefId);
   if (!canSeeBrief(actor, ownerAm, brief.assignedDivision)) {
     throw new ForbiddenError(MSG_BRIEF_FORBIDDEN);
@@ -2602,9 +2610,12 @@ export function canSeeBrief(actor: Actor, ownerAm: string | null, division: stri
   if (actor.employeeId === ownerAm) {
     return true; // owning AM
   }
+  if (permission.isTeamLeadOf(actor, ownerAm)) {
+    return true; // Lead (tim, 2026-12-15): klien AM anggota tim
+  }
   return (
     actor.role.division === division &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead)
+    (permission.hasDivisionLevel(actor))
   );
 }
 
@@ -2619,9 +2630,12 @@ export async function listDivisionQueue(sql: Queryable, actor: Actor, division: 
   }
   const allowed =
     permission.canReadAll(actor) ||
-    permission.isLead(actor, ACCOUNT_DIVISION) ||
+    permission.isSpv(actor, ACCOUNT_DIVISION) ||
+    // Lead (tim, 2026-12-15): antrean divisi mana pun; RLS (briefs_lead_tim)
+    // menyempitkan baris ke brief milik dirinya + anggota timnya.
+    permission.isTeamLead(actor) ||
     (actor.role.division === division &&
-      (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead));
+      (permission.hasDivisionLevel(actor)));
   if (!allowed) {
     throw new ForbiddenError(MSG_QUEUE_FORBIDDEN);
   }
@@ -2997,7 +3011,8 @@ export interface Complaint {
 
 /** canManageComplaint is the §8 Rule 4 / §9.1 write gate: owning AM, Account lead/SPV or Director. */
 export function canManageComplaint(actor: Actor, ownerAm: string | null): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION) || actor.employeeId === ownerAm;
+  return permission.isSpv(actor, ACCOUNT_DIVISION) || actor.employeeId === ownerAm
+    || permission.isTeamLeadOf(actor, ownerAm); // Lead (tim, 2026-12-15)
 }
 
 /** canSeeComplaint is the §8 Rule 4 read predicate. */
@@ -3008,12 +3023,12 @@ export function canSeeComplaint(actor: Actor, ownerAm: string | null, relatedBri
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
     return true; // Account lead (division-wide)
   }
-  if (actor.employeeId === ownerAm) {
-    return true; // owning AM
+  if (actor.employeeId === ownerAm || permission.isTeamLeadOf(actor, ownerAm)) {
+    return true; // owning AM / Lead (tim) atas AM anggota tim
   }
   return (
     relatedBriefDivision !== '' && actor.role.division === relatedBriefDivision &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead)
+    (permission.hasDivisionLevel(actor))
   );
 }
 
@@ -3168,7 +3183,8 @@ export async function resolveComplaint(
 }
 
 /** closeComplaint moves a Complaint [Resolved] → [Closed] (§8 Rule 5). */
-export async function closeComplaint(sql: Sql, actor: Actor, complaintId: string): Promise<statemachine.TransitionResult> {
+export async function closeComplaint(sql: Sql, actor0: Actor, complaintId: string): Promise<statemachine.TransitionResult> {
+  const actor = await withLeadTeam(sql, actor0);
   return transitionComplaint(sql, actor, complaintId, COMPLAINT_STATUS_CLOSED, '', false);
 }
 
@@ -3209,7 +3225,8 @@ async function transitionComplaint(
  * OD/Director everywhere; Account lead; the owning AM; and — when tied to a Brief
  * — that Brief's division staff/lead (read-only context).
  */
-export async function getComplaint(sql: Queryable, actor: Actor, complaintId: string): Promise<Complaint> {
+export async function getComplaint(sql: Queryable, actor0: Actor, complaintId: string): Promise<Complaint> {
+  const actor = await withLeadTeam(sql, actor0);
   const { complaint, ownerAm, relatedBriefDivision } = await loadComplaint(sql, complaintId);
   if (!canSeeComplaint(actor, ownerAm, relatedBriefDivision)) {
     throw new ForbiddenError(MSG_COMPLAINT_FORBIDDEN);

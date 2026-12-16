@@ -92,14 +92,14 @@ type JsonParam = Parameters<TransactionSql['json']>[0];
 // ---------------------------------------------------------------------------
 /** Write scope: the owning AM, an Account lead, or a Director. */
 export function canWriteReport(actor: Actor, ownerAm: string | null): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true; // Director carries lead everywhere
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true; // Director carries lead everywhere
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
 /** Read scope: write scope, plus OD (read-everywhere). */
 export function canReadReport(actor: Actor, ownerAm: string | null): boolean {
   if (permission.canReadAll(actor)) return true; // OD + Director
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 

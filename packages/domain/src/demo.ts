@@ -216,7 +216,7 @@ export async function approveBlockRequest(
   reqId: string,
 ): Promise<statemachine.TransitionResult> {
   const task = await get(sql, taskId);
-  if (!permission.isLead(actor, task.division)) {
+  if (!permission.isSpv(actor, task.division)) {
     throw new ForbiddenError();
   }
   return withTransaction(sql, async (tx) => {

@@ -709,7 +709,7 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
 
   // ---- Permission gating (UX only; server is the final authority) ----
   const odOnly = Boolean(role?.od) && !role?.director;
-  const isSalesLead = role?.division === 'Sales' && role?.level === 'lead';
+  const isSalesLead = role?.division === 'Sales' && role?.level === 'spv';
   const isOwner = Boolean(
     detail && employee && employee.employee_id === detail.attempt.owner_employee_id && role?.division === 'Sales',
   );

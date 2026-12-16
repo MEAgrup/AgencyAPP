@@ -20,18 +20,18 @@ const role = (division: string, level: string, extra: Partial<Role> = {}): Role 
 describe('canReadShowcaseUi — C-1', () => {
   it('Sales staff & lead: ya (pengecualian pertama Role Matrix Fase 0 §4)', () => {
     expect(canReadShowcaseUi(role('Sales', 'staff'))).toBe(true);
-    expect(canReadShowcaseUi(role('Sales', 'lead'))).toBe(true);
+    expect(canReadShowcaseUi(role('Sales', 'spv'))).toBe(true);
   });
   it('Account, OD, Director: ya', () => {
     expect(canReadShowcaseUi(role('Account', 'staff'))).toBe(true);
-    expect(canReadShowcaseUi(role('Account', 'lead'))).toBe(true);
+    expect(canReadShowcaseUi(role('Account', 'spv'))).toBe(true);
     expect(canReadShowcaseUi(role('Sales', 'staff', { od: true }))).toBe(true);
     expect(canReadShowcaseUi(role('Creative', 'staff', { director: true }))).toBe(true);
   });
   it('divisi lain: tidak', () => {
     for (const d of ['Creative', 'Ads', 'KOL', 'Live Stream', 'Finance', 'Marketing']) {
       expect(canReadShowcaseUi(role(d, 'staff')), d).toBe(false);
-      expect(canReadShowcaseUi(role(d, 'lead')), d).toBe(false);
+      expect(canReadShowcaseUi(role(d, 'spv')), d).toBe(false);
     }
   });
   it('belum login: tidak', () => {
@@ -42,7 +42,7 @@ describe('canReadShowcaseUi — C-1', () => {
 describe('melihatSebagaiSalesUi', () => {
   it('Sales biasa: ya', () => {
     expect(melihatSebagaiSalesUi(role('Sales', 'staff'))).toBe(true);
-    expect(melihatSebagaiSalesUi(role('Sales', 'lead'))).toBe(true);
+    expect(melihatSebagaiSalesUi(role('Sales', 'spv'))).toBe(true);
   });
   it('Director/OD yang kebetulan terpetakan ke divisi Sales: TIDAK — haknya dari peran berlapis', () => {
     expect(melihatSebagaiSalesUi(role('Sales', 'staff', { director: true }))).toBe(false);
@@ -57,14 +57,14 @@ describe('canKelolaIzinPitchUi — akses Sales READ-ONLY (pagar (a))', () => {
   it('Sales tidak pernah melihat aksi izin, walau halamannya terbuka untuknya', () => {
     expect(canReadShowcaseUi(role('Sales', 'staff'))).toBe(true);
     expect(canKelolaIzinPitchUi(role('Sales', 'staff'), 'EMP-1', 'EMP-1')).toBe(false);
-    expect(canKelolaIzinPitchUi(role('Sales', 'lead'), 'EMP-1', 'EMP-1')).toBe(false);
+    expect(canKelolaIzinPitchUi(role('Sales', 'spv'), 'EMP-1', 'EMP-1')).toBe(false);
   });
   it('AM pemilik klien: ya; AM lain: tidak', () => {
     expect(canKelolaIzinPitchUi(role('Account', 'staff'), 'EMP-1', 'EMP-1')).toBe(true);
     expect(canKelolaIzinPitchUi(role('Account', 'staff'), 'EMP-2', 'EMP-1')).toBe(false);
   });
   it('Account lead & Director: ya, atas klien siapa pun', () => {
-    expect(canKelolaIzinPitchUi(role('Account', 'lead'), 'EMP-9', 'EMP-1')).toBe(true);
+    expect(canKelolaIzinPitchUi(role('Account', 'spv'), 'EMP-9', 'EMP-1')).toBe(true);
     expect(canKelolaIzinPitchUi(role('Creative', 'staff', { director: true }), 'EMP-9', 'EMP-1')).toBe(true);
   });
   it('akun OD murni (bukan AM pemilik) membaca halaman tapi tidak mencentang izin', () => {

@@ -231,7 +231,7 @@ export function isKolDivision(role: Role | null): boolean {
 
 /** KOL Team Leader — the only staff-side role allowed to escalate/drop/manage. */
 export function isKolLead(role: Role | null): boolean {
-  return isKolDivision(role) && role?.level === 'lead';
+  return isKolDivision(role) && role?.level === 'spv';
 }
 
 export function isKolStaff(role: Role | null): boolean {
@@ -244,7 +244,7 @@ export function isAccountRole(role: Role | null): boolean {
 
 /** SPV/Head Account — Account lead, one of the Drop tie-breaker roles. */
 export function isAccountLead(role: Role | null): boolean {
-  return isAccountRole(role) && role?.level === 'lead';
+  return isAccountRole(role) && role?.level === 'spv';
 }
 
 export function isFinanceRole(role: Role | null): boolean {
@@ -267,7 +267,7 @@ export function canExecuteBooking(role: Role | null, employeeId: string | undefi
   if (isDirector(role)) return true;
   if (!isKolDivision(role)) return false;
   if (!booking.assigned_coordinator) return true;
-  if (role?.level === 'lead') return true;
+  if (role?.level === 'spv') return true;
   return !!employeeId && employeeId === booking.assigned_coordinator;
 }
 

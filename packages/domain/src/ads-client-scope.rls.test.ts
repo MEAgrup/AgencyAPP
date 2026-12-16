@@ -125,7 +125,7 @@ afterAll(async () => {
 });
 
 const ADS_STAFF: Claim = { employeeId: 'EMP-ZAD-ADS', division: 'Ads', level: 'staff' };
-const ADS_LEAD: Claim = { employeeId: 'EMP-ZAD-ADSLEAD', division: 'Ads', level: 'lead' };
+const ADS_LEAD: Claim = { employeeId: 'EMP-ZAD-ADSLEAD', division: 'Ads', level: 'spv' };
 
 dDb('PDT-ADS-SEMUA-KLIEN — arm Ads di clients_select', () => {
   it('staff Ads melihat SELURUH klien — termasuk yang tanpa brief Ads atau brief-nya milik divisi lain', async () => {
@@ -137,13 +137,13 @@ dDb('PDT-ADS-SEMUA-KLIEN — arm Ads di clients_select', () => {
   });
 
   it('daftar klien Ads SAMA dengan daftar Head Account (butir 1 feedback 2026-10-19)', async () => {
-    const headAccount = await terlihat({ employeeId: 'EMP-ZAD-ACCLEAD', division: 'Account', level: 'lead' });
+    const headAccount = await terlihat({ employeeId: 'EMP-ZAD-ACCLEAD', division: 'Account', level: 'spv' });
     expect(await terlihat(ADS_STAFF)).toEqual(headAccount);
   });
 
   it.each([
     ['staff Creative', { employeeId: 'EMP-ZAD-CRE', division: 'Creative', level: 'staff' }],
-    ['lead Creative', { employeeId: 'EMP-ZAD-CRE2', division: 'Creative', level: 'lead' }],
+    ['lead Creative', { employeeId: 'EMP-ZAD-CRE2', division: 'Creative', level: 'spv' }],
     ['staff KOL', { employeeId: 'EMP-ZAD-KOL', division: 'KOL', level: 'staff' }],
     ['staff Account bukan pemilik', { employeeId: 'EMP-ZAD-ACC', division: 'Account', level: 'staff' }],
   ] as [string, Claim][])('%s tidak ikut kebagian arm Ads', async (_n, claim) => {
@@ -172,8 +172,8 @@ dDb('PDT-ADS-SEMUA-KLIEN — client_platforms_select cermin clients_select', () 
   // picker toko PDT terkunci. Invariannya diuji per peran, bukan per arm, supaya
   // arm yang kelak ditambah ke salah satu policy saja langsung tertangkap.
   it.each([
-    ['Head Account', { employeeId: 'EMP-ZAD-ACCLEAD', division: 'Account', level: 'lead' }],
-    ['Head Sales', { employeeId: 'EMP-ZAD-SLSLEAD', division: 'Sales', level: 'lead' }],
+    ['Head Account', { employeeId: 'EMP-ZAD-ACCLEAD', division: 'Account', level: 'spv' }],
+    ['Head Sales', { employeeId: 'EMP-ZAD-SLSLEAD', division: 'Sales', level: 'spv' }],
     ['staff Finance', { employeeId: 'EMP-ZAD-FIN', division: 'Finance', level: 'staff' }],
     ['staff Ads', ADS_STAFF],
     ['lead Ads', ADS_LEAD],
@@ -187,6 +187,6 @@ dDb('PDT-ADS-SEMUA-KLIEN — client_platforms_select cermin clients_select', () 
   });
 
   it('Head Account benar-benar melihat toko (bukan cuma setara-kosong)', async () => {
-    expect(await tokoTerlihat({ employeeId: 'EMP-ZAD-ACCLEAD', division: 'Account', level: 'lead' })).toEqual(SEMUA);
+    expect(await tokoTerlihat({ employeeId: 'EMP-ZAD-ACCLEAD', division: 'Account', level: 'spv' })).toEqual(SEMUA);
   });
 });

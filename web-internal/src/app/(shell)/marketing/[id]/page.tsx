@@ -48,7 +48,7 @@ export default function MarketingCampaignDetailPage({ params }: { params: Promis
   const me = employee?.employee_id ?? '';
   const isMarketing = Boolean(role && role.division.toLowerCase() === 'marketing');
   // canReassign: director || (marketing && lead)
-  const canReassign = Boolean(role && (role.director || (isMarketing && role.level === 'lead')));
+  const canReassign = Boolean(role && (role.director || (isMarketing && role.level === 'spv')));
 
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [loading, setLoading] = useState(true);
@@ -207,7 +207,7 @@ export default function MarketingCampaignDetailPage({ params }: { params: Promis
     role &&
       (role.director ||
         (isMarketing &&
-          (role.level === 'lead' || (role.level === 'staff' && me === owner)))),
+          (role.level === 'spv' || ((role.level === 'staff' || role.level === 'lead') && me === owner)))),
   );
   // canManageRecord(owner) [budget M2]: director || (marketing && me==owner).
   // NB beda dari transisi: Lead non-owner = read-only ("monitor, not edit").

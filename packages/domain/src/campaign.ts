@@ -229,7 +229,7 @@ export function canCreate(a: Actor): boolean {
   if (a.role.director) {
     return true;
   }
-  return a.role.division === MARKETING_DIVISION && (a.role.level === permission.LevelStaff || a.role.level === permission.LevelLead);
+  return a.role.division === MARKETING_DIVISION && (permission.hasDivisionLevel(a));
 }
 
 /**
@@ -243,15 +243,15 @@ export function canManageCampaign(a: Actor, owner: string): boolean {
   if (a.role.division !== MARKETING_DIVISION) {
     return false;
   }
-  if (a.role.level === permission.LevelLead) {
+  if (a.role.level === permission.LevelSpv) {
     return true;
   }
-  return a.role.level === permission.LevelStaff && a.employeeId === owner;
+  return permission.isStaffOrTeamLead(a) && a.employeeId === owner;
 }
 
 /** §5 Rule 3 / M3-OA-6 reassign gate: ONLY a Marketing lead/head or a Director. */
 export function canReassign(a: Actor): boolean {
-  return permission.isLead(a, MARKETING_DIVISION);
+  return permission.isSpv(a, MARKETING_DIVISION);
 }
 
 /**

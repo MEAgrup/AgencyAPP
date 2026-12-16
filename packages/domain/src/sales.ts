@@ -761,10 +761,10 @@ export function canWriteAttempt(actor: Actor, ownerId: string): boolean {
   if (actor.role.division !== SALES_DIVISION) {
     return false;
   }
-  if (actor.role.level === permission.LevelLead) {
+  if (actor.role.level === permission.LevelSpv) {
     return true;
   }
-  return actor.role.level === permission.LevelStaff && actor.employeeId === ownerId;
+  return permission.isStaffOrTeamLead(actor) && actor.employeeId === ownerId;
 }
 
 /** loadAttempt reads an attempt joined to its lead (FOR UPDATE inside a tx). */

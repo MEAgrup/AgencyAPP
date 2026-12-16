@@ -62,7 +62,7 @@ const am = (id = 'ZZ-AM') => ({
 const otherAm = () => am('ZZ-AM2');
 const spv = () => ({
   employeeId: 'ZZ-SPV',
-  role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const director = () => ({
   employeeId: 'ZZ-DIR',
@@ -106,7 +106,7 @@ describe('permission predicates', () => {
   });
   const salesHead = () => ({
     employeeId: 'ZZ-SALESHEAD',
-    role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+    role: permission.makeRole({ division: 'Sales', level: 'spv' }),
   });
   const owners = (o: Partial<ClientOwnership> = {}): ClientOwnership => ({
     assignedAmId: 'ZZ-AM',
@@ -133,7 +133,7 @@ describe('permission predicates', () => {
     // leader-nya, yang di modul lain justru punya scope divisi.
     const creativeLead = {
       employeeId: 'ZZ-CRE',
-      role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+      role: permission.makeRole({ division: 'Creative', level: 'spv' }),
     };
     expect(canReadContract(creativeLead, 'ZZ-AM', owners({ salesPicId: 'ZZ-SALES' }))).toBe(false);
   });
@@ -169,7 +169,7 @@ describe('permission predicates', () => {
     // yang divisinya diambil dari `sales.SALES_DIVISION` harus lolos.
     const leadDariSumberAsli = {
       employeeId: 'ZZ-SALESHEAD',
-      role: permission.makeRole({ division: SALES_DIVISION, level: 'lead' }),
+      role: permission.makeRole({ division: SALES_DIVISION, level: 'spv' }),
     };
     expect(canReadContract(leadDariSumberAsli, 'ZZ-AM', owners())).toBe(true);
   });
@@ -190,7 +190,7 @@ const salesStaffBiasa = () => ({
 });
 const salesLeadTanpaFlag = () => ({
   employeeId: 'ZZ-SALESLEAD',
-  role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 
 describe('sales_admin (DECISIONS 2026-11-24)', () => {
@@ -230,7 +230,7 @@ describe('sales_admin (DECISIONS 2026-11-24)', () => {
 
   it('bukan lead dan bukan read-all: gerbang lain tidak ikut melebar', () => {
     const a = salesAdmin();
-    expect(permission.isLead(a, SALES_DIVISION)).toBe(false);
+    expect(permission.isSpv(a, SALES_DIVISION)).toBe(false);
     expect(permission.canReadAll(a)).toBe(false);
     expect(permission.canReadDivision(a, SALES_DIVISION)).toBe(false);
     expect(permission.canManageAdmin(a)).toBe(false);

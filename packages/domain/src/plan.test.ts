@@ -127,7 +127,7 @@ const am = (id = 'ZZ-AM') => ({
 const otherAm = () => am('ZZ-AM2');
 const spv = () => ({
   employeeId: 'ZZ-SPV',
-  role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const director = () => ({
   employeeId: 'ZZ-DIR',

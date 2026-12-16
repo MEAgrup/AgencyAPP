@@ -199,7 +199,7 @@ export function isCreativeDivision(role: Role | null): boolean {
 }
 
 export function isCreativeLead(role: Role | null): boolean {
-  return isCreativeDivision(role) && role?.level === 'lead';
+  return isCreativeDivision(role) && role?.level === 'spv';
 }
 
 export function isCreativeStaff(role: Role | null): boolean {

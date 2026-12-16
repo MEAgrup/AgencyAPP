@@ -13,6 +13,7 @@ import { createClient, type Sql, type TransactionSql } from '@cdps/db';
 import {
   CsvEmployeeSource,
   DEFAULT_TEMP_PASSWORD,
+  deactivateHrisLeavers,
   importEmployees,
   linkAuthUsers,
   parseEmployeeCsv,
@@ -379,6 +380,39 @@ describeDb('importEmployees (end-to-end)', () => {
     } finally {
       await sql`delete from employee_credentials where employee_id in ('ZZ-E1','ZZ-E2')`;
       await sql`delete from employees where employee_id in ('ZZ-E1','ZZ-E2')`;
+    }
+  });
+});
+
+describeDb('deactivateHrisLeavers (hourly HRIS sync, 2026-12-15)', () => {
+  it('deactivates only connected employees who are inactive in HRIS; local accounts untouched', async () => {
+    const ids = ['ZZ-H1', 'ZZ-H2', 'ZZ-H3'];
+    try {
+      await syncEmployees(sql, [emp('ZZ-H1'), emp('ZZ-H2'), emp('ZZ-H3')], 'SYSTEM', { full: false });
+      await sql`update employees set jarvis_id = 'zz-901' where employee_id = 'ZZ-H1'`;
+      await sql`update employees set jarvis_id = 'zz-902' where employee_id = 'ZZ-H2'`;
+      // ZZ-H3 stays local (no jarvis_id).
+
+      // audit_log is append-only (house rule #3): count only rows from THIS run.
+      const wm = (await sql<{ max: string }[]>`select coalesce(max(id), 0)::text as max from audit_log`)[0].max;
+      const res = await deactivateHrisLeavers(sql, new Set(['zz-901', 'zz-903']));
+      expect(res.deactivated).toEqual(['ZZ-H1']);
+
+      const rows = await sql<{ employee_id: string; status_aktif: boolean }[]>`
+        select employee_id, status_aktif from employees where employee_id in ${sql(ids)} order by employee_id`;
+      expect(rows.map((r) => [r.employee_id, r.status_aktif])).toEqual([
+        ['ZZ-H1', false], ['ZZ-H2', true], ['ZZ-H3', true],
+      ]);
+      const audit = await sql<{ n: number }[]>`
+        select count(*)::int as n from audit_log
+         where entity_id = 'ZZ-H1' and action = 'hris_sync:deactivated' and id > ${wm}::bigint`;
+      expect(audit[0].n).toBe(1);
+
+      // Idempotent: an already-inactive person is not counted again.
+      const again = await deactivateHrisLeavers(sql, new Set(['zz-901']));
+      expect(again.deactivated).toEqual([]);
+    } finally {
+      await sql`delete from employees where employee_id in ${sql(ids)}`;
     }
   });
 });

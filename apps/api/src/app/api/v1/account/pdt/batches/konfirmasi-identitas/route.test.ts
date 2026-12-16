@@ -117,7 +117,7 @@ afterEach(() => { globalThis.fetch = prevFetch; });
 
 const owner = sign({ employeeId: 'ZZ-PDTKI-AM', division: 'Account', level: 'staff', od: false, director: false });
 const otherAm = sign({ employeeId: 'ZZ-PDTKI-LAIN', division: 'Account', level: 'staff', od: false, director: false });
-const leadAcc = sign({ employeeId: 'ZZ-PDTKI-AM', division: 'Account', level: 'lead', od: false, director: false });
+const leadAcc = sign({ employeeId: 'ZZ-PDTKI-AM', division: 'Account', level: 'spv', od: false, director: false });
 const adsStaff = sign({ employeeId: 'ZZ-PDTKI-ADS', division: 'Ads', level: 'staff', od: false, director: false });
 
 describe('POST /pdt/batches/konfirmasi-identitas — gagal sebelum DB tersentuh', () => {

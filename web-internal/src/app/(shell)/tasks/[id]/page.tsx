@@ -164,7 +164,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
   // ---- Role gating (UX only — backend is final authority) ----
   const isDirector = Boolean(role?.director);
   const isODonly = Boolean(role?.od) && !isDirector;
-  const isLeadOfDivision = role?.level === 'lead' && role?.division === taskDivision;
+  const isLeadOfDivision = role?.level === 'spv' && role?.division === taskDivision;
   const inDivision = role?.division === taskDivision;
   // 'Account' verbatim from backend (module12_task/task.go AccountDivision). Server-side
   // canRequestBlock (block.go) narrows further to the OWNING AM — any over-show here 403s.

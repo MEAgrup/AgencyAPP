@@ -345,7 +345,7 @@ export function scopeFor(actor: Actor): SalesPerfScope | null {
     return { ownOnly: false };
   }
   if (actor.role.division === SALES_DIVISION) {
-    return { ownOnly: actor.role.level !== permission.LevelLead };
+    return { ownOnly: actor.role.level !== permission.LevelSpv };
   }
   return null;
 }

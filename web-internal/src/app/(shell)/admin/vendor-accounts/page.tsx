@@ -11,7 +11,7 @@ export default function AdminVendorAccountsPage() {
   // Only Account lead / Director may provision or deactivate/reactivate — the
   // same authority as managing the vendor record itself. OD sees this page
   // read-only (Phase 0 §4), same split as Karyawan/Role Mapping.
-  const canWrite = !!role?.director || (role?.level === 'lead' && role?.division === 'Account');
+  const canWrite = !!role?.director || (role?.level === 'spv' && role?.division === 'Account');
 
   const [rows, setRows] = useState<VendorAccount[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

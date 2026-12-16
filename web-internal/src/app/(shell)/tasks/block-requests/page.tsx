@@ -22,7 +22,8 @@ export default function BlockRequestsPage() {
 
   // SPV/Lead default to their own division; Director may switch across divisions.
   const isDirector = Boolean(role?.director);
-  const isLead = role?.level === 'lead';
+  // 2026-12-15: SPV = antrean se-divisi; Lead = permintaan anggota timnya.
+  const isLead = role?.level === 'spv' || role?.level === 'lead';
   // Mirrors the backend gate (portal.go actor.IsLead, Director bypass) — UX only,
   // the server remains the final authority.
   const canView = isDirector || isLead;

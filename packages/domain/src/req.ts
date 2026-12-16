@@ -138,7 +138,7 @@ export function canView(
   if (actor.role.director || actor.role.od) {
     return true;
   }
-  if (permission.isLead(actor, diajukanDivisi) || permission.isLead(actor, tujuanDivisi)) {
+  if (permission.isSpv(actor, diajukanDivisi) || permission.isSpv(actor, tujuanDivisi)) {
     return true;
   }
   return actor.employeeId === diajukanOleh || (tujuanEmployeeId !== null && actor.employeeId === tujuanEmployeeId);
@@ -683,7 +683,7 @@ export async function listPermintaanForClient(sql: Queryable, actor: Actor, clie
 
 /** listPermintaanQueue — the antrian for one destination division (Account/Finance leads + Director). */
 export async function listPermintaanQueue(sql: Queryable, actor: Actor, tujuanDivisi: string, now: Date = new Date()): Promise<Permintaan[]> {
-  if (!actor.role.director && !permission.isLead(actor, tujuanDivisi) && actor.role.division !== tujuanDivisi) {
+  if (!actor.role.director && !permission.isSpv(actor, tujuanDivisi) && actor.role.division !== tujuanDivisi) {
     throw new ForbiddenError(MSG_VIEW_FORBIDDEN);
   }
   const rows = await sql<PermintaanRow[]>`

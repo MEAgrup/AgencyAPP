@@ -121,7 +121,7 @@ function validYmd(v: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
-const isCreativeLead = (a: Actor): boolean => permission.isLead(a, CREATIVE_DIVISION);
+const isCreativeLead = (a: Actor): boolean => permission.isSpv(a, CREATIVE_DIVISION);
 
 /** Leader Video (lead Creative, termasuk via layered role) / Director. */
 export function canAssignTahap(actor: Actor): boolean {
@@ -347,7 +347,7 @@ export interface TahapFilter {
 
 /** Siapa melihat SEMUA tugas tahap: OD/Director, Leader Creative, Account lead. */
 export function seesAllTahap(actor: Actor): boolean {
-  return permission.canReadAll(actor) || isCreativeLead(actor) || permission.isLead(actor, 'Account');
+  return permission.canReadAll(actor) || isCreativeLead(actor) || permission.isSpv(actor, 'Account');
 }
 
 function todayWib(now: Date = new Date()): string {

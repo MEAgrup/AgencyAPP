@@ -80,6 +80,7 @@
 export * as auth from './auth';
 export * as employees from './employees';
 export * as admin from './admin';
+export * as leadteam from './leadteam';
 export * as directory from './directory';
 export * as demo from './demo';
 export * as leads from './leads';

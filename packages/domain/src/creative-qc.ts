@@ -56,10 +56,10 @@ export async function getPeranSaya(sql: Queryable, actor: Actor): Promise<PeranC
   return peranOf(sql, actor.employeeId);
 }
 
-const isCreativeLead = (a: Actor): boolean => permission.isLead(a, CREATIVE_DIVISION);
+const isCreativeLead = (a: Actor): boolean => permission.isSpv(a, CREATIVE_DIVISION);
 const isStoreOps = (a: Actor): boolean =>
   a.role.division === STORE_OPS_DIVISION
-  && (a.role.level === permission.LevelStaff || a.role.level === permission.LevelLead);
+  && (permission.hasDivisionLevel(a));
 
 // ---------------------------------------------------------------------------
 // Antrean QC SMO

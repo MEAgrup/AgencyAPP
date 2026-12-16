@@ -68,3 +68,37 @@ export const HANDOVER_LABELS: Record<string, string> = {
 export function handoverLabel(kind: string): string {
   return HANDOVER_LABELS[kind] ?? kind;
 }
+
+/** One row of the HRIS picker (`GET /admin/hris-employees`, Modul 3). */
+export interface HrisEmployee {
+  jarvis_id: string;
+  name: string;
+  /** The email the account will get (HRIS personal email, else office email). */
+  email: string;
+  department: string | null;
+  division: string | null;
+  /** Already has a CDPS account — shown but not selectable. */
+  taken: boolean;
+}
+
+/** ACTIVE HRIS employees for "Tambah karyawan". */
+export function listHrisEmployees(): Promise<{ data: HrisEmployee[] }> {
+  return api.get<{ data: HrisEmployee[] }>('/admin/hris-employees');
+}
+
+/**
+ * Body of "Tambah karyawan" (Modul 3). Nama/Email are NOT sent — the server
+ * reads them from HRIS by `jarvis_id`. Named so `body-parity.test.ts` can
+ * resolve it.
+ */
+export interface AddHrisEmployeeBody {
+  employee_id: string;
+  jarvis_id: string;
+  divisi: string;
+  jabatan: string;
+  status_aktif: boolean;
+}
+
+export function addHrisEmployee(body: AddHrisEmployeeBody): Promise<{ employee: { nama: string; email: string } }> {
+  return api.post<{ employee: { nama: string; email: string } }>('/admin/employees', body);
+}

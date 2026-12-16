@@ -399,21 +399,21 @@ const isOdOnly = (r: Role | null): boolean => !!r?.od && !r?.director;
 /** Leader Video (lead Creative) / Director: assign & alihkan PIC. */
 export function canAssignTahap(role: Role | null): boolean {
   if (!role || isOdOnly(role)) return false;
-  return isDirector(role) || (role.division === 'Creative' && role.level === 'lead');
+  return isDirector(role) || (role.division === 'Creative' && role.level === 'spv');
 }
 
 /** Leader Overview Dashboard: Leader Creative, Account lead, OD, Director. */
 export function canSeeOverview(role: Role | null): boolean {
   if (!role) return false;
   if (isDirector(role) || role.od) return true;
-  return role.level === 'lead' && (role.division === 'Creative' || role.division === 'Account');
+  return role.level === 'spv' && (role.division === 'Creative' || role.division === 'Account');
 }
 
 /** Panel handover: Leader Creative, OD, Director. */
 export function canSeeHandover(role: Role | null): boolean {
   if (!role) return false;
   if (isDirector(role) || role.od) return true;
-  return role.level === 'lead' && role.division === 'Creative';
+  return role.level === 'spv' && role.division === 'Creative';
 }
 
 /** Tombol aksi (OD murni nol tombol). */

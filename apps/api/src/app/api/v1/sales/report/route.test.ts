@@ -57,8 +57,8 @@ afterAll(() => {
 });
 
 const financeStaff = sign({ employeeId: 'ZZ-RPT-FIN', division: 'Finance', level: 'staff' });
-const financeLead = sign({ employeeId: 'ZZ-RPT-FINL', division: 'Finance', level: 'lead' });
-const creativeLead = sign({ employeeId: 'ZZ-RPT-CRE', division: 'Creative', level: 'lead' });
+const financeLead = sign({ employeeId: 'ZZ-RPT-FINL', division: 'Finance', level: 'spv' });
+const creativeLead = sign({ employeeId: 'ZZ-RPT-CRE', division: 'Creative', level: 'spv' });
 const marketing = sign({ employeeId: 'ZZ-RPT-MKT', division: 'Marketing', level: 'staff' });
 
 describe('GET /sales/report — matriks izin (tanpa DB)', () => {

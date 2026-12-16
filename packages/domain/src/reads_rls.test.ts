@@ -309,15 +309,15 @@ describeDb('read models under RLS (O37)', () => {
               current_date, current_date + 30, '[Strategy Submitted for Approval]', ${AM})
       on conflict (id) do nothing`;
 
-    const lead = claims({ employeeId: 'ZZR-ALEAD', division: 'Account', level: 'lead' });
+    const lead = claims({ employeeId: 'ZZR-ALEAD', division: 'Account', level: 'spv' });
     try {
-      const queue = await withClaims(sql, lead, (tx) => serviceQueue(tx, actor('ZZR-ALEAD', 'Account', 'lead')));
+      const queue = await withClaims(sql, lead, (tx) => serviceQueue(tx, actor('ZZR-ALEAD', 'Account', 'spv')));
       expect(
         queue.some((r) => r.serviceId === SVC),
         'SPV/Head Account must see the services of their division',
       ).toBe(true);
 
-      const inbox = await withClaims(sql, lead, (tx) => listStrategies(tx, actor('ZZR-ALEAD', 'Account', 'lead')));
+      const inbox = await withClaims(sql, lead, (tx) => listStrategies(tx, actor('ZZR-ALEAD', 'Account', 'spv')));
       expect(
         inbox.some((s) => s.id === STR),
         'the approval inbox must contain a Plan submitted by an AM (approved_by still NULL)',
@@ -333,7 +333,7 @@ describeDb('read models under RLS (O37)', () => {
       expect(amQueue.some((r) => r.serviceId === SVC)).toBe(true);
 
       // Still scoped: another division's lead sees neither.
-      const outsider = claims({ employeeId: OUTSIDER, division: 'Creative', level: 'lead' });
+      const outsider = claims({ employeeId: OUTSIDER, division: 'Creative', level: 'spv' });
       const seen = await withClaims(sql, outsider, (tx) =>
         tx<{ n: string }[]>`select count(*) as n from services where id = ${SVC}`,
       );
@@ -400,8 +400,8 @@ describeDb('read models under RLS (O37)', () => {
       const readers: [string, Actor, string][] = [
         ['Account staff (owning AM)', actor(AM, 'Account', 'staff'),
          claims({ employeeId: AM, division: 'Account', level: 'staff' })],
-        ['Account lead', actor('ZZR-ALEADA3', 'Account', 'lead'),
-         claims({ employeeId: 'ZZR-ALEADA3', division: 'Account', level: 'lead' })],
+        ['Account lead', actor('ZZR-ALEADA3', 'Account', 'spv'),
+         claims({ employeeId: 'ZZR-ALEADA3', division: 'Account', level: 'spv' })],
         ['OD', { employeeId: 'ZZR-ODA3', role: permission.makeRole({ od: true }) },
          claims({ employeeId: 'ZZR-ODA3', od: true })],
         ['Director', { employeeId: 'ZZR-DIRA3', role: permission.makeRole({ director: true }) },
@@ -469,8 +469,8 @@ describeDb('read models under RLS (O37)', () => {
       values (${AST}, ${BRF}, 'Video', 1, ${CRE}, '[To Do]', ${CRE})
       on conflict (id) do nothing`;
 
-    const leadClaims = claims({ employeeId: 'ZZR-CRELEAD', division: 'Creative', level: 'lead' });
-    const leadActor = actor('ZZR-CRELEAD', 'Creative', 'lead');
+    const leadClaims = claims({ employeeId: 'ZZR-CRELEAD', division: 'Creative', level: 'spv' });
+    const leadActor = actor('ZZR-CRELEAD', 'Creative', 'spv');
     try {
       // Premise: the joined tables really are invisible to this actor.
       const invisible = await withClaims(sql, leadClaims, (tx) =>
@@ -586,7 +586,7 @@ describeDb('read models under RLS (O37)', () => {
 
       // Dan lead-nya juga — probe A-2 menunjukkan ia SAMA butanya sebelum ini,
       // jadi lengannya sengaja tidak dibatasi `jwt_is_lead()`.
-      const finLead = await lihatCpr(claims({ employeeId: 'ZZR-FIN2', division: 'Finance', level: 'lead' }));
+      const finLead = await lihatCpr(claims({ employeeId: 'ZZR-FIN2', division: 'Finance', level: 'spv' }));
       expect(finLead[0].n).toBe(1);
 
       // Pengajunya tetap melihat miliknya (lengan lama tidak dicabut).
@@ -596,7 +596,7 @@ describeDb('read models under RLS (O37)', () => {
       // Yang TIDAK boleh ikut terbuka. Pelebaran policy tanpa batas yang diuji
       // adalah cara kebocoran masuk sebagai "perbaikan".
       for (const divisi of ['Creative', 'Ads', 'Sales', 'Account']) {
-        const lain = await lihatCpr(claims({ employeeId: OUTSIDER, division: divisi, level: 'lead' }));
+        const lain = await lihatCpr(claims({ employeeId: OUTSIDER, division: divisi, level: 'spv' }));
         expect(lain[0].n, `${divisi} tidak boleh membaca CPR`).toBe(0);
       }
 
@@ -648,8 +648,8 @@ describeDb('read models under RLS (O37)', () => {
       values (${BRF}, ${SVC}, 'f2b brief', '[Draft]', 'Creative', ${PIC}, ${AM})
       on conflict (id) do nothing`;
 
-    const leadClaims = claims({ employeeId: 'ZZR-CRELEADF', division: 'Creative', level: 'lead' });
-    const leadActor = actor('ZZR-CRELEADF', 'Creative', 'lead');
+    const leadClaims = claims({ employeeId: 'ZZR-CRELEADF', division: 'Creative', level: 'spv' });
+    const leadActor = actor('ZZR-CRELEADF', 'Creative', 'spv');
     try {
       // Premise: all three joined tables are invisible to this reader, so the
       // values below can only have arrived through `private.*`.
@@ -806,13 +806,13 @@ describeDb('read models under RLS (O37)', () => {
                  + (select count(*) from installments where id = ${INST}) as n`,
         );
 
-      const asLead = await readAll(claims({ employeeId: 'ZZR-SLS-LEAD', division: 'Sales', level: 'lead' }));
+      const asLead = await readAll(claims({ employeeId: 'ZZR-SLS-LEAD', division: 'Sales', level: 'spv' }));
       expect(countRow(asLead), 'Sales lead must see all 4 rows of a teammate — the S-01 fix').toBe(4);
 
       const asPeerStaff = await readAll(claims({ employeeId: 'ZZR-SLS-PEER', division: 'Sales', level: 'staff' }));
       expect(countRow(asPeerStaff), 'Sales STAFF must not see a peer\'s rows — staff is own-data-only').toBe(0);
 
-      const asOtherDivisionLead = await readAll(claims({ employeeId: 'ZZR-OTHERLEAD', division: 'Creative', level: 'lead' }));
+      const asOtherDivisionLead = await readAll(claims({ employeeId: 'ZZR-OTHERLEAD', division: 'Creative', level: 'spv' }));
       expect(countRow(asOtherDivisionLead), 'a lead of an UNRELATED division must see nothing').toBe(0);
     } finally {
       await sql`delete from installments where id = ${INST}`;
@@ -1028,7 +1028,7 @@ describeDb('read models under RLS (O37)', () => {
       await seedSales();
       const rows = await withClaims(
         sql,
-        claims({ employeeId: S_LEAD, division: 'Sales', level: 'lead' }),
+        claims({ employeeId: S_LEAD, division: 'Sales', level: 'spv' }),
         (tx) => listAttempts(tx, {}).then((p) => p.rows),
       );
       const row = rows.find((r) => r.id === S_PRSP_ID);
@@ -1044,7 +1044,7 @@ describeDb('read models under RLS (O37)', () => {
       await seedSales();
       const detail = await withClaims(
         sql,
-        claims({ employeeId: S_LEAD, division: 'Sales', level: 'lead' }),
+        claims({ employeeId: S_LEAD, division: 'Sales', level: 'spv' }),
         (tx) => getAttempt(tx, S_PRSP_ID),
       );
       expect(detail.attempt.ownerNama).toBe(S_OWNER_NAMA);
@@ -1054,7 +1054,7 @@ describeDb('read models under RLS (O37)', () => {
       await seedSales();
       const view = await withClaims(
         sql,
-        claims({ employeeId: S_LEAD, division: 'Sales', level: 'lead' }),
+        claims({ employeeId: S_LEAD, division: 'Sales', level: 'spv' }),
         (tx) => leadDetailView(tx, S_LEAD_ID),
       );
       expect(view.attempts.find((a) => a.id === S_PRSP_ID)?.ownerNama).toBe(S_OWNER_NAMA);
@@ -1089,7 +1089,7 @@ describeDb('read models under RLS (O37)', () => {
       try {
         const asHead = await withClaims(
           sql,
-          claims({ employeeId: S_LEAD, division: 'Sales', level: 'lead' }),
+          claims({ employeeId: S_LEAD, division: 'Sales', level: 'spv' }),
           (tx) => tx`select id, durasi_bulan, jenis from contracts where id = ${CTR}`,
         );
         expect(asHead.length, 'Head Sales harus melihat kontrak se-divisinya').toBe(1);
@@ -1098,7 +1098,7 @@ describeDb('read models under RLS (O37)', () => {
         // Tetap ter-scope: divisi eksekusi tidak punya lengan apa pun di sini.
         const asCreative = await withClaims(
           sql,
-          claims({ employeeId: 'ZZR-CRE', division: 'Creative', level: 'lead' }),
+          claims({ employeeId: 'ZZR-CRE', division: 'Creative', level: 'spv' }),
           (tx) => tx`select id from contracts where id = ${CTR}`,
         );
         expect(asCreative.length).toBe(0);
@@ -1120,7 +1120,7 @@ describeDb('read models under RLS (O37)', () => {
       try {
         const page = await withClaims(
           sql,
-          claims({ employeeId: S_LEAD, division: 'Sales', level: 'lead' }),
+          claims({ employeeId: S_LEAD, division: 'Sales', level: 'spv' }),
           (tx) => listClients(tx),
         );
         expect(page.rows.find((r) => r.id === CLI)?.salesPicNama).toBe(S_OWNER_NAMA);
@@ -1145,7 +1145,7 @@ describeDb('read models under RLS (O37)', () => {
       try {
         const detail = await withClaims(
           sql,
-          claims({ employeeId: S_LEAD, division: 'Sales', level: 'lead' }),
+          claims({ employeeId: S_LEAD, division: 'Sales', level: 'spv' }),
           (tx) => getClient(tx, CLI),
         );
         expect(detail.salesPicId).toBe(S_OWNER);

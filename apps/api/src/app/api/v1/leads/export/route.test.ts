@@ -55,7 +55,7 @@ afterAll(() => {
 });
 
 const staff = sign({ employeeId: 'ZZ-EXP-STAFF', division: 'Sales', level: 'staff', od: false, director: false });
-const lead = sign({ employeeId: 'ZZ-EXP-LEAD', division: 'Sales', level: 'lead', od: false, director: false });
+const lead = sign({ employeeId: 'ZZ-EXP-LEAD', division: 'Sales', level: 'spv', od: false, director: false });
 // OD is read-only EVERYWHERE else in CDPS, which makes it the case most likely
 // to be guessed wrong here — read-only-everywhere is not the same permission
 // as "may extract the whole database to a file" (E1 §2.1).

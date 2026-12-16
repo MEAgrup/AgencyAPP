@@ -100,7 +100,7 @@ export function canManageHealth(role: Role | null): boolean {
   if (!role) return false;
   if (role.director) return true;
   if (role.od) return false;
-  return role.division === 'Account' && (role.level === 'staff' || role.level === 'lead');
+  return role.division === 'Account' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv');
 }
 
 export function getTriggerScan(): Promise<ScanResult> {

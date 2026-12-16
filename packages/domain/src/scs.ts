@@ -182,12 +182,12 @@ export class ConflictError extends Error {
 
 /** Yang menyusun antrean: lead Creative (Leader Video) dan Director. */
 export function canManageTask(actor: Actor): boolean {
-  return permission.isLead(actor, DIVISION);
+  return permission.isSpv(actor, DIVISION);
 }
 
 /** Yang mengelola taksonomi Kategori — sama, dan sengaja tidak lebih luas. */
 export function canManageKategori(actor: Actor): boolean {
-  return permission.isLead(actor, DIVISION);
+  return permission.isSpv(actor, DIVISION);
 }
 
 /**
@@ -210,19 +210,19 @@ export function canWorkTask(actor: Actor, assignedPic: string): boolean {
  * "all client" yang justru tidak punya klien.
  */
 export function canReviewTask(actor: Actor): boolean {
-  return permission.isLead(actor, DIVISION);
+  return permission.isSpv(actor, DIVISION);
 }
 
 /** Yang boleh MEMBACA antrean. Cermin policy RLS. */
 export function canReadQueue(actor: Actor): boolean {
   return permission.canReadAll(actor)
-    || permission.isLead(actor, DIVISION)
+    || permission.isSpv(actor, DIVISION)
     || actor.role.division === DIVISION;
 }
 
 /** true ⇒ aktor hanya boleh melihat barisnya sendiri (staff Creative biasa). */
 export function ownRowsOnly(actor: Actor): boolean {
-  return !(permission.canReadAll(actor) || permission.isLead(actor, DIVISION));
+  return !(permission.canReadAll(actor) || permission.isSpv(actor, DIVISION));
 }
 
 // ---------------------------------------------------------------------------

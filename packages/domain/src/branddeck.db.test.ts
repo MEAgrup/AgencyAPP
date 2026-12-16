@@ -20,14 +20,14 @@ import { createStrategi } from './strategi';
 import * as clientPortal from './client-portal';
 
 type Actor = permission.Actor;
-const mk = (employeeId: string, division: string, level: 'staff' | 'lead', extra: { od?: boolean; director?: boolean } = {}): Actor => ({
+const mk = (employeeId: string, division: string, level: 'staff' | 'lead' | 'spv', extra: { od?: boolean; director?: boolean } = {}): Actor => ({
   employeeId, role: permission.makeRole({ division, level, ...extra }),
 });
 
 const AM = mk('ZBD-AM', 'Account', 'staff');
 const AM2 = mk('ZBD-AM2', 'Account', 'staff');
-const LEAD = mk('ZBD-LEAD', 'Account', 'lead');
-const LEAD_ADS = mk('ZBD-LEADADS', 'Ads', 'lead');
+const LEAD = mk('ZBD-LEAD', 'Account', 'spv');
+const LEAD_ADS = mk('ZBD-LEADADS', 'Ads', 'spv');
 const OD = mk('ZBD-OD', 'HR', 'staff', { od: true });
 const DIR = mk('ZBD-DIR', 'Management', 'lead', { director: true });
 const SALES = mk('ZBD-SALES', 'Sales', 'staff');
@@ -622,10 +622,10 @@ dDb('kiriman, narasi, publikasi, izin, RLS, imutabilitas', () => {
   const rls: [string, string, boolean][] = [
     ['AM pemilik', claims({ employeeId: 'ZBD-AM', division: 'Account', level: 'staff' }), true],
     ['AM lain', claims({ employeeId: 'ZBD-AM2', division: 'Account', level: 'staff' }), false],
-    ['Lead Account', claims({ employeeId: 'ZBD-LEAD', division: 'Account', level: 'lead' }), true],
-    ['Lead divisi lain', claims({ employeeId: 'ZBD-LEADADS', division: 'Ads', level: 'lead' }), false],
+    ['Lead Account', claims({ employeeId: 'ZBD-LEAD', division: 'Account', level: 'spv' }), true],
+    ['Lead divisi lain', claims({ employeeId: 'ZBD-LEADADS', division: 'Ads', level: 'spv' }), false],
     ['OD', claims({ employeeId: 'ZBD-OD', division: 'HR', level: 'staff', od: true }), true],
-    ['Director', claims({ employeeId: 'ZBD-DIR', division: 'Management', level: 'lead', director: true }), true],
+    ['Director', claims({ employeeId: 'ZBD-DIR', division: 'Management', level: 'spv', director: true }), true],
     ['Sales PIC', claims({ employeeId: 'ZBD-SALES', division: 'Sales', level: 'staff' }), true],
     ['Sales bukan PIC', claims({ employeeId: 'ZBD-SALES2', division: 'Sales', level: 'staff' }), false],
     ['klaim kosong', claims({}), false],

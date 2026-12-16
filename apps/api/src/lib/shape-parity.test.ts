@@ -833,6 +833,8 @@ const WIRE_TO_FE: Record<string, string> = {
   AssignableEmployeeWire: 'types.ts::AssignableEmployee',
   RoleMappingWire: 'types.ts::RoleMapping',
   LayeredRoleWire: 'types.ts::LayeredRole',
+  LeadTeamMemberWire: 'types.ts::LeadTeamMember',
+  LeadSummaryWire: 'types.ts::LeadSummary',
   CredentialInfoWire: 'types.ts::CredentialInfo',
   AuditEntryWire: 'types.ts::AuditEntry',
   DemoTaskWire: 'types.ts::DemoTask',

@@ -208,7 +208,7 @@ describe('plan-gate determination (M6C Rule 1)', () => {
 
 describe('canEditClientProfile (mirrors domain client.canEditProfile — M4-OA-4)', () => {
   it('admits Account Lead, OD, and Director', () => {
-    expect(canEditClientProfile(role({ division: 'Account', level: 'lead' }))).toBe(true);
+    expect(canEditClientProfile(role({ division: 'Account', level: 'spv' }))).toBe(true);
     expect(canEditClientProfile(role({ od: true }))).toBe(true);
     expect(canEditClientProfile(role({ director: true }))).toBe(true);
   });

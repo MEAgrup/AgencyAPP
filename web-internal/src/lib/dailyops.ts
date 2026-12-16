@@ -157,7 +157,7 @@ export function isCreativeDivision(role: Role | null): boolean {
   return role?.division === DIVISION;
 }
 export function isCreativeLead(role: Role | null): boolean {
-  return isCreativeDivision(role) && role?.level === 'lead';
+  return isCreativeDivision(role) && role?.level === 'spv';
 }
 
 /** Menyusun jadwal: lead Creative (Leader Video) atau Director. */

@@ -51,9 +51,9 @@ const PIC = 'ZDO-PIC';
 const PIC2 = 'ZDO-PIC2';
 const HARI = '2026-09-10';
 
-const creativeLead = (): Actor => ({ employeeId: 'ZDO-LEAD', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'lead' }) });
+const creativeLead = (): Actor => ({ employeeId: 'ZDO-LEAD', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }) });
 const creativeStaff = (id = PIC): Actor => ({ employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });
-const adsLead = (): Actor => ({ employeeId: 'ZDO-ADSL', divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const adsLead = (): Actor => ({ employeeId: 'ZDO-ADSL', divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const am = (): Actor => ({ employeeId: 'ZDO-AM', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
 const od = (): Actor => ({ employeeId: 'ZDO-OD', divisi: 'Management', role: permission.makeRole({ od: true }) });
 const director = (): Actor => ({ employeeId: 'ZDO-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) });

@@ -220,7 +220,7 @@ export function canAttachContract(role: Role | null | undefined, employeeId: str
   // Layered sales_admin (DECISIONS 2026-11-24): link SPK klien mana pun.
   if (role.sales_admin === true) return true;
   if (role.division !== 'Sales') return false;
-  if (role.level === 'lead') return true;
+  if (role.level === 'spv') return true;
   if (role.level !== 'staff' || !employeeId) return false;
   return client.sales_pic_id === employeeId ||
     client.sales_allocation.some((a) => a.salesperson_id === employeeId);

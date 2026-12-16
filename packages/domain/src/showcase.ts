@@ -110,7 +110,7 @@ export function melihatSebagaiSales(actor: Actor): boolean {
  * Divisi Sales TIDAK di sini — pagar (a): akses mereka read-only.
  */
 export function canKelolaIzinPitch(actor: Actor, ownerAm: string | null): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true; // Director membawa lead di mana pun
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true; // Director membawa lead di mana pun
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
@@ -254,7 +254,7 @@ export async function statusIzin(sql: Queryable, actor: Actor, clientId: string)
   const ownerAm = await ownerAmOfClient(sql, clientId);
   // Baca izin mengikuti scope baca laporan: siapa yang boleh melihat angkanya
   // boleh melihat apakah angka itu boleh dipakai.
-  if (!permission.canReadAll(actor) && !permission.isLead(actor, ACCOUNT_DIVISION) && ownerAm !== actor.employeeId) {
+  if (!permission.canReadAll(actor) && !permission.isSpv(actor, ACCOUNT_DIVISION) && ownerAm !== actor.employeeId) {
     throw new ForbiddenError(MSG_FORBIDDEN);
   }
   return statusIzinDariPeristiwa(clientId, await peristiwaTerakhir(sql, clientId), hariIniJakarta());
@@ -263,7 +263,7 @@ export async function statusIzin(sql: Queryable, actor: Actor, clientId: string)
 /** riwayatIzin — seluruh ledger satu klien, terbaru dulu. Scope sama dengan `statusIzin`. */
 export async function riwayatIzin(sql: Queryable, actor: Actor, clientId: string): Promise<IzinPeristiwa[]> {
   const ownerAm = await ownerAmOfClient(sql, clientId);
-  if (!permission.canReadAll(actor) && !permission.isLead(actor, ACCOUNT_DIVISION) && ownerAm !== actor.employeeId) {
+  if (!permission.canReadAll(actor) && !permission.isSpv(actor, ACCOUNT_DIVISION) && ownerAm !== actor.employeeId) {
     throw new ForbiddenError(MSG_FORBIDDEN);
   }
   const rows = await sql<Record<string, unknown>[]>`

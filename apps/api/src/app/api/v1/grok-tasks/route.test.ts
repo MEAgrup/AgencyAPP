@@ -44,7 +44,7 @@ const AIO = 'ZZGR-AIO-STAFF';
 const AIO2 = 'ZZGR-AIO-STAFF2';
 const aio = sign(AIO, 'AI Optimizer');
 const aio2 = sign(AIO2, 'AI Optimizer');
-const aioLead = sign('ZZGR-AIO-LEAD', 'AI Optimizer', 'lead');
+const aioLead = sign('ZZGR-AIO-LEAD', 'AI Optimizer', 'spv');
 const other = sign(OTHER, 'Ads');
 
 function req(path: string, token: string | null, method = 'GET', body?: unknown): Request {
@@ -101,7 +101,7 @@ describe.skipIf(!URL)('grok-tasks — against the DB', () => {
     expect((await det.json()).izin).toMatchObject({ tulis_catatan: true, terima: false, batal: true, kelola_kolaborator: true }); // terima baru aktif di [Hasil Siap]
     const b = await BALAS(req(`/${t.id}/balas`, aio, 'POST', { isi: 'catatan AIO', client_key: 'route-aio-0001' }), ctx(t.id));
     expect(b.status).toBe(200);
-    // Lead AI Optimizer membaca tugas divisinya (RLS), rekan staf non-kolaborator tidak.
+    // SPV AI Optimizer membaca tugas divisinya (RLS), rekan staf non-kolaborator tidak.
     expect((await DETAIL(req(`/${t.id}`, aioLead), ctx(t.id))).status).toBe(200);
     expect((await DETAIL(req(`/${t.id}`, aio2), ctx(t.id))).status).toBe(404);
     expect((await DETAIL(req(`/${t.id}`, other), ctx(t.id))).status).toBe(404);

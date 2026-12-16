@@ -25,11 +25,11 @@ const describeDb = describe.skipIf(!URL);
 let sql: Sql;
 if (URL) sql = createClient(URL);
 
-const leadAccount = (): Actor => ({ employeeId: 'ZBR-LEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const leadAccount = (): Actor => ({ employeeId: 'ZBR-LEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const director = (): Actor => ({ employeeId: 'ZBR-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) });
 const amStaff = (): Actor => ({ employeeId: 'ZBR-AM', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
 const od = (): Actor => ({ employeeId: 'ZBR-OD', divisi: 'Management', role: permission.makeRole({ od: true }) });
-const salesLeadActor = (): Actor => ({ employeeId: 'ZBR-SLEAD', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+const salesLeadActor = (): Actor => ({ employeeId: 'ZBR-SLEAD', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
 
 const BRIDGE_EMP = 'ZBR-SVC-BRIDGE';
 

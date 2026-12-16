@@ -36,6 +36,7 @@
 import { bi, notification, permission, statemachine, storeops, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import * as qcNotify from './creative-qc-notify';
+import { withLeadTeam } from './leadteam';
 import { onBriefLeavesToDo } from './account';
 import { ADS_DIVISION, validateBriefSubmit } from './ads';
 import { ConflictError as BoardConflictError, onBriefReachedTerminal, validateBriefApproval } from './board';
@@ -171,19 +172,21 @@ export function canExecute(actor: Actor, r: { division: string; assignedPic: str
   }
   if (
     actor.role.division !== r.division ||
-    (actor.role.level !== permission.LevelStaff && actor.role.level !== permission.LevelLead)
+    (!permission.hasDivisionLevel(actor))
   ) {
     return false;
   }
   if (r.assignedPic !== '') {
-    return actor.employeeId === r.assignedPic || actor.role.level === permission.LevelLead;
+    // SPV se-divisi; Lead (tim, 2026-12-15) bila PIC-nya anggota timnya.
+    return actor.employeeId === r.assignedPic || actor.role.level === permission.LevelSpv
+      || permission.isTeamLeadOf(actor, r.assignedPic);
   }
   return true;
 }
 
 /** canManageTask is the §5.3 write gate: the target division's Lead/SPV, or Director. */
 export function canManageTask(actor: Actor, division: string): boolean {
-  return permission.isLead(actor, division);
+  return permission.isSpv(actor, division);
 }
 
 /**
@@ -194,7 +197,7 @@ export function canManageTask(actor: Actor, division: string): boolean {
  * SLA dan keputusan block tetap milik lead divisi (`canManageTask`).
  */
 export function canAssignPic(actor: Actor, division: string): boolean {
-  return canManageTask(actor, division) || (division === ADS_DIVISION && permission.isLead(actor, ACCOUNT_DIVISION));
+  return canManageTask(actor, division) || (division === ADS_DIVISION && permission.isSpv(actor, ACCOUNT_DIVISION));
 }
 
 /**
@@ -215,7 +218,7 @@ export async function klaimPicBilaKosong(tx: Queryable, actor: Actor, briefId: s
   const r = rows[0];
   if (
     !r || actor.employeeId === '' ||
-    actor.role.division !== r.assigned_division || actor.role.level !== permission.LevelStaff
+    actor.role.division !== r.assigned_division || !permission.isStaffOrTeamLead(actor)
   ) {
     return false;
   }
@@ -265,7 +268,7 @@ export function canRequestBlock(actor: Actor, r: { division: string; ownerAm: st
   }
   return (
     actor.role.division === r.division &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead)
+    (permission.hasDivisionLevel(actor))
   );
 }
 
@@ -282,7 +285,7 @@ export function canViewTask(actor: Actor, ownerAm: string, division: string): bo
   }
   return (
     actor.role.division === division &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead)
+    (permission.hasDivisionLevel(actor))
   );
 }
 
@@ -405,7 +408,7 @@ export function reworkAsset(sql: Sql, actor: Actor, assetId: string): Promise<st
  */
 async function execEdgeTx(
   tx: Queryable,
-  actor: Actor,
+  actor0: Actor,
   src: TaskSource,
   id: string,
   requireFrom: string,
@@ -413,6 +416,8 @@ async function execEdgeTx(
   submitLink: string,
   opts?: { propagate?: boolean },
 ): Promise<statemachine.TransitionResult> {
+  // Lead (tim, 2026-12-15): `canExecute` butuh tim termuat untuk lengan PIC anggota tim.
+  const actor = await withLeadTeam(tx, actor0);
   const ex = executors(tx);
   const r = await lockTask(tx, src, id);
   if (r.status === STATUS_VENDOR_DISPATCHED) {
@@ -937,16 +942,21 @@ export function rejectAssetBlockRequest(sql: Sql, actor: Actor, assetId: string,
   return decideBlockRequest(sql, actor, SOURCE_ASSET, assetId, reqId, false);
 }
 
-async function decideBlockRequest(sql: Sql, actor: Actor, src: TaskSource, id: string, reqId: string, approve: boolean): Promise<void> {
+async function decideBlockRequest(sql: Sql, actor0: Actor, src: TaskSource, id: string, reqId: string, approve: boolean): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const r = await lockTask(tx, src, id);
-    if (!permission.isLead(actor, r.division)) {
-      throw new ForbiddenError(MSG_BLOCK_DECIDE_FORBIDDEN);
-    }
     const reqRows = await tx<{ status: string; requested_by: string }[]>`
       select status, requested_by from ${tx(src.blockTable)}
        where id = ${reqId} and ${tx(src.blockFkCol)} = ${id} for update`;
+    // SPV se-divisi, atau Lead (tim) atas permintaan anggota timnya — tetapi
+    // tidak atas permintaannya sendiri.
+    const pengaju = reqRows[0]?.requested_by ?? '';
+    if (!(permission.isSpv(actor, r.division)
+          || (pengaju !== actor.employeeId && permission.isTeamLeadOf(actor, pengaju)))) {
+      throw new ForbiddenError(MSG_BLOCK_DECIDE_FORBIDDEN);
+    }
     if (reqRows.length === 0) {
       throw new NotFoundError(MSG_BLOCK_REQUEST_NOT_FOUND);
     }
@@ -997,7 +1007,7 @@ async function resume(sql: Sql, actor: Actor, src: TaskSource, id: string): Prom
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const r = await lockTask(tx, src, id);
-    if (!permission.isLead(actor, r.division)) {
+    if (!permission.isSpv(actor, r.division)) {
       throw new ForbiddenError(MSG_BLOCK_DECIDE_FORBIDDEN);
     }
     const res = await statemachine.transition(ex.sm, {
@@ -1033,7 +1043,9 @@ export interface PendingBlockRequest {
  * Director sees all, and any other actor sees an empty queue. (The Asset-source
  * union is deferred with M7.)
  */
-export async function pendingBlockRequests(sql: Queryable, actor: Actor): Promise<PendingBlockRequest[]> {
+export async function pendingBlockRequests(sql: Queryable, actor0: Actor): Promise<PendingBlockRequest[]> {
+  // Lead (tim, 2026-12-15): permintaan yang diajukan anggota timnya.
+  const actor = await withLeadTeam(sql, actor0);
   const briefRows = await sql<
     { id: string; entity_id: string; division: string; client_id: string; toko: string; reason: string; requested_by: string; requested_by_nama: string | null; created_at: Date }[]
   >`
@@ -1064,7 +1076,7 @@ export async function pendingBlockRequests(sql: Queryable, actor: Actor): Promis
     ...assetRows.map((r) => ({ ...r, source: 'asset' })),
   ];
   return rows
-    .filter((r) => permission.isLead(actor, r.division))
+    .filter((r) => permission.isSpv(actor, r.division) || permission.isTeamLeadOf(actor, r.requested_by))
     .map((r) => ({
       id: r.id, source: r.source, entityId: r.entity_id, division: r.division, clientId: r.client_id, toko: r.toko,
       reason: r.reason, requestedBy: r.requested_by, requestedByNama: r.requested_by_nama ?? r.requested_by,

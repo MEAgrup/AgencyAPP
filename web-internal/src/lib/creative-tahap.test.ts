@@ -87,10 +87,10 @@ describe('creative-tahap — validasi klien', () => {
 });
 
 describe('creative-tahap — gerbang tampilan per peran', () => {
-  const leaderCreative = role('Creative', 'lead');
+  const leaderCreative = role('Creative', 'spv');
   const staffCreative = role('Creative', 'staff');
   const am = role('Account', 'staff');
-  const accountLead = role('Account', 'lead');
+  const accountLead = role('Account', 'spv');
   const od = role('Management', 'staff', { od: true });
   const director = role('Management', 'staff', { director: true });
   it('assign: Leader Creative & Director saja', () => {

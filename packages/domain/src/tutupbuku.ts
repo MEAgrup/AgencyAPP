@@ -119,7 +119,7 @@ const PERIODE_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 /**
  * Boleh menutup buku: Finance level lead ATAU Director.
  *
- * Ditulis dari `role` mentah alih-alih memakai `permission.isLead(actor, ...)`
+ * Ditulis dari `role` mentah alih-alih memakai `permission.isSpv(actor, ...)`
  * supaya bacaannya sejajar dengan baris `sm_edges` yang menegakkannya —
  * `require_lead = true, require_division = 'Finance'`. Kalau dua tempat ini
  * berbeda pendapat, yang menang DB, dan pengguna akan melihat penolakan yang
@@ -127,7 +127,7 @@ const PERIODE_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
  */
 export function bolehTutupBuku(actor: permission.Actor): boolean {
   if (actor.role.director) return true;
-  return actor.role.level === permission.LevelLead && actor.role.division === DIVISI_FINANCE;
+  return actor.role.level === permission.LevelSpv && actor.role.division === DIVISI_FINANCE;
 }
 
 /** Boleh membuka kembali: Director SAJA (`sm_edges.require_director`). */

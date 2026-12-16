@@ -49,7 +49,7 @@ export interface ContractBody {
 export function canManageContractWindow(role: Role | null | undefined): boolean {
   if (!role) return false;
   if (role.director) return true;
-  if (role.division === 'Account' && role.level === 'lead') return true;
+  if (role.division === 'Account' && role.level === 'spv') return true;
   return role.sales_admin === true;
 }
 

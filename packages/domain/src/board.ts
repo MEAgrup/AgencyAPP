@@ -32,6 +32,7 @@
 
 import { bi, notification, permission, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import { withLeadTeam } from './leadteam';
 
 /** Authenticated employee + resolved role. */
 export type Actor = permission.Actor;
@@ -232,12 +233,12 @@ export function canCreateDependency(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) {
     return true;
   }
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) {
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) {
     return true;
   }
   return (
     actor.role.division === ACCOUNT_DIVISION &&
-    actor.role.level === permission.LevelStaff &&
+    permission.isStaffOrTeamLead(actor) &&
     ownerAm !== '' &&
     actor.employeeId === ownerAm
   );
@@ -400,7 +401,8 @@ async function loadDependency(sql: Queryable, depId: string): Promise<Dependency
  * per-session PIC, so LS ownership is via the Brief's assigned PIC (covered by the
  * Brief PIC count).
  */
-export async function canSeeClient(sql: Queryable, actor: Actor, clientId: string): Promise<boolean> {
+export async function canSeeClient(sql: Queryable, actor0: Actor, clientId: string): Promise<boolean> {
+  const actor = await withLeadTeam(sql, actor0);
   if (permission.canReadAll(actor)) {
     return true; // OD / Director
   }
@@ -414,6 +416,9 @@ export async function canSeeClient(sql: Queryable, actor: Actor, clientId: strin
   }
   if ((owner[0].assigned_am_id ?? '') === actor.employeeId) {
     return true; // owning AM
+  }
+  if (permission.isTeamLeadOfAny(actor, [owner[0].assigned_am_id, owner[0].sales_pic_id])) {
+    return true; // Lead (tim, 2026-12-15) — cermin clients_lead_tim
   }
   // Sales PIC klien (yang closing), read-only — keputusan 2026-11-27
   // `sales-pic-delivery-klien-baca`. Cermin RLS `jwt_is_sales_pic_client`:
@@ -820,11 +825,14 @@ async function childStatuses(sql: Queryable, table: 'creator_bookings' | 'live_s
  * Column (§5.2). Read scope is intrinsically "own"; OD/Director/Account-lead may pass
  * a target employee to view that person's tasks.
  */
-export async function myTasks(sql: Queryable, actor: Actor, forEmployee = ''): Promise<Card[]> {
+export async function myTasks(sql: Queryable, actor0: Actor, forEmployee = ''): Promise<Card[]> {
+  const actor = await withLeadTeam(sql, actor0);
   let target = (forEmployee ?? '').trim();
   if (target === '' || target === actor.employeeId) {
     target = actor.employeeId;
-  } else if (!(permission.canReadAll(actor) || permission.canReadDivision(actor, ACCOUNT_DIVISION))) {
+  } else if (!(permission.canReadAll(actor) || permission.canReadDivision(actor, ACCOUNT_DIVISION)
+    // Lead (tim, 2026-12-15): tugas anggota timnya, lintas divisi.
+    || permission.isTeamLeadOf(actor, target))) {
     throw new ForbiddenError(MSG_DEP_VIEW_FORBIDDEN); // Staff = own tasks only (§5.4 / Role Matrix).
   }
 

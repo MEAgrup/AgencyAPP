@@ -35,6 +35,7 @@ import {
   type Sql,
   type TransactionSql,
 } from '@cdps/db';
+import { withLeadTeam } from './leadteam';
 import {
   ACCOUNT_DIVISION,
   ConflictError,
@@ -437,7 +438,9 @@ function rowToPlan(r: PlanRowDb): Plan {
 
 /** canWritePlan: the owning AM, an Account lead/Head, or a Director. */
 export function canWritePlan(actor: Actor, ownerAm: string | null): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
+  // Lead (tim, 2026-12-15) — cermin `private.jwt_can_write_plan` (jwt_in_team).
+  if (permission.isTeamLeadOf(actor, ownerAm)) return true;
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
@@ -498,7 +501,8 @@ async function loadPlan(sql: Queryable, id: string): Promise<Plan> {
 }
 
 /** getPlan loads one period header after a read check. */
-export async function getPlan(sql: Queryable, actor: Actor, id: string): Promise<Plan> {
+export async function getPlan(sql: Queryable, actor0: Actor, id: string): Promise<Plan> {
+  const actor = await withLeadTeam(sql, actor0);
   const plan = await loadPlan(sql, id);
   const ownerAm = await ownerAmOfClient(sql, plan.clientId);
   if (!canReadPlan(actor, ownerAm)) throw new ForbiddenError(MSG_PLAN_FORBIDDEN);
@@ -511,9 +515,10 @@ export async function getPlan(sql: Queryable, actor: Actor, id: string): Promise
  */
 export async function listPlansForContract(
   sql: Queryable,
-  actor: Actor,
+  actor0: Actor,
   contractId: string,
 ): Promise<Plan[]> {
+  const actor = await withLeadTeam(sql, actor0);
   const ctr = await sql<{ client_id: string }[]>`
     select client_id from contracts where id = ${contractId}`;
   if (ctr.length === 0) throw new NotFoundError(MSG_CONTRACT_NOT_FOUND);
@@ -530,9 +535,10 @@ export async function listPlansForContract(
  */
 export async function listPlansForClient(
   sql: Queryable,
-  actor: Actor,
+  actor0: Actor,
   clientId: string,
 ): Promise<Plan[]> {
+  const actor = await withLeadTeam(sql, actor0);
   const ownerAm = await ownerAmOfClient(sql, clientId);
   if (!canReadPlan(actor, ownerAm)) throw new ForbiddenError(MSG_PLAN_FORBIDDEN);
   const rows = await sql<PlanRowDb[]>`
@@ -546,9 +552,10 @@ export async function listPlansForClient(
  */
 export async function getPlanDetail(
   sql: Queryable,
-  actor: Actor,
+  actor0: Actor,
   id: string,
 ): Promise<PlanDetail> {
+  const actor = await withLeadTeam(sql, actor0);
   const plan = await getPlan(sql, actor, id);
 
   // P-2 (kecepatan loading) — dua fase, bukan enam round-trip berurutan.
@@ -758,9 +765,10 @@ async function priorPeriodDeficit(sql: Queryable, plan: Plan): Promise<number> {
  */
 export async function contractDeficit(
   sql: Queryable,
-  actor: Actor,
+  actor0: Actor,
   contractId: string,
 ): Promise<number> {
+  const actor = await withLeadTeam(sql, actor0);
   const ctr = await sql<{ client_id: string }[]>`
     select client_id from contracts where id = ${contractId}`;
   if (ctr.length === 0) throw new NotFoundError(MSG_CONTRACT_NOT_FOUND);
@@ -1181,7 +1189,7 @@ export async function loadPlanForUpdate(tx: TransactionSql, id: string): Promise
 
 /** canApprovePlan: SPV / Head of Account (Rule 3). The period-1 approval gate. */
 export function canApprovePlan(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION);
+  return permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 /**
@@ -1192,10 +1200,11 @@ export function canApprovePlan(actor: Actor): boolean {
  */
 export async function saveCatatanPembuka(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   planId: string,
   catatanPembuka: string,
 ): Promise<Plan> {
+  const actor = await withLeadTeam(sql, actor0);
   const teks = (catatanPembuka ?? '').trim();
   return withTransaction(sql, async (tx) => {
     const plan = await loadPlanForUpdate(tx, planId);
@@ -1238,7 +1247,8 @@ export async function saveCatatanPembuka(
  * auto-activation job) — so unlike before, the machine alone can't confine
  * this to period 1. The explicit status guard below does that job now.
  */
-export async function submitPlanPeriode(sql: Sql, actor: Actor, planId: string): Promise<Plan> {
+export async function submitPlanPeriode(sql: Sql, actor0: Actor, planId: string): Promise<Plan> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const plan = await loadPlanForUpdate(tx, planId);
     const ownerAm = await ownerAmOfClient(tx, plan.clientId);
@@ -1263,7 +1273,8 @@ export async function submitPlanPeriode(sql: Sql, actor: Actor, planId: string):
  * which the engine would otherwise also accept here — this function must only
  * ever act on an actually-`Diajukan` period, never skip straight from `Draft`.
  */
-export async function approvePlanPeriode(sql: Sql, actor: Actor, planId: string): Promise<Plan> {
+export async function approvePlanPeriode(sql: Sql, actor0: Actor, planId: string): Promise<Plan> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!canApprovePlan(actor)) throw new ForbiddenError(MSG_PLAN_APPROVE_FORBIDDEN);
   return withTransaction(sql, async (tx) => {
     const plan = await loadPlanForUpdate(tx, planId); // lock + 404 before the move
@@ -1282,10 +1293,11 @@ export async function approvePlanPeriode(sql: Sql, actor: Actor, planId: string)
  */
 export async function returnPlanPeriode(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   planId: string,
   catatan: string,
 ): Promise<Plan> {
+  const actor = await withLeadTeam(sql, actor0);
   const note = (catatan ?? '').trim();
   if (note === '') throw new ValidationError(MSG_PLAN_RETURN_NOTES_REQUIRED);
   if (!canApprovePlan(actor)) throw new ForbiddenError(MSG_PLAN_APPROVE_FORBIDDEN);
@@ -1327,7 +1339,8 @@ export async function returnPlanPeriode(
  * already-`Disetujui` request keeps its reduced figure; a `Ditolak` one already
  * reverted). Execution is never blocked by an unanswered approval.
  */
-export async function activatePlanPeriode(sql: Sql, actor: Actor, planId: string): Promise<Plan> {
+export async function activatePlanPeriode(sql: Sql, actor0: Actor, planId: string): Promise<Plan> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const plan = await loadPlanForUpdate(tx, planId);
     const ownerAm = await ownerAmOfClient(tx, plan.clientId);
@@ -1553,11 +1566,12 @@ export async function adjustPlanTarget(
  */
 export async function approveTargetAdjustment(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   planId: string,
   channel: string,
   metric: string,
 ): Promise<PlanTarget> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!canApprovePlan(actor)) throw new ForbiddenError(MSG_PLAN_APPROVE_FORBIDDEN);
   return withTransaction(sql, async (tx) => {
     await loadPlanForUpdate(tx, planId); // lock + 404
@@ -1589,12 +1603,13 @@ export async function approveTargetAdjustment(
  */
 export async function rejectTargetAdjustment(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   planId: string,
   channel: string,
   metric: string,
   catatan: string,
 ): Promise<PlanTarget> {
+  const actor = await withLeadTeam(sql, actor0);
   const note = (catatan ?? '').trim();
   if (note === '') throw new ValidationError(MSG_PLAN_ADJUST_REJECT_NOTES_REQUIRED);
   if (!canApprovePlan(actor)) throw new ForbiddenError(MSG_PLAN_APPROVE_FORBIDDEN);
@@ -1969,12 +1984,13 @@ export async function recordManualActual(
  */
 export async function fileSengketa(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   planId: string,
   channel: string,
   metric: string,
   alasan: string,
 ): Promise<PlanActual> {
+  const actor = await withLeadTeam(sql, actor0);
   const note = (alasan ?? '').trim();
   if (note === '') throw new ValidationError(MSG_SENGKETA_ALASAN_REQUIRED);
   return withTransaction(sql, async (tx) => {
@@ -2351,10 +2367,11 @@ export interface CreatePlanRowInput {
  */
 export async function createPlanRow(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   planId: string,
   input: CreatePlanRowInput,
 ): Promise<PlanRow> {
+  const actor = await withLeadTeam(sql, actor0);
   const channel = (input.channel ?? '').trim();
   const pilar = (input.pilar ?? '').trim();
   const divisiPic = (input.divisiPic ?? '').trim();
@@ -2475,10 +2492,11 @@ export interface UpdatePlanRowOriginInput {
  */
 export async function updatePlanRowOrigin(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   rowId: number,
   input: UpdatePlanRowOriginInput,
 ): Promise<PlanRow> {
+  const actor = await withLeadTeam(sql, actor0);
   const strategiPillarId = input.strategiPillarId ?? null;
   const serviceId = (input.serviceId ?? null) || null;
   const diLuarStrategi = input.diLuarStrategi === true;
@@ -2569,7 +2587,8 @@ export async function updatePlanRowOrigin(
  * no update/delete path of its own (CLAUDE.md #3) — so the deletion stays
  * traceable even though the live row is gone.
  */
-export async function deletePlanRow(sql: Sql, actor: Actor, rowId: number): Promise<void> {
+export async function deletePlanRow(sql: Sql, actor0: Actor, rowId: number): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   await withTransaction(sql, async (tx) => {
     const rr = await tx<Record<string, unknown>[]>`select * from plan_row where id = ${rowId} for update`;
     if (rr.length === 0) throw new NotFoundError(MSG_PLAN_ROW_NOT_FOUND);
@@ -2610,11 +2629,12 @@ export async function deletePlanRow(sql: Sql, actor: Actor, rowId: number): Prom
  */
 export async function setRowStatus(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   planRowId: number,
   status: PlanRow['statusBaris'],
   alasan?: string,
 ): Promise<PlanRow> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!ROW_STATUSES.includes(status)) throw new ValidationError(MSG_ROW_STATUS_INVALID);
   const note = (alasan ?? '').trim() || null;
   const needsReason = status === 'Sebagian' || status === 'Tidak Dikerjakan';
@@ -2677,10 +2697,11 @@ const optText = (v: string | null | undefined): string | null => {
  */
 export async function savePlanReview(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   planId: string,
   input: PlanReviewInput,
 ): Promise<PlanReview> {
+  const actor = await withLeadTeam(sql, actor0);
   const diagnosa = input.diagnosaGap ?? null;
   if (diagnosa !== null && diagnosa !== 'strategi_salah' && diagnosa !== 'eksekusi_tidak_jalan') {
     throw new ValidationError(MSG_REVIEW_DIAGNOSA_INVALID);
@@ -2742,7 +2763,8 @@ export async function savePlanReview(
  * first unmet one. Because the whole thing runs in one transaction, a period is
  * never left half-closed. AM/lead write scope; the period must be `Aktif`.
  */
-export async function closePlanPeriode(sql: Sql, actor: Actor, planId: string): Promise<Plan> {
+export async function closePlanPeriode(sql: Sql, actor0: Actor, planId: string): Promise<Plan> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const plan = await loadPlanForUpdate(tx, planId);
     const ownerAm = await ownerAmOfClient(tx, plan.clientId);
@@ -2783,7 +2805,8 @@ export async function closePlanPeriode(sql: Sql, actor: Actor, planId: string): 
  * lead-gated but requires Plan write scope, so it cannot be driven by an
  * unrelated account; which actor the B-09 job runs as is that ticket's decision.
  */
-export async function forceClosePlanPeriode(sql: Sql, actor: Actor, planId: string): Promise<Plan> {
+export async function forceClosePlanPeriode(sql: Sql, actor0: Actor, planId: string): Promise<Plan> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const plan = await loadPlanForUpdate(tx, planId);
     const ownerAm = await ownerAmOfClient(tx, plan.clientId);
@@ -2927,10 +2950,11 @@ async function nextPeriodInChain(tx: TransactionSql, plan: Plan): Promise<string
  */
 export async function decideCarryOver(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   planRowId: number,
   keputusan: CarryOverKeputusan,
 ): Promise<CarryOverResult> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!CARRYOVER_KEPUTUSAN.includes(keputusan)) {
     throw new ValidationError(MSG_CARRYOVER_KEPUTUSAN_INVALID);
   }
@@ -3035,9 +3059,10 @@ async function copyRowToPeriod(
  */
 export async function listCarryOverPending(
   sql: Queryable,
-  actor: Actor,
+  actor0: Actor,
   planId: string,
 ): Promise<PlanRow[]> {
+  const actor = await withLeadTeam(sql, actor0);
   const plan = await loadPlan(sql, planId);
   const ownerAm = await ownerAmOfClient(sql, plan.clientId);
   if (!canReadPlan(actor, ownerAm)) throw new ForbiddenError(MSG_PLAN_FORBIDDEN);
@@ -3572,9 +3597,10 @@ export async function openOrJoinPlanSatuanTx(
  */
 export async function markPlanSatuanDormant(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   clientId: string,
 ): Promise<PlanSatuan> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const rows = await tx<PlanSatuanDbRow[]>`
       select * from plan_satuan where client_id = ${clientId} for update`;

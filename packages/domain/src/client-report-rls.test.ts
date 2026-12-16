@@ -193,7 +193,7 @@ dDb('klaster laporan klien — policy-nya BISA DIJALANKAN (regresi 42P17)', () =
   const semuaPeran: [string, Claim][] = [
     ['AM pemilik', { employeeId: AM, division: 'Account', level: 'staff' }],
     ['AM lain', { employeeId: 'EMP-0001', division: 'Account', level: 'staff' }],
-    ['lead Account', { employeeId: 'EMP-ZCR-LEAD', division: 'Account', level: 'lead' }],
+    ['lead Account', { employeeId: 'EMP-ZCR-LEAD', division: 'Account', level: 'spv' }],
     ['OD', { employeeId: 'EMP-ZCR-OD', od: true }],
     ['Director', { employeeId: 'EMP-ZCR-DIR', director: true }],
     ['kontak portal A', { clientId: CLI_A }],
@@ -230,7 +230,7 @@ dDb('klaster laporan klien — policy-nya BISA DIJALANKAN (regresi 42P17)', () =
 
   it('lead Account, OD, dan Director melihat keduanya', async () => {
     for (const claim of [
-      { employeeId: 'EMP-ZCR-LEAD', division: 'Account', level: 'lead' },
+      { employeeId: 'EMP-ZCR-LEAD', division: 'Account', level: 'spv' },
       { employeeId: 'EMP-ZCR-OD', od: true },
       { employeeId: 'EMP-ZCR-DIR', director: true },
     ]) {

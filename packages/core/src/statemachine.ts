@@ -16,7 +16,7 @@
  * without string-matching Postgres errors.
  */
 
-import { LevelLead, type Actor } from './permission';
+import { LevelLead, LevelSpv, type Actor } from './permission';
 
 /** Failure codes returned by `sm_transition` (mirror the SQL `code` field). */
 export type TransitionCode =
@@ -121,7 +121,12 @@ export async function transition(exec: SmExecutor, req: TransitionRequest): Prom
     to: req.to,
     actorEmployeeId: req.actor.employeeId,
     roleDirector: req.actor.role.director,
-    roleLead: req.actor.role.level === LevelLead,
+    // Keputusan 2026-12-15: gerbang edge `require_lead` dipenuhi SPV (se-divisi,
+    // perilaku lead lama), atau Lead (tim) HANYA bila domain sudah memuat timnya
+    // (`teamMemberIds` terisi) — artinya gerbang TS ber-tim sudah dilewati.
+    roleLead:
+      req.actor.role.level === LevelSpv ||
+      (req.actor.role.level === LevelLead && req.actor.teamMemberIds !== undefined),
     roleDivision: req.actor.role.division,
   });
 }

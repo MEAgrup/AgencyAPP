@@ -189,7 +189,7 @@ function rowToContract(r: ContractRow): Contract {
 
 /** canWriteContract: the owning AM, an Account lead/Head, or a Director. */
 export function canWriteContract(actor: Actor, ownerAm: string | null): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
@@ -252,7 +252,7 @@ export function canReadContract(
   owners?: ClientOwnership,
 ): boolean {
   if (canWriteContract(actor, ownerAm) || permission.canReadAll(actor)) return true;
-  if (permission.isLead(actor, SALES_DIVISION)) return true;
+  if (permission.isSpv(actor, SALES_DIVISION)) return true;
   // Cermin arm `jwt_is_sales_admin()` di `contracts_select` (migrasi
   // 20261230010000): Sales Admin membaca kontrak seluruh klien.
   if (permission.isSalesAdmin(actor)) return true;

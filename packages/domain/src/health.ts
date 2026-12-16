@@ -16,6 +16,7 @@
 import { money, notification, permission, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import { parseRoasTarget } from './ads';
+import { withLeadTeam } from './leadteam';
 import { computeMetrics } from './task';
 import { loadTransitions, transitionsOf } from './transitions';
 
@@ -538,12 +539,13 @@ export function canView(actor: Actor, ownerAm: string): boolean {
     return true;
   }
   if (actor.role.division === ACCOUNT_DIVISION) {
-    if (actor.role.level === permission.LevelLead) {
+    if (actor.role.level === permission.LevelSpv) {
       return true;
     }
-    return actor.employeeId === ownerAm;
+    if (actor.employeeId === ownerAm) return true;
   }
-  return false;
+  // Lead (tim, 2026-12-15): klien yang AM-nya anggota timnya, lintas divisi.
+  return permission.isTeamLeadOf(actor, ownerAm);
 }
 
 /** canScope: has ANY M13 read scope (Account / OD / Director). */
@@ -551,7 +553,7 @@ export function canScope(actor: Actor): boolean {
   if (actor.role.director || actor.role.od) {
     return true;
   }
-  return actor.role.division === ACCOUNT_DIVISION;
+  return actor.role.division === ACCOUNT_DIVISION || permission.isTeamLead(actor);
 }
 
 /** canRunScan: Account (any level, not read-only OD) or Director may trigger the sweep. */
@@ -583,7 +585,8 @@ async function clientOwnerAM(sql: Queryable, clientId: string): Promise<string> 
 }
 
 /** assertCanView applies the Rule 11 gate: no scope → Forbidden; invisible/absent → NotFound. */
-async function assertCanView(sql: Queryable, actor: Actor, clientId: string): Promise<void> {
+async function assertCanView(sql: Queryable, actor0: Actor, clientId: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!canScope(actor)) {
     throw new ForbiddenError();
   }
@@ -808,15 +811,18 @@ interface PortfolioRawRow {
  * everything (unrestricted, same as before); only the AM (Account, staff)
  * case narrows to `assigned_am_id = own id`, `canView`'s one row-owner check.
  */
-export async function portfolio(sql: Queryable, actor: Actor): Promise<PortfolioRow[]> {
+export async function portfolio(sql: Queryable, actor0: Actor): Promise<PortfolioRow[]> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!canScope(actor)) {
     throw new ForbiddenError();
   }
   const seesEveryone = actor.role.director || actor.role.od
-    || (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelLead);
+    || (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelSpv);
   // '' sentinel (never a bare SQL NULL bind, same pattern as salesperf.gather's
   // sourceFilter/campaignFilter) — "" means "no owner restriction".
   const ownerScope = seesEveryone ? '' : actor.employeeId;
+  // Lead (tim, 2026-12-15): AM pemilik = diri sendiri ATAU anggota tim aktif.
+  const ownerIds = [actor.employeeId, ...(actor.teamMemberIds ?? [])];
   const rows = await sql<PortfolioRawRow[]>`
     select
       c.id as client_id,
@@ -852,7 +858,7 @@ export async function portfolio(sql: Queryable, actor: Actor): Promise<Portfolio
       select 1 from services s
        where s.client_id = c.id
          and s.status not in ('Done', '[Cancelled — Service Voided]', '[Cancelled — Service Refunded]'))
-      and (${ownerScope} = '' or c.assigned_am_id = ${ownerScope})
+      and (${ownerScope} = '' or c.assigned_am_id = any(${ownerIds}::text[]))
     order by c.toko asc, c.id asc`;
   return rows
     .map((r) => {
@@ -963,7 +969,8 @@ export async function getRoasToggle(sql: Queryable, actor: Actor, clientId: stri
  * toggle a client in its own book. Appended to the immutable audit_log; does NOT
  * recompute or mutate any existing snapshot.
  */
-export async function setRoasToggle(sql: Sql, actor: Actor, clientId: string, override: boolean | null): Promise<RoasToggle> {
+export async function setRoasToggle(sql: Sql, actor0: Actor, clientId: string, override: boolean | null): Promise<RoasToggle> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!canToggleRoas(actor)) {
     throw new ForbiddenError();
   }

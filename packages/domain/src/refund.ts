@@ -126,7 +126,7 @@ const SYSTEM_ACTOR: Actor = { employeeId: 'SYSTEM', role: permission.makeRole({ 
 export function canRequestRefund(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) return true;
   if (actor.role.division === ACCOUNT_DIVISION) {
-    if (actor.role.level === permission.LevelLead) return true;
+    if (actor.role.level === permission.LevelSpv) return true;
     return ownerAm !== '' && actor.employeeId === ownerAm;
   }
   return false;
@@ -136,7 +136,7 @@ export function canRequestRefund(actor: Actor, ownerAm: string): boolean {
 export function canDecideRefund(actor: Actor): boolean {
   if (actor.role.director) return true;
   return actor.role.division === FINANCE_DIVISION &&
-    (actor.role.level === permission.LevelLead || actor.role.level === permission.LevelStaff);
+    (actor.role.level === permission.LevelSpv || permission.isStaffOrTeamLead(actor));
 }
 
 /** canViewRefundQueue — Antrean Refund: Finance, OD/read-all, Director. */
@@ -350,7 +350,7 @@ export async function refundsOfClient(sql: Queryable, actor: Actor, clientId: st
   const o = owners[0];
   const bolehBaca = canReadPaymentHistory(actor, {
     salesPicId: o.sales_pic_id, assignedAmId: o.assigned_am_id, commissionPaymentPicId: o.commission_payment_pic_id,
-  }) || (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelLead);
+  }) || (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelSpv);
   if (!bolehBaca) throw new ForbiddenError(MSG_FORBIDDEN_BACA);
   const rows = await sql<RawRow[]>`${SELECT_COLS(sql)} where r.client_id = ${clientId} order by r.requested_at desc, r.id desc`;
   return rows.map(toRequest);

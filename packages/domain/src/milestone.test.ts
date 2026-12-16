@@ -23,7 +23,7 @@ if (URL) sql = createClient(URL);
 
 const OWNER_AM = 'ZZM-AM';
 const accountStaff = (id = OWNER_AM): Actor => ({ employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = (): Actor => ({ employeeId: 'ZZM-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = (): Actor => ({ employeeId: 'ZZM-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const director = (): Actor => ({ employeeId: 'ZZM-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) });
 const od = (): Actor => ({ employeeId: 'ZZM-OD', divisi: 'Management', role: permission.makeRole({ od: true }) });
 const creativeStaff = (): Actor => ({ employeeId: 'ZZM-CRE', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });

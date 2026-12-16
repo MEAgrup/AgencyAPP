@@ -87,14 +87,14 @@ import {
 
 const OWNER = 'ZPDT-AM';
 const am = (id = OWNER) => ({ employeeId: id, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = () => ({ employeeId: 'ZPDT-SPV', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = () => ({ employeeId: 'ZPDT-SPV', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const director = () => ({ employeeId: 'ZPDT-DIR', role: permission.makeRole({ division: 'Account', level: 'staff', director: true }) });
 const od = () => ({ employeeId: 'ZPDT-OD', role: permission.makeRole({ division: 'Account', level: 'staff', od: true }) });
 const sales = () => ({ employeeId: 'ZPDT-SALES', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
 /** Director yang kebetulan terpetakan ke divisi lain — haknya dari peran berlapis. */
 const directorDiSales = () => ({ employeeId: 'ZPDT-DS', role: permission.makeRole({ division: 'Sales', level: 'staff', director: true }) });
 const adsStaff = () => ({ employeeId: 'ZPDT-ADS', role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-const adsLead = () => ({ employeeId: 'ZPDT-ADSL', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const adsLead = () => ({ employeeId: 'ZPDT-ADSL', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const creative = () => ({ employeeId: 'ZPDT-CRE', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });
 /** Lingkup klien gerbang PDT. */
 const lk = (ownerAm: string | null) => ({ ownerAm });
@@ -368,7 +368,7 @@ afterEach(async () => {
 const OWNER_AM = 'ZPDT-AM-DB';
 const ownerActor = () => ({ employeeId: OWNER_AM, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
 const otherAm = () => ({ employeeId: 'ZPDT-AM-LAIN', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const leadActor = () => ({ employeeId: 'ZPDT-SPV-DB', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const leadActor = () => ({ employeeId: 'ZPDT-SPV-DB', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 
 // commitUploadBatch menulis pdt_upload_batch.dibuat_oleh (FK employees) — OWNER_AM harus jadi
 // baris employees sungguhan (pola sama auth.test.ts insertEmployee), beda dari clients/
@@ -8473,7 +8473,7 @@ describeDb('P7 — kirimLaporanPdt memberi tahu AM pemilik + Lead Account (pdt.l
   const ADS_P7 = 'ZPDT-ADS-P7';
   const LEAD_P7 = 'ZPDT-SPV-P7';
   const adsP7 = () => ({ employeeId: ADS_P7, role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-  const leadP7 = () => ({ employeeId: LEAD_P7, role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+  const leadP7 = () => ({ employeeId: LEAD_P7, role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 
   beforeAll(async () => {
     if (!sql) return;

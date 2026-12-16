@@ -175,7 +175,7 @@ export interface TeamPortal {
  */
 export async function teamPortal(sql: Queryable, actor: Actor, divisionArg: string, periodId: string): Promise<TeamPortal> {
   const division = divisionArg === '' ? actor.role.division : divisionArg;
-  if (division === '' || !permission.isLead(actor, division)) {
+  if (division === '' || !permission.isSpv(actor, division)) {
     throw new ForbiddenError();
   }
 
@@ -265,7 +265,7 @@ export interface SalesServiceBoard {
  * Sales). Cakupan barisnya diatur `salesBoardSeesAll`.
  */
 export function canViewSalesServiceBoard(actor: Actor): boolean {
-  return permission.isLead(actor, SALES_DIVISION) || actor.role.division === SALES_DIVISION;
+  return permission.isSpv(actor, SALES_DIVISION) || actor.role.division === SALES_DIVISION;
 }
 
 /**
@@ -274,7 +274,7 @@ export function canViewSalesServiceBoard(actor: Actor): boolean {
  * SQL di bawah, bukan di UI (RLS `services_select`/`clients_select` lapis kedua).
  */
 export function salesBoardSeesAll(actor: Actor): boolean {
-  return permission.isLead(actor, SALES_DIVISION);
+  return permission.isSpv(actor, SALES_DIVISION);
 }
 
 export async function salesServiceBoard(sql: Queryable, actor: Actor): Promise<SalesServiceBoard> {

@@ -17,6 +17,7 @@ import { useAuth } from '@/lib/auth-context';
 import EmployeePicker from '@/components/EmployeePicker';
 import StatusBadge from '@/components/StatusBadge';
 import { LEVEL_STAFF, useAssignableEmployees } from '@/lib/directory';
+import { useLeadTeamAssignable } from '@/lib/lead-team';
 import {
   PENUGASAN_DIVISIONS,
   PENUGASAN_STATUSES,
@@ -35,7 +36,8 @@ export default function PenugasanPage() {
   // server enforces. A layered OD who is also a division lead still assigns
   // through that division scope, never "as OD".
   const isDirector = Boolean(role?.director);
-  const isLead = role?.level === 'lead' && Boolean(role?.division);
+  // 2026-12-15: SPV menugaskan se-divisi; Lead menugaskan anggota timnya (server memvalidasi penerima).
+  const isLead = (role?.level === 'spv' && Boolean(role?.division)) || role?.level === 'lead';
   const canAssign = isDirector || isLead;
 
   // --- Create form -----------------------------------------------------------
@@ -51,7 +53,9 @@ export default function PenugasanPage() {
   const [formOk, setFormOk] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const targetDivision = isDirector ? division : (role?.division ?? '');
+  // 2026-12-15: Lead (tim) memilih dari anggota timnya, lintas divisi.
+  const isTeamLead = !isDirector && role?.level === 'lead';
+  const targetDivision = isDirector ? division : isTeamLead ? 'tim' : (role?.division ?? '');
   // A Director may also task a lead (Director → Head is the ordinary case), so
   // the level filter is only applied for a division lead, who may task staff only.
   const {
@@ -59,8 +63,9 @@ export default function PenugasanPage() {
   } = useAssignableEmployees(
     targetDivision || undefined,
     isDirector ? undefined : LEVEL_STAFF,
-    canAssign && targetDivision !== '',
+    canAssign && targetDivision !== '' && !isTeamLead,
   );
+  const team = useLeadTeamAssignable(employee?.employee_id ?? '', isTeamLead);
 
   // --- List ------------------------------------------------------------------
   // Someone who can assign lands on what they GAVE, not on their own inbox:
@@ -172,17 +177,19 @@ export default function PenugasanPage() {
               <div className="field">
                 <EmployeePicker
                   id="p-assignee"
-                  employees={employees}
-                  loading={dirLoading}
-                  error={dirError}
+                  employees={isTeamLead ? team.employees : employees}
+                  loading={isTeamLead ? team.loading : dirLoading}
+                  error={isTeamLead ? team.error : dirError}
                   value={assignee}
                   onChange={setAssignee}
                   required
                   disabled={targetDivision === ''}
-                  label={`Ditugaskan Kepada${targetDivision ? ` (divisi ${targetDivision})` : ''}`}
+                  label={isTeamLead ? 'Ditugaskan Kepada (anggota tim Anda)' : `Ditugaskan Kepada${targetDivision ? ` (divisi ${targetDivision})` : ''}`}
                   emptyHint="Belum ada karyawan aktif yang jabatan HRIS-nya dipetakan untuk divisi ini. Petakan di Admin › Role Mapping."
                   note={
-                    isDirector
+                    isTeamLead
+                      ? 'Daftar = anggota tim aktif Anda (lintas divisi), diatur Direktur/SPV di Admin › Tim Lead.'
+                      : isDirector
                       ? 'Sebagai Direktur Anda bisa menugaskan lintas divisi, termasuk ke Head/SPV.'
                       : 'Daftar = staff aktif di divisi Anda. Rekan selevel (Lead/SPV) tidak bisa ditugaskan dari sini.'
                   }

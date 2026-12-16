@@ -19,7 +19,7 @@ export default function BriefBoardPage() {
   // anggota divisi ybs.) — UX only, server tetap otoritas akhir. AM staff murni
   // TIDAK boleh membuka queue divisi mana pun (keputusan interview 2026-07-12).
   const canReadAll = Boolean(role?.od || role?.director);
-  const isAccountLead = role?.level === 'lead' && role?.division.toLowerCase() === 'account';
+  const isAccountLead = role?.level === 'spv' && role?.division.toLowerCase() === 'account';
   const allowedDivisions = (KANBAN_DIVISIONS as readonly string[]).filter(
     (d) => canReadAll || isAccountLead || role?.division.toLowerCase() === d.toLowerCase(),
   );

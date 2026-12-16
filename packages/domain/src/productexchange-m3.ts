@@ -622,7 +622,7 @@ export interface PxKandidat {
 }
 
 function actorIsPrivileged(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION) || permission.canReadAll(actor);
+  return permission.isSpv(actor, ACCOUNT_DIVISION) || permission.canReadAll(actor);
 }
 
 type KandidatRow = {

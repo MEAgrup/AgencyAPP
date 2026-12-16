@@ -1088,7 +1088,7 @@ export function leadListScope(actor: permission.Actor): LeadListScope | null {
     return { marketingStaffScope: false };
   }
   if (actor.role.division === MARKETING_DIVISION) {
-    if (actor.role.level === permission.LevelLead) {
+    if (actor.role.level === permission.LevelSpv) {
       return { marketingStaffScope: false };
     }
     return { marketingStaffScope: true };
@@ -1744,7 +1744,7 @@ export function canRequestDelete(
   if (lead.createdBy === actor.employeeId || holdsAttempt) {
     return true;
   }
-  return permission.isLead(actor, lead.originDivision);
+  return permission.isSpv(actor, lead.originDivision);
 }
 
 /**
@@ -1898,7 +1898,7 @@ export async function approveDelete(
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const { row, originDivision } = await lockPendingRequest(tx, reqId);
-    if (!permission.isLead(actor, originDivision)) {
+    if (!permission.isSpv(actor, originDivision)) {
       throw new ForbiddenError();
     }
 
@@ -1951,7 +1951,7 @@ export async function rejectDelete(
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const { row, originDivision } = await lockPendingRequest(tx, reqId);
-    if (!permission.isLead(actor, originDivision)) {
+    if (!permission.isSpv(actor, originDivision)) {
       throw new ForbiddenError();
     }
     const updated = await tx<DeleteRequestRow[]>`

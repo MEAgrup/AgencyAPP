@@ -42,17 +42,17 @@ import {
   type Actor,
 } from './sales';
 
-const mk = (employeeId: string, division: string, level: 'staff' | 'lead' | '' = 'staff', extra: { od?: boolean; director?: boolean } = {}): Actor => ({
+const mk = (employeeId: string, division: string, level: 'staff' | 'lead' | 'spv' | '' = 'staff', extra: { od?: boolean; director?: boolean } = {}): Actor => ({
   employeeId, divisi: division,
   role: permission.makeRole({ division, level, ...extra }),
 });
 const budi = (): Actor => mk('ZZ-PHBUDI', 'Sales');
 const andi = (): Actor => mk('ZZ-PHANDI', 'Sales');
-const salesLead = (): Actor => mk('ZZ-PHSLEAD', 'Sales', 'lead');
+const salesLead = (): Actor => mk('ZZ-PHSLEAD', 'Sales', 'spv');
 const finA = (): Actor => mk('ZZ-PHFINA', 'Finance');
-const finB = (): Actor => mk('ZZ-PHFINB', 'Finance', 'lead');
+const finB = (): Actor => mk('ZZ-PHFINB', 'Finance', 'spv');
 const am = (): Actor => mk('ZZ-PHAM', 'Account');
-const accountLead = (): Actor => mk('ZZ-PHALEAD', 'Account', 'lead');
+const accountLead = (): Actor => mk('ZZ-PHALEAD', 'Account', 'spv');
 const creative = (): Actor => mk('ZZ-PHCR', 'Creative');
 const od = (): Actor => mk('ZZ-PHOD', 'Management', 'staff', { od: true });
 const director = (): Actor => mk('ZZ-PHDIR', 'Management', '', { director: true });
