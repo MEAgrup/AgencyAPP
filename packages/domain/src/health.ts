@@ -538,7 +538,7 @@ export function canView(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director || actor.role.od) {
     return true;
   }
-  if (actor.role.division === ACCOUNT_DIVISION) {
+  if (permission.inDivision(actor, ACCOUNT_DIVISION)) {
     if (actor.role.level === permission.LevelSpv) {
       return true;
     }
@@ -553,7 +553,7 @@ export function canScope(actor: Actor): boolean {
   if (actor.role.director || actor.role.od) {
     return true;
   }
-  return actor.role.division === ACCOUNT_DIVISION || permission.isTeamLead(actor);
+  return permission.inDivision(actor, ACCOUNT_DIVISION) || permission.isTeamLead(actor);
 }
 
 /** canRunScan: Account (any level, not read-only OD) or Director may trigger the sweep. */
@@ -561,7 +561,7 @@ export function canRunScan(actor: Actor): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === ACCOUNT_DIVISION && !actor.role.od;
+  return permission.inDivision(actor, ACCOUNT_DIVISION) && !actor.role.od;
 }
 
 /** canToggleRoas (Rule 13 / §5.4): AM/SPV (Account) or Director. OD is read-only. */
@@ -572,7 +572,7 @@ export function canToggleRoas(actor: Actor): boolean {
   if (actor.role.od) {
     return false;
   }
-  return actor.role.division === ACCOUNT_DIVISION;
+  return permission.inDivision(actor, ACCOUNT_DIVISION);
 }
 
 /** clientOwnerAM loads a Client's assigned AM; ErrNotFound when the client is absent. */
@@ -817,7 +817,7 @@ export async function portfolio(sql: Queryable, actor0: Actor): Promise<Portfoli
     throw new ForbiddenError();
   }
   const seesEveryone = actor.role.director || actor.role.od
-    || (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelSpv);
+    || (permission.inDivision(actor, ACCOUNT_DIVISION) && actor.role.level === permission.LevelSpv);
   // '' sentinel (never a bare SQL NULL bind, same pattern as salesperf.gather's
   // sourceFilter/campaignFilter) — "" means "no owner restriction".
   const ownerScope = seesEveryone ? '' : actor.employeeId;

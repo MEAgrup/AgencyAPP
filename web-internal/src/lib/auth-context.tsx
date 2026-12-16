@@ -4,10 +4,20 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { api, refreshSession } from '@/lib/api';
 import { checkSession, retryDelayMs } from '@/lib/session-check';
 import type { Employee, MeResponse, Role } from '@/lib/types';
+import { divisiCakupanSpv, roleUntukDivisiAktif } from '@/lib/spv-divisi';
 
 interface AuthState {
   employee: Employee | null;
+  /**
+   * Role untuk gerbang UI. Bagi SPV multi-divisi, `division` = divisi aktif
+   * yang dipilih di header (lihat `lib/spv-divisi.ts`); selain itu apa adanya.
+   */
   role: Role | null;
+  /** Divisi yang dicakup SPV multi-divisi (kosong untuk akun lain). */
+  divisiCakupan: string[];
+  /** Divisi aktif SPV multi-divisi (null = divisi utama). */
+  divisiAktif: string | null;
+  setDivisiAktif: (divisi: string) => void;
   /** True while the initial GET /me check is in flight. */
   loading: boolean;
   /** True while /me cannot be reached (timeout/network/5xx); the session is kept and retried. */
@@ -39,6 +49,9 @@ const AuthContext = createContext<AuthState | undefined>(undefined);
  * Dipakai sessionStorage (bukan localStorage) supaya mati saat tab ditutup.
  */
 const SESSION_KEY = 'cdps.session.v1';
+
+/** Divisi aktif SPV multi-divisi — preferensi tampilan saja, bukan otorisasi. */
+const DIVISI_AKTIF_KEY = 'cdps.divisiAktif.v1';
 
 /**
  * How often a live session renews itself. Chosen to sit comfortably below any
@@ -91,6 +104,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [loading, setLoading] = useState(true);
+  const [divisiAktif, setDivisiAktifState] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      setDivisiAktifState(window.sessionStorage.getItem(DIVISI_AKTIF_KEY));
+    } catch {
+      // storage diblokir — tetap divisi utama
+    }
+  }, []);
+
+  const setDivisiAktif = useCallback((divisi: string) => {
+    setDivisiAktifState(divisi);
+    try {
+      window.sessionStorage.setItem(DIVISI_AKTIF_KEY, divisi);
+    } catch {
+      // preferensi tampilan saja
+    }
+  }, []);
 
   const [connectionIssue, setConnectionIssue] = useState(false);
   const retryAttempt = useRef(0);
@@ -222,7 +253,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ employee, role, loading, connectionIssue, refresh, setSession, logout }}>
+    <AuthContext.Provider
+      value={{
+        employee,
+        role: roleUntukDivisiAktif(role, divisiAktif),
+        divisiCakupan: divisiCakupanSpv(role),
+        divisiAktif,
+        setDivisiAktif,
+        loading,
+        connectionIssue,
+        refresh,
+        setSession,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

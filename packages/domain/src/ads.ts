@@ -129,7 +129,7 @@ export function canManageCampaign(actor: Actor): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === ADS_DIVISION &&
+  return permission.inDivision(actor, ADS_DIVISION) &&
     (permission.hasDivisionLevel(actor));
 }
 
@@ -147,7 +147,7 @@ export function canViewCampaign(actor: Actor, ownerAm: string): boolean {
   if (permission.isTeamLeadOf(actor, ownerAm)) {
     return true; // Lead (tim, 2026-12-15): klien AM anggota tim
   }
-  return actor.role.division === ADS_DIVISION &&
+  return permission.inDivision(actor, ADS_DIVISION) &&
     (permission.hasDivisionLevel(actor));
 }
 
@@ -159,7 +159,7 @@ export function hasBudgetSignOff(actor: Actor, ownerAm: string): boolean {
   if (actor.employeeId === ownerAm) {
     return true;
   }
-  return actor.role.division === ADS_DIVISION && actor.role.level === permission.LevelSpv;
+  return permission.inDivision(actor, ADS_DIVISION) && actor.role.level === permission.LevelSpv;
 }
 
 /**
@@ -1472,7 +1472,7 @@ const LIST_CAMPAIGNS_LIMIT = 500;
  * their own campaigns (Phase 0 §4: staff = own data). Run under `readAsActor`.
  */
 export async function listCampaigns(sql: Queryable, actor: Actor, opts: ListCampaignsOpts = {}): Promise<CampaignListRow[]> {
-  const isAdsStaff = actor.role.division === ADS_DIVISION && permission.isStaffOrTeamLead(actor) &&
+  const isAdsStaff = permission.inDivision(actor, ADS_DIVISION) && permission.isStaffOrTeamLead(actor) &&
     !actor.role.director && !permission.canReadAll(actor);
   const advertiser = isAdsStaff ? actor.employeeId : (opts.advertiser ?? '').trim();
   const term = (opts.q ?? '').trim();
@@ -1996,7 +1996,7 @@ export function canFileWeeklyReport(actor: Actor, assignedPic: string): boolean 
   if (assignedPic !== '' && actor.employeeId === assignedPic) {
     return true;
   }
-  return actor.role.division === ADS_DIVISION && actor.role.level === permission.LevelSpv;
+  return permission.inDivision(actor, ADS_DIVISION) && actor.role.level === permission.LevelSpv;
 }
 
 /** The parent-brief facts the weekly-report functions need. */

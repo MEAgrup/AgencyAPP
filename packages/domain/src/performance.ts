@@ -239,7 +239,7 @@ export function canView(actor: Actor, staffID: string, roleType: string): boolea
     return true; // staff: own score
   }
   // SPV: own division (division-wide). Lead (tim, 2026-12-15): anggota timnya.
-  return (actor.role.level === permission.LevelSpv && actor.role.division === divisionOfRole(roleType))
+  return (actor.role.level === permission.LevelSpv && permission.inDivision(actor, divisionOfRole(roleType)))
     || permission.isTeamLeadOf(actor, staffID);
 }
 
@@ -283,7 +283,7 @@ export function canViewTeam(a: Actor, division: string): boolean {
   }
   // Lead (tim): divisi mana pun — baris yang kembali disempitkan RLS
   // (performance_snapshots_lead_tim) ke anggota timnya.
-  return (a.role.level === permission.LevelSpv && a.role.division === division) || permission.isTeamLead(a);
+  return (a.role.level === permission.LevelSpv && permission.inDivision(a, division)) || permission.isTeamLead(a);
 }
 
 // ---------------------------------------------------------------------------

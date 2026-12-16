@@ -9,7 +9,7 @@ import styles from './Shell.module.css';
 
 export default function Header({ employee, role }: { employee: Employee; role: Role | null }) {
   const router = useRouter();
-  const { logout } = useAuth();
+  const { logout, divisiCakupan, divisiAktif, setDivisiAktif } = useAuth();
   const { unreadCount } = useUnreadCount(true);
 
   async function handleLogout() {
@@ -34,6 +34,23 @@ export default function Header({ employee, role }: { employee: Employee; role: R
         </div>
       </div>
       <div className={styles.headerActions}>
+        {/* SPV multi-divisi (keputusan 2026-12-16): pilih divisi yang sedang
+            dikelola; menu & tombol aksi SPV mengikuti divisi ini. Server tetap
+            mengizinkan SEMUA divisi yang dicakup. Hanya tampil bila >1 divisi. */}
+        {divisiCakupan.length > 1 && (
+          <label className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+            Divisi aktif
+            <select
+              aria-label="Divisi aktif"
+              value={divisiAktif && divisiCakupan.includes(divisiAktif) ? divisiAktif : divisiCakupan[0]}
+              onChange={(e) => setDivisiAktif(e.target.value)}
+            >
+              {divisiCakupan.map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <Link href="/notifications" className={styles.bellWrap} aria-label="Notifikasi" title="Notifikasi">
           <span className={styles.bellButton}>
             {'\u{1F514}'}

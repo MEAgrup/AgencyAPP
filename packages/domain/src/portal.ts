@@ -265,7 +265,7 @@ export interface SalesServiceBoard {
  * Sales). Cakupan barisnya diatur `salesBoardSeesAll`.
  */
 export function canViewSalesServiceBoard(actor: Actor): boolean {
-  return permission.isSpv(actor, SALES_DIVISION) || actor.role.division === SALES_DIVISION;
+  return permission.isSpv(actor, SALES_DIVISION) || permission.inDivision(actor, SALES_DIVISION);
 }
 
 /**

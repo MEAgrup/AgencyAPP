@@ -229,7 +229,7 @@ export function canCreate(a: Actor): boolean {
   if (a.role.director) {
     return true;
   }
-  return a.role.division === MARKETING_DIVISION && (permission.hasDivisionLevel(a));
+  return permission.inDivision(a, MARKETING_DIVISION) && (permission.hasDivisionLevel(a));
 }
 
 /**
@@ -240,7 +240,7 @@ export function canManageCampaign(a: Actor, owner: string): boolean {
   if (a.role.director) {
     return true;
   }
-  if (a.role.division !== MARKETING_DIVISION) {
+  if (!permission.inDivision(a, MARKETING_DIVISION)) {
     return false;
   }
   if (a.role.level === permission.LevelSpv) {
@@ -273,7 +273,7 @@ export function canPickCampaign(a: Actor): boolean {
   if (permission.canReadAll(a)) {
     return true; // OD (read-only everywhere) + Director
   }
-  return a.role.division === SALES_DIVISION || a.role.division === MARKETING_DIVISION;
+  return permission.inDivision(a, SALES_DIVISION) || permission.inDivision(a, MARKETING_DIVISION);
 }
 
 /** §5 read gate: OD/Director (everywhere), Marketing lead/head (division-wide), owning staff. */
@@ -281,7 +281,7 @@ export function canViewCampaign(a: Actor, owner: string): boolean {
   if (permission.canReadDivision(a, MARKETING_DIVISION)) {
     return true; // Marketing lead, OD, Director
   }
-  return a.role.division === MARKETING_DIVISION && a.employeeId === owner;
+  return permission.inDivision(a, MARKETING_DIVISION) && a.employeeId === owner;
 }
 
 // ---------------------------------------------------------------------------
@@ -503,7 +503,7 @@ export async function listCampaigns(
   pageReq?: page.PageRequest,
 ): Promise<page.Page<Campaign>> {
   const seeAll = permission.canReadDivision(actor, MARKETING_DIVISION); // Marketing lead, OD, Director
-  const ownOnly = !seeAll && actor.role.division === MARKETING_DIVISION;
+  const ownOnly = !seeAll && permission.inDivision(actor, MARKETING_DIVISION);
   if (!seeAll && !ownOnly) {
     throw new ForbiddenError(MSG_FORBIDDEN);
   }

@@ -349,13 +349,13 @@ export async function adminMayManage(sql: Queryable, actor: Actor, targetId: str
   if (permission.canManageHr(actor)) {
     return true;
   }
-  if (actor.role.level !== permission.LevelSpv || actor.role.division === '') {
+  if (permission.spvDivisions(actor).length === 0) {
     return false;
   }
   const mapped = await sql<{ division: string }[]>`
     select division from role_mappings
      where divisi = ${rows[0].divisi} and jabatan = ${rows[0].jabatan}`;
-  return mapped.length > 0 && mapped[0].division === actor.role.division;
+  return mapped.length > 0 && permission.isSpvOf(actor, mapped[0].division);
 }
 
 /**
@@ -462,7 +462,9 @@ export async function listCredentials(sql: Queryable, actor: Actor): Promise<Cre
   }
   // Director sees every active employee; a Lead is filtered to their division.
   // `${null}` for a Director makes the predicate a no-op without branching SQL.
-  const scope = actor.role.director ? null : actor.role.division;
+  // SPV multi-divisi (2026-12-16): semua divisi yang dicakup SPV; selain itu divisi utama.
+  const spvDivs = permission.spvDivisions(actor);
+  const scope = actor.role.director ? null : spvDivs.length > 0 ? spvDivs : [actor.role.division];
   const rows = await sql<
     {
       employee_id: string; nama: string; email: string; divisi: string; jabatan: string;
@@ -478,7 +480,7 @@ export async function listCredentials(sql: Queryable, actor: Actor): Promise<Cre
       left join role_mappings rm on rm.divisi = e.divisi and rm.jabatan = e.jabatan
       left join employee_credentials c on c.employee_id = e.employee_id
      where e.status_aktif
-       and (${scope}::text is null or rm.division = ${scope})
+       and (${scope}::text[] is null or rm.division = any(${scope}::text[]))
      order by e.employee_id`;
   return rows.map((r) => ({
     employeeId: r.employee_id,

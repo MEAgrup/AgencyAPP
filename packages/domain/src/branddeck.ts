@@ -99,7 +99,7 @@ export function canTerbitkanDeck(actor: Actor): boolean {
 /** Baca: penulis ∪ OD (read-only) ∪ Sales PIC klien itu (read-only). */
 export function canBacaDeck(actor: Actor, l: LingkupDeck): boolean {
   if (canTulisDeck(actor, l) || permission.canReadAll(actor)) return true;
-  return actor.role.division === SALES && l.salesPic !== null && l.salesPic === actor.employeeId;
+  return permission.inDivision(actor, SALES) && l.salesPic !== null && l.salesPic === actor.employeeId;
 }
 
 // ---------------------------------------------------------------------------
@@ -912,7 +912,7 @@ export interface KewajibanDeck {
  * yang tidak di-GRANT ke authenticated — predikat ini satu-satunya gerbang.
  */
 export function canLihatKepatuhan(actor: Actor): boolean {
-  return permission.canReadAll(actor) || actor.role.division === ACCOUNT;
+  return permission.canReadAll(actor) || permission.inDivision(actor, ACCOUNT);
 }
 
 function lihatSemuaKepatuhan(actor: Actor): boolean {
