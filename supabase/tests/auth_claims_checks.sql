@@ -204,3 +204,52 @@ BEGIN
   DELETE FROM public.employees            WHERE employee_id IN ('ZZ-SPV-A','ZZ-SPV-B');
   DELETE FROM public.role_mappings        WHERE divisi = 'ZZ-VDEPT' AND jabatan = 'ZZ-VJAB';
 END $$;
+
+-- 6. SPV multi-divisi (migrasi 20270101100000, keputusan 2026-12-16):
+--    `spv_divisi_tambahan` hadir HANYA untuk level spv yang punya baris aktif;
+--    klaim SPV satu divisi & staff byte-identik dengan sebelumnya.
+DO $$
+DECLARE c jsonb; before_a jsonb; before_b jsonb;
+BEGIN
+  INSERT INTO public.role_mappings (divisi, jabatan, division, level, created_by)
+  VALUES ('ZZ-MDEPT', 'ZZ-MJAB', 'Account', 'staff', 'AUTH-CHECK');
+  INSERT INTO public.employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by) VALUES
+    ('ZZ-MD-A', 'auth check md a', 'zz.mda@example.test', 'ZZ-MDEPT', 'ZZ-MJAB', true, 'AUTH-CHECK'),
+    ('ZZ-MD-B', 'auth check md b', 'zz.mdb@example.test', 'ZZ-MDEPT', 'ZZ-MJAB', true, 'AUTH-CHECK');
+  INSERT INTO public.employee_layered_roles (employee_id, role, created_by)
+  VALUES ('ZZ-MD-A', 'spv', 'AUTH-CHECK');
+  before_a := public.employee_claims('ZZ-MD-A');
+  before_b := public.employee_claims('ZZ-MD-B');
+  ASSERT NOT before_a ? 'spv_divisi_tambahan', 'SPV satu divisi tidak boleh membawa kunci spv_divisi_tambahan';
+  ASSERT before_a = jsonb_build_object('employee_id','ZZ-MD-A','division','Account','level','spv',
+                                       'od',false,'director',false,'sales_admin',false),
+    format('klaim SPV satu divisi berubah bentuk: %s', before_a);
+
+  -- Dua divisi tambahan + satu nonaktif + satu = divisi utama (diabaikan).
+  INSERT INTO public.spv_divisi_tambahan (employee_id, divisi, aktif, created_by) VALUES
+    ('ZZ-MD-A', 'KOL',             true,  'AUTH-CHECK'),
+    ('ZZ-MD-A', 'Store Operation', true,  'AUTH-CHECK'),
+    ('ZZ-MD-A', 'Ads',             false, 'AUTH-CHECK'),
+    ('ZZ-MD-A', 'Account',         true,  'AUTH-CHECK'),
+    ('ZZ-MD-B', 'KOL',             true,  'AUTH-CHECK');
+  c := public.employee_claims('ZZ-MD-A');
+  ASSERT c -> 'spv_divisi_tambahan' = '["KOL", "Store Operation"]'::jsonb,
+    format('spv_divisi_tambahan salah: %s', c -> 'spv_divisi_tambahan');
+  ASSERT c - 'spv_divisi_tambahan' = before_a, 'kunci lain tidak boleh berubah karena divisi tambahan';
+  ASSERT c ->> 'division' = 'Account', 'divisi utama tidak boleh bergeser';
+
+  -- Staff dengan baris tambahan: diabaikan (klaim identik).
+  ASSERT public.employee_claims('ZZ-MD-B') = before_b, 'staff dengan baris tambahan tidak boleh berubah klaimnya';
+
+  -- spv dicabut → kunci hilang; baris nonaktif → kunci hilang.
+  UPDATE public.employee_layered_roles SET enabled = false WHERE employee_id = 'ZZ-MD-A' AND role = 'spv';
+  ASSERT NOT public.employee_claims('ZZ-MD-A') ? 'spv_divisi_tambahan', 'level bukan spv ⇒ tanpa divisi tambahan';
+  UPDATE public.employee_layered_roles SET enabled = true WHERE employee_id = 'ZZ-MD-A' AND role = 'spv';
+  UPDATE public.spv_divisi_tambahan SET aktif = false WHERE employee_id = 'ZZ-MD-A';
+  ASSERT public.employee_claims('ZZ-MD-A') = before_a, 'semua baris nonaktif ⇒ klaim kembali identik';
+
+  DELETE FROM public.spv_divisi_tambahan    WHERE employee_id IN ('ZZ-MD-A','ZZ-MD-B');
+  DELETE FROM public.employee_layered_roles WHERE employee_id IN ('ZZ-MD-A','ZZ-MD-B');
+  DELETE FROM public.employees            WHERE employee_id IN ('ZZ-MD-A','ZZ-MD-B');
+  DELETE FROM public.role_mappings        WHERE divisi = 'ZZ-MDEPT' AND jabatan = 'ZZ-MJAB';
+END $$;

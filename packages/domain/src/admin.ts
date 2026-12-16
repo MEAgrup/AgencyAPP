@@ -1277,9 +1277,10 @@ export interface LeadSummary {
  */
 export async function listLeads(sql: Queryable, actor: Actor): Promise<LeadSummary[]> {
   const readAll = canReadAdmin(actor);
-  const spvDiv = actor.role.level === permission.LevelSpv ? actor.role.division : '';
+  // SPV multi-divisi (2026-12-16): Lead dari divisi mana pun yang dicakup SPV.
+  const spvDivs = permission.spvDivisions(actor);
   const selfLead = permission.isTeamLead(actor) ? actor.employeeId : '';
-  if (!readAll && spvDiv === '' && selfLead === '') {
+  if (!readAll && spvDivs.length === 0 && selfLead === '') {
     throw new ForbiddenError(MSG_LEAD_TEAM_READ_DENIED);
   }
   const rows = await sql<
@@ -1295,7 +1296,7 @@ export async function listLeads(sql: Queryable, actor: Actor): Promise<LeadSumma
        and c->>'level' = 'lead'
      order by e.nama`;
   return rows
-    .filter((r) => readAll || (spvDiv !== '' && r.division === spvDiv) || r.employee_id === selfLead)
+    .filter((r) => readAll || spvDivs.includes(r.division) || r.employee_id === selfLead)
     .map((r) => ({
       employeeId: r.employee_id,
       nama: r.nama,

@@ -185,7 +185,7 @@ export class PlatformInvalidError extends Error {
 /** Profile corrections: Account Lead, OD, or Director (M4-OA-4). */
 export function canEditProfile(actor: Actor): boolean {
   return actor.role.director || actor.role.od ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelSpv);
+    (permission.inDivision(actor, ACCOUNT_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 /** GMV baseline: OD or Director only (exceptional correction). */
@@ -195,13 +195,13 @@ export function canEditBaseline(actor: Actor): boolean {
 
 /** Target GMV / Marketing Budget: Account (any level) or Director (M4-OA-6). */
 export function canEditAccountRevisable(actor: Actor): boolean {
-  return actor.role.director || actor.role.division === ACCOUNT_DIVISION;
+  return actor.role.director || permission.inDivision(actor, ACCOUNT_DIVISION);
 }
 
 /** Sales / Commission PIC reassign: Sales Lead or Director. */
 export function canReassignPic(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === SALES_DIVISION && actor.role.level === permission.LevelSpv);
+    (permission.inDivision(actor, SALES_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 // ---------------------------------------------------------------------------
@@ -514,7 +514,7 @@ export const BRIEF_APPROVED = '[Approved]';
 /** canVoidService: SPV/Account Lead or Director (M4-OA-5). */
 export function canVoidService(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelSpv);
+    (permission.inDivision(actor, ACCOUNT_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 /**
@@ -660,7 +660,7 @@ export const SERVICE_HOLD_REQUESTED = '[Hold Requested]';
 /** canRequestHold: the owning AM, an Account lead, or Director may REQUEST a hold. */
 export function canRequestHold(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) return true;
-  if (actor.role.division === ACCOUNT_DIVISION) {
+  if (permission.inDivision(actor, ACCOUNT_DIVISION)) {
     if (actor.role.level === permission.LevelSpv) return true;
     if (actor.employeeId === ownerAm) return true; // owning AM
   }
@@ -671,7 +671,7 @@ export function canRequestHold(actor: Actor, ownerAm: string): boolean {
 /** canApproveHold: Head of Account (Account Lead) or Director — approve / reject / resume. */
 export function canApproveHold(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelSpv);
+    (permission.inDivision(actor, ACCOUNT_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 /** A service row with its owning AM (for hold gating + notif recipients). */
@@ -921,7 +921,7 @@ export const SERVICE_VOID_REQUESTED = '[Void Requested]';
 /** canRequestVoid: the owning AM, an Account lead, or Director may REQUEST a void. */
 export function canRequestVoid(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) return true;
-  if (actor.role.division === ACCOUNT_DIVISION) {
+  if (permission.inDivision(actor, ACCOUNT_DIVISION)) {
     if (actor.role.level === permission.LevelSpv) return true;
     if (actor.employeeId === ownerAm) return true; // owning AM
   }
@@ -932,7 +932,7 @@ export function canRequestVoid(actor: Actor, ownerAm: string): boolean {
 /** canApproveVoid: Head of Account (Account Lead) or Director — approve / reject. */
 export function canApproveVoid(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelSpv);
+    (permission.inDivision(actor, ACCOUNT_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 /**
@@ -1153,7 +1153,7 @@ export const MSG_SERVICE_CLOSURE_BRIEFS_INCOMPLETE =
 /** canRequestClosure: the owning AM, an Account lead, or Director may REQUEST closure. */
 export function canRequestClosure(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) return true;
-  if (actor.role.division === ACCOUNT_DIVISION) {
+  if (permission.inDivision(actor, ACCOUNT_DIVISION)) {
     if (actor.role.level === permission.LevelSpv) return true;
     if (actor.employeeId === ownerAm) return true; // owning AM
   }
@@ -1369,7 +1369,7 @@ export function canSetPaymentIntent(actor: Actor, salesPicId: string): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === SALES_DIVISION && actor.employeeId === salesPicId;
+  return permission.inDivision(actor, SALES_DIVISION) && actor.employeeId === salesPicId;
 }
 
 /**

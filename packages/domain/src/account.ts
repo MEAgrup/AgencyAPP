@@ -1189,7 +1189,7 @@ export async function listStrategies(sql: Queryable, actor0: Actor): Promise<Str
   let rows: StrategyRow[];
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
     rows = await sql<StrategyRow[]>`select ${cols} from strategy_plans sp order by sp.id desc`;
-  } else if ((actor.role.division === ACCOUNT_DIVISION && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
+  } else if ((permission.inDivision(actor, ACCOUNT_DIVISION) && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
     rows = await sql<StrategyRow[]>`
       select ${cols} from strategy_plans sp
         join services sv on sv.id = sp.service_id
@@ -1430,7 +1430,7 @@ export async function serviceQueue(sql: Queryable, actor0: Actor): Promise<Servi
        where c.released_to_account_at is not null
          and not sv.tagihan_komisi
        order by c.released_to_account_at asc, sv.id asc`;
-  } else if ((actor.role.division === ACCOUNT_DIVISION && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
+  } else if ((permission.inDivision(actor, ACCOUNT_DIVISION) && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
     rows = await sql<ServiceQueueDbRow[]>`
       select ${cols}
         from services sv
@@ -2614,7 +2614,7 @@ export function canSeeBrief(actor: Actor, ownerAm: string | null, division: stri
     return true; // Lead (tim, 2026-12-15): klien AM anggota tim
   }
   return (
-    actor.role.division === division &&
+    permission.inDivision(actor, division) &&
     (permission.hasDivisionLevel(actor))
   );
 }
@@ -2634,7 +2634,7 @@ export async function listDivisionQueue(sql: Queryable, actor: Actor, division: 
     // Lead (tim, 2026-12-15): antrean divisi mana pun; RLS (briefs_lead_tim)
     // menyempitkan baris ke brief milik dirinya + anggota timnya.
     permission.isTeamLead(actor) ||
-    (actor.role.division === division &&
+    (permission.inDivision(actor, division) &&
       (permission.hasDivisionLevel(actor)));
   if (!allowed) {
     throw new ForbiddenError(MSG_QUEUE_FORBIDDEN);
@@ -3027,7 +3027,7 @@ export function canSeeComplaint(actor: Actor, ownerAm: string | null, relatedBri
     return true; // owning AM / Lead (tim) atas AM anggota tim
   }
   return (
-    relatedBriefDivision !== '' && actor.role.division === relatedBriefDivision &&
+    relatedBriefDivision !== '' && permission.inDivision(actor, relatedBriefDivision) &&
     (permission.hasDivisionLevel(actor))
   );
 }

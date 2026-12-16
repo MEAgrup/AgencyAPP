@@ -1055,7 +1055,7 @@ const OPEN_ATTEMPT_TERMINAL: string[] = [...TERMINAL_ATTEMPT_STATUSES];
  * read-everywhere layered roles. Mirrors Go `canReadPool`.
  */
 export function canReadPool(actor: permission.Actor): boolean {
-  return actor.role.director || actor.role.od || actor.role.division === SALES_DIVISION;
+  return actor.role.director || actor.role.od || permission.inDivision(actor, SALES_DIVISION);
 }
 
 /** Resolved list scope for the Leads Database (Go `leadListScope`). */
@@ -1087,13 +1087,13 @@ export function leadListScope(actor: permission.Actor): LeadListScope | null {
   if (actor.role.director || actor.role.od) {
     return { marketingStaffScope: false };
   }
-  if (actor.role.division === MARKETING_DIVISION) {
+  if (permission.inDivision(actor, MARKETING_DIVISION)) {
     if (actor.role.level === permission.LevelSpv) {
       return { marketingStaffScope: false };
     }
     return { marketingStaffScope: true };
   }
-  if (actor.role.division === SALES_DIVISION) {
+  if (permission.inDivision(actor, SALES_DIVISION)) {
     return { marketingStaffScope: false };
   }
   return null;
@@ -2096,7 +2096,7 @@ export interface BulkReport {
  * therefore denied even though it can see everything.
  */
 export function canBulkImport(actor: Actor): boolean {
-  return actor.role.director || actor.role.division === MARKETING_DIVISION;
+  return actor.role.director || permission.inDivision(actor, MARKETING_DIVISION);
 }
 
 /** Renders the byte-exact §3 Flow step 7 summary line. */

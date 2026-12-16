@@ -57,7 +57,7 @@ export class ConflictError extends Error {
 /** canView: AM = own clients; Account lead = division-wide; OD/Director = everywhere. */
 export function canView(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director || actor.role.od) return true;
-  if (actor.role.division === ACCOUNT_DIVISION) {
+  if (permission.inDivision(actor, ACCOUNT_DIVISION)) {
     if (actor.role.level === permission.LevelSpv) return true;
     return actor.employeeId === ownerAm;
   }
@@ -68,7 +68,7 @@ export function canView(actor: Actor, ownerAm: string): boolean {
 export function canManage(actor: Actor): boolean {
   if (actor.role.director) return true;
   if (actor.role.od) return false;
-  return actor.role.division === ACCOUNT_DIVISION;
+  return permission.inDivision(actor, ACCOUNT_DIVISION);
 }
 
 // --- Read model ---

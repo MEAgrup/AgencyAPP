@@ -105,7 +105,7 @@ export const JADWAL_FORMATS = ['Onsite', 'Video Call', 'Telepon', 'Chat'] as con
 
 /** The assigned AM for the client owns write + full read. */
 function ownsAm(actor: Actor, ownerAm: string | null): boolean {
-  return ownerAm != null && actor.employeeId === ownerAm && actor.role.division === ACCOUNT_DIVISION;
+  return ownerAm != null && actor.employeeId === ownerAm && permission.inDivision(actor, ACCOUNT_DIVISION);
 }
 
 /** Account lead/SPV authority (division-wide within Account). */
@@ -143,7 +143,7 @@ export function canReadInterviewLog(actor: Actor, ownerAm: string | null, salesP
 }
 
 function isSalesPic(actor: Actor, salesPic: string | null): boolean {
-  return actor.role.division === SALES_DIVISION && actor.employeeId !== '' && salesPic != null && actor.employeeId === salesPic;
+  return permission.inDivision(actor, SALES_DIVISION) && actor.employeeId !== '' && salesPic != null && actor.employeeId === salesPic;
 }
 
 /**
@@ -154,7 +154,7 @@ function isSalesPic(actor: Actor, salesPic: string | null): boolean {
 export function canReadVerdict(actor: Actor, ownerAm: string | null, salesClosingId: string | null): boolean {
   if (canReadInterview(actor, ownerAm)) return true;
   if (permission.isSpv(actor, SALES_DIVISION)) return true;
-  return actor.role.division === SALES_DIVISION && salesClosingId != null && actor.employeeId === salesClosingId;
+  return permission.inDivision(actor, SALES_DIVISION) && salesClosingId != null && actor.employeeId === salesClosingId;
 }
 
 // ---------------------------------------------------------------------------

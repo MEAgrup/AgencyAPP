@@ -11527,6 +11527,8 @@ export interface MeRoleWire {
   od: boolean;
   director: boolean;
   sales_admin: boolean;
+  /** Divisi SPV tambahan (2026-12-16); `[]` bila tidak ada — dikirim eksplisit. */
+  spv_divisi_tambahan: string[];
 }
 
 export interface MeWire {
@@ -11550,6 +11552,7 @@ export function meToWire(me: auth.Me): MeWire {
       od: me.role.od,
       director: me.role.director,
       sales_admin: me.role.salesAdmin === true,
+      spv_divisi_tambahan: [...(me.role.spvDivisiTambahan ?? [])],
     },
   };
 }
