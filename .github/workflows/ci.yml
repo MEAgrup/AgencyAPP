@@ -606,14 +606,15 @@ jobs:
       #       review script Account/Store Ops). View v_script_review_posisi BUKAN base table.
       # REFUND LAYANAN (20261231160000): 211 = 210 + service_refund_requests.
       # LEAD TIM / SPV DIVISI (20261231180000): 212 = 211 + lead_team_members.
-      # DRAFT KONTRAK OTOMATIS (20270101090000): 218 = 212 + kontrak_data, kontrak_varian_map,
-      #       kontrak_draft, kontrak_draft_versi, kontrak_penyimpangan, kontrak_pengaturan.
-      - name: Verify table count (expect 218)
+      # DRAFT KONTRAK OTOMATIS (20270101090000): 221 = 212 + kontrak_data, kontrak_paket, kontrak_paket_isian,
+      #       kontrak_paket_peta_jasa, kontrak_paket_pilihan, kontrak_draft, kontrak_draft_versi,
+      #       kontrak_penyimpangan, kontrak_pengaturan.
+      - name: Verify table count (expect 221)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc \
             "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE';")
           echo "public base tables: $n"
-          test "$n" -eq 218
+          test "$n" -eq 221
       # M6A §7: the prefix registry is the DB half of a two-mechanism guarantee —
       # 26 as-built prefixes + STRG/PLAN/VND + CTR (O57) + ITV (Interview). The TS
       # half (PREFIXES in packages/core/src/ident.ts) is asserted against this

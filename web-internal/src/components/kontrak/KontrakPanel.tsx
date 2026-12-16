@@ -14,6 +14,7 @@ import { errorMessage, isForbidden } from '@/lib/api';
 import { formatIDR } from '@/lib/money';
 import {
   BENTUK_USAHA,
+  LABEL_STATUS_LAYANAN,
   SKEMA_KOMISI,
   VARIAN_BERKOMISI,
   getPanelAttempt,
@@ -21,6 +22,7 @@ import {
   kelasStatus,
   labelSkemaBayar,
   labelVarian,
+  pilihPaketLayanan,
   simpanDataKontrak,
   type KontrakData,
   type KontrakDataBody,
@@ -127,6 +129,24 @@ export default function KontrakPanel(props: Sumber & { onPanel?: (p: Panel | nul
     }
   }
 
+  async function pilihPaket(masterServiceId: string, nilai: string) {
+    if (panel === null) return;
+    setMenyimpan(true);
+    setError(null);
+    setPesan(null);
+    try {
+      const body = nilai === '__msa'
+        ? { master_service_id: masterServiceId, kode_paket: null, msa_sow: true }
+        : { master_service_id: masterServiceId, kode_paket: nilai === '' ? null : nilai, msa_sow: false };
+      terapkan(await pilihPaketLayanan(panel.attempt_id, body));
+      setPesan('Pilihan paket layanan disimpan.');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setMenyimpan(false);
+    }
+  }
+
   function isiDariSaran() {
     const sr = panel?.saran;
     if (!sr) return;
@@ -144,7 +164,18 @@ export default function KontrakPanel(props: Sumber & { onPanel?: (p: Panel | nul
   if (kosong) return null;
 
   const varianAda = new Set(panel?.kelengkapan.map((k) => k.varian) ?? []);
-  const berkomisi = [...varianAda].some((v) => VARIAN_BERKOMISI.has(v));
+  // Modul paket (follow-up 3): A = komisi (ya/opsional), B = binding. Pembaca tanpa
+  // katalog (paket_tersedia kosong) jatuh ke aturan varian lama.
+  const modulPaket = new Map((panel?.paket_tersedia ?? []).map((p) => [p.kode_paket, p]));
+  const kodeKelengkapan = (panel?.kelengkapan ?? []).flatMap((k) => (k.kode_paket ? [k.kode_paket] : k.kandidat));
+  const adaKatalog = modulPaket.size > 0;
+  const berkomisi = adaKatalog
+    ? kodeKelengkapan.some((x) => ['ya', 'opsional'].includes(modulPaket.get(x)?.modul_a ?? ''))
+    : [...varianAda].some((v) => VARIAN_BERKOMISI.has(v));
+  const adaBinding = adaKatalog
+    ? kodeKelengkapan.some((x) => modulPaket.get(x)?.modul_b === 'ya')
+    : varianAda.has('2F');
+  const perluPilih = (panel?.layanan ?? []).filter((l) => l.status === 'tanpa_peta' || l.status === 'msa_sow' || l.pilihan !== null);
   const bisaTulis = panel?.boleh_tulis ?? false;
 
   return (
@@ -174,6 +205,46 @@ export default function KontrakPanel(props: Sumber & { onPanel?: (p: Panel | nul
             </div>
           )}
 
+          {panel.pesan_meago && (
+            <div className="alert alertInfo" role="status">
+              {panel.pesan_meago}: {panel.layanan.filter((l) => l.status === 'meago').map((l) => l.nama).join(', ')}.
+            </div>
+          )}
+          {panel.pesan_msa_sow && <div className="alert alertWarning" role="status">{panel.pesan_msa_sow}.</div>}
+
+          {/* Layanan yang perlu pilih paket manual (nama tidak cocok peta) */}
+          {perluPilih.length > 0 && (
+            <div className="table-wrap" style={{ marginBottom: 12 }}>
+              <table className="table">
+                <thead><tr><th>Layanan</th><th>Status</th><th>Paket kontrak</th></tr></thead>
+                <tbody>
+                  {perluPilih.map((l) => (
+                    <tr key={l.master_service_id}>
+                      <td>{l.nama}</td>
+                      <td>{LABEL_STATUS_LAYANAN[l.status] ?? l.status}</td>
+                      <td>
+                        {bisaTulis ? (
+                          <select
+                            aria-label={`Paket kontrak untuk ${l.nama}`}
+                            disabled={menyimpan}
+                            value={l.pilihan?.msa_sow ? '__msa' : (l.pilihan?.kode_paket ?? '')}
+                            onChange={(e) => pilihPaket(l.master_service_id, e.target.value)}
+                          >
+                            <option value="">{l.kandidat.length > 0 ? '— ikuti peta —' : '— pilih paket —'}</option>
+                            {panel.paket_tersedia.map((p) => (
+                              <option key={p.kode_paket} value={p.kode_paket}>{p.kode_paket} · {p.nama_paket}</option>
+                            ))}
+                            <option value="__msa">MSA + SOW (KUNING, dibuat manual)</option>
+                          </select>
+                        ) : (l.pilihan?.msa_sow ? 'MSA + SOW' : (l.pilihan?.kode_paket ?? '—'))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
           {/* Daftar draft */}
           {panel.draft.length === 0 ? (
             <p className="muted">Belum ada draft kontrak.</p>
@@ -182,14 +253,17 @@ export default function KontrakPanel(props: Sumber & { onPanel?: (p: Panel | nul
               <table className="table">
                 <thead>
                   <tr>
-                    <th>ID</th><th>Varian</th><th>Status</th><th>Nomor SPK</th><th>Biaya Jasa</th><th>Versi</th><th></th>
+                    <th>ID</th><th>Varian · Paket</th><th>Status</th><th>Nomor SPK</th><th>Biaya Jasa</th><th>Versi</th><th></th>
                   </tr>
                 </thead>
                 <tbody>
                   {panel.draft.map((d) => (
                     <tr key={d.id}>
                       <td>{d.id}</td>
-                      <td>{labelVarian(d.varian)}</td>
+                      <td>
+                        {labelVarian(d.varian)}
+                        <div className="muted" style={{ fontSize: 12 }}>{d.kode_paket ?? 'paket belum dipilih'}</div>
+                      </td>
                       <td>
                         <span className={kelasStatus(d.status)}>{d.status}</span>
                         {d.flag_kuning && <span className="badge badge-amber" style={{ marginLeft: 4 }}>KUNING</span>}
@@ -213,7 +287,7 @@ export default function KontrakPanel(props: Sumber & { onPanel?: (p: Panel | nul
             <ul style={{ fontSize: 13 }}>
               {panel.kelengkapan.map((k) => (
                 <li key={k.varian}>
-                  {labelVarian(k.varian)}:{' '}
+                  {labelVarian(k.varian)}{k.kode_paket ? ` (${k.kode_paket})` : k.kandidat.length > 1 ? ` (pilih: ${k.kandidat.join(' / ')})` : ''}:{' '}
                   {k.lengkap ? <strong>Data lengkap</strong> : <>belum lengkap — {k.kurang.join(', ')}</>}
                 </li>
               ))}
@@ -340,7 +414,7 @@ export default function KontrakPanel(props: Sumber & { onPanel?: (p: Panel | nul
                   </>
                 )}
 
-                {varianAda.has('2F') && (
+                {adaBinding && (
                   <label style={{ display: 'block', marginTop: 8 }}>
                     <input type="checkbox" checked={!!form.tanpa_binding} onChange={(e) => set('tanpa_binding', e.target.checked)} />{' '}
                     Tanpa binding akun (Modul B tidak dipakai — penyimpangan KUNING, perlu persetujuan Director)

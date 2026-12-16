@@ -1170,17 +1170,11 @@ DECLARE
     -- (PDT-ADS-SEMUA-KLIEN) ia cermin penuh `clients_select` — arm lead
     -- Account/lead Sales/Finance/Ads — dan invariannya diuji di §45.
     'client_report_insight_sel_portal',
-    -- Draft Kontrak Otomatis (keputusan `docs/decisions/2026-12-15-draft-kontrak-sales-head-cena.md`):
-    -- `kontrak_draft_versi_select` dan `kontrak_penyimpangan_select` DITAMBAHKAN.
-    -- Keduanya tabel anak `kontrak_draft` lewat `private.jwt_can_read_kontrak_draft`,
-    -- yang SENGAJA tidak punya arm Lead/divisi Sales: pengganti arm itu adalah
-    -- `private.jwt_is_sales_head_kontrak()` — SATU employee id yang dikonfigurasi
-    -- (Sales Head), lebih sempit dari arm divisi mana pun, supaya Lead Sales lain
-    -- (dan Lead tim setelah PR #615) tidak membaca NIK/NPWP seluruh divisi.
-    -- Induk `kontrak_draft_select` tetap lolos detektor lewat arm Finance
-    -- (`jwt_division()`), bukan lewat arm Lead.
-    'kontrak_draft_versi_select',
-    'kontrak_penyimpangan_select',
+    -- Draft Kontrak Otomatis: `kontrak_draft_versi_select` dan
+    -- `kontrak_penyimpangan_select` sempat masuk daftar ini (follow-up 2) dan
+    -- DIKELUARKAN lagi di follow-up 3 (16 Des 2026): `private.jwt_can_read_kontrak_draft`
+    -- kini punya lengan SPV Sales (`jwt_is_spv() AND jwt_division() = 'Sales'`) dan
+    -- lengan tim Lead (`private.jwt_team_kontrak_pihak_sales`), pola #615.
     'client_report_publikasi_sel_portal','client_reports_sel_portal',
     -- `client_sales_allocations_select` DIKELUARKAN dari daftar ini 2026-09-10
     -- (migrasi `20261001010000`): ia sekarang punya lengan
@@ -2487,6 +2481,9 @@ RESET ROLE;
 --     PIC/anggota alokasi, Sales Head yang DIKONFIGURASI (kontrak_pengaturan,
 --     keputusan pemilik 15 Des 2026 20:01 WIB), sales_admin, Finance, OD/Director.
 --     Lead Sales LAIN (bukan Sales Head) tidak membaca kontrak orang lain.
+--     Follow-up 3 (16 Des 2026, pola #615): SPV divisi Sales membaca semua
+--     kontrak Sales; Lead membaca kontrak yang pihak Sales-nya anggota timnya.
+--     Katalog paket terbaca Sales/Finance; pilihan paket ikut pembaca kontrak.
 --     AM klien membaca draft [Final] saja (bukan Lembar Data, bukan [Draft]).
 --     Sales lain, divisi lain, kontak portal klien, dan klaim kosong: NOL.
 -- ---------------------------------------------------------------------------
@@ -2497,9 +2494,9 @@ VALUES ('LEAD-RLS-KTR1', 'rls fixture kontrak', '08120000991', '8120000991', 'Sc
 INSERT INTO prospect_attempts (id, lead_id, owner_employee_id, status, created_by)
 VALUES ('PRSP-RLS-KTR1', 'LEAD-RLS-KTR1', 'EMP-RLS-KTR-OWN', 'Closed-Success', 'EMP-RLS-KTR-OWN');
 INSERT INTO clients (id, nama_pic, toko, kota, link_toko, kategori, gmv_baseline, target_gmv,
-                     sales_pic_id, commission_payment_pic_id, assigned_am_id, created_by)
+                     sales_pic_id, commission_payment_pic_id, assigned_am_id, created_by, winning_attempt_id)
 VALUES ('CLI-RLS-KTR1', 'PIC KTR', 'Toko KTR', 'Bandung', 'https://example.test/ktr',
-        'Fashion', 0, 0, 'EMP-RLS-KTR-OWN', 'EMP-RLS-KTR-OWN', 'EMP-RLS-KTR-AM', 'SYSTEM');
+        'Fashion', 0, 0, 'EMP-RLS-KTR-OWN', 'EMP-RLS-KTR-OWN', 'EMP-RLS-KTR-AM', 'SYSTEM', 'PRSP-RLS-KTR1');
 INSERT INTO client_sales_allocations (client_id, salesperson_id, basis_points, created_by)
 VALUES ('CLI-RLS-KTR1', 'EMP-RLS-KTR-ALOK', 10000, 'SYSTEM');
 INSERT INTO kontrak_data (attempt_id, client_id, nama_klien_legal, bentuk_usaha, nik, created_by, updated_by)
@@ -2518,6 +2515,19 @@ VALUES ('EMP-RLS-KTR-HEAD', 'Sales Head Fiktif', 'head.ktr@contoh.invalid', 'Sal
        ('EMP-RLS-KTR-HEAD2', 'Mantan Head Fiktif', 'head2.ktr@contoh.invalid', 'Sales', 'Sales Executive', false, 'SYSTEM');
 INSERT INTO kontrak_pengaturan (kunci, nilai, created_by, updated_by)
 VALUES ('sales_head_employee_id', 'EMP-RLS-KTR-HEAD', 'SYSTEM', 'SYSTEM');
+INSERT INTO employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+VALUES ('EMP-RLS-KTR-OWN', 'Pemilik KTR Fiktif', 'own.ktr@contoh.invalid', 'Sales', 'Sales Executive', true, 'SYSTEM'),
+       ('EMP-RLS-KTR-LTIM', 'Lead Tim KTR Fiktif', 'ltim.ktr@contoh.invalid', 'Sales', 'Sales Executive', true, 'SYSTEM'),
+       ('EMP-RLS-KTR-LTIM2', 'Lead Tim Lain Fiktif', 'ltim2.ktr@contoh.invalid', 'Sales', 'Sales Executive', true, 'SYSTEM'),
+       ('EMP-RLS-KTR-LAIN', 'Sales Lain Fiktif', 'lain.ktr@contoh.invalid', 'Sales', 'Sales Executive', true, 'SYSTEM')
+ON CONFLICT (employee_id) DO NOTHING;
+-- Tim: LTIM memimpin pemilik attempt; LTIM2 memimpin Sales lain (bukan pihak kontrak).
+INSERT INTO lead_team_members (lead_employee_id, member_employee_id, created_by)
+VALUES ('EMP-RLS-KTR-LTIM', 'EMP-RLS-KTR-OWN', 'SYSTEM'),
+       ('EMP-RLS-KTR-LTIM2', 'EMP-RLS-KTR-LAIN', 'SYSTEM');
+INSERT INTO master_services (id, created_by) VALUES ('MSV-RLS-KTR1', 'SYSTEM') ON CONFLICT DO NOTHING;
+INSERT INTO kontrak_paket_pilihan (attempt_id, master_service_id, kode_paket, dipilih_oleh)
+VALUES ('PRSP-RLS-KTR1', 'MSV-RLS-KTR1', '2G-BASIC', 'EMP-RLS-KTR-OWN');
 
 SET LOCAL ROLE authenticated;
 
@@ -2530,6 +2540,8 @@ BEGIN
     '{"app_metadata":{"employee_id":"EMP-RLS-KTR-OWN","division":"Sales","level":"staff"}}',
     '{"app_metadata":{"employee_id":"EMP-RLS-KTR-ALOK","division":"Sales","level":"staff"}}',
     '{"app_metadata":{"employee_id":"EMP-RLS-KTR-HEAD","division":"Sales","level":"lead"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-SPV","division":"Sales","level":"spv"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-LTIM","division":"Sales","level":"lead"}}',
     '{"app_metadata":{"employee_id":"EMP-RLS-KTR-SADM","division":"Marketing","level":"staff","sales_admin":true}}',
     '{"app_metadata":{"employee_id":"EMP-RLS-KTR-FIN","division":"Finance","level":"staff"}}',
     '{"app_metadata":{"employee_id":"EMP-RLS-KTR-OD","division":"","level":"","od":true}}'
@@ -2541,6 +2553,8 @@ BEGIN
     THEN RAISE EXCEPTION 'KONTRAK RLS: % harus membaca kedua draft', c; END IF;
     IF (SELECT count(*) FROM kontrak_draft_versi WHERE kontrak_id IN ('KTR-RLS-DRAFT','KTR-RLS-FINAL')) <> 2
     THEN RAISE EXCEPTION 'KONTRAK RLS: % harus membaca versi kedua draft', c; END IF;
+    IF (SELECT count(*) FROM kontrak_paket_pilihan WHERE attempt_id = 'PRSP-RLS-KTR1') <> 1
+    THEN RAISE EXCEPTION 'KONTRAK RLS: % harus membaca pilihan paket', c; END IF;
   END LOOP;
 END $$;
 
@@ -2564,6 +2578,8 @@ BEGIN
   FOREACH c IN ARRAY ARRAY[
     '{"app_metadata":{"employee_id":"EMP-RLS-KTR-LAIN","division":"Sales","level":"staff"}}',
     '{"app_metadata":{"employee_id":"EMP-RLS-KTR-LEAD","division":"Sales","level":"lead"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-LTIM2","division":"Sales","level":"lead"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-SPVX","division":"Account","level":"spv"}}',
     '{"app_metadata":{"employee_id":"EMP-RLS-KTR-CRE","division":"Creative","level":"lead"}}',
     '{"app_metadata":{"employee_id":"EMP-RLS-KTR-ACC","division":"Account","level":"lead"}}',
     '{"app_metadata":{"client_contact_id":"KONTAK-RLS-KTR","client_id":"CLI-RLS-KTR1"}}',
@@ -2571,8 +2587,33 @@ BEGIN
   ] LOOP
     PERFORM set_config('request.jwt.claims', c, true);
     IF (SELECT count(*) FROM kontrak_data) + (SELECT count(*) FROM kontrak_draft)
-       + (SELECT count(*) FROM kontrak_draft_versi) + (SELECT count(*) FROM kontrak_penyimpangan) <> 0
+       + (SELECT count(*) FROM kontrak_draft_versi) + (SELECT count(*) FROM kontrak_penyimpangan)
+       + (SELECT count(*) FROM kontrak_paket_pilihan) <> 0
     THEN RAISE EXCEPTION 'KONTRAK RLS: % harus membaca NOL baris kontrak', c; END IF;
+  END LOOP;
+END $$;
+
+-- (c1) Katalog paket: Sales & Finance membaca; divisi lain dan portal NOL.
+DO $$
+DECLARE c text;
+BEGIN
+  FOREACH c IN ARRAY ARRAY[
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-LAIN","division":"Sales","level":"staff"}}',
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-FIN","division":"Finance","level":"staff"}}'
+  ] LOOP
+    PERFORM set_config('request.jwt.claims', c, true);
+    IF (SELECT count(*) FROM kontrak_paket) = 0 OR (SELECT count(*) FROM kontrak_paket_isian) = 0
+       OR (SELECT count(*) FROM kontrak_paket_peta_jasa) = 0
+    THEN RAISE EXCEPTION 'KONTRAK RLS: % harus membaca katalog paket', c; END IF;
+  END LOOP;
+  FOREACH c IN ARRAY ARRAY[
+    '{"app_metadata":{"employee_id":"EMP-RLS-KTR-CRE","division":"Creative","level":"lead"}}',
+    '{"app_metadata":{"client_contact_id":"KONTAK-RLS-KTR","client_id":"CLI-RLS-KTR1"}}'
+  ] LOOP
+    PERFORM set_config('request.jwt.claims', c, true);
+    IF (SELECT count(*) FROM kontrak_paket) + (SELECT count(*) FROM kontrak_paket_isian)
+       + (SELECT count(*) FROM kontrak_paket_peta_jasa) <> 0
+    THEN RAISE EXCEPTION 'KONTRAK RLS: % tidak boleh membaca katalog paket', c; END IF;
   END LOOP;
 END $$;
 

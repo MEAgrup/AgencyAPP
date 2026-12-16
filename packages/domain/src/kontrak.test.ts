@@ -16,9 +16,11 @@ import { notification, permission } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import { leads } from './index';
 import {
-  buatUlang, canFinalkan, canKelolaPeta, canReadKontrak, canSetujuiKuning, canWriteKontrak, ConflictError,
+  buatUlang, canBacaKatalog, canFinalkan, canReadKontrak, canSetujuiKuning, canWriteKontrak, ConflictError,
   ForbiddenError, getDraft, isKontrakDataLengkap, MSG_FORBIDDEN_FINAL, MSG_KUNING_BELUM_DISETUJUI, MSG_MERAH_DITOLAK, MSG_SALES_HEAD_BELUM_DIATUR, MSG_TANPA_PETA,
-  normalisasiInput, panelAttempt, panelClient, pemicu, penyetujuFinalIds, pemicuAman, selisihAudit, setPeta, setujuiPenyimpangan,
+  normalisasiInput, panelAttempt, panelClient, pemicu, penyetujuFinalIds, pemicuAman, selisihAudit, setujuiPenyimpangan,
+  listPaketKatalog, listPeta, MSG_ISIAN_WAJIB_KOSONG, MSG_MEAGO, MSG_MSA_SOW, MSG_PAKET_BELUM_DIPILIH, MSG_PAKET_TIDAK_SAH,
+  pilihPaketLayanan, setPaketDraft, kelompokkanPaket, type BarisLayanan, type PaketKatalog,
   simpanData, skemaBayarDariClosing, tambahPenyimpangan, templateDariDisk, ubahStatus, unduhVersi, ValidationError,
   type BerkasStore, type Deps, type KontrakData, type KontrakDataInput, type PihakKontrak,
 } from './kontrak';
@@ -108,7 +110,7 @@ describe('normalisasiInput & selisihAudit', () => {
 describe('gerbang peran (PERMISSIONS.md — Draft Kontrak Otomatis)', () => {
   const pihak: PihakKontrak = {
     attemptOwner: 'ZZ-KTOWN', attemptCreatedBy: 'ZZ-KTOWN', clientId: 'CLI-X', salesPicId: 'ZZ-KTOWN',
-    anggotaAlokasi: false, amKlien: 'ZZ-KTAM', salesHead: false,
+    anggotaAlokasi: false, amKlien: 'ZZ-KTAM', salesHead: false, timLead: false,
   };
   it('tulis: pemilik, Sales Head, sales_admin, Director — bukan Lead Sales lain/Sales lain/Finance/OD/AM/Creative', () => {
     for (const a of [owner(), salesAdmin(), director()]) expect(canWriteKontrak(a, pihak)).toBe(true);
@@ -123,10 +125,21 @@ describe('gerbang peran (PERMISSIONS.md — Draft Kontrak Otomatis)', () => {
     expect(canSetujuiKuning(director())).toBe(true);
     for (const a of [salesLead(), owner(), od()]) expect(canSetujuiKuning(a)).toBe(false);
   });
-  it('peta: Director & sales_admin', () => {
-    expect(canKelolaPeta(director())).toBe(true);
-    expect(canKelolaPeta(salesAdmin())).toBe(true);
-    for (const a of [salesLead(), owner(), fin(), od()]) expect(canKelolaPeta(a)).toBe(false);
+  it('katalog paket: Sales, Finance, OD, sales_admin, Director — bukan Creative/portal', () => {
+    for (const a of [owner(), salesLead(), fin(), od(), salesAdmin(), director()]) expect(canBacaKatalog(a)).toBe(true);
+    expect(canBacaKatalog(creative())).toBe(false);
+    const portal: Actor = { employeeId: 'uuid', role: permission.makeRole({}), clientContactId: 'C1', clientId: 'CLI-X' };
+    expect(canBacaKatalog(portal)).toBe(false);
+  });
+  it('SPV divisi Sales membaca semua kontrak Sales; Lead hanya bila timnya memuat pihak Sales (#615); keduanya TIDAK menulis', () => {
+    const spv = mk('ZZ-KTSPV', 'Sales', 'spv' as never);
+    const spvLain = mk('ZZ-KTSPVA', 'Account', 'spv' as never);
+    expect(canReadKontrak(spv, pihak, '[Draft]')).toBe(true);
+    expect(canWriteKontrak(spv, pihak)).toBe(false);
+    expect(canReadKontrak(spvLain, pihak, '[Draft]')).toBe(false);
+    expect(canReadKontrak(salesLead(), { ...pihak, timLead: true }, '[Draft]')).toBe(true);
+    expect(canWriteKontrak(salesLead(), { ...pihak, timLead: true })).toBe(false);
+    expect(canReadKontrak(salesLead(), pihak, '[Draft]')).toBe(false);
   });
   it('baca: Finance & OD ya; AM klien hanya [Final]; portal klien & Creative tidak', () => {
     expect(canReadKontrak(fin(), pihak, '[Draft]')).toBe(true);
@@ -178,29 +191,35 @@ let seq = 0;
 const RUN = String(Date.now()).slice(-7);
 const uniquePhone = (): string => `0817${String(Date.now()).slice(-6)}${String(seq++).padStart(3, '0')}`;
 
-async function seedService(id: string, price: string, varian: string | null): Promise<string> {
+/** Layanan uji + baris peta nama jasa → paket (nama persis "Svc {id}"). */
+async function seedService(id: string, price: string, ...kodePaket: string[]): Promise<string> {
   await sql`insert into master_services (id, created_by) values (${id}, 'ZZ-KTADMIN')`;
   await sql`
     insert into master_service_versions
       (service_id, version_no, name, standard_price, commission_rule, active, effective_from, pricing_mode, created_by)
     values (${id}, 1, ${'Svc ' + id}, ${price}, '10% of standard price', true, '2020-01-01', 'flat', 'ZZ-KTADMIN')`;
-  if (varian !== null) await setPeta(sql, director(), id, varian);
+  for (const kode of kodePaket) {
+    await sql`insert into kontrak_paket_peta_jasa (nama_jasa_norm, kode_paket, nama_jasa)
+              values (${'Svc ' + id}, ${kode}, ${'Svc ' + id})`;
+  }
   return id;
 }
 
-/** Attempt Qualified dengan 3 layanan: A→2B (Rp 18 jt), B→2G (Rp 5 jt), C tanpa peta. */
-async function attemptQualified(): Promise<string> {
+/** Attempt Qualified: A→2B-BASIC (Rp 18 jt), B→2G-BASIC (Rp 5 jt), C tanpa peta, + layanan tambahan. */
+async function attemptQualified(tambahan: { harga: string; kode: string[] }[] = []): Promise<string> {
   const n = seq++;
-  const a = await seedService(`MSV-ZZ-KTA${RUN}${n}`, '18000000.00', '2B');
-  const b = await seedService(`MSV-ZZ-KTB${RUN}${n}`, '5000000.00', '2G');
-  const c = await seedService(`MSV-ZZ-KTC${RUN}${n}`, '1000000.00', null);
+  const a = await seedService(`MSV-ZZ-KTA${RUN}${n}`, '18000000.00', '2B-BASIC');
+  const b = await seedService(`MSV-ZZ-KTB${RUN}${n}`, '5000000.00', '2G-BASIC');
+  const c = await seedService(`MSV-ZZ-KTC${RUN}${n}`, '1000000.00');
+  const extra: string[] = [];
+  for (const [i, t] of tambahan.entries()) extra.push(await seedService(`MSV-ZZ-KTX${RUN}${n}${i}`, t.harga, ...t.kode));
   const actor = owner();
   const { attempt } = await leads.register(sql, actor, { leadName: 'Kontrak Test Co', phoneNumber: uniquePhone() });
   await markContacted(sql, actor, attempt.id);
   await submitQualifiedForm(sql, actor, attempt.id, {
     namaPic: 'Ibu Kontrak', toko: 'Toko Kontrak Fiktif', kota: 'Bandung', linkToko: 'https://shopee.example/kontrak',
     kategori: 'Fashion', platform: 'Shopee', gmvBaseline: '50000000', targetGmv: '80000000',
-    services: [{ masterServiceId: a, quantity: 1 }, { masterServiceId: b, quantity: 1 }, { masterServiceId: c, quantity: 1 }],
+    services: [a, b, c, ...extra].map((masterServiceId) => ({ masterServiceId, quantity: 1 })),
   });
   return attempt.id;
 }
@@ -236,7 +255,8 @@ async function bersihkanKontrak(): Promise<void> {
     select d.id from kontrak_draft d join prospect_attempts pa on pa.id = d.attempt_id where pa.created_by like 'ZZ-KT%')`;
   await sql`delete from kontrak_draft where attempt_id in (select id from prospect_attempts where created_by like 'ZZ-KT%')`;
   await sql`delete from kontrak_data where attempt_id in (select id from prospect_attempts where created_by like 'ZZ-KT%')`;
-  await sql`delete from kontrak_varian_map where master_service_id like 'MSV-ZZ-KT%'`;
+  await sql`delete from kontrak_paket_pilihan where attempt_id in (select id from prospect_attempts where created_by like 'ZZ-KT%')`;
+  await sql`delete from kontrak_paket_peta_jasa where nama_jasa_norm like 'Svc MSV-ZZ-KT%'`;
 }
 
 /** Pasang Sales Head fiktif untuk uji; nilai semula dipulihkan di afterAll. */
@@ -496,15 +516,163 @@ describeDb('izin baca/tulis per peran + audit tersamar', () => {
     expect(unduh[0].n).toBe(1);
   });
 
-  it('peta varian: hanya Director/sales_admin; varian tidak sah ditolak; audit', async () => {
-    const id = await seedService(`MSV-ZZ-KTP${RUN}${seq++}`, '1000000.00', null);
-    await expect(setPeta(sql, salesLead(), id, '2A')).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(setPeta(sql, salesAdmin(), id, '2Z')).rejects.toBeInstanceOf(ValidationError);
-    const rows = await setPeta(sql, salesAdmin(), id, '2a');
-    expect(rows.find((r) => r.masterServiceId === id)?.varian).toBe('2A');
-    await setPeta(sql, director(), id, null);
-    const a = await sql<{ n: number }[]>`select count(*)::int as n from audit_log where entity_type = 'kontrak_varian_map' and entity_id = ${id}`;
-    expect(a[0].n).toBe(2);
+  it('SPV Sales & Lead tim membaca (tidak menulis); Lead bukan tim ditolak', async () => {
+    const id = await attemptQualified();
+    await simpanData(sql, deps(), owner(), id, DATA_LENGKAP, NOW);
+    await approve(id);
+    await pemicu(sql, deps(), id, {}, NOW);
+    const [d] = await drafts(id);
+    const spv = mk('ZZ-KTSPV', 'Sales', 'spv' as never);
+    const leadTim: Actor = { ...salesLead(), employeeId: 'ZZ-KTLTIM', teamMemberIds: ['ZZ-KTOWN'] };
+    const leadLain: Actor = { ...salesLead(), employeeId: 'ZZ-KTLTIM2', teamMemberIds: ['ZZ-KTLAIN'] };
+    for (const a of [spv, leadTim]) {
+      const p = await panelAttempt(sql, a, id);
+      expect(p.bolehTulis).toBe(false);
+      expect(p.data?.npwp).toBe('000000000000000');
+      expect((await getDraft(sql, deps(), a, d.id, NOW)).aksi).not.toContain('buat_ulang');
+      await expect(simpanData(sql, deps(), a, id, { alamat: 'x' }, NOW)).rejects.toBeInstanceOf(ForbiddenError);
+    }
+    await expect(panelAttempt(sql, leadLain, id)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(panelAttempt(sql, mk('ZZ-KTSPVA', 'Account', 'spv' as never), id)).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Paket (follow-up 3 — peta 05 v2.2)
+// ---------------------------------------------------------------------------
+const katalogUji = (): Map<string, PaketKatalog> => {
+  const def = (kode: string, tpl: string, status: 'siap' | 'bukan_kontrak_agency' = 'siap'): PaketKatalog => ({
+    def: { kodePaket: kode, kodeTemplate: tpl, namaPaket: kode, modulA: 'tidak', modulB: 'tidak', modulC: 'tidak',
+      durasiDefaultHari: status === 'siap' ? 30 : null, status, aktif: true },
+    isian: [],
+  });
+  return new Map([
+    ['2J-META', def('2J-META', '2J')], ['2J-TIKTOK', def('2J-TIKTOK', '2J')], ['2G-BASIC', def('2G-BASIC', '2G')],
+    ['2E-LAMA', def('2E-LAMA', '2E')], ['MEAGO-X', def('MEAGO-X', '40-MEAGO', 'bukan_kontrak_agency')],
+  ]);
+};
+const baris = (id: string, kandidat: string[], pilihan: BarisLayanan['pilihan'] = null): BarisLayanan => ({
+  masterServiceId: id, nama: `Svc ${id}`, platform: 'Shopee', harga: '1000000.00', kandidat, pilihan,
+});
+
+describe('kelompokkanPaket (lookup peta nama jasa)', () => {
+  it('satu kandidat ⇒ paket jelas; banyak kandidat ⇒ dropdown; tanpa peta / MEAGO / beku / MSA+SOW dipisah', () => {
+    const h = kelompokkanPaket([
+      baris('A', ['2G-BASIC']), baris('B', ['2J-META', '2J-TIKTOK']), baris('C', []), baris('D', ['MEAGO-X']),
+      baris('E', ['2E-LAMA']), baris('F', [], { kodePaket: null, msaSow: true }), baris('G', [], { kodePaket: '2J-META', msaSow: false }),
+    ], katalogUji());
+    expect(h.perTemplate.get('2G')?.kodePaket).toBe('2G-BASIC');
+    expect(h.perTemplate.get('2J')?.kodePaket).toBeNull(); // B berpilihan ⇒ satu SPK 2J, paket dipilih di draft
+    expect(h.perTemplate.get('2J')?.kandidat).toEqual(['2J-META', '2J-TIKTOK']);
+    expect(h.perTemplate.get('2J')?.baris.map((b) => b.masterServiceId)).toEqual(['B', 'G']);
+    expect(h.tanpaPeta.map((b) => b.masterServiceId)).toEqual(['C', 'E']); // 2E dibekukan untuk kontrak baru
+    expect(h.meago.map((b) => b.masterServiceId)).toEqual(['D']);
+    expect(h.msaSow.map((b) => b.masterServiceId)).toEqual(['F']);
+  });
+  it('pilihan manual menimpa peta; satu-satunya baris berpaket tunggal ⇒ paket jelas', () => {
+    const h = kelompokkanPaket([baris('B', ['2J-META', '2J-TIKTOK'], { kodePaket: '2J-TIKTOK', msaSow: false })], katalogUji());
+    expect(h.perTemplate.get('2J')?.kodePaket).toBe('2J-TIKTOK');
+  });
+});
+
+describeDb('paket per draft — isian manual, KUNING, Free Ads, pilih manual, MEAGO, MSA+SOW', () => {
+  async function siap(tambahan: { harga: string; kode: string[] }[] = []): Promise<string> {
+    const id = await attemptQualified(tambahan);
+    await simpanData(sql, deps(), owner(), id, DATA_LENGKAP, NOW);
+    await approve(id);
+    await pemicu(sql, deps(), id, {}, NOW);
+    return id;
+  }
+  const draftVarian = async (attemptId: string, v: string): Promise<string> =>
+    (await drafts(attemptId)).find((d) => d.varian === v)!.id;
+
+  it('draft memakai paket peta + nilai default; qty naik bebas; pelindung turun ⇒ KUNING; jangka dipendekkan ⇒ KUNING', async () => {
+    const id = await siap();
+    const b = await draftVarian(id, '2B');
+    const d0 = await getDraft(sql, deps(), owner(), b, NOW);
+    expect(d0.kodePaket).toBe('2B-BASIC');
+    expect(d0.paket?.status).toBe('default_perlu_konfirmasi'); // badge info, tidak memblokir
+    expect(d0.isianPaket.sku_dikelola).toBe('25');
+    expect(d0.pratinjauHtml).toContain('25 (dua puluh lima)');
+    // Qty naik (bonus) — bebas.
+    const d1 = await setPaketDraft(sql, deps(), owner(), b, { isian: { sku_dikelola: '40' } }, NOW);
+    expect(d1.penyimpangan.filter((p) => p.jenis === 'isian_paket')).toHaveLength(0);
+    expect(d1.isianPaket.sku_dikelola).toBe('40');
+    expect(d1.versiAktif).toBe(2);
+    // Anggaran iklan minimum diturunkan ⇒ KUNING.
+    const d2 = await setPaketDraft(sql, deps(), owner(), b, { isian: { anggaran_iklan_minimum: '50000' } }, NOW);
+    const k2 = d2.penyimpangan.filter((p) => p.jenis === 'isian_paket');
+    expect(k2).toHaveLength(1);
+    expect(k2[0].kategori).toBe('KUNING');
+    expect(d2.flagKuning).toBe(true);
+    // Jangka dipendekkan dengan qty sama/lebih besar ⇒ KUNING kedua; baris lama dipertahankan.
+    const d3 = await setPaketDraft(sql, deps(), owner(), b, { isian: { jangka_waktu: '90' } }, NOW);
+    const k3 = d3.penyimpangan.filter((p) => p.jenis === 'isian_paket');
+    expect(k3.map((p) => p.id)).toContain(k2[0].id);
+    expect(k3).toHaveLength(2);
+    // Final tertahan sampai Director memaraf.
+    await ubahStatus(sql, deps(), owner(), b, 'ajukan_review', NOW);
+    await expect(ubahStatus(sql, deps(), salesHead(), b, 'finalkan', NOW)).rejects.toThrow(MSG_KUNING_BELUM_DISETUJUI);
+    for (const p of k3) await setujuiPenyimpangan(sql, deps(), director(), b, p.id, NOW);
+    // Kembalikan anggaran ke standar ⇒ KUNING anggaran dicabut; KUNING jangka (sudah diparaf) tetap.
+    const d4 = await setPaketDraft(sql, deps(), owner(), b, { isian: { anggaran_iklan_minimum: '100000' } }, NOW);
+    expect(d4.penyimpangan.filter((p) => p.jenis === 'isian_paket').map((p) => p.disetujuiOleh)).toEqual(['ZZ-KTDIR']);
+    expect((await ubahStatus(sql, deps(), salesHead(), b, 'finalkan', NOW)).status).toBe('[Final]');
+    // Isian tak dikenal / paket template lain ditolak.
+    const g = await draftVarian(id, '2G');
+    await expect(setPaketDraft(sql, deps(), owner(), g, { isian: { liar: '1' } }, NOW)).rejects.toBeInstanceOf(ValidationError);
+    await expect(setPaketDraft(sql, deps(), owner(), g, { kodePaket: '2B-BASIC' }, NOW)).rejects.toThrow(MSG_PAKET_TIDAK_SAH);
+    await expect(setPaketDraft(sql, deps(), fin(), g, { isian: {} }, NOW)).rejects.toBeInstanceOf(ForbiddenError);
+    const audit = await sql<{ n: number }[]>`
+      select count(*)::int as n from audit_log where entity_type = 'kontrak_draft' and entity_id = ${b} and action = 'paket_diatur'`;
+    expect(audit[0].n).toBe(4);
+  });
+
+  it('jasa berpilihan (Ads Pro) ⇒ draft tanpa paket menunggu dropdown; isian wajib kosong memblokir Final', async () => {
+    const id = await siap([{ harga: '3000000.00', kode: ['2J-META', '2J-TIKTOK'] }]);
+    const j = await draftVarian(id, '2J');
+    const d0 = await getDraft(sql, deps(), owner(), j, NOW);
+    expect(d0.kodePaket).toBeNull();
+    expect(d0.versiAktif).toBe(0);
+    expect(d0.paketDisarankan).toEqual(['2J-META', '2J-TIKTOK']);
+    expect(d0.pilihanPaket.map((p) => p.kodePaket)).toEqual(['2J-META', '2J-TIKTOK', '2J-GOOGLE']);
+    await expect(buatUlang(sql, deps(), owner(), j, NOW)).rejects.toThrow(MSG_PAKET_BELUM_DIPILIH);
+    const d1 = await setPaketDraft(sql, deps(), owner(), j, { kodePaket: '2J-META' }, NOW);
+    expect(d1.versiAktif).toBe(1);
+    expect(d1.isianWajibKosong.length).toBeGreaterThan(0);
+    await ubahStatus(sql, deps(), owner(), j, 'ajukan_review', NOW);
+    await expect(ubahStatus(sql, deps(), salesHead(), j, 'finalkan', NOW)).rejects.toThrow(MSG_ISIAN_WAJIB_KOSONG);
+  });
+
+  it('nama tak cocok ⇒ pilih paket manual (Free Ads kosong tidak dicetak); MSA+SOW; MEAGO tidak jadi SPK', async () => {
+    const id = await siap([{ harga: '500000.00', kode: ['MEAGO-STARTER-BASIC'] }]);
+    const p0 = await panelAttempt(sql, owner(), id);
+    const c = p0.layanan.find((l) => l.status === 'tanpa_peta')!;
+    expect(p0.pesanMeago).toBe(MSG_MEAGO);
+    expect(p0.layanan.filter((l) => l.status === 'meago')).toHaveLength(1);
+    expect(p0.paketTersedia.some((x) => x.kodePaket === 'MEAGO-STARTER-BASIC' || x.kodeTemplate === '2E')).toBe(false);
+    expect((await drafts(id)).map((d) => d.varian)).toEqual(['2B', '2G']);
+    await expect(pilihPaketLayanan(sql, deps(), owner(), id, { masterServiceId: c.masterServiceId, kodePaket: 'MEAGO-STARTER-BASIC', msaSow: false }, NOW))
+      .rejects.toThrow(MSG_PAKET_TIDAK_SAH);
+    await expect(pilihPaketLayanan(sql, deps(), fin(), id, { masterServiceId: c.masterServiceId, kodePaket: '2Q-FEED', msaSow: false }, NOW))
+      .rejects.toBeInstanceOf(ForbiddenError);
+    const p1 = await pilihPaketLayanan(sql, deps(), owner(), id, { masterServiceId: c.masterServiceId, kodePaket: '2Q-FEED', msaSow: false }, NOW);
+    expect(p1.layanan.find((l) => l.masterServiceId === c.masterServiceId)?.status).toBe('paket');
+    const q = await draftVarian(id, '2Q');
+    const dq = await getDraft(sql, deps(), owner(), q, NOW);
+    expect(dq.kodePaket).toBe('2Q-FEED');
+    expect(dq.pratinjauHtml).not.toContain('Batas Free Ads');
+    const dq2 = await setPaketDraft(sql, deps(), owner(), q, { isian: { batas_free_ads: '2' } }, NOW);
+    expect(dq2.pratinjauHtml).toContain('Batas Free Ads');
+    // Kembali ke MSA + SOW: layanan keluar dari generator, ditandai KUNING manual.
+    const p2 = await pilihPaketLayanan(sql, deps(), owner(), id, { masterServiceId: c.masterServiceId, kodePaket: null, msaSow: true }, NOW);
+    expect(p2.pesanMsaSow).toBe(MSG_MSA_SOW);
+    expect(p2.layanan.find((l) => l.masterServiceId === c.masterServiceId)?.status).toBe('msa_sow');
+    // Laporan peta: layanan uji tanpa peta terdaftar 'tidak_cocok'.
+    const lap = await listPeta(sql, salesLead());
+    expect(lap.layanan.find((l) => l.masterServiceId === c.masterServiceId)?.status).toBe('tidak_cocok');
+    expect((await listPaketKatalog(sql, fin())).find((x) => x.kodePaket === '2E-BASIC')).toBeUndefined();
+    await expect(listPeta(sql, creative())).rejects.toBeInstanceOf(ForbiddenError);
   });
 });
 

@@ -10,18 +10,24 @@
 -- 1. `kontrak_data` — Lembar Data per attempt (diisi pra-closing; client_id
 --    diisi saat closing). NIK/NPWP/NIB = data sensitif: RLS ketat, tidak pernah
 --    ke portal, tidak di-log mentah di audit (domain menyamarkan).
--- 2. `kontrak_varian_map` — master_service_id → varian SPK 2A…2I, dikelola
---    Director / sales_admin di UI. Migrasi ini TIDAK mengisi data produksi —
---    usulan pemetaan ada di skrip terpisah
---    supabase/scripts/2026-12-15_usulan_peta_varian_kontrak.sql.
+-- 2. Paket kontrak (follow-up 3, keputusan Yohan 16 Des 2026 — MENGGANTIKAN
+--    `kontrak_varian_map` dan peta follow-up 1/2): `kontrak_paket` (master paket
+--    per keluarga template 2A…2T / 40-MEAGO, modul A/B/C, durasi, status),
+--    `kontrak_paket_isian` (definisi kolom isian per paket: tipe, default,
+--    arah pelindung), `kontrak_paket_peta_jasa` (nama jasa master service CDPS
+--    → kode_paket; lebih dari satu baris per nama = dropdown pilihan paket),
+--    `kontrak_paket_pilihan` (pilihan manual tim untuk jasa yang namanya tidak
+--    cocok / berpilihan, atau jalur MSA+SOW). Isinya di migrasi seed terpisah
+--    20270101090100_kontrak_paket_seed.sql (data master, bukan data klien).
 -- 3. `kontrak_draft` (KTR-, mesin #42 `kontrak_draft`) — satu draft aktif per
---    (attempt, varian); [Draft] → [Direview] → [Final]; [Direview] → [Draft];
+--    (attempt, varian = kode template); kode_paket + isian_paket (qty manual per
+--    kontrak, prefill dari default paket); [Draft] → [Direview] → [Final]; [Direview] → [Draft];
 --    [Draft]/[Direview] → [Dibatalkan]. Status HANYA lewat sm_transition.
 -- 4. `kontrak_draft_versi` — APPEND-ONLY (forbid_mutation): path docx di bucket
 --    privat `kontrak-draft`, snapshot isian, daftar kurung siku tersisa, sha
 --    template yang dipakai.
 -- 5. `kontrak_penyimpangan` — baris bagian F (HIJAU/KUNING; MERAH ditolak
---    CHECK). KUNING memblokir [Final] sampai Director menyetujui (domain).
+--    CHECK); jenis `isian_paket` = KUNING otomatis dari validasi isian paket. KUNING memblokir [Final] sampai Director menyetujui (domain).
 -- 6. Penomoran SPK `{urut}/JS/ADM-MEA/SPK/{romawi}/{tahun}` — urut dialokasikan
 --    atomik saat transisi ke [Final] lewat `kontrak_nomor_spk_berikut`
 --    (id_sequences, kunci 'SPK-NOMOR', periode KONSTAN 'GLOBAL': satu urutan
@@ -36,7 +42,7 @@
 --    Migrasi TIDAK mengisi nilainya; skrip terpisah
 --    supabase/scripts/2026-12-15_set_sales_head.sql.
 --
--- Gate: +6 tabel (212→218, sesudah lead_team_members #615), +1 prefix KTR (50→51), +1 mesin #42 (41→42),
+-- Gate: +9 tabel (212→221, sesudah lead_team_members #615), +1 prefix KTR (50→51), +1 mesin #42 (41→42),
 --       +4 event katalog v32 m0.kontrak.* (109→113).
 --
 -- ⚠️ BELUM diterapkan ke produksi. Jangan `psql -f` — lewat apply_migration.
@@ -119,25 +125,90 @@ COMMENT ON TABLE kontrak_data IS
   'Draft Kontrak Otomatis (2026-12-15): Lembar Data Komersial per attempt. NIK/NPWP/NIB sensitif — '
   'tidak pernah ke portal klien, audit menyamarkan nilainya.';
 
-CREATE TABLE kontrak_varian_map (
-    master_service_id  varchar(32)  NOT NULL PRIMARY KEY,
-    varian             varchar(2)   NOT NULL,
-    created_by         varchar(64)  NOT NULL,
-    created_at         timestamptz  NOT NULL DEFAULT now(),
-    updated_by         varchar(64)  NOT NULL,
-    updated_at         timestamptz  NOT NULL DEFAULT now(),
-    CONSTRAINT fk_kvm_ms FOREIGN KEY (master_service_id) REFERENCES master_services (id),
-    CONSTRAINT ck_kvm_varian CHECK (varian IN ('2A', '2B', '2C', '2D', '2E', '2F', '2G', '2H', '2I'))
+CREATE TABLE kontrak_paket (
+    kode_paket           varchar(64)  NOT NULL PRIMARY KEY,           -- mis. 2F-PREMIUM
+    kode_template        varchar(16)  NOT NULL,
+    nama_paket           varchar(200) NOT NULL,
+    modul_a              varchar(8)   NOT NULL,
+    modul_b              varchar(8)   NOT NULL,
+    modul_c              varchar(8)   NOT NULL,
+    durasi_default_hari  integer      NULL,
+    status               varchar(32)  NOT NULL,
+    aktif                boolean      NOT NULL DEFAULT true,
+    urutan               integer      NOT NULL DEFAULT 0,
+    created_at           timestamptz  NOT NULL DEFAULT now(),
+    updated_at           timestamptz  NOT NULL DEFAULT now(),
+    CONSTRAINT ck_kpk_kode CHECK (kode_paket ~ '^[0-9A-Z][0-9A-Z+-]*$'),
+    CONSTRAINT ck_kpk_template CHECK (kode_template IN ('2A', '2B', '2C', '2D', '2E', '2F', '2G', '2H', '2I', '2J', '2K', '2L', '2M', '2N', '2O', '2P', '2Q', '2R', '2S', '2T', '40-MEAGO')),
+    CONSTRAINT ck_kpk_modul CHECK (modul_a IN ('ya', 'tidak', 'opsional') AND modul_b IN ('ya', 'tidak', 'opsional')
+                                   AND modul_c IN ('ya', 'tidak', 'opsional')),
+    CONSTRAINT ck_kpk_durasi CHECK (durasi_default_hari IS NULL OR durasi_default_hari > 0),
+    CONSTRAINT ck_kpk_status CHECK (status IN ('siap', 'default_perlu_konfirmasi', 'bukan_kontrak_agency')),
+    -- Paket kontrak Agency selalu punya durasi; MEAGO (bukan Agency) tidak.
+    CONSTRAINT ck_kpk_agency CHECK (status = 'bukan_kontrak_agency' OR durasi_default_hari IS NOT NULL)
 );
-COMMENT ON TABLE kontrak_varian_map IS
-  'Peta layanan (master_service) → varian SPK 20-SPK-2A…2I (01 Matriks §2). Dikelola Director/sales_admin. '
-  'Layanan tanpa peta tidak dibuatkan SPK otomatis (MSA + SOW / Lampiran 2 baru).';
+COMMENT ON TABLE kontrak_paket IS
+  'Follow-up 3 (16 Des 2026): master paket kontrak per keluarga template (05-PETA-JASA-KE-SPK v2.2). '
+  'Satu SPK per keluarga jasa dengan pilihan paket. 2E dibekukan & 2C tidak dijual ke klien baru (tidak punya paket).';
+
+CREATE TABLE kontrak_paket_isian (
+    kode_paket      varchar(64)  NOT NULL,
+    key             varchar(64)  NOT NULL,
+    urutan          integer      NOT NULL,
+    label           varchar(200) NOT NULL,
+    tipe            varchar(16)  NOT NULL,
+    nilai_default   varchar(500) NULL,                                -- NULL = "tanpa standar", wajib diisi manual
+    opsi            text[]       NULL,                                -- pilihan dropdown (tipe pilihan)
+    arah_pelindung  varchar(16)  NOT NULL DEFAULT 'tidak_ada',
+    satuan          varchar(200) NULL,
+    petunjuk        varchar(500) NULL,
+    wajib_jika      varchar(200) NULL,                                -- "kunci=nilai"
+    lembar_data     varchar(32)  NULL,                                -- baris Lembar Data C yang ikut diisi
+    PRIMARY KEY (kode_paket, key),
+    CONSTRAINT fk_kpi_paket FOREIGN KEY (kode_paket) REFERENCES kontrak_paket (kode_paket) ON DELETE CASCADE,
+    CONSTRAINT ck_kpi_key CHECK (key ~ '^[a-z][a-z0-9_]*$'),
+    CONSTRAINT ck_kpi_tipe CHECK (tipe IN ('angka', 'teks', 'pilihan', 'uang_idr', 'uang_usd', 'persen', 'ya_tidak')),
+    -- naik_kuning: memperbesar angka melonggarkan pelindung MEA (batas Free Ads).
+    CONSTRAINT ck_kpi_arah CHECK (arah_pelindung IN ('naik_bebas', 'turun_kuning', 'naik_kuning', 'tidak_ada')),
+    CONSTRAINT ck_kpi_lembar CHECK (lembar_data IS NULL OR lembar_data IN ('jangka_waktu', 'anggaran_iklan_minimum'))
+);
+
+CREATE TABLE kontrak_paket_peta_jasa (
+    nama_jasa_norm  varchar(200) NOT NULL,                            -- nama jasa, spasi dirapikan (trim + spasi tunggal)
+    kode_paket      varchar(64)  NOT NULL,
+    nama_jasa       varchar(200) NOT NULL,
+    PRIMARY KEY (nama_jasa_norm, kode_paket),
+    CONSTRAINT fk_kpj_paket FOREIGN KEY (kode_paket) REFERENCES kontrak_paket (kode_paket) ON DELETE CASCADE,
+    CONSTRAINT ck_kpj_norm CHECK (nama_jasa_norm = btrim(regexp_replace(nama_jasa_norm, '\s+', ' ', 'g')) AND nama_jasa_norm <> '')
+);
+COMMENT ON TABLE kontrak_paket_peta_jasa IS
+  'Nama jasa master service CDPS (persis, setelah spasi dirapikan) → kode_paket. Satu nama dengan beberapa '
+  'kode = dropdown pilihan paket (Ads Pro, KOL). Nama yang tidak cocok ⇒ tim memilih paket manual / MSA+SOW.';
+
+CREATE TABLE kontrak_paket_pilihan (
+    attempt_id         varchar(32)  NOT NULL,
+    master_service_id  varchar(32)  NOT NULL,
+    kode_paket         varchar(64)  NULL,
+    msa_sow            boolean      NOT NULL DEFAULT false,
+    dipilih_oleh       varchar(64)  NOT NULL,
+    dipilih_pada       timestamptz  NOT NULL DEFAULT now(),
+    PRIMARY KEY (attempt_id, master_service_id),
+    CONSTRAINT fk_kpp_attempt FOREIGN KEY (attempt_id) REFERENCES prospect_attempts (id),
+    CONSTRAINT fk_kpp_ms FOREIGN KEY (master_service_id) REFERENCES master_services (id),
+    CONSTRAINT fk_kpp_paket FOREIGN KEY (kode_paket) REFERENCES kontrak_paket (kode_paket),
+    -- Tepat satu: paket ATAU jalur MSA+SOW (KUNING, dibuat manual).
+    CONSTRAINT ck_kpp_satu CHECK ((kode_paket IS NOT NULL) <> msa_sow)
+);
+COMMENT ON TABLE kontrak_paket_pilihan IS
+  'Pilihan paket manual per layanan attempt (jasa tanpa peta / berpilihan) atau jalur MSA+SOW (KUNING). Audit di audit_log.';
 
 CREATE TABLE kontrak_draft (
     id                 varchar(32)   NOT NULL PRIMARY KEY,           -- KTR-YYYYMM-NNNN
     attempt_id         varchar(32)   NOT NULL,
     client_id          varchar(32)   NULL,                           -- diisi saat closing
-    varian             varchar(2)    NOT NULL,
+    varian             varchar(2)    NOT NULL,                       -- kode template 2A…2T
+    kode_paket         varchar(64)   NULL,                           -- NULL = belum dipilih (atau draft lama 2C/2E)
+    isian_paket        jsonb         NOT NULL DEFAULT '{}'::jsonb,   -- {key: nilai} tervalidasi domain
     -- baris layanan yang dicakup: [{"master_service_id","nama","platform","harga"}]
     cakupan            jsonb         NOT NULL DEFAULT '[]'::jsonb,
     status             varchar(16)   NOT NULL DEFAULT '[Draft]',
@@ -157,7 +228,9 @@ CREATE TABLE kontrak_draft (
     updated_at         timestamptz   NOT NULL DEFAULT now(),
     CONSTRAINT fk_ktr_attempt FOREIGN KEY (attempt_id) REFERENCES prospect_attempts (id),
     CONSTRAINT fk_ktr_client  FOREIGN KEY (client_id)  REFERENCES clients (id),
-    CONSTRAINT ck_ktr_varian  CHECK (varian IN ('2A', '2B', '2C', '2D', '2E', '2F', '2G', '2H', '2I')),
+    CONSTRAINT fk_ktr_paket   FOREIGN KEY (kode_paket) REFERENCES kontrak_paket (kode_paket),
+    CONSTRAINT ck_ktr_varian  CHECK (varian IN ('2A', '2B', '2C', '2D', '2E', '2F', '2G', '2H', '2I', '2J', '2K', '2L', '2M', '2N', '2O', '2P', '2Q', '2R', '2S', '2T')),
+    CONSTRAINT ck_ktr_isian   CHECK (jsonb_typeof(isian_paket) = 'object'),
     CONSTRAINT ck_ktr_status  CHECK (status IN ('[Draft]', '[Direview]', '[Final]', '[Dibatalkan]')),
     CONSTRAINT ck_ktr_cakupan CHECK (jsonb_typeof(cakupan) = 'array'),
     CONSTRAINT ck_ktr_sumber  CHECK (sumber IN ('pra_closing', 'cadangan_closing')),
@@ -213,7 +286,7 @@ CREATE TABLE kontrak_penyimpangan (
     CONSTRAINT fk_kp_ktr FOREIGN KEY (kontrak_id) REFERENCES kontrak_draft (id),
     -- MERAH tidak pernah masuk draft (03 §6) — kategori hanya HIJAU/KUNING.
     CONSTRAINT ck_kp_kategori CHECK (kategori IN ('HIJAU', 'KUNING')),
-    CONSTRAINT ck_kp_jenis CHECK (jenis IN ('manual', 'tanpa_binding')),
+    CONSTRAINT ck_kp_jenis CHECK (jenis IN ('manual', 'tanpa_binding', 'isian_paket')),
     CONSTRAINT ck_kp_teks CHECK (btrim(teks) <> ''),
     -- Hanya KUNING yang butuh persetujuan Director.
     CONSTRAINT ck_kp_setuju CHECK (kategori = 'KUNING' OR disetujui_oleh IS NULL)
@@ -291,22 +364,50 @@ COMMENT ON FUNCTION private.jwt_is_sales_head_kontrak() IS
 -- 6. RLS. Tulis hanya lewat domain (koneksi privileged): authenticated SELECT saja.
 --    Predikat baca (cermin `kontrak.canReadKontrak` di TS):
 --      OD/Director (read-all) · Finance (baca) · Sales Head (dikonfigurasi) · sales_admin ·
---      pemilik/pembuat attempt · Sales PIC / anggota alokasi klien (pasca-closing).
+--      SPV divisi Sales (semua kontrak Sales, keputusan #615) · Lead (kontrak milik
+--      anggota timnya — policy `*_lead_tim`, pola #615) · pemilik/pembuat attempt ·
+--      Sales PIC / anggota alokasi klien (pasca-closing).
 --    Draft [Final] juga terbaca AM klien. Portal klien: TIDAK ADA arm.
+-- Klien hasil closing attempt (clients.winning_attempt_id) — dipakai tabel yang
+-- hanya menyimpan attempt_id (kontrak_paket_pilihan).
+CREATE OR REPLACE FUNCTION private.kontrak_client_attempt(p_attempt_id text) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS
+$$ SELECT c.id::text FROM public.clients c WHERE c.winning_attempt_id = p_attempt_id LIMIT 1 $$;
+REVOKE EXECUTE ON FUNCTION private.kontrak_client_attempt(text) FROM public, anon;
+GRANT  EXECUTE ON FUNCTION private.kontrak_client_attempt(text) TO authenticated;
+
 CREATE OR REPLACE FUNCTION private.jwt_kontrak_pihak_sales(p_attempt_id text, p_client_id text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS
 $$
   SELECT EXISTS (SELECT 1 FROM public.prospect_attempts pa
                   WHERE pa.id = p_attempt_id
                     AND public.jwt_employee_id() IN (pa.owner_employee_id, pa.created_by))
-      OR (p_client_id IS NOT NULL AND (
-            EXISTS (SELECT 1 FROM public.clients c
-                     WHERE c.id = p_client_id AND c.sales_pic_id = public.jwt_employee_id())
-         OR EXISTS (SELECT 1 FROM public.client_sales_allocations a
-                     WHERE a.client_id = p_client_id AND a.salesperson_id = public.jwt_employee_id())))
+      OR EXISTS (SELECT 1 FROM public.clients c
+                  WHERE c.id = coalesce(p_client_id, private.kontrak_client_attempt(p_attempt_id))
+                    AND (c.sales_pic_id = public.jwt_employee_id()
+                         OR EXISTS (SELECT 1 FROM public.client_sales_allocations a
+                                     WHERE a.client_id = c.id AND a.salesperson_id = public.jwt_employee_id())))
 $$;
 REVOKE EXECUTE ON FUNCTION private.jwt_kontrak_pihak_sales(text, text) FROM public, anon;
 GRANT  EXECUTE ON FUNCTION private.jwt_kontrak_pihak_sales(text, text) TO authenticated;
+
+-- Lengan TIM (#615): pihak Sales kontrak (pemilik/pembuat attempt, Sales PIC,
+-- anggota alokasi) adalah anggota tim aktif Lead aktor JWT.
+CREATE OR REPLACE FUNCTION private.jwt_team_kontrak_pihak_sales(p_attempt_id text, p_client_id text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS
+$$
+  SELECT public.jwt_is_lead() AND (
+       EXISTS (SELECT 1 FROM public.prospect_attempts pa
+                WHERE pa.id = p_attempt_id
+                  AND (private.jwt_in_team(pa.owner_employee_id::text) OR private.jwt_in_team(pa.created_by::text)))
+    OR EXISTS (SELECT 1 FROM public.clients c
+                WHERE c.id = coalesce(p_client_id, private.kontrak_client_attempt(p_attempt_id))
+                  AND (private.jwt_in_team(c.sales_pic_id::text)
+                       OR EXISTS (SELECT 1 FROM public.client_sales_allocations a
+                                   WHERE a.client_id = c.id AND private.jwt_in_team(a.salesperson_id::text)))))
+$$;
+REVOKE EXECUTE ON FUNCTION private.jwt_team_kontrak_pihak_sales(text, text) FROM public, anon;
+GRANT  EXECUTE ON FUNCTION private.jwt_team_kontrak_pihak_sales(text, text) TO authenticated;
 
 CREATE OR REPLACE FUNCTION private.jwt_can_read_kontrak_draft(p_kontrak_id text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS
@@ -316,15 +417,17 @@ $$
      WHERE d.id = p_kontrak_id
        AND (public.jwt_can_read_all()
             OR public.jwt_division() = 'Finance'
+            OR (public.jwt_is_spv() AND public.jwt_division() = 'Sales')
             OR private.jwt_is_sales_head_kontrak()
             OR public.jwt_is_sales_admin()
             OR private.jwt_kontrak_pihak_sales(d.attempt_id, d.client_id)
+            OR private.jwt_team_kontrak_pihak_sales(d.attempt_id, d.client_id)
             OR (d.status = '[Final]' AND d.client_id IS NOT NULL AND public.jwt_owns_client_am(d.client_id))))
 $$;
 REVOKE EXECUTE ON FUNCTION private.jwt_can_read_kontrak_draft(text) FROM public, anon;
 GRANT  EXECUTE ON FUNCTION private.jwt_can_read_kontrak_draft(text) TO authenticated;
 COMMENT ON FUNCTION private.jwt_can_read_kontrak_draft(text) IS
-  'Draft Kontrak Otomatis (2026-12-15): satu-satunya predikat "boleh baca draft kontrak ini" — cermin '
+  'Draft Kontrak Otomatis (2026-12-15/16): satu-satunya predikat "boleh baca draft kontrak ini" — cermin '
   'kontrak.canReadKontrak (TS). Tabel anak (versi, penyimpangan) memanggil ini, jangan disalin.';
 
 REVOKE ALL ON public.kontrak_data FROM anon;
@@ -334,17 +437,41 @@ ALTER TABLE public.kontrak_data ENABLE ROW LEVEL SECURITY;
 CREATE POLICY kontrak_data_select ON public.kontrak_data FOR SELECT TO authenticated
 USING (jwt_can_read_all()
        OR jwt_division() = 'Finance'
+       OR (jwt_is_spv() AND jwt_division() = 'Sales')
        OR private.jwt_is_sales_head_kontrak()
        OR jwt_is_sales_admin()
        OR private.jwt_kontrak_pihak_sales(attempt_id, client_id));
+CREATE POLICY kontrak_data_lead_tim ON public.kontrak_data FOR SELECT TO authenticated
+USING (jwt_is_lead() AND private.jwt_team_kontrak_pihak_sales(attempt_id, client_id));
 
-REVOKE ALL ON public.kontrak_varian_map FROM anon;
-REVOKE ALL ON public.kontrak_varian_map FROM authenticated;
-GRANT SELECT ON public.kontrak_varian_map TO authenticated;
-ALTER TABLE public.kontrak_varian_map ENABLE ROW LEVEL SECURITY;
--- Peta katalog (nol data klien): dibaca Sales, Finance, read-all, sales_admin.
-CREATE POLICY kontrak_varian_map_select ON public.kontrak_varian_map FOR SELECT TO authenticated
+-- Katalog paket (nol data klien): dibaca Sales, Finance, read-all, sales_admin.
+REVOKE ALL ON public.kontrak_paket, public.kontrak_paket_isian, public.kontrak_paket_peta_jasa FROM anon;
+REVOKE ALL ON public.kontrak_paket, public.kontrak_paket_isian, public.kontrak_paket_peta_jasa FROM authenticated;
+GRANT SELECT ON public.kontrak_paket, public.kontrak_paket_isian, public.kontrak_paket_peta_jasa TO authenticated;
+ALTER TABLE public.kontrak_paket ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.kontrak_paket_isian ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.kontrak_paket_peta_jasa ENABLE ROW LEVEL SECURITY;
+CREATE POLICY kontrak_paket_select ON public.kontrak_paket FOR SELECT TO authenticated
 USING (jwt_can_read_all() OR jwt_is_sales_admin() OR jwt_division() IN ('Sales', 'Finance'));
+CREATE POLICY kontrak_paket_isian_select ON public.kontrak_paket_isian FOR SELECT TO authenticated
+USING (jwt_can_read_all() OR jwt_is_sales_admin() OR jwt_division() IN ('Sales', 'Finance'));
+CREATE POLICY kontrak_paket_peta_jasa_select ON public.kontrak_paket_peta_jasa FOR SELECT TO authenticated
+USING (jwt_can_read_all() OR jwt_is_sales_admin() OR jwt_division() IN ('Sales', 'Finance'));
+
+-- Pilihan paket per attempt: sama dengan pembaca Data Kontrak (tanpa data sensitif).
+REVOKE ALL ON public.kontrak_paket_pilihan FROM anon;
+REVOKE ALL ON public.kontrak_paket_pilihan FROM authenticated;
+GRANT SELECT ON public.kontrak_paket_pilihan TO authenticated;
+ALTER TABLE public.kontrak_paket_pilihan ENABLE ROW LEVEL SECURITY;
+CREATE POLICY kontrak_paket_pilihan_select ON public.kontrak_paket_pilihan FOR SELECT TO authenticated
+USING (jwt_can_read_all()
+       OR jwt_division() = 'Finance'
+       OR (jwt_is_spv() AND jwt_division() = 'Sales')
+       OR private.jwt_is_sales_head_kontrak()
+       OR jwt_is_sales_admin()
+       OR private.jwt_kontrak_pihak_sales(attempt_id, NULL));
+CREATE POLICY kontrak_paket_pilihan_lead_tim ON public.kontrak_paket_pilihan FOR SELECT TO authenticated
+USING (jwt_is_lead() AND private.jwt_team_kontrak_pihak_sales(attempt_id, NULL));
 
 REVOKE ALL ON public.kontrak_draft FROM anon;
 REVOKE ALL ON public.kontrak_draft FROM authenticated;
@@ -353,10 +480,13 @@ ALTER TABLE public.kontrak_draft ENABLE ROW LEVEL SECURITY;
 CREATE POLICY kontrak_draft_select ON public.kontrak_draft FOR SELECT TO authenticated
 USING (jwt_can_read_all()
        OR jwt_division() = 'Finance'
+       OR (jwt_is_spv() AND jwt_division() = 'Sales')
        OR private.jwt_is_sales_head_kontrak()
        OR jwt_is_sales_admin()
        OR private.jwt_kontrak_pihak_sales(attempt_id, client_id)
        OR (status = '[Final]' AND client_id IS NOT NULL AND jwt_owns_client_am(client_id)));
+CREATE POLICY kontrak_draft_lead_tim ON public.kontrak_draft FOR SELECT TO authenticated
+USING (jwt_is_lead() AND private.jwt_team_kontrak_pihak_sales(attempt_id, client_id));
 
 REVOKE ALL ON public.kontrak_draft_versi FROM anon;
 REVOKE ALL ON public.kontrak_draft_versi FROM authenticated;

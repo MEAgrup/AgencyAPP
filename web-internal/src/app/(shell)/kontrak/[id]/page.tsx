@@ -10,6 +10,7 @@ import { use, useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { errorMessage } from '@/lib/api';
 import { formatIDR } from '@/lib/money';
+import PaketDraft from '@/components/kontrak/PaketDraft';
 import {
   AKSI_LABEL,
   buatUlangDraft,
@@ -104,7 +105,7 @@ export default function KontrakDetailPage({ params }: { params: Promise<{ id: st
         <h1>Draft Kontrak {d.id}</h1>
         <p>
           <span className={kelasStatus(d.status)}>{d.status}</span>{' '}
-          {labelVarian(d.varian)} · Nomor SPK: <strong>{d.nomor_spk ?? 'dialokasikan saat Final'}</strong>
+          {labelVarian(d.varian)}{d.kode_paket && <> · Paket {d.kode_paket}</>} · Nomor SPK: <strong>{d.nomor_spk ?? 'dialokasikan saat Final'}</strong>
           {d.nilai_biaya_jasa && <> · Biaya Jasa {formatIDR(d.nilai_biaya_jasa)}</>}
           {d.sumber === 'cadangan_closing' && <> · <span className="badge badge-amber">dibuat saat closing</span></>}
         </p>
@@ -135,6 +136,8 @@ export default function KontrakDetailPage({ params }: { params: Promise<{ id: st
         <div className="alert alertWarning" role="status">Template Legal sudah diperbarui sejak versi ini. Buat ulang draft agar memakai teks terbaru.</div>
       )}
 
+      <PaketDraft d={d} onDetail={setD} />
+
       <section className="card">
         <div className="cardHeader"><h2>Aksi</h2></div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -142,7 +145,7 @@ export default function KontrakDetailPage({ params }: { params: Promise<{ id: st
           {d.boleh_tulis && aktif && (
             <button type="button" className="btn btnSecondary" disabled={sibuk} onClick={() => jalan(() => buatUlangDraft(id), 'Versi baru dibuat.')}>Buat Ulang Draft</button>
           )}
-          {d.aksi.map((a) => (
+          {d.aksi.filter((a) => a in AKSI_LABEL).map((a) => (
             <button key={a} type="button" className={`btn ${a === 'finalkan' ? 'btnPrimary' : a === 'batalkan' ? 'btnDanger' : 'btnSecondary'}`} disabled={sibuk} onClick={() => aksi(a)}>
               {AKSI_LABEL[a] ?? a}
             </button>

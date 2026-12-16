@@ -433,9 +433,9 @@ const KEUANGAN: NavNode[] = [
   // `canReadAll` (read-only everywhere, Fase 0 §4) tapi tidak bisa
   // Accept/Reject — itu digerbang lagi di halamannya sendiri.
   { href: '/bridge/inbox', label: 'Bridge MSDPS (MEAGO!)', access: (role) => canReadAll(role) || isLead(role, ACCOUNT) },
-  // Draft Kontrak (SPK) Otomatis (keputusan 2026-12-15): peta layanan → varian
-  // SPK. Ubah = Director / Sales Admin (`kontrak.canKelolaPeta`); Sales & Finance
-  // melihat (read-only) supaya tahu kenapa layanan tertentu tidak dapat draft.
+  // Draft Kontrak (SPK) Otomatis: laporan peta nama jasa → paket (follow-up 3,
+  // 16 Des 2026) — READ-ONLY untuk semua (`kontrak.canBacaKatalog`); peta diisi
+  // migrasi seed. Sales & Finance melihat nama jasa mana yang perlu pilih paket manual.
   {
     href: '/kontrak/peta',
     label: 'Peta Layanan Kontrak',

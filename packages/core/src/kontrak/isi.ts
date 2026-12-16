@@ -27,8 +27,9 @@ import { formatNomorSpk, hariTanggalPanjang, nomorSpkDraft, tanggalPanjang, urai
 import {
   normalisasiPersen, persenKePecahan, persenKontrak, rupiahKontrak, senKeRupiahBulat,
 } from './terbilang';
+import { hurufLampiran2, renderLampiran2, teksNilaiIsian, KUNCI_JANGKA_WAKTU } from './paket';
 import {
-  VARIAN_BERKOMISI, VARIAN_BINDING,
+  VARIAN_BERKOMISI, VARIAN_BINDING, isVarianDasar, KERANGKA_SEMENTARA,
   type Blok, type HasilDraft, type IsianKontrak, type KurungSikuTersisa, type Ringkasan, type Run, type Varian,
 } from './types';
 
@@ -139,6 +140,8 @@ export function uraiTemplate(md: string): TemplateTerurai {
 export interface TeksPengganti {
   pasal6: string;
   modulB: string;
+  /** Pasal 11 (Modul C) — null bila dokumen 10 versi lama belum memuatnya. */
+  pasal11: string | null;
 }
 
 export function uraiTeksPengganti(syaratUmumMd: string): TeksPengganti {
@@ -155,7 +158,8 @@ export function uraiTeksPengganti(syaratUmumMd: string): TeksPengganti {
   // status salinan); yang diambil hanya kalimatnya, nomor ayatnya "6." dari
   // posisi di Pasal 10.
   const modulB = modulBMentah.replace(/^\d+\.\s+/, '');
-  return { pasal6, modulB };
+  const pasal11 = sisa.find((l) => l.startsWith('Tidak digunakan. Layanan dalam Perjanjian ini tidak melibatkan Kreator')) ?? null;
+  return { pasal6, modulB, pasal11 };
 }
 
 /** Baris "Lampiran 3: tidak digunakan…" dari varian tanpa komisi (teks template, bukan kode). */
@@ -266,6 +270,8 @@ export interface TemplateSet {
   syaratUmum: string;
   /** Isi template varian TANPA komisi (sumber baris "c. Lampiran 3: tidak digunakan…"), mis. 2A. */
   spkTanpaKomisi: string;
+  /** Placeholder Lampiran 2 per kode template (`fileLampiran2`) — wajib bila isian memuat paket. */
+  lampiran2?: string | null;
 }
 
 /** Nama layanan dari Lembar Data A ("Nama layanan: …") — teks template. */
@@ -290,16 +296,70 @@ export function buatDraft(isian: IsianKontrak, tpl: TemplateSet): HasilDraft {
   const terurai = uraiTemplate(tpl.spk);
   const pengganti = uraiTeksPengganti(tpl.syaratUmum);
   const v: Varian = isian.varian;
-  const berkomisi = VARIAN_BERKOMISI.has(v);
+  const paket = isian.paket ?? null;
   const p = new Pengisi(terurai.baris.map((b) => ({ ...b })));
   const LD = 'Lembar Data';
   const SPK = 'Badan SPK';
-  const namaLayanan = namaLayananDari(p.daftar);
-  const kodeL2 = kodeLampiran2Dari(p.daftar);
+  const sementara = paket !== null && !isVarianDasar(v);
+  const barisModulAwal = p.daftar.find((b) => b.bagian === LD && b.teks.startsWith('Modul Syarat Umum yang berlaku:'))?.teks ?? '';
+  const frameA = /Modul A Komisi atas Omzet \(Pasal 6\): BERLAKU/.test(barisModulAwal);
+  const frameB = /Modul B Binding Akun \(Pasal 10 ayat 6 sampai dengan ayat 9\): BERLAKU/.test(barisModulAwal);
+  const frameC = /Modul C Ketentuan Kreator \(Pasal 11\): BERLAKU/.test(barisModulAwal);
+  // Modul A: jalur lama = varian berkomisi; paket = modul_a ya (kecuali tim memilih tanpa komisi) /
+  // opsional (aktif bila tim mengisi skema komisi) / tidak.
+  const skemaKomisi = isian.komisi.skema;
+  const modulAPaket = paket?.def.modulA ?? null;
+  const komisiDiminta = modulAPaket === null ? VARIAN_BERKOMISI.has(v) : modulAPaket !== 'tidak';
+  const aktifA = modulAPaket === null
+    ? VARIAN_BERKOMISI.has(v) && skemaKomisi !== 'tanpa_komisi'
+    : modulAPaket === 'ya' ? skemaKomisi !== 'tanpa_komisi'
+      : modulAPaket === 'opsional' ? skemaKomisi === 'skema1' || skemaKomisi === 'skema2' : false;
+  if (aktifA && !frameA) throw new TemplateTidakCocokError(`kerangka ${v} tidak memuat Modul A, padahal paket memerlukannya`);
+  let namaLayanan = namaLayananDari(p.daftar);
+  let kodeL2 = kodeLampiran2Dari(p.daftar);
+  const peringatanPaket: string[] = [];
+  if (paket !== null) {
+    namaLayanan = paket.def.namaPaket;
+    kodeL2 = `Lampiran 2-${hurufLampiran2(paket.def.kodeTemplate)}`;
+    p.setNilai(LD, 'Nama layanan:', namaLayanan);
+    p.setNilai(LD, 'Lampiran 2 yang dipakai:', kodeL2);
+    // Lampiran 2 → placeholder per kode template berisi isian paket (qty manual per kontrak).
+    if (tpl.lampiran2 === null || tpl.lampiran2 === undefined) {
+      throw new TemplateTidakCocokError(`placeholder Lampiran 2 untuk ${v} tidak tersedia`);
+    }
+    const l2 = renderLampiran2(tpl.lampiran2, paket.def, paket.isian, paket.nilai);
+    const d = p.daftar;
+    const i0 = d.findIndex((b) => b.bagian === 'Lampiran 2');
+    if (i0 < 0) throw new TemplateTidakCocokError('kerangka tidak memuat bagian Lampiran 2');
+    let i1 = i0;
+    while (i1 < d.length && d[i1].bagian === 'Lampiran 2') i1++;
+    d.splice(i0, i1 - i0, ...l2.map((t) => ({ teks: t, bagian: 'Lampiran 2' })), { teks: '', bagian: 'Lampiran 2' });
+    // Lembar Data C dari isian paket.
+    for (const def of paket.isian) {
+      const nilai = paket.nilai[def.key];
+      const teks = nilai === null || nilai === undefined || nilai.trim() === '' ? `[${def.label.toLowerCase()}]` : teksNilaiIsian(def, nilai.trim());
+      if (def.lembarData === 'jangka_waktu') p.setNilai(LD, 'Jangka Waktu Layanan:', teks);
+      if (def.lembarData === 'anggaran_iklan_minimum') p.setNilai(LD, 'Anggaran iklan minimum di luar Biaya Jasa:', teks);
+    }
+    if (sementara) {
+      if (!paket.isian.some((x) => x.lembarData === 'anggaran_iklan_minimum')) {
+        p.setNilai(LD, 'Anggaran iklan minimum di luar Biaya Jasa:', 'tidak berlaku');
+      }
+      p.setNilai(LD, 'Peristiwa pemicu Tanggal Mulai Efektif:', '[peristiwa pemicu Tanggal Mulai Efektif]');
+      p.setNilai(LD, 'Biaya lain di luar Biaya Jasa:', '[biaya lain di luar Biaya Jasa]; biaya pengelolaan talangan (Pasal 7 ayat 3 Lampiran 1): [..% / tidak ada]');
+      peringatanPaket.push(`Badan SPK, Lampiran 1, Lampiran 3, dan Lampiran 4 memakai KERANGKA SEMENTARA dari 20-SPK-${KERANGKA_SEMENTARA} sampai teks resmi ${v} v2.2 diterima dari Legal; peristiwa pemicu dan biaya lain tetap kurung siku.`);
+    }
+    peringatanPaket.push(`${kodeL2} masih PLACEHOLDER (bukan teks hukum) — ganti dengan dokumen Legal v2.2 sebelum dikirim ke Klien.`);
+    if (paket.def.status === 'default_perlu_konfirmasi') {
+      peringatanPaket.push(`Nilai default paket ${paket.def.kodePaket} masih "perlu konfirmasi" pemilik — periksa setiap isian.`);
+    }
+  }
 
   // §3 — buang bagian internal (isinya dipakai panel Ringkasan, tidak masuk dokumen).
   const petunjukInternal = p.daftar.filter((b) => barisInternal(b.teks)).map((b) => b.teks.trim());
   p.hapusBaris((b) => barisInternal(b.teks));
+
+  p.peringatan.push(...peringatanPaket);
 
   // ---------------- A. Identitas ----------------
   const nomor = isian.nomorSpk ?? nomorSpkDraft(isian.bulanBerjalan, isian.tahunBerjalan);
@@ -416,8 +476,8 @@ export function buatDraft(isian: IsianKontrak, tpl: TemplateSet): HasilDraft {
     }
   }
 
-  // 2E — durasi paket.
-  if (v === '2E' && isian.durasiPaketHari !== null && PAKET_2E[isian.durasiPaketHari] !== undefined) {
+  // 2E — durasi paket (jalur lama; 2E dibekukan untuk kontrak baru).
+  if (paket === null && v === '2E' && isian.durasiPaketHari !== null && PAKET_2E[isian.durasiPaketHari] !== undefined) {
     const paket = PAKET_2E[isian.durasiPaketHari];
     p.ganti(LD, 'Jangka Waktu Layanan:', '[30 (tiga puluh) / 45 (empat puluh lima) / 60 (enam puluh)]', paket.durasi);
     p.ganti('Lampiran 2', 'Paket yang dipilih:', '[10 / 30 / 55]', paket.kreator);
@@ -426,10 +486,13 @@ export function buatDraft(isian: IsianKontrak, tpl: TemplateSet): HasilDraft {
 
   // Komisi (Modul A).
   const komisi = isian.komisi;
-  const tanpaKomisi = berkomisi && komisi.skema === 'tanpa_komisi';
+  // tanpaKomisi = kerangka memuat Modul A tetapi kontrak ini tidak memakainya.
+  const tanpaKomisi = frameA && !aktifA;
+  // Bagian F "tanpa komisi" hanya bila komisi memang bagian standar paket (bukan opsional).
+  const fTanpaKomisi = tanpaKomisi && (modulAPaket === null ? true : modulAPaket === 'ya');
   const persenK = normalisasiPersen(komisi.persen);
   const baselineTeks = rupiah(komisi.baselineNominal);
-  if (berkomisi && !tanpaKomisi) {
+  if (aktifA) {
     const skema = komisi.skema === 'skema2' ? 'skema2' : 'skema1';
     const persenTeks = persenK === null ? '[..]% ([..... persen])' : persenKontrak(persenK);
     const persenRingkas = persenK === null ? '[..]%' : persenKontrak(persenK);
@@ -465,23 +528,32 @@ export function buatDraft(isian: IsianKontrak, tpl: TemplateSet): HasilDraft {
     }
   } else if (tanpaKomisi) {
     p.setNilai(LD, 'Komisi atas omzet:', 'TIDAK BERLAKU');
-    p.ganti(LD, 'Modul Syarat Umum yang berlaku:', 'Modul A Komisi atas Omzet (Pasal 6): BERLAKU', 'Modul A Komisi atas Omzet (Pasal 6): tidak digunakan');
     const barisL3 = uraiBarisLampiran3TidakDigunakan(tpl.spkTanpaKomisi);
     const iL3 = p.cari(SPK, 'c. Lampiran 3:');
     p.daftar[iL3] = { ...p.daftar[iL3], teks: barisL3 };
     // Pasal 6 → teks pengganti dokumen 10.
     gantiIsiPasal(p, 'PASAL 6 —', 'PASAL 7 —', [pengganti.pasal6]);
     p.hapusBagian('Lampiran 3');
-    p.catat('tanpa komisi (keputusan tim)');
+    p.catat(fTanpaKomisi ? 'tanpa komisi (keputusan tim)' : 'komisi tidak berlaku (paket)');
   }
 
-  // Modul B — 2F tanpa binding (KUNING).
-  const tanpaBinding = VARIAN_BINDING.has(v) && isian.tanpaBinding;
-  if (tanpaBinding) {
-    p.ganti(LD, 'Modul Syarat Umum yang berlaku:', 'Modul B Binding Akun (Pasal 10 ayat 6 sampai dengan ayat 9): BERLAKU',
-      'Modul B Binding Akun (Pasal 10 ayat 6 sampai dengan ayat 9): tidak digunakan');
-    gantiAyatModulB(p, `6. ${pengganti.modulB}`);
+  // Modul B — binding (2F; paket ber-modul_b "ya"). Klien menolak binding ⇒ KUNING.
+  const bindingStandar = paket === null ? VARIAN_BINDING.has(v) : paket.def.modulB === 'ya';
+  const tanpaBinding = bindingStandar && isian.tanpaBinding;
+  const aktifB = bindingStandar && !tanpaBinding;
+  if (aktifB && !frameB) throw new TemplateTidakCocokError(`kerangka ${v} tidak memuat Modul B, padahal paket memerlukannya`);
+  if (frameB && !aktifB) gantiAyatModulB(p, `6. ${pengganti.modulB}`);
+
+  // Modul C — Kreator.
+  const aktifC = paket === null ? frameC : paket.def.modulC === 'ya';
+  if (aktifC && !frameC) throw new TemplateTidakCocokError(`kerangka ${v} tidak memuat Modul C, padahal paket memerlukannya`);
+  if (frameC && !aktifC) {
+    if (pengganti.pasal11 === null) throw new TemplateTidakCocokError('dokumen 10: teks pengganti Modul C tidak ditemukan');
+    gantiIsiPasal(p, 'PASAL 11 —', 'PASAL 12 —', [pengganti.pasal11]);
   }
+  const fmtModul = (on: boolean): string => (on ? 'BERLAKU' : 'tidak digunakan');
+  p.setNilai(LD, 'Modul Syarat Umum yang berlaku:',
+    `Modul A Komisi atas Omzet (Pasal 6): ${fmtModul(aktifA)}; Modul B Binding Akun (Pasal 10 ayat 6 sampai dengan ayat 9): ${fmtModul(aktifB)}; Modul C Ketentuan Kreator (Pasal 11): ${fmtModul(aktifC)}`);
 
   // Talangan.
   const talangan = normalisasiPersen(isian.talanganPersen);
@@ -511,7 +583,7 @@ export function buatDraft(isian: IsianKontrak, tpl: TemplateSet): HasilDraft {
   const persetujuan: string[] = [];
   let adaKuning = false;
   let kuningBelum = false;
-  if (tanpaKomisi) {
+  if (fTanpaKomisi) {
     butirF.push(TEKS_F_TANPA_KOMISI);
     persetujuan.push(PERSETUJUAN_KEPUTUSAN_TIM);
   }
@@ -520,6 +592,12 @@ export function buatDraft(isian: IsianKontrak, tpl: TemplateSet): HasilDraft {
     adaKuning = true;
     if (kosong(isian.tanpaBindingDisetujuiOleh)) kuningBelum = true;
     else persetujuan.push(`${(isian.tanpaBindingDisetujuiOleh as string).trim()} __________`);
+  }
+  for (const m of paket?.kuning ?? []) {
+    butirF.push(m.teks.trim());
+    adaKuning = true;
+    if (kosong(m.disetujuiOleh)) kuningBelum = true;
+    else persetujuan.push(`${(m.disetujuiOleh as string).trim()} __________`);
   }
   for (const m of isian.penyimpangan) {
     butirF.push(m.teks.trim());
@@ -586,22 +664,23 @@ export function buatDraft(isian: IsianKontrak, tpl: TemplateSet): HasilDraft {
     teksPolos.push(isi);
   }
 
-  const modulA = !berkomisi || tanpaKomisi ? 'A tidak digunakan' : 'A berlaku';
-  const modulB = VARIAN_BINDING.has(v) && !tanpaBinding ? 'B berlaku' : 'B tidak digunakan';
-  const barisModul = p.hasil().find((b) => b.bagian === LD && b.teks.startsWith('Modul Syarat Umum yang berlaku:'))?.teks ?? '';
-  const modulC = /Modul C Ketentuan Kreator \(Pasal 11\): BERLAKU/.test(barisModul) ? 'C berlaku' : 'C tidak digunakan';
+  const modulA = aktifA ? 'A berlaku' : 'A tidak digunakan';
+  const modulB = aktifB ? 'B berlaku' : 'B tidak digunakan';
+  const modulC = aktifC ? 'C berlaku' : 'C tidak digunakan';
+  void komisiDiminta;
 
   const sebelumKirim = [
     'isi semua kurung siku',
     'paraf Sales/Ops/Legal di Lembar Data',
   ];
-  if (berkomisi && !tanpaKomisi) sebelumKirim.push('Lampiran 3 diparaf klien sebelum TTD');
+  if (aktifA) sebelumKirim.push('Lampiran 3 diparaf klien sebelum TTD');
+  if (paket !== null) sebelumKirim.push('ganti Lampiran 2 placeholder dengan teks resmi Legal v2.2');
   if (!mea.direksi) sebelumKirim.push('cek Surat Kuasa bila bukan Direksi');
   if (adaKuning && kuningBelum) sebelumKirim.push('minta persetujuan Direksi untuk penyimpangan KUNING');
 
   const judulKlien = namaKlien ?? '[Nama Klien]';
   const ringkasan: Ringkasan = {
-    dokumen: `20-SPK-${v} ${namaLayanan}`,
+    dokumen: paket === null ? `20-SPK-${v} ${namaLayanan}` : `20-SPK-${v} ${namaLayanan} (${paket.def.kodePaket})`,
     namaLayanan,
     modul: `${modulA} · ${modulB} · ${modulC}`,
     sudahDiisi: p.sudahDiisi,
@@ -610,7 +689,11 @@ export function buatDraft(isian: IsianKontrak, tpl: TemplateSet): HasilDraft {
     penyimpanganF: teksF,
     peringatan: p.peringatan,
     sebelumKirim,
-    kartuVarian: terurai.kartuVarian,
+    kartuVarian: paket === null ? terurai.kartuVarian : [
+      `Paket: ${paket.def.namaPaket} (${paket.def.kodePaket}) — template ${v}${sementara ? `, kerangka sementara 20-SPK-${KERANGKA_SEMENTARA}` : ''}.`,
+      `Modul: A ${paket.def.modulA} · B ${paket.def.modulB} · C ${paket.def.modulC}; status paket: ${paket.def.status}.`,
+      ...paket.isian.map((x) => `${x.label}: ${paket.nilai[x.key] ?? '— (wajib diisi)'}${x.key === KUNCI_JANGKA_WAKTU ? ' hari' : ''}`),
+    ],
     petunjukInternal,
     kuningBelumDisetujui: kuningBelum,
     adaKuning,

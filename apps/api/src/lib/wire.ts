@@ -12037,6 +12037,7 @@ export interface KontrakDraftWire {
   attempt_id: string;
   client_id: string | null;
   varian: string;
+  kode_paket: string | null;
   status: string;
   nomor_spk: string | null;
   versi_aktif: number;
@@ -12053,8 +12054,8 @@ export interface KontrakDraftWire {
 
 export function kontrakDraftToWire(d: kontrak.DraftView): KontrakDraftWire {
   return {
-    id: d.id, attempt_id: d.attemptId, client_id: d.clientId, varian: d.varian, status: d.status,
-    nomor_spk: d.nomorSpk, versi_aktif: d.versiAktif, flag_kuning: d.flagKuning, nilai_biaya_jasa: d.nilaiBiayaJasa,
+    id: d.id, attempt_id: d.attemptId, client_id: d.clientId, varian: d.varian, kode_paket: d.kodePaket,
+    status: d.status, nomor_spk: d.nomorSpk, versi_aktif: d.versiAktif, flag_kuning: d.flagKuning, nilai_biaya_jasa: d.nilaiBiayaJasa,
     sumber: d.sumber, gagal_pesan: d.gagalPesan,
     cakupan: d.cakupan.map((c) => ({ master_service_id: c.masterServiceId, nama: c.nama, platform: c.platform, harga: c.harga })),
     final_oleh: d.finalOleh, final_pada: ktrIso(d.finalPada), created_at: d.createdAt.toISOString(),
@@ -12119,7 +12120,51 @@ export interface KontrakDraftDetailWire extends KontrakDraftWire {
   boleh_setujui_kuning: boolean;
   aksi: string[];
   sales_head_diatur: boolean;
+  paket: KontrakPaketRingkasWire | null;
+  isian_def: KontrakIsianDefWire[];
+  /** Nilai isian paket tervalidasi; kunci = `isian_def[].key`, null = kosong (kurung siku). */
+  isian_paket: Record<string, string | null>;
+  isian_wajib_kosong: string[];
+  pilihan_paket: KontrakPaketRingkasWire[];
+  paket_disarankan: string[];
+  template_beku: string | null;
 }
+
+export interface KontrakPaketRingkasWire {
+  kode_paket: string;
+  kode_template: string;
+  nama_paket: string;
+  status: string;
+  modul_a: string;
+  modul_b: string;
+  modul_c: string;
+  durasi_default_hari: number | null;
+}
+
+export interface KontrakIsianDefWire {
+  key: string;
+  urutan: number;
+  label: string;
+  tipe: string;
+  nilai_default: string | null;
+  opsi: string[] | null;
+  arah_pelindung: string;
+  satuan: string | null;
+  petunjuk: string | null;
+  wajib_jika: string | null;
+  lembar_data: string | null;
+}
+
+const paketRingkasToWire = (p: kontrak.PaketRingkas): KontrakPaketRingkasWire => ({
+  kode_paket: p.kodePaket, kode_template: p.kodeTemplate, nama_paket: p.namaPaket, status: p.status,
+  modul_a: p.modulA, modul_b: p.modulB, modul_c: p.modulC, durasi_default_hari: p.durasiDefaultHari,
+});
+
+const isianDefToWire = (d: kontrak.PaketKatalog['isian'][number]): KontrakIsianDefWire => ({
+  key: d.key, urutan: d.urutan, label: d.label, tipe: d.tipe, nilai_default: d.nilaiDefault, opsi: d.opsi,
+  arah_pelindung: d.arahPelindung, satuan: d.satuan, petunjuk: d.petunjuk, wajib_jika: d.wajibJika,
+  lembar_data: d.lembarData,
+});
 
 export function kontrakDraftDetailToWire(d: kontrak.DraftDetail): KontrakDraftDetailWire {
   const r = d.ringkasan;
@@ -12144,6 +12189,13 @@ export function kontrakDraftDetailToWire(d: kontrak.DraftDetail): KontrakDraftDe
     pratinjau_html: d.pratinjauHtml, data_berubah: d.dataBerubah, template_berubah: d.templateBerubah,
     boleh_tulis: d.bolehTulis, boleh_final: d.bolehFinal, boleh_setujui_kuning: d.bolehSetujuiKuning, aksi: d.aksi,
     sales_head_diatur: d.salesHeadDiatur,
+    paket: d.paket === null ? null : paketRingkasToWire(d.paket),
+    isian_def: d.isianDef.map(isianDefToWire),
+    isian_paket: Object.fromEntries(d.isianDef.map((x) => [x.key, d.isianPaket[x.key] ?? null])),
+    isian_wajib_kosong: d.isianWajibKosong,
+    pilihan_paket: d.pilihanPaket.map(paketRingkasToWire),
+    paket_disarankan: d.paketDisarankan,
+    template_beku: d.templateBeku,
   };
 }
 
@@ -12160,6 +12212,8 @@ export interface KontrakSaranWire {
 
 export interface KontrakKelengkapanWire {
   varian: string;
+  kode_paket: string | null;
+  kandidat: string[];
   lengkap: boolean;
   kurang: string[];
 }
@@ -12180,10 +12234,25 @@ export interface KontrakPanelWire {
   draft: KontrakDraftWire[];
   layanan_tanpa_peta: string[];
   pesan_tanpa_peta: string | null;
+  layanan: KontrakLayananWire[];
+  pesan_meago: string | null;
+  pesan_msa_sow: string | null;
+  paket_tersedia: KontrakPaketRingkasWire[];
   boleh_tulis: boolean;
   boleh_baca_data: boolean;
   sales_head_diatur: boolean;
   final_terbaru: KontrakFinalTerbaruWire | null;
+}
+
+export interface KontrakLayananWire {
+  master_service_id: string;
+  nama: string;
+  platform: string;
+  harga: string;
+  kandidat: string[];
+  pilihan: { kode_paket: string | null; msa_sow: boolean } | null;
+  status: string;
+  varian: string | null;
 }
 
 export function kontrakPanelToWire(p: kontrak.PanelKontrak): KontrakPanelWire {
@@ -12197,8 +12266,16 @@ export function kontrakPanelToWire(p: kontrak.PanelKontrak): KontrakPanelWire {
       termin_dari_closing: s.terminDariClosing === null ? null : s.terminDariClosing.map(terminToWire),
       skema_bayar_closing: s.skemaBayarClosing,
     },
-    kelengkapan: p.kelengkapan.map((x) => ({ varian: x.varian, lengkap: x.lengkap, kurang: x.kurang })),
+    kelengkapan: p.kelengkapan.map((x) => ({
+      varian: x.varian, kode_paket: x.kodePaket, kandidat: x.kandidat, lengkap: x.lengkap, kurang: x.kurang,
+    })),
     draft: p.draft.map(kontrakDraftToWire), layanan_tanpa_peta: p.layananTanpaPeta, pesan_tanpa_peta: p.pesanTanpaPeta,
+    layanan: p.layanan.map((l) => ({
+      master_service_id: l.masterServiceId, nama: l.nama, platform: l.platform, harga: l.harga, kandidat: l.kandidat,
+      pilihan: l.pilihan === null ? null : { kode_paket: l.pilihan.kodePaket, msa_sow: l.pilihan.msaSow },
+      status: l.status, varian: l.varian,
+    })),
+    pesan_meago: p.pesanMeago, pesan_msa_sow: p.pesanMsaSow, paket_tersedia: p.paketTersedia.map(paketRingkasToWire),
     boleh_tulis: p.bolehTulis, boleh_baca_data: p.bolehBacaData, sales_head_diatur: p.salesHeadDiatur,
     final_terbaru: p.finalTerbaru === null ? null : {
       id: p.finalTerbaru.id, nomor_spk: p.finalTerbaru.nomorSpk, skema_bayar: p.finalTerbaru.skemaBayar,
@@ -12206,18 +12283,40 @@ export function kontrakPanelToWire(p: kontrak.PanelKontrak): KontrakPanelWire {
   };
 }
 
-export interface KontrakPetaWire {
+export interface KontrakPetaLayananWire {
   master_service_id: string;
   nama: string;
   aktif: boolean;
-  varian: string | null;
-  updated_by: string | null;
-  updated_at: string | null;
+  kandidat: string[];
+  status: string;
+  mirip_nama: string | null;
 }
 
-export function kontrakPetaToWire(r: kontrak.PetaBaris): KontrakPetaWire {
+export interface KontrakPetaWire {
+  layanan: KontrakPetaLayananWire[];
+  peta_tanpa_layanan: { nama_jasa: string; kode_paket: string[] }[];
+}
+
+export function kontrakPetaToWire(r: kontrak.LaporanPeta): KontrakPetaWire {
   return {
-    master_service_id: r.masterServiceId, nama: r.nama, aktif: r.aktif, varian: r.varian, updated_by: r.updatedBy,
-    updated_at: ktrIso(r.updatedAt),
+    layanan: r.layanan.map((l) => ({
+      master_service_id: l.masterServiceId, nama: l.nama, aktif: l.aktif, kandidat: l.kandidat, status: l.status,
+      mirip_nama: l.miripNama,
+    })),
+    peta_tanpa_layanan: r.petaTanpaLayanan.map((x) => ({ nama_jasa: x.namaJasa, kode_paket: x.kodePaket })),
+  };
+}
+
+export interface KontrakPaketKatalogWire extends KontrakPaketRingkasWire {
+  aktif: boolean;
+  boleh_dipilih: boolean;
+  isian: KontrakIsianDefWire[];
+  nama_jasa: string[];
+}
+
+export function kontrakPaketKatalogToWire(p: kontrak.PaketKatalogView): KontrakPaketKatalogWire {
+  return {
+    ...paketRingkasToWire(p), aktif: p.aktif, boleh_dipilih: p.bolehDipilih, isian: p.isian.map(isianDefToWire),
+    nama_jasa: p.namaJasa,
   };
 }

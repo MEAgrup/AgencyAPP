@@ -177,3 +177,35 @@ Menu **Keuangan → Peta Layanan Kontrak**. Pilih varian SPK (2A–2I) untuk set
   - **Tidak dipetakan** (draft tidak dibuat otomatis, pakai jalur manual): META ADS/TIKTOK ADS/GOOGLE
     ADS, Traffic Tiktok Shop 360, Store Management, Jasa Iklan Shopee 10 SKU, traffic seo, Awareness &
     Consideration Ads Spending, Massive Video Production (masih ditanyakan).
+
+---
+
+## Pembaruan 16 Des 2026 — paket kontrak (peta 05 v2.2)
+
+Bagian ini menggantikan "Peta Layanan Kontrak" pada dua pembaruan di atas.
+
+- **Satu SPK per keluarga jasa, dengan pilihan paket.** Contoh: GMV Max Basic/Premium/Pro semuanya SPK 2F,
+  tapi paketnya berbeda (2F-BASIC, 2F-PREMIUM, 2F-PRO). Keluarga baru: 2J Ads Pro, 2K Traffic TikTok Shop
+  360, 2L Live Streaming, 2M Growth Program, 2N Matchmaking Live, 2O Shopee Video, 2P Massive Video
+  Affiliate, 2Q Management Konten Instagram, 2R Store Management, 2S Produksi Kreatif, 2T KOL.
+- **2E (Endorsement) dibekukan** untuk kontrak baru, **2C tidak dijual** ke klien baru. Draft lama tetap bisa
+  diselesaikan.
+- **Semua angka bisa diubah per kontrak.** Di halaman draft ada kartu **Paket & Isian**. Angkanya nilai awal
+  paket. Menaikkan jumlah (bonus/promo) bebas. Yang jadi **KUNING** (perlu paraf Director):
+  - menurunkan angka pelindung MEA, misalnya anggaran iklan minimum, SES minimum, komisi Affiliator
+    minimum, rating minimum, selisih komisi;
+  - memperbesar batas Free Ads;
+  - memendekkan jangka waktu dengan jumlah keluaran sama atau lebih besar.
+  Badge **"Default perlu konfirmasi"** hanya info, tidak menahan apa pun.
+- **Kolom bertanda \*** tidak punya standar — wajib diisi sebelum Final.
+- **Free Ads (2Q):** kosongkan batas Free Ads bila tidak ada Free Ads — klausulnya tidak dicetak.
+- **Ads Pro dan KOL:** satu nama jasa punya beberapa paket. Draft dibuat tanpa paket; pilih paketnya dulu di
+  kartu Paket & Isian, baru dokumen dibuat.
+- **Nama layanan tidak cocok peta:** di tab Kontrak prospek muncul tabel layanan dengan dropdown. Pilih paket
+  yang sesuai, atau **MSA + SOW** (dibuat manual, KUNING, perlu paraf Direksi). Sistem tidak menebak.
+- **MEAGO Paket Konten Starter:** bukan kontrak Agency — pakai kontrak Merchant MEAGO.
+- **Lampiran 2** sementara masih teks placeholder (kotak "Catatan internal"). Ganti dengan teks resmi Legal
+  sebelum dikirim ke klien.
+- **Siapa yang bisa melihat:** selain yang sudah disebut di atas, **SPV Sales** melihat semua kontrak Sales dan
+  **Lead** melihat kontrak anggota timnya. Keduanya hanya melihat, tidak mengubah.
+- Menu **Peta Layanan Kontrak** sekarang laporan saja: daftar layanan yang namanya belum cocok dengan peta.

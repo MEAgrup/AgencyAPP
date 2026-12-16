@@ -1,3 +1,5 @@
+import type { DefIsian, DefPaket, NilaiIsian } from './paket';
+
 /**
  * Tipe bersama Draft Kontrak Otomatis (keputusan 2026-12-15
  * `docs/decisions/2026-12-15-draft-kontrak-otomatis.md`).
@@ -7,21 +9,32 @@
  * dokumen + Ringkasan untuk tim.
  */
 
-/** Sembilan varian SPK (01 Matriks §2). */
-export const VARIAN = ['2A', '2B', '2C', '2D', '2E', '2F', '2G', '2H', '2I'] as const;
+/**
+ * Kode template SPK. 2A–2I = 01 Matriks §2 (punya berkas SPK lengkap v2.1);
+ * 2J–2T = keluarga baru dokumen 05 v2.2 (follow-up 3, 16 Des 2026) — badan SPK
+ * memakai KERANGKA SEMENTARA dari 2F sampai teks resmi Legal tiba.
+ */
+export const VARIAN = ['2A', '2B', '2C', '2D', '2E', '2F', '2G', '2H', '2I',
+  '2J', '2K', '2L', '2M', '2N', '2O', '2P', '2Q', '2R', '2S', '2T'] as const;
 export type Varian = (typeof VARIAN)[number];
+export const VARIAN_DASAR = ['2A', '2B', '2C', '2D', '2E', '2F', '2G', '2H', '2I'] as const;
+export type VarianDasar = (typeof VARIAN_DASAR)[number];
+
+export function isVarianDasar(s: string): s is VarianDasar {
+  return (VARIAN_DASAR as readonly string[]).includes(s);
+}
 
 export function isVarian(s: string): s is Varian {
   return (VARIAN as readonly string[]).includes(s);
 }
 
 /** Varian dengan Modul A (komisi atas omzet) berlaku — 01 Matriks §2. */
-export const VARIAN_BERKOMISI: ReadonlySet<Varian> = new Set<Varian>(['2B', '2C', '2F', '2I']);
+export const VARIAN_BERKOMISI: ReadonlySet<Varian> = new Set<Varian>(['2B', '2C', '2F', '2I']);  // jalur lama (tanpa paket)
 /** Varian dengan Modul B (binding) berlaku — hanya 2F. */
 export const VARIAN_BINDING: ReadonlySet<Varian> = new Set<Varian>(['2F']);
 
-/** Nama file template per varian di `docs/legal/templates/`. */
-export const FILE_TEMPLATE: Record<Varian, string> = {
+/** Nama file template per varian dasar di `docs/legal/templates/`. */
+export const FILE_TEMPLATE: Record<VarianDasar, string> = {
   '2A': '20-spk-2a-riset-awareness-ads.md',
   '2B': '20-spk-2b-traffic-marketplace-basic.md',
   '2C': '20-spk-2c-meta-ads-cpas-shopee-premium.md',
@@ -32,6 +45,19 @@ export const FILE_TEMPLATE: Record<Varian, string> = {
   '2H': '20-spk-2h-content-service-premium.md',
   '2I': '20-spk-2i-shopee-booster-basic.md',
 };
+/** Kerangka badan SPK untuk 2J–2T sampai teks resmi v2.2 tiba: 2F (Modul A/B/C semuanya BERLAKU, dimatikan per paket). */
+export const KERANGKA_SEMENTARA: VarianDasar = '2F';
+
+/** Berkas kerangka SPK untuk sebuah kode template. */
+export function fileKerangka(v: Varian): string {
+  return isVarianDasar(v) ? FILE_TEMPLATE[v] : FILE_TEMPLATE[KERANGKA_SEMENTARA];
+}
+
+/** Berkas placeholder Lampiran 2 per kode template (diganti teks resmi Legal tanpa ubah kode). */
+export function fileLampiran2(v: Varian): string {
+  return `${isVarianDasar(v) ? '21' : '22'}-lampiran-2-${v.toLowerCase()}-placeholder.md`;
+}
+
 /** Syarat Umum induk — sumber teks pengganti Modul "Tidak digunakan". */
 export const FILE_SYARAT_UMUM = '10-syarat-umum-induk-v2.1.md';
 
@@ -85,6 +111,15 @@ export interface PenandaTanganMea {
   suratKuasaTanggal?: string | null;
 }
 
+/** Paket terpilih + isiannya (follow-up 3). */
+export interface PaketKontrak {
+  def: DefPaket;
+  isian: DefIsian[];
+  nilai: NilaiIsian;
+  /** KUNING otomatis dari validasi isian (teks + nama Direktur bila sudah disetujui). */
+  kuning: { teks: string; disetujuiOleh: string | null }[];
+}
+
 /** Semua isian satu SPK. Field null/kosong ⇒ kurung siku tetap. */
 export interface IsianKontrak {
   varian: Varian;
@@ -134,6 +169,8 @@ export interface IsianKontrak {
   /** Persen biaya pengelolaan talangan; null ⇒ "tidak ada". */
   talanganPersen: string | null;
   penyimpangan: PenyimpanganManual[];
+  /** Paket kontrak (null = jalur lama tanpa paket, hanya untuk draft 2C/2E yang dibekukan). */
+  paket?: PaketKontrak | null;
 }
 
 /** Satu potongan teks; `sorot` = kurung siku tersisa (highlight kuning di docx). */

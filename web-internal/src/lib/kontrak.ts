@@ -27,10 +27,25 @@ export const NAMA_VARIAN: Record<string, string> = {
   '2G': 'Buka Toko Online Basic',
   '2H': 'Content Service Premium',
   '2I': 'Shopee Booster Basic',
+  // Keluarga baru peta 05 v2.2 (follow-up 3, 16 Des 2026) — kerangka sementara 2F.
+  '2J': 'Ads Pro (Meta / TikTok / Google)',
+  '2K': 'Traffic TikTok Shop 360',
+  '2L': 'Live Streaming',
+  '2M': 'TikTok Shop Growth Program',
+  '2N': 'Matchmaking Live',
+  '2O': 'Shopee Video Affiliate',
+  '2P': 'Massive Video Affiliate',
+  '2Q': 'Management Konten Instagram',
+  '2R': 'Store Management',
+  '2S': 'Produksi Kreatif',
+  '2T': 'KOL & Influencer Management',
 };
 export const VARIAN = Object.keys(NAMA_VARIAN);
-/** Varian yang memakai Lampiran 3 (komisi atas omzet). */
+/** Varian yang memakai Lampiran 3 (komisi atas omzet) — jalur lama; paket memakai `modul_a`. */
 export const VARIAN_BERKOMISI = new Set(['2B', '2C', '2F', '2I']);
+
+/** Template beku untuk kontrak baru (cermin `kontrak.TEMPLATE_BEKU`). */
+export const TEMPLATE_BEKU = new Set(['2C', '2E']);
 
 export const BENTUK_USAHA = [
   { value: 'PT', label: 'PT (Perseroan Terbatas)' },
@@ -104,6 +119,8 @@ export interface KontrakDraft {
   attempt_id: string;
   client_id: string | null;
   varian: string;
+  /** Paket kontrak; null = belum dipilih (atau draft lama 2C/2E). */
+  kode_paket: string | null;
   status: string;
   nomor_spk: string | null;
   versi_aktif: number;
@@ -176,6 +193,60 @@ export interface KontrakDraftDetail extends KontrakDraft {
   aksi: string[];
   /** false = Sales Head untuk kontrak belum diatur → draft belum bisa difinalkan siapa pun. */
   sales_head_diatur: boolean;
+  paket: KontrakPaketRingkas | null;
+  isian_def: KontrakIsianDef[];
+  isian_paket: Record<string, string | null>;
+  isian_wajib_kosong: string[];
+  pilihan_paket: KontrakPaketRingkas[];
+  paket_disarankan: string[];
+  template_beku: string | null;
+}
+
+export interface KontrakPaketRingkas {
+  kode_paket: string;
+  kode_template: string;
+  nama_paket: string;
+  /** siap | default_perlu_konfirmasi | bukan_kontrak_agency */
+  status: string;
+  modul_a: string;
+  modul_b: string;
+  modul_c: string;
+  durasi_default_hari: number | null;
+}
+
+export interface KontrakIsianDef {
+  key: string;
+  urutan: number;
+  label: string;
+  /** angka | teks | pilihan | uang_idr | uang_usd | persen | ya_tidak */
+  tipe: string;
+  nilai_default: string | null;
+  opsi: string[] | null;
+  /** naik_bebas | turun_kuning | naik_kuning | tidak_ada */
+  arah_pelindung: string;
+  satuan: string | null;
+  petunjuk: string | null;
+  wajib_jika: string | null;
+  lembar_data: string | null;
+}
+
+export interface KontrakLayanan {
+  master_service_id: string;
+  nama: string;
+  platform: string;
+  harga: string;
+  kandidat: string[];
+  pilihan: { kode_paket: string | null; msa_sow: boolean } | null;
+  /** paket | perlu_pilih_paket | tanpa_peta | meago | msa_sow */
+  status: string;
+  varian: string | null;
+}
+
+export interface KontrakPaketKatalog extends KontrakPaketRingkas {
+  aktif: boolean;
+  boleh_dipilih: boolean;
+  isian: KontrakIsianDef[];
+  nama_jasa: string[];
 }
 
 export interface KontrakSaran {
@@ -191,6 +262,8 @@ export interface KontrakSaran {
 
 export interface KontrakKelengkapan {
   varian: string;
+  kode_paket: string | null;
+  kandidat: string[];
   lengkap: boolean;
   kurang: string[];
 }
@@ -211,6 +284,10 @@ export interface KontrakPanel {
   draft: KontrakDraft[];
   layanan_tanpa_peta: string[];
   pesan_tanpa_peta: string | null;
+  layanan: KontrakLayanan[];
+  pesan_meago: string | null;
+  pesan_msa_sow: string | null;
+  paket_tersedia: KontrakPaketRingkas[];
   boleh_tulis: boolean;
   boleh_baca_data: boolean;
   /** false = Sales Head untuk kontrak belum diatur → draft belum bisa difinalkan siapa pun. */
@@ -218,13 +295,19 @@ export interface KontrakPanel {
   final_terbaru: KontrakFinalTerbaru | null;
 }
 
-export interface KontrakPeta {
+export interface KontrakPetaLayanan {
   master_service_id: string;
   nama: string;
   aktif: boolean;
-  varian: string | null;
-  updated_by: string | null;
-  updated_at: string | null;
+  kandidat: string[];
+  /** cocok | berpilihan | meago | tidak_cocok */
+  status: string;
+  mirip_nama: string | null;
+}
+
+export interface KontrakPeta {
+  layanan: KontrakPetaLayanan[];
+  peta_tanpa_layanan: { nama_jasa: string; kode_paket: string[] }[];
 }
 
 /** Badan PUT Data Kontrak — semua kunci opsional; kunci yang tidak dikirim tidak diubah. */
@@ -302,17 +385,55 @@ export function unduhDraft(id: string, versi?: number): Promise<{ url: string; n
   return api.get<{ url: string; nama_berkas: string }>(`/kontrak/${enc(id)}/unduh${q}`);
 }
 
-export function listPeta(): Promise<{ data: KontrakPeta[] }> {
-  return api.get<{ data: KontrakPeta[] }>('/kontrak/peta');
+/** Laporan peta nama jasa → paket (read-only; peta diisi migrasi seed). */
+export function listPeta(): Promise<KontrakPeta> {
+  return api.get<KontrakPeta>('/kontrak/peta');
 }
 
-export function setPeta(masterServiceId: string, varian: string | null): Promise<{ data: KontrakPeta[] }> {
-  return api.put<{ data: KontrakPeta[] }>('/kontrak/peta', { master_service_id: masterServiceId, varian });
+export function listPaketKatalog(): Promise<{ data: KontrakPaketKatalog[] }> {
+  return api.get<{ data: KontrakPaketKatalog[] }>('/kontrak/paket');
 }
 
-/** Kelola peta layanan → varian: Director & Sales Admin (cermin `kontrak.canKelolaPeta`). */
-export function canKelolaPeta(role: Role | null | undefined): boolean {
-  return !!role && (!!role.director || !!role.sales_admin);
+/** Pilih paket + isian draft. `kode_paket` dikirim hanya bila berganti (mereset isian ke default). */
+export function setPaketDraft(
+  id: string, body: { kode_paket?: string | null; isian?: Record<string, string | null> },
+): Promise<KontrakDraftDetail> {
+  return api.put<KontrakDraftDetail>(`/kontrak/${enc(id)}/paket`, body);
+}
+
+/** Pilih paket manual / MSA+SOW untuk satu layanan; keduanya kosong = kembali ke peta. */
+export function pilihPaketLayanan(
+  attemptId: string, body: { master_service_id: string; kode_paket: string | null; msa_sow: boolean },
+): Promise<KontrakPanel> {
+  return api.put<KontrakPanel>(`/attempts/${enc(attemptId)}/kontrak/pilihan-paket`, body);
+}
+
+/** Katalog/peta: Sales, Finance, OD/read-all, sales_admin, Director (cermin `kontrak.canBacaKatalog`). */
+export function canBacaKatalog(role: Role | null | undefined): boolean {
+  if (!role) return false;
+  return !!role.director || !!role.od || !!role.sales_admin || role.division === 'Sales' || role.division === 'Finance';
+}
+
+export const LABEL_STATUS_PAKET: Record<string, string> = {
+  siap: 'Siap',
+  default_perlu_konfirmasi: 'Default perlu konfirmasi',
+  bukan_kontrak_agency: 'Bukan kontrak Agency',
+};
+
+export const LABEL_STATUS_LAYANAN: Record<string, string> = {
+  paket: 'Paket dari peta',
+  perlu_pilih_paket: 'Pilih paket di draft',
+  tanpa_peta: 'Nama tidak cocok peta',
+  meago: 'MEAGO — kontrak Merchant',
+  msa_sow: 'MSA + SOW (KUNING)',
+};
+
+/** Petunjuk arah pelindung isian (badge di form). */
+export function petunjukArah(arah: string): string | null {
+  if (arah === 'naik_bebas') return 'Boleh dinaikkan (bonus); diturunkan juga bebas.';
+  if (arah === 'turun_kuning') return 'Pelindung MEA — di bawah standar ⇒ KUNING (paraf Direksi).';
+  if (arah === 'naik_kuning') return 'Pelindung MEA — di atas standar ⇒ KUNING (paraf Direksi).';
+  return null;
 }
 
 /** Skema bayar Closing Form → skema kontrak (cermin `kontrak.skemaBayarDariClosing`). */

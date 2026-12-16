@@ -10,7 +10,7 @@ import {
   TEKS_F_TANPA_BINDING, TEKS_F_TANPA_KOMISI, uraiTemplate, type TemplateSet,
 } from './isi';
 import { crc32, documentXml, tulisDocx } from './docx';
-import { FILE_SYARAT_UMUM, FILE_TEMPLATE, VARIAN, VARIAN_BERKOMISI, type IsianKontrak, type Varian } from './types';
+import { FILE_SYARAT_UMUM, FILE_TEMPLATE, VARIAN_DASAR as VARIAN, VARIAN_BERKOMISI, type IsianKontrak, type VarianDasar as Varian } from './types';
 
 const DIR = join(__dirname, '../../../../docs/legal/templates');
 const baca = (f: string) => readFileSync(join(DIR, f), 'utf8');

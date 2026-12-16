@@ -7,3 +7,4 @@ export * from './terbilang';
 export * from './nomor';
 export * from './isi';
 export * from './docx';
+export * from './paket';
