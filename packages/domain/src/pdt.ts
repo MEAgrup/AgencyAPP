@@ -97,9 +97,18 @@ const SALES_DIVISION_PDT = 'Sales';
  *
  * Cermin arm RLS `jwt_is_sales_pic_client_platform` (migrasi 20261228010000)
  * di `pdt_laporan_kiriman_sel`/`pdt_laporan_insight_sel`/`pdt_laporan_publikasi_sel`.
+ *
+ * Sejak 2026-12-17: SPV Sales (se-divisi, termasuk SPV multi-divisi) dan Sales
+ * Admin membaca SEMUA klien (migrasi 20270101120000); staf Sales biasa tetap
+ * hanya klien yang ia pegang sebagai Sales PIC.
  */
 export function canBacaLaporanPdt(actor: Actor, lingkup: PdtLingkupKlien): boolean {
   if (canKirimLaporan(actor, lingkup)) return true;
+  // PDT-SALES-BACA-SPV (keputusan pemilik 2026-12-17, feedback Cucu & tim Sales):
+  // SPV Sales dan Sales Admin membaca laporan SEMUA klien — cermin policy
+  // clients_select, yang sudah menampilkan seluruh klien kepada keduanya, jadi
+  // memilih klien di halaman tidak lagi berujung 403. Tetap hanya BACA.
+  if (permission.isSpv(actor, SALES_DIVISION_PDT) || permission.isSalesAdmin(actor)) return true;
   return (
     permission.inDivision(actor, SALES_DIVISION_PDT)
     && lingkup.salesPic != null

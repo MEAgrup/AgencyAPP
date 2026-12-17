@@ -2115,7 +2115,9 @@ DO $$ BEGIN
   THEN RAISE EXCEPTION 'PDT-SALES-BACA: arm Sales PIC hanya berlaku untuk klaim divisi Sales'; END IF;
 END $$;
 
-SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"spv"}}', true);
+-- Sejak 2026-12-17 (PDT-SALES-BACA-SPV) SPV Sales membaca semua klien (lihat 51b);
+-- yang tetap NOL adalah Lead Sales (cakupan TIM, bukan se-divisi) tanpa ikatan PIC.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SLSLEAD","division":"Sales","level":"lead"}}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 0
   THEN RAISE EXCEPTION 'PDT-SALES-BACA: lead Sales tanpa ikatan PIC tidak mendapat arm divisi-wide'; END IF;
@@ -2132,6 +2134,90 @@ SELECT set_config('request.jwt.claims', '{}', true);
 DO $$ BEGIN
   IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 0
   THEN RAISE EXCEPTION 'PDT-SALES-BACA: klaim kosong harus melihat nol laporan'; END IF;
+END $$;
+
+-- (e) PDT-SALES-BACA-SPV (migrasi 20270101120000, keputusan pemilik 2026-12-17) —
+--     SPV Sales dan Sales Admin membaca laporan SEMUA klien (kiriman + narasi +
+--     status publikasi), read-only. Staf Sales biasa tetap hanya klien PIC-nya;
+--     SPV divisi lain tetap nol; tidak ada policy tulis.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPVSLS","division":"Sales","level":"spv"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 2
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA-SPV pdt_laporan_kiriman: SPV Sales (bukan PIC) harus melihat laporan semua klien (2)'; END IF;
+  IF (SELECT count(*) FROM pdt_laporan_insight i JOIN pdt_laporan_kiriman k ON k.id = i.kiriman_id
+       WHERE k.payload->>'schema' = 'zpdt-rls-sales') <> 2
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA-SPV pdt_laporan_insight: SPV Sales harus melihat narasi semua klien (2)'; END IF;
+  IF (SELECT count(*) FROM pdt_laporan_publikasi p JOIN pdt_laporan_kiriman k ON k.id = p.kiriman_id
+       WHERE k.payload->>'schema' = 'zpdt-rls-sales') <> 2
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA-SPV pdt_laporan_publikasi: SPV Sales harus melihat status semua klien (2)'; END IF;
+  IF (SELECT count(*) FROM pdt_fact_shop_daily) <> 0
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA-SPV: SPV Sales tidak boleh membaca fakta mentah pdt_fact_shop_daily'; END IF;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SLSADM","division":"Sales","level":"staff","sales_admin":true}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 2
+     OR (SELECT count(*) FROM pdt_laporan_insight i JOIN pdt_laporan_kiriman k ON k.id = i.kiriman_id
+          WHERE k.payload->>'schema' = 'zpdt-rls-sales') <> 2
+     OR (SELECT count(*) FROM pdt_laporan_publikasi p JOIN pdt_laporan_kiriman k ON k.id = p.kiriman_id
+          WHERE k.payload->>'schema' = 'zpdt-rls-sales') <> 2
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA-SPV: Sales Admin (bukan PIC) harus melihat laporan semua klien'; END IF;
+  IF (SELECT count(*) FROM pdt_fact_shop_daily) <> 0
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA-SPV: Sales Admin tidak boleh membaca fakta mentah pdt_fact_shop_daily'; END IF;
+END $$;
+
+-- SPV multi-divisi (utama KOL + tambahan Sales) = SPV Sales asli; SPV Creative murni = nol.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPVMULTI","division":"KOL","level":"spv","spv_divisi_tambahan":["Sales"]}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 2
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA-SPV: SPV multi-divisi yang membawa Sales harus melihat laporan semua klien'; END IF;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPVCRE","division":"Creative","level":"spv"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 0
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA-SPV: SPV Creative tidak boleh melihat laporan PDT klien'; END IF;
+END $$;
+
+-- Staf Sales biasa: klien PIC sendiri ya (1), klien Sales lain tidak.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-0001","division":"Sales","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 1
+  THEN RAISE EXCEPTION 'PDT-SALES-BACA-SPV: staf Sales biasa tetap hanya klien PIC-nya (1)'; END IF;
+END $$;
+
+-- Tetap read-only: SPV Sales dan Sales Admin tidak bisa menulis/mengubah laporan.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SPVSLS","division":"Sales","level":"spv"}}', true);
+DO $$
+DECLARE v_baris int;
+BEGIN
+  BEGIN
+    UPDATE pdt_laporan_publikasi SET status = '[Terbit]'
+     WHERE kiriman_id IN (SELECT id FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales');
+    GET DIAGNOSTICS v_baris = ROW_COUNT;
+    IF v_baris <> 0 THEN RAISE EXCEPTION 'PDT-SALES-BACA-SPV: SPV Sales TIDAK boleh mengubah status publikasi'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO pdt_laporan_kiriman (client_platform_id, periode_mulai, periode_selesai, payload, parser_versi, dikirim_oleh)
+    SELECT cp.id, '2026-08-01', '2026-08-31', '{"schema":"zpdt-rls-sales-tulis"}'::jsonb, 1, 'EMP-RLS-SPVSLS'
+      FROM client_platforms cp WHERE cp.client_id = 'ZPDT-RLS-SLS1';
+    RAISE EXCEPTION 'PDT-SALES-BACA-SPV: SPV Sales TIDAK boleh menulis kiriman laporan';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-RLS-SLSADM","division":"Sales","level":"staff","sales_admin":true}}', true);
+DO $$
+DECLARE v_baris int;
+BEGIN
+  BEGIN
+    UPDATE pdt_laporan_publikasi SET status = '[Terbit]'
+     WHERE kiriman_id IN (SELECT id FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales');
+    GET DIAGNOSTICS v_baris = ROW_COUNT;
+    IF v_baris <> 0 THEN RAISE EXCEPTION 'PDT-SALES-BACA-SPV: Sales Admin TIDAK boleh mengubah status publikasi'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 END $$;
 
 RESET ROLE;
