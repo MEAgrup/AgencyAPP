@@ -321,7 +321,7 @@ B6 hanya dibangun bila bulan berjalan ⊂ siklus (§2.2).
    - `roasImpas`.
    - `definisiBerhasil`.
    - Selisih target Strategi vs Plan.
-   - Catatan selisih Wawasan Bisnis.
+   - ~~Catatan selisih Wawasan Bisnis.~~ Sejak 2026-12-17 tampil ke klien di B5 (`docs/decisions/2026-12-17-brand-deck-isian-tampil-semua.md`).
    - **Floor** (`strategi_target.nilai_floor`, K3): mode klien hanya menampilkan stretch.
 4. **Mengikuti overlay Strategi** (`vis='strategi:<id>'`):
    - A-3 (`margin_kotor_persen`)
@@ -354,8 +354,8 @@ Nilai yang tidak punya rumah di modul lain diisi AM per deck. Isian bersifat **a
 | `tindakan_b6` | `[{aksi, pic, tanggal}]` =3 | ya | B6 | "tiga tindakan dengan PIC dan tanggal" |
 | `langkah_berikutnya` | `[{langkah, tanggal}]` =3 | tidak | C2 | "tiga langkah berikutnya dengan tanggal" |
 | `tanggal_kewajiban` | `[{ketergantungan_id, tanggal}]` | tidak | C1 | "tanggal kewajiban klien" |
-| `wawasan_penjualan_iklan` | `{bulan, nilai}[]` | ya | internal | — |
-| `wawasan_affiliate` | `{bulan, nilai}[]` | ya | internal | — |
+| `wawasan_penjualan_iklan` | teks | ya | B5 (klien, sejak 2026-12-17) | — |
+| `wawasan_affiliate` | teks | ya | B5 (klien, sejak 2026-12-17) | — |
 
 **Isian wajib (QC-17, keputusan 2026-11-26 m22-isian-wajib):** setiap isian yang tampil ke klien wajib diisi sebelum deck bisa diajukan. Yang opsional hanya `klaim_tidak_boleh`, `listing_grup`, dan `wawasan_*` (internal). Isian per channel hanya dituntut untuk channel yang slidenya memakainya; contohnya `posisi_gmv_kategori` hanya TikTok, dan `volume_kata_kunci` hanya channel yang punya kata kunci Strategi. `pesan_utama` juga terpenuhi oleh usulan Strategi A-5.
 

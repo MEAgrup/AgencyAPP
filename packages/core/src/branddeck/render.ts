@@ -415,6 +415,26 @@ ${catatan(konfirmasi ? esc(konfirmasi) : null)}`);
 
 // ---- A4 / A4b ---------------------------------------------------------------
 
+/**
+ * Posisi GMV kategori satu channel. Isian terisi berbentuk `{peringkat[{toko, posisi}], tanggal, sumber}`
+ * (bukan satu Nilai); yang belum diisi berupa satu Nilai "Perlu data".
+ */
+function teksPosisi(x: unknown, ctx: Ctx): string | null {
+  if (isTampil(x)) return f(x, ctx);
+  const o = obj(x);
+  if (!o) return null;
+  const rank = arr(o.peringkat).map((r) => {
+    const toko = f(ambil(r, 'toko'), ctx);
+    const pos = f(ambil(r, 'posisi'), ctx);
+    return toko ? `${toko}${pos ? ` (#${pos})` : ''}` : null;
+  }).filter((v): v is string => v !== null);
+  if (rank.length === 0) return null;
+  const sumber = f(o.sumber, ctx);
+  const tgl = f(o.tanggal, ctx);
+  const ket = [sumber, tgl].filter((v): v is string => v !== null && v !== '').join(', ');
+  return `${rank.join(', ')}${ket ? ` <span class="redup">— ${ket}</span>` : ''}`;
+}
+
 function slideA4(s: SlideView, d: Dok): string {
   const ctx = d.ctx;
   const komp = arr(s.data.kompetitor).map((k) => [
@@ -434,7 +454,7 @@ function slideA4(s: SlideView, d: Dok): string {
   const kk = obj(s.data.kataKunci) ?? {};
   const barisKk = Object.keys(kk).flatMap((c) => arr(kk[c]).map((r) => [esc(LABEL_CHANNEL[c as Channel] ?? c), sel(ambil(r, 'keyword'), ctx), sel(ambil(r, 'volume'), ctx)])).slice(0, 7);
   const posisi = obj(s.data.posisiGmvKategori) ?? {};
-  const barisPosisi = Object.keys(posisi).map((c) => { const v = f(posisi[c], ctx); return v ? `<li>${esc(LABEL_CHANNEL[c as Channel] ?? c)}: ${v}</li>` : ''; }).join('');
+  const barisPosisi = Object.keys(posisi).map((c) => { const v = teksPosisi(posisi[c], ctx); return v ? `<li>${esc(LABEL_CHANNEL[c as Channel] ?? c)}: ${v}</li>` : ''; }).join('');
   return bungkus(s, d, `
 ${tabel(['Kompetitor', 'Harga per satuan', 'Rating', 'Terjual per bulan', 'Aktivitas', 'Diamati'], komp, { angka: [false, true, true, true, false, false], sorot: sendiri ? [komp.length - 1] : [] })}
 <div class="kolom" style="--n:2">
@@ -452,23 +472,61 @@ function daftarNilai(x: unknown, ctx: Ctx): string {
   return items.length ? `<ul class="daftar">${items.map((i) => `<li>${i}</li>`).join('')}</ul>` : '';
 }
 
+/** Kartu kelompok pembeli yang belum diisi: satu Nilai "Perlu data" (bukan objek persona). */
+function kartuPlaceholder(k: Tampil, kal: string | undefined, ctx: Ctx): string {
+  const v = f(k, ctx);
+  return v || kal ? `<div class="kartu"><div class="judul-kelompok">${v ?? ''}</div>${kal ? `<div class="porsi">${esc(kal)}</div>` : ''}</div>` : '';
+}
+
+/** Satu baris rincian kartu kelompok pembeli ("Usia 25–45"); nilai kosong tetap bertanda "Perlu data" di mode internal. */
+function rincianKelompok(label_: string, v: string | null): string {
+  return v === null ? '' : `<div class="rincian"><span class="redup">${esc(label_)}</span> ${v}</div>`;
+}
+
+/**
+ * Kartu kelompok pembeli: judul kelompok (persona), kalimat porsi GMV lini produk
+ * (narasi), lalu Usia / Kota / Pemicu beli. Deck lama tanpa `kelompok` jatuh ke `nama`
+ * (lini produk atau kelompok) agar tidak ada kartu yang kosong.
+ */
+function kartuKelompok(k: unknown, kal: string | undefined, ctx: Ctx): string {
+  const judul = f(ambil(k, 'kelompok'), ctx);
+  const nama = judul === null && !kal ? f(ambil(k, 'nama'), ctx) : null;
+  const rincian = rincianKelompok('Usia', f(ambil(k, 'usia'), ctx))
+    + rincianKelompok('Kota', f(ambil(k, 'kota'), ctx))
+    + rincianKelompok('Pemicu beli', f(ambil(k, 'pemicu'), ctx));
+  const kepala = judul ?? nama;
+  if (!kepala && !kal && rincian === '') return '';
+  return `<div class="kartu">${kepala ? `<div class="judul-kelompok">${kepala}</div>` : ''}${kal ? `<div class="porsi">${esc(kal)}</div>` : ''}${rincian}</div>`;
+}
+
+/** Kutipan ulasan: `{teks, produk, sumber}` per butir (bukan satu Nilai); butir "Perlu data" tetap lewat `f`. */
+function daftarKutipan(x: unknown, ctx: Ctx): string {
+  const items = arr(x).map((q) => {
+    if (isTampil(q)) return f(q, ctx);
+    const t = f(ambil(q, 'teks'), ctx);
+    if (t === null) return null;
+    const ket = [f(ambil(q, 'produk'), ctx), f(ambil(q, 'sumber'), ctx)].filter((v): v is string => v !== null && v !== '').join(' · ');
+    return `“${t}”${ket ? ` <span class="redup">— ${ket}</span>` : ''}`;
+  }).filter((v): v is string => v !== null);
+  return items.length ? `<ul class="daftar">${items.map((i) => `<li>${i}</li>`).join('')}</ul>` : '';
+}
+
 function slideA5(s: SlideView, d: Dok): string {
   const ctx = d.ctx;
-  const kelompok = arr(s.data.kelompokPembeli).map((k, i) => {
-    const v = f(k, ctx);
-    const kal = n(s, `A5.kelompok${i + 1}.kalimat`);
-    return v || kal ? `<div class="kartu"><div class="besar">${v ?? ''}</div>${kal ? `<div class="kalimat">${esc(kal)}</div>` : ''}</div>` : '';
-  }).filter((x) => x !== '');
+  const kelompok = arr(s.data.kelompokPembeli).map((k, i) => (
+    isTampil(k) ? kartuPlaceholder(k, n(s, `A5.kelompok${i + 1}.kalimat`), ctx) : kartuKelompok(k, n(s, `A5.kelompok${i + 1}.kalimat`), ctx)
+  )).filter((x) => x !== '');
   const lama = obj(s.data.porsiPembeliLama) ?? {};
   const barisLama = Object.keys(lama).sort().map((b) => { const v = f(lama[b], ctx); return v ? `<li>${kepalaBulan(b, lama[b])}: ${v}</li>` : ''; }).join('');
   const pesan = f(s.data.pesanUtama, ctx);
-  const ulasan = daftarNilai(s.data.kutipanUlasan, ctx);
+  const ulasan = daftarKutipan(s.data.kutipanUlasan, ctx);
   const boleh = daftarNilai(s.data.klaimBoleh, ctx);
   const tidak = daftarNilai(s.data.klaimTidakBoleh, ctx);
   return bungkus(s, d, `
 ${pesan ? `<div class="catatan besar">${pesan}</div>` : ''}
-<div class="kolom" style="--n:3">
-  <div>${kelompok.join('')}${barisLama ? `<div class="bagian">Porsi pembeli lama</div><ul class="daftar">${barisLama}</ul>` : ''}</div>
+${kelompok.length ? `<div class="kolom" style="--n:${kelompok.length}">${kelompok.join('')}</div>` : ''}
+<div class="kolom" style="--n:3;grid-template-columns:.7fr 1.5fr 1fr">
+  <div>${barisLama ? `<div class="bagian">Porsi pembeli lama</div><ul class="daftar">${barisLama}</ul>` : ''}</div>
   <div>${ulasan ? `<div class="bagian">Kata pembeli</div>${ulasan}` : ''}</div>
   <div>${boleh ? `<div class="bagian">Klaim yang boleh</div>${boleh}` : ''}${tidak ? `<div class="bagian">Klaim yang tidak boleh</div>${tidak}` : ''}</div>
 </div>`);
@@ -647,9 +705,14 @@ function slideB5(s: SlideView, d: Dok): string {
   }).filter((r) => r.slice(1).some((c) => c !== ''));
   const risiko = arr(s.data.risiko).slice(0, 3).map((r) => [sel(ambil(r, 'judul'), ctx), sel(ambil(r, 'pemilik'), ctx), sel(ambil(r, 'pencegahan'), ctx)]).filter((r) => r[0] !== '');
   const cat = slotCh(s, 'catatanTarget') ?? arr(s.data.catatanTarget).map((c) => (isTampil(c) && typeof c.nilai === 'string' ? c.nilai : '')).join(' ');
+  // Catatan Wawasan Bisnis dari AM (isian wawasan_*): tampil di versi klien dan internal.
+  const wawasan = obj(s.data.catatanWawasan) ?? {};
+  const barisWawasan = ([['penjualanIklan', 'Penjualan dari iklan'], ['affiliate', 'Affiliate']] as const)
+    .map(([k, l]) => { const v = f(wawasan[k], ctx); return v ? `<li><b>${l}:</b> ${v}</li>` : ''; }).join('');
   return bungkus(s, d, `
 ${tabel(['Target', 'Bulan dasar', 'Bulan 1', 'Bulan 2', 'Bulan 3'], baris, { angka: [false, true, true, true, true], sorot: [0] })}
 ${risiko.length ? `<div class="bagian">Risiko</div>${tabel(['Risiko', 'Pemilik', 'Pencegahan'], risiko)}` : ''}
+${barisWawasan ? `<div><div class="bagian">Wawasan Bisnis</div><ul class="daftar">${barisWawasan}</ul></div>` : ''}
 ${catatan(cat ? esc(cat) : null)}`);
 }
 

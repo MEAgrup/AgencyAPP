@@ -279,7 +279,7 @@ describe('QC (§2.9, §7.2)', () => {
     const pesan = gagal.map((q) => q.pesan).join(' | ');
     expect(pesan).toContain('kutipan ulasan');
     expect(pesan).toContain('panduan klaim brand');
-    // listing grup / klaim tidak boleh opsional; wawasan_* internal.
+    // listing grup / klaim tidak boleh opsional; wawasan_* opsional (hanya ada bila diisi).
     expect(gagal.flatMap((q) => q.field).some((x) => /listingGrup|klaimTidakBoleh|wawasan/i.test(x))).toBe(false);
 
     const lengkap = rakitBrandDeck(denganIsianLengkap(fixtureKlienWellness())).payload;
