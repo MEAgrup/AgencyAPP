@@ -428,11 +428,16 @@ dDb('kiriman, narasi, publikasi, izin, RLS, imutabilitas', () => {
   it('A4 harga per satuan "Toko Anda": pesanan per SKU dari PDT terbawa ke perakit', async () => {
     const { payload } = await pratinjauDeck(sql, AM, deckId, 'penuh');
     const a3 = payload.slides.find((s) => s.kode === 'A3')?.data as { sku?: Record<string, bdCore.Nilai>[] } | undefined;
-    const a4 = payload.slides.find((s) => s.kode === 'A4')?.data as { kompetitor: { tokoSendiri: Record<string, bdCore.Nilai> } };
+    // Baris "Toko Anda" ada di data kompetitor: A4 (satu slide) atau A4b (brand baru, dua slide).
+    const tokoSendiri = payload.slides
+      .filter((s) => s.kode === 'A4' || s.kode === 'A4b')
+      .map((s) => (s.data as { tokoSendiri?: Record<string, bdCore.Nilai> }).tokoSendiri)
+      .find((t) => t !== undefined);
+    expect(tokoSendiri).toBeDefined();
     const p1 = a3?.sku?.find((r) => bdCore.isNilai(r.nama) && r.nama.nilai === 'P-1');
     if (p1 && p1.peran.nilai === 'Pahlawan') {
       // P-1: GMV 9.000.000 ÷ 90 pesanan (fixture di atas)
-      expect(a4.kompetitor.tokoSendiri.hargaPahlawan?.nilai).toBe(100_000);
+      expect(tokoSendiri?.hargaPahlawan?.nilai).toBe(100_000);
     }
   });
 
