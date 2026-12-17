@@ -12,7 +12,7 @@ import { rakitBrandDeck } from './rakit';
 import { renderBrandDeckHtml } from './render';
 import { KUNCI_ISIAN, type BrandDeckInput, type Channel, type KunciIsian } from './types';
 
-interface Isi { kunci: KunciIsian; channel: Channel | null; nilai: unknown; tampil: string[]; internal?: boolean }
+interface Isi { kunci: KunciIsian; channel: Channel | null; nilai: unknown; tampil: string[] }
 
 const ISI: Isi[] = [
   {
@@ -51,8 +51,8 @@ const ISI: Isi[] = [
     nilai: [1, 2, 3].map((i) => ({ langkah: `LANGKAH-${i}`, tanggal: `2026-12-2${i}` })),
     tampil: [1, 2, 3].flatMap((i) => [`LANGKAH-${i}`, `2${i} Desember 2026`]),
   },
-  { kunci: 'wawasan_penjualan_iklan', channel: 'shopee', nilai: 'WAWASAN-IKLAN-CATATAN', tampil: ['WAWASAN-IKLAN-CATATAN'], internal: true },
-  { kunci: 'wawasan_affiliate', channel: 'shopee', nilai: 'WAWASAN-AFFILIATE-CATATAN', tampil: ['WAWASAN-AFFILIATE-CATATAN'], internal: true },
+  { kunci: 'wawasan_penjualan_iklan', channel: 'shopee', nilai: 'WAWASAN-IKLAN-CATATAN', tampil: ['WAWASAN-IKLAN-CATATAN', 'Wawasan Bisnis', 'Penjualan dari iklan:'] },
+  { kunci: 'wawasan_affiliate', channel: 'shopee', nilai: 'WAWASAN-AFFILIATE-CATATAN', tampil: ['WAWASAN-AFFILIATE-CATATAN', 'Affiliate:'] },
 ];
 
 /** tanggal_kewajiban dibangun dari kewajiban yang benar-benar ada di Strategi (kunci stabil). */
@@ -94,15 +94,30 @@ describe('semua isian AM tampil di Brand Deck', () => {
     expect(KUNCI_ISIAN.filter((k) => !ada.has(k))).toEqual([]);
   });
 
-  it('deck penuh: mode internal menampilkan semua isian; mode klien semua kecuali catatan internal', () => {
+  it('deck penuh: mode internal DAN mode klien menampilkan semua isian', () => {
     const f = isikan(fixtureKlienWellness(), [...ISI, isiKewajiban(fixtureKlienWellness())]);
     const { payload, narasi } = rakitBrandDeck(f);
     const internal = teksTampak(renderBrandDeckHtml(payload, narasi, 'internal'));
     const klien = teksTampak(renderBrandDeckHtml(payload, narasi, 'klien'));
     const semua = [...ISI, isiKewajiban(f)];
     expect(semua.flatMap((x) => x.tampil.filter((t) => !internal.includes(t)).map((t) => `internal: ${x.kunci}: ${t}`))).toEqual([]);
-    expect(semua.filter((x) => !x.internal).flatMap((x) => x.tampil.filter((t) => !klien.includes(t)).map((t) => `klien: ${x.kunci}: ${t}`))).toEqual([]);
-    for (const x of semua.filter((y) => y.internal)) for (const t of x.tampil) expect(klien).not.toContain(t);
+    expect(semua.flatMap((x) => x.tampil.filter((t) => !klien.includes(t)).map((t) => `klien: ${x.kunci}: ${t}`))).toEqual([]);
+  });
+
+  // Arahan pemilik 2026-12-17 (t269u): empat isian ini WAJIB tampil di versi klien
+  // (pratinjau/PDF dan portal klien memakai render mode 'klien' yang sama).
+  it.each([
+    ['Demografi (persona)', ['KELOMPOK-SATU', 'Usia USIA-SATU', 'Kota KOTA-SATU', 'Pemicu beli PEMICU-SATU', 'KELOMPOK-DUA', 'Usia USIA-DUA', 'Kota KOTA-DUA', 'Pemicu beli PEMICU-DUA']],
+    ['Kutipan ulasan', ['Kata pembeli', '“ULASAN-1”', 'PRODUKULASAN-1 · SUMBERULASAN-1', '“ULASAN-3”']],
+    ['Posisi GMV kategori', ['Posisi GMV kategori', 'TOKO-PERINGKAT-1 (#4)', 'TOKO-PERINGKAT-2 (#9)', 'PANEL-SUMBER, 20 November 2026']],
+    ['Catatan Wawasan Bisnis', ['Wawasan Bisnis Penjualan dari iklan: WAWASAN-IKLAN-CATATAN Affiliate: WAWASAN-AFFILIATE-CATATAN']],
+  ] as const)('mode klien: %s tampil', (_, penanda) => {
+    const f = isikan(fixtureKlienWellness(), [...ISI, isiKewajiban(fixtureKlienWellness())]);
+    const { payload, narasi } = rakitBrandDeck(f);
+    for (const opsi of [{}, { pratinjau: true }]) {
+      const klien = teksTampak(renderBrandDeckHtml(payload, narasi, 'klien', opsi));
+      expect(penanda.filter((t) => !klien.includes(t))).toEqual([]);
+    }
   });
 
   it('deck evaluasi: tindakan B6 tampil', () => {

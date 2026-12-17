@@ -187,8 +187,8 @@ export const KUNCI_ISIAN: readonly { kunci: string; label: string; perChannel: b
   { kunci: 'tindakan_b6', label: 'Tindakan evaluasi B6 (3, deck evaluasi)', perChannel: true, wajib: true },
   { kunci: 'langkah_berikutnya', label: 'Langkah berikutnya C2 (3)', perChannel: false, wajib: true },
   { kunci: 'tanggal_kewajiban', label: 'Tanggal kewajiban klien', perChannel: false, wajib: true },
-  { kunci: 'wawasan_penjualan_iklan', label: 'Wawasan Bisnis: penjualan iklan (internal)', perChannel: true, wajib: false },
-  { kunci: 'wawasan_affiliate', label: 'Wawasan Bisnis: affiliate (internal)', perChannel: true, wajib: false },
+  { kunci: 'wawasan_penjualan_iklan', label: 'Wawasan Bisnis: penjualan dari iklan (tampil ke klien)', perChannel: true, wajib: false },
+  { kunci: 'wawasan_affiliate', label: 'Wawasan Bisnis: affiliate (tampil ke klien)', perChannel: true, wajib: false },
 ];
 
 export const CHANNEL_DECK: readonly { value: 'shopee' | 'tiktok'; label: string }[] = [

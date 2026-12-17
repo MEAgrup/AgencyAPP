@@ -593,20 +593,13 @@ function slideB1(s: SlideView, d: Dok): string {
   const temuan = [1, 2, 3].map((i) => slotCh(s, `temuan${i}`)).filter((t): t is string => !!t);
   const arah = slotCh(s, 'arahPrioritas');
   const kolBawah = temuan.length + (arah ? 1 : 0);
-  const wawasan = obj(s.data.catatanWawasan) ?? {};
-  const wIklan = f(wawasan.penjualanIklan, ctx);
-  const wAff = f(wawasan.affiliate, ctx);
-  const catatanWawasan = wIklan || wAff
-    ? `<div class="catatan">Catatan internal Wawasan Bisnis${wIklan ? ` · Penjualan iklan: ${wIklan}` : ''}${wAff ? ` · Affiliate: ${wAff}` : ''}</div>`
-    : '';
   return bungkus(s, d, `
 ${kartuB1}
 <div class="kolom" style="--n:2">
   <div>${tbl}</div>
   <div>${kanan}</div>
 </div>
-${kolBawah ? `<div class="kolom" style="--n:${kolBawah}">${temuan.map((t) => `<p class="temuan">${esc(t)}</p>`).join('')}${arah ? `<p class="temuan redup">${esc(arah)}</p>` : ''}</div>` : ''}
-${catatanWawasan}`);
+${kolBawah ? `<div class="kolom" style="--n:${kolBawah}">${temuan.map((t) => `<p class="temuan">${esc(t)}</p>`).join('')}${arah ? `<p class="temuan redup">${esc(arah)}</p>` : ''}</div>` : ''}`);
 }
 
 /** Gabungkan metrik terpilih dari objek per-bulan kedua ke objek per-bulan pertama. */
@@ -712,9 +705,14 @@ function slideB5(s: SlideView, d: Dok): string {
   }).filter((r) => r.slice(1).some((c) => c !== ''));
   const risiko = arr(s.data.risiko).slice(0, 3).map((r) => [sel(ambil(r, 'judul'), ctx), sel(ambil(r, 'pemilik'), ctx), sel(ambil(r, 'pencegahan'), ctx)]).filter((r) => r[0] !== '');
   const cat = slotCh(s, 'catatanTarget') ?? arr(s.data.catatanTarget).map((c) => (isTampil(c) && typeof c.nilai === 'string' ? c.nilai : '')).join(' ');
+  // Catatan Wawasan Bisnis dari AM (isian wawasan_*): tampil di versi klien dan internal.
+  const wawasan = obj(s.data.catatanWawasan) ?? {};
+  const barisWawasan = ([['penjualanIklan', 'Penjualan dari iklan'], ['affiliate', 'Affiliate']] as const)
+    .map(([k, l]) => { const v = f(wawasan[k], ctx); return v ? `<li><b>${l}:</b> ${v}</li>` : ''; }).join('');
   return bungkus(s, d, `
 ${tabel(['Target', 'Bulan dasar', 'Bulan 1', 'Bulan 2', 'Bulan 3'], baris, { angka: [false, true, true, true, true], sorot: [0] })}
 ${risiko.length ? `<div class="bagian">Risiko</div>${tabel(['Risiko', 'Pemilik', 'Pencegahan'], risiko)}` : ''}
+${barisWawasan ? `<div><div class="bagian">Wawasan Bisnis</div><ul class="daftar">${barisWawasan}</ul></div>` : ''}
 ${catatan(cat ? esc(cat) : null)}`);
 }
 

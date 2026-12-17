@@ -19,8 +19,8 @@ export const QC_IDS = Array.from({ length: 17 }, (_, i) => `QC-${i + 1}`);
  * QC-17 (keputusan 2026-11-26 m22-isian-wajib) — isian AM yang TIDAK wajib.
  * Selain ini, setiap nilai `perlu_data` yang petunjuknya menunjuk panel Isian
  * (`dariMana` diawali "isian ") dan tampil ke klien menahan pengajuan. Isian
- * `wawasan_*` tidak perlu dicantumkan: nilainya ber-`vis` internal, jadi sudah
- * tersaring oleh `tampilKeKlien`.
+ * `wawasan_*` tidak perlu dicantumkan: opsional dan hanya masuk payload bila
+ * diisi (tidak pernah `perlu_data`), lalu tampil di versi klien (B1).
  */
 export const ISIAN_OPSIONAL_DARI_MANA: readonly string[] = ['isian listing grup', 'isian klaim tidak boleh'];
 const RE_PENDORONG_KANAL = /^pohon\[\d+\]\.kanal\.[a-z_]+\.(pengunjungPerlu|pesananPerlu)$/;

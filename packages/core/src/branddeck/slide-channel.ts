@@ -212,7 +212,15 @@ export function slideB1(ctx: Konteks, kc: KonteksChannel): Record<string, unknow
   }
   const out: Record<string, unknown> = { tanggalPotong: tanggalPotong(ctx, kc, 'toko'), kartu, tabel, affiliate };
   if (kc.channel === 'tiktok') out.tiktok = { kanal };
-  // Catatan selisih Wawasan Bisnis (PRD §2.7/§2.6.3): hanya mode internal, tidak pernah menggantikan angka utama.
+  return out;
+}
+
+/**
+ * Catatan Wawasan Bisnis dari AM (isian `wawasan_*`, per channel). Tampil di versi klien
+ * DAN internal pada slide B5 (arahan pemilik 2026-12-17, mengganti PRD §2.6.3 "internal");
+ * hanya catatan, tidak pernah menggantikan angka utama. `null` bila tidak diisi.
+ */
+function catatanWawasan(ctx: Konteks, kc: KonteksChannel): Record<string, Nilai> | null {
   const wawasan: Record<string, Nilai> = {};
   for (const [kunci, bidang, apa] of [
     ['wawasan_penjualan_iklan', 'penjualanIklan', 'penjualan iklan'],
@@ -220,10 +228,9 @@ export function slideB1(ctx: Konteks, kc: KonteksChannel): Record<string, unknow
   ] as const) {
     const w = isian(ctx, kunci, kc.channel);
     const t = w ? str(w.nilai) : null;
-    if (w && t !== null) wawasan[bidang] = teks(t, [sumberIsian(w)], { apa: `catatan Wawasan Bisnis: ${apa}`, dariMana: `isian wawasan ${apa}` }, { vis: 'internal' });
+    if (w && t !== null) wawasan[bidang] = teks(t, [sumberIsian(w)], { apa: `catatan Wawasan Bisnis: ${apa}`, dariMana: `isian wawasan ${apa}` });
   }
-  if (Object.keys(wawasan).length > 0) out.catatanWawasan = wawasan;
-  return out;
+  return Object.keys(wawasan).length > 0 ? wawasan : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -528,7 +535,8 @@ export function slideB5(ctx: Konteks, kc: KonteksChannel, pohon: Pohon | null): 
 
   const catatan = [konstanta(CATATAN_TARGET)];
   if (pohon && !adaMargin(ctx, kc)) catatan.push(konstanta(CATATAN_ROAS_TANPA_MARGIN));
-  return { tanggalPotong: tanggalPotong(ctx, kc, 'toko'), papan, risiko, catatanTarget: catatan };
+  const wawasan = catatanWawasan(ctx, kc);
+  return { tanggalPotong: tanggalPotong(ctx, kc, 'toko'), papan, risiko, catatanTarget: catatan, ...(wawasan ? { catatanWawasan: wawasan } : {}) };
 }
 
 // ---------------------------------------------------------------------------
