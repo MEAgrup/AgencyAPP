@@ -115,9 +115,10 @@ export const EMPTY_MSL_FORM: MslFormState = {
   price_note: '',
   description: '',
   active: true,
-  // Default to the safest tier: a new catalog entry must not silently start
-  // demanding a Strategi. The Sales Head opts in (O54).
-  plan_tier: 'tanpa_plan',
+  // LSEB-48 (keputusan pemilik 2026-12-17): layanan baru default WAJIB Riset
+  // Awal & Strategi. Sales Head memilih "Tanpa Plan" secara eksplisit untuk
+  // layanan yang dikecualikan (menggantikan default O54 yang lama).
+  plan_tier: 'plan_wajib',
   durasi_bulan: '',
   // 'volume' is the safe default for the same reason the DB defaults to it:
   // under-stating a duration shows up fast, over-stating it spreads revenue

@@ -10,6 +10,7 @@
  *   (audit_log is append-only, so client ids are made unique per test instead).
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { deleteRisetAwalFixtures, seedRisetAwalSelesai } from './__fixtures__/riset-awal';
 import { permission, statemachine } from '@cdps/core';
 import { createClient, executors, withClaims, type Sql } from '@cdps/db';
 import {
@@ -199,6 +200,7 @@ afterEach(async () => {
   await sql`delete from service_plan_gate where created_by like 'ZZ-%'`;
   await sql`delete from services where created_by like 'ZZ-%'`;
   await sql`delete from contracts where created_by like 'ZZ-%'`;
+  await deleteRisetAwalFixtures(sql);
   await sql`delete from clients where created_by like 'ZZ-%'`;
   await sql`delete from employees where created_by like 'ZZ-%'`;
   await sql`delete from role_mappings where created_by like 'ZZ-%'`;
@@ -1019,13 +1021,35 @@ describeDb('setStrategyRequirement — Ubah Jalur Eksekusi (B1–B3)', () => {
     await expect(setStrategyRequirement(sql, director(), a.svcId, false, 'cukup brief')).resolves.toBeTruthy();
   });
 
-  it('ZZ-SVC-H: a plan_wajib Service cannot be switched to Direct (M6C S4, MSG_TIER_LOCKED)', async () => {
+  it('ZZ-SVC-H: AM/staf tetap tidak bisa melepas plan_wajib ke Direct (M6C S4, MSG_TIER_LOCKED)', async () => {
     const h = await tieredService('plan_wajib');
-    await expect(setStrategyRequirement(sql, director(), h.svcId, false, 'direct saja')).rejects.toThrow(
+    await expect(setStrategyRequirement(sql, accountStaff('ZZ-SINTA'), h.svcId, false, 'direct saja')).rejects.toThrow(
       MSG_TIER_LOCKED,
     );
     // Confirming the locked-on path stays allowed (no-op on the effective gate).
     await expect(setStrategyRequirement(sql, director(), h.svcId, true, 'tetap plan')).resolves.toBeTruthy();
+  });
+
+  it('LSEB-48: baca Service membawa risetAwalSelesai (sumber tombol Buat Strategi di UI)', async () => {
+    const h = await tieredService('plan_wajib');
+    expect((await getService(sql, director(), h.svcId)).risetAwalSelesai).toBe(false);
+    await seedRisetAwalSelesai(sql, h.clientId);
+    expect((await getService(sql, director(), h.svcId)).risetAwalSelesai).toBe(true);
+  });
+
+  it('LSEB-48: SPV Account / Director boleh override plan_wajib → Direct dengan alasan + audit; Brief lalu terbuka', async () => {
+    const h = await tieredService('plan_wajib');
+    await expect(guardBriefCreation(sql, h.svcId)).rejects.toThrow(MSG_STRATEGY_REQUIRED);
+    const r = await setStrategyRequirement(sql, accountLead(), h.svcId, false, 'kasus khusus: klien lama, cukup brief');
+    expect(r.requiresStrategyPlan).toBe(false);
+    const audit = await overrideAudit(h.svcId);
+    expect(audit.before_json.requires_strategy_plan).toBe(true);
+    expect(audit.after_json.requires_strategy_plan).toBe(false);
+    expect(audit.after_json.reason).toBe('kasus khusus: klien lama, cukup brief');
+    await expect(guardBriefCreation(sql, h.svcId)).resolves.toBeUndefined();
+
+    const d = await tieredService('plan_wajib');
+    await expect(setStrategyRequirement(sql, director(), d.svcId, false, 'keputusan direksi')).resolves.toBeTruthy();
   });
 
   it('ZZ-SVC-G: Rule 1a service without STRG- switches to Direct; audit before = effective gate; Brief unblocked', async () => {

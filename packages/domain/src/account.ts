@@ -1318,6 +1318,13 @@ export interface ServiceQueueRow {
   /** the client's target GMV — the anchor + ±20% baseline for a new Strategy (QA revisi). */
   clientTargetGmv: string | null;
   releasedToAccountAt: Date | null;
+  /**
+   * LSEB-48 — Riset Awal klien sudah disubmit (tingkat klien, O57). Syarat
+   * `createStrategi`; UI memakainya untuk mengunci tombol Buat Strategi dan
+   * mengarahkan AM ke "Mulai Riset & Interview". Definisi sama dengan
+   * `strategi.risetAwalSelesai`.
+   */
+  risetAwalSelesai: boolean;
 }
 
 interface ServiceQueueDbRow {
@@ -1340,6 +1347,7 @@ interface ServiceQueueDbRow {
   brief_count: string;
   client_target_gmv: string | null;
   released_to_account_at: Date | null;
+  riset_awal_selesai: boolean;
 }
 
 function rowToServiceQueue(r: ServiceQueueDbRow): ServiceQueueRow {
@@ -1369,6 +1377,7 @@ function rowToServiceQueue(r: ServiceQueueDbRow): ServiceQueueRow {
     briefCount: Number(r.brief_count),
     clientTargetGmv: numOrNull(r.client_target_gmv),
     releasedToAccountAt: r.released_to_account_at,
+    risetAwalSelesai: r.riset_awal_selesai === true,
   };
 }
 
@@ -1393,7 +1402,10 @@ function serviceQueueCols(sql: Queryable) {
       order by (s.status = 'Aktif') desc, s.versi_no desc limit 1) as strategi_status,
     (select count(*) from briefs b where b.service_id = sv.id) as brief_count,
     c.target_gmv as client_target_gmv,
-    c.released_to_account_at`;
+    c.released_to_account_at,
+    exists (select 1 from interview i
+              join interview_riset_awal ra on ra.interview_id = i.id
+             where i.client_id = sv.client_id and ra.status = 'Selesai') as riset_awal_selesai`;
 }
 
 /**
@@ -1619,8 +1631,14 @@ export async function setStrategyRequirement(
     if (strategi.some((r) => ['Diajukan', 'Aktif', 'Draft Revisi'].includes(r.status))) {
       throw new ConflictError(MSG_STRATEGI_EXISTS);
     }
-    // M6C S4: `plan_wajib` is locked on — the catalog decided, no manual answer.
-    if (!requires && svc.plan_tier === TIER_PLAN_WAJIB) {
+    // M6C S4: `plan_wajib` is locked on — the catalog decided, no manual answer —
+    // KECUALI untuk SPV/Head Account atau Director pada kasus khusus (keputusan
+    // pemilik 2026-12-17, LSEB-48, menutup open item JALUR-PLAN-WAJIB-DIRECT).
+    // AM/staff tetap ditolak dengan pesan yang sama seperti sebelumnya; alasan
+    // wajib (di atas) dan audit `strategy_requirement_override` (di bawah) sama
+    // dengan override lain.
+    if (!requires && svc.plan_tier === TIER_PLAN_WAJIB
+        && !(actor.role.director || permission.isSpv(actor, ACCOUNT_DIVISION))) {
       throw new ConflictError(MSG_TIER_LOCKED);
     }
     // Dropping the Plan is a de-escalation, and de-escalation is SPV/Head Account

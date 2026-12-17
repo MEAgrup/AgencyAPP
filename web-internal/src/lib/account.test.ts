@@ -59,6 +59,7 @@ function svc(over: Partial<ServiceQueueRow> = {}): ServiceQueueRow {
     brief_count: 0,
     client_target_gmv: '20000000.00',
     released_to_account_at: '2026-08-01T00:00:00Z',
+    riset_awal_selesai: true,
     ...over,
   };
 }
@@ -66,6 +67,20 @@ function svc(over: Partial<ServiceQueueRow> = {}): ServiceQueueRow {
 describe('plan-gated path (§4)', () => {
   it('starts at "draft the Plan" — the step that had no UI door at all', () => {
     expect(nextOnboardingStep(svc()).kind).toBe('draft_strategy');
+  });
+
+  it('LSEB-48: tanpa Riset Awal, langkah berikutnya menyebut Riset Awal (bukan Buat Strategi)', () => {
+    const step = nextOnboardingStep(svc({ riset_awal_selesai: false }));
+    expect(step.kind).toBe('draft_strategy');
+    expect(step.label).toBe('Selesaikan Riset Awal dulu');
+    expect(nextOnboardingStep(svc()).label).toBe('Buat Strategy & Plan');
+  });
+
+  it('LSEB-48: layanan Direct tidak menunggu Riset Awal — langsung Buat Brief', () => {
+    const step = nextOnboardingStep(
+      svc({ requires_strategy_plan: false, pinned_requires_strategy_plan: false, plan_tier: 'tanpa_plan', riset_awal_selesai: false }),
+    );
+    expect(step.kind).toBe('create_brief');
   });
 
   it('asks the AM to submit a Plan still in [Strategy Drafting]', () => {

@@ -8,6 +8,7 @@
 import { branddeck as bdCore, permission } from '@cdps/core';
 import { createClient, withClaims, type Sql } from '@cdps/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { deleteRisetAwalFixtures, seedRisetAwalSelesai } from './__fixtures__/riset-awal';
 import { denganIsianLengkap, fixtureKlienWellness } from '../../core/src/branddeck/klien-wellness.fixture';
 import {
   ajukan, akhirSiklus, bacaDeck, bacaKiriman, buatDeck, bukaKembali, cabut, canBacaDeck, canLihatKepatuhan, canTerbitkanDeck, daftarKepatuhan,
@@ -96,6 +97,7 @@ async function bersihkan(): Promise<void> {
   await sql`delete from strategi where client_id = ${CLIENT}`;
   await sql`delete from services where id = ${SERVICE}`;
   await sql`delete from contracts where client_id = ${CLIENT}`;
+  await deleteRisetAwalFixtures(sql);
   await sql`delete from clients where id = ${CLIENT}`;
 }
 
@@ -138,6 +140,7 @@ beforeAll(async () => {
       sales_pic_id, commission_payment_pic_id, assigned_am_id, released_to_account_at, created_by)
     values (${CLIENT}, 'Rani', 'Toko ZBD', 'Bandung', 'https://shopee.co.id/zbd', 'Kesehatan', 0, 0, 0,
             'ZBD-SALES', 'ZBD-SALES', 'ZBD-AM', now(), 'ZBD-AM')`;
+  await seedRisetAwalSelesai(sql, CLIENT);
   const [msv] = await sql<{ service_id: string; version_no: number }[]>`
     select service_id, version_no from master_service_versions where name = 'Ads Management' order by version_no desc limit 1`;
   await sql`

@@ -898,7 +898,15 @@ export async function createService(sql: Sql, actor: Actor, inp: ServiceInput, n
   if (!canEditMasterServices(actor)) {
     throw new ForbiddenError();
   }
-  const norm = normalizeInput(inp);
+  // LSEB-48 (keputusan pemilik 2026-12-17): layanan BARU default `plan_wajib`
+  // (Riset Awal + Strategi wajib) kecuali penulisnya memilih tier lain secara
+  // eksplisit. Hanya saat create — `updateService` (full replace) tidak
+  // menebak tier yang tidak dikirim.
+  const norm = normalizeInput(
+    inp.planTier === undefined && inp.requiresStrategyPlan === undefined
+      ? { ...inp, planTier: TIER_PLAN_WAJIB }
+      : inp,
+  );
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const id = await ex.ident.identNext('MSV', now);
