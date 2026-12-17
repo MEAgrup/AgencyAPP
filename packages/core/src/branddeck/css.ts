@@ -55,6 +55,10 @@ table.sempit th,table.sempit td{padding:4px 10px}
 .temuan{font-size:24px;margin:0}
 .catatan{background:var(--oranye-tipis);border-radius:12px;padding:16px 24px;font-size:24px}
 .kalimat{font-size:28px}
+.kartu .judul-kelompok{font-size:28px;font-weight:600}
+.kartu .porsi,.kartu .rincian{font-size:24px}
+.kartu .judul-kelompok,.kartu .porsi,.kartu .rincian{line-height:1.25}
+.kartu:has(.judul-kelompok){padding:12px 20px}
 .besar{font-size:36px}
 .tesis{font-family:'Instrument Serif',Georgia,serif;font-size:112px;line-height:1.05}
 .redup{color:var(--abu)}

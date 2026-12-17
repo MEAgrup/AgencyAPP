@@ -357,7 +357,9 @@ export function slideA5(ctx: Konteks, a3Channel: Channel | null): Record<string,
       const gmvLini = base ? base.sku.filter((x) => ids.includes(x.skuId)).reduce((a, x) => a + (x.gmv ?? 0), 0) : null;
       const sP: Sumber[] = persona ? [sumberIsian(persona)] : [];
       return {
-        nama: teks(str(l.nama) ?? str(p.kelompok), [...sP, ...(lini ? [sumberIsian(lini)] : [])], { apa: 'nama kelompok', dariMana: 'isian lini produk atau persona' }),
+        // Dua isian berbeda, dua bidang: nama kelompok pembeli (persona) dan lini produk tidak saling menimpa.
+        kelompok: teks(str(p.kelompok), sP, { apa: 'nama kelompok pembeli', dariMana: 'isian persona' }),
+        nama: teks(str(l.nama), lini ? [sumberIsian(lini)] : [], { apa: 'nama lini produk', dariMana: 'isian lini produk' }),
         porsiGmv: turunan(lini && base ? bagi(gmvLini, base.gmv) : null, 'persen', { pembilang: gmvLini, penyebut: base?.gmv ?? null },
           [...(base ? [base.sumber] : []), ...(lini ? [sumberIsian(lini)] : []), sumberRumus(10)], { apa: 'pengelompokan SKU per lini produk', dariMana: 'isian lini produk' },
           { periode: base && kcA3 ? periodeBulan(kcA3, base) : null }),

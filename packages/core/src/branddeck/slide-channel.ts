@@ -212,6 +212,17 @@ export function slideB1(ctx: Konteks, kc: KonteksChannel): Record<string, unknow
   }
   const out: Record<string, unknown> = { tanggalPotong: tanggalPotong(ctx, kc, 'toko'), kartu, tabel, affiliate };
   if (kc.channel === 'tiktok') out.tiktok = { kanal };
+  // Catatan selisih Wawasan Bisnis (PRD §2.7/§2.6.3): hanya mode internal, tidak pernah menggantikan angka utama.
+  const wawasan: Record<string, Nilai> = {};
+  for (const [kunci, bidang, apa] of [
+    ['wawasan_penjualan_iklan', 'penjualanIklan', 'penjualan iklan'],
+    ['wawasan_affiliate', 'affiliate', 'affiliate'],
+  ] as const) {
+    const w = isian(ctx, kunci, kc.channel);
+    const t = w ? str(w.nilai) : null;
+    if (w && t !== null) wawasan[bidang] = teks(t, [sumberIsian(w)], { apa: `catatan Wawasan Bisnis: ${apa}`, dariMana: `isian wawasan ${apa}` }, { vis: 'internal' });
+  }
+  if (Object.keys(wawasan).length > 0) out.catatanWawasan = wawasan;
   return out;
 }
 

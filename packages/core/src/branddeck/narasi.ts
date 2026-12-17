@@ -197,7 +197,9 @@ export function narasiRevisi0(payload: BrandDeckPayload, temuanJenis: JenisTemua
           const k = kel[i];
           const nama = k ? ambilNilai(k, 'nama')?.nilai : null;
           const p = k ? fk(ambilNilai(k, 'porsiGmv')) : null;
-          set(`A5.kelompok${i + 1}.kalimat`, typeof nama === 'string' ? (p ? `${nama} menyumbang ${p} GMV bulan dasar.` : `${nama}.`) : '');
+          // Deck lama belum punya 'kelompok' (nama = lini produk atau kelompok): tetap tampil sebagai satu kalimat.
+          const lama = k !== undefined && ambilNilai(k, 'kelompok') === null;
+          set(`A5.kelompok${i + 1}.kalimat`, typeof nama === 'string' ? (p ? `${nama} menyumbang ${p} GMV bulan dasar.` : lama ? `${nama}.` : '') : '');
         }
         break;
       }
