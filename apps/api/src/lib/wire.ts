@@ -265,8 +265,19 @@ export interface IntakeClientWire {
   kategori: string;
   service_count: number;
   /** Services bought (§3 Flow 2); `[]` when none — never absent. */
-  services: { service_id: string; name: string }[];
+  services: IntakeServiceWire[];
   released_to_account_at: string | null;
+  /** LSEB-52: PIC KOL default klien; '' = belum ditugaskan (never absent). */
+  assigned_kol_id: string;
+  assigned_kol_nama: string;
+}
+
+/** One Service on an intake row (+ LSEB-52 PIC Advertiser default; '' = belum). */
+export interface IntakeServiceWire {
+  service_id: string;
+  name: string;
+  assigned_advertiser_id: string;
+  assigned_advertiser_nama: string;
 }
 
 export function intakeClientToWire(c: account.IntakeClient): IntakeClientWire {
@@ -277,8 +288,15 @@ export function intakeClientToWire(c: account.IntakeClient): IntakeClientWire {
     kota: c.kota,
     kategori: c.kategori,
     service_count: c.serviceCount,
-    services: c.services.map((sv) => ({ service_id: sv.serviceId, name: sv.name })),
+    services: c.services.map((sv) => ({
+      service_id: sv.serviceId,
+      name: sv.name,
+      assigned_advertiser_id: sv.assignedAdvertiserId,
+      assigned_advertiser_nama: sv.assignedAdvertiserNama,
+    })),
     released_to_account_at: c.releasedToAccountAt ? c.releasedToAccountAt.toISOString() : null,
+    assigned_kol_id: c.assignedKolId,
+    assigned_kol_nama: c.assignedKolNama,
   };
 }
 
@@ -320,6 +338,46 @@ export function assignmentToWire(a: account.Assignment): AssignmentWire {
     assigned_am: a.assignedAm,
     assigned_by: a.assignedBy,
     ...(a.reason ? { reason: a.reason } : {}),
+  };
+}
+
+/** LSEB-52 — hasil Assign Advertiser dari Antrean Intake (per layanan). */
+export interface IntakeAdvertiserAssignmentWire {
+  client_id: string;
+  assignments: { service_id: string; previous_advertiser: string | null; assigned_advertiser: string }[];
+  briefs_filled: number;
+  assigned_by: string;
+}
+
+export function intakeAdvertiserAssignmentToWire(a: account.IntakeAdvertiserAssignment): IntakeAdvertiserAssignmentWire {
+  return {
+    client_id: a.clientId,
+    assignments: a.assignments.map((x) => ({
+      service_id: x.serviceId,
+      previous_advertiser: x.previousAdvertiser,
+      assigned_advertiser: x.assignedAdvertiser,
+    })),
+    briefs_filled: a.briefsFilled,
+    assigned_by: a.assignedBy,
+  };
+}
+
+/** LSEB-52 — hasil Assign KOL dari Antrean Intake (level klien). */
+export interface IntakeKolAssignmentWire {
+  client_id: string;
+  previous_kol: string | null;
+  assigned_kol: string;
+  briefs_filled: number;
+  assigned_by: string;
+}
+
+export function intakeKolAssignmentToWire(a: account.IntakeKolAssignment): IntakeKolAssignmentWire {
+  return {
+    client_id: a.clientId,
+    previous_kol: a.previousKol,
+    assigned_kol: a.assignedKol,
+    briefs_filled: a.briefsFilled,
+    assigned_by: a.assignedBy,
   };
 }
 

@@ -938,7 +938,7 @@ async function setSla(
  * resolved CDPS division equals the Brief's target division and whose level is
  * staff (§2 Rule 1). Mirrors auth.ResolveActor's divisi+jabatan → division join.
  */
-async function validatePicForDivision(tx: Queryable, picId: string, division: string): Promise<void> {
+export async function validatePicForDivision(tx: Queryable, picId: string, division: string): Promise<void> {
   const rows = await tx<{ status_aktif: number | boolean; division: string | null; level: string | null }[]>`
     select e.status_aktif, rm.division, rm.level
       from employees e

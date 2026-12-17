@@ -20,6 +20,9 @@ import {
   STRATEGY_APPROVED,
   STRATEGY_DRAFTING,
   STRATEGY_SUBMITTED,
+  buildAdvertiserAssignments,
+  canAssignIntakeAdvertiser,
+  canAssignIntakeKol,
   canEditClientProfile,
   filterServiceQueueGroups,
   groupServiceQueueByClient,
@@ -367,8 +370,10 @@ function intakeRow(over: Partial<IntakeClient> = {}): IntakeClient {
     kota: 'Tangerang',
     kategori: 'Fashion',
     service_count: 1,
-    services: [{ service_id: 'SVC-202609-0012', name: 'Komisi' }],
+    services: [{ service_id: 'SVC-202609-0012', name: 'Komisi', assigned_advertiser_id: '', assigned_advertiser_nama: '' }],
     released_to_account_at: null,
+    assigned_kol_id: '',
+    assigned_kol_nama: '',
     ...over,
   };
 }
@@ -477,5 +482,66 @@ describe('filterServiceQueueGroups — Antrean Layanan Klien', () => {
     expect(p1.items[9].rows).toHaveLength(3);
     const p2 = paginate(groups, 2, 10);
     expect(p2.items.map((g) => g.clientId)).toEqual(['CLI-11', 'CLI-12']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// LSEB-52 — Assign Advertiser (per layanan) & Assign KOL (per klien) di
+// Antrean Intake (request Yulianti 14 Des 2026).
+// ---------------------------------------------------------------------------
+
+describe('LSEB-52 gerbang tombol Assign Advertiser / Assign KOL', () => {
+  const r = (over: Partial<Role>): Role => ({ division: '', level: '', od: false, director: false, ...over });
+  it('Director: keduanya', () => {
+    expect(canAssignIntakeAdvertiser(r({ director: true }))).toBe(true);
+    expect(canAssignIntakeKol(r({ director: true }))).toBe(true);
+  });
+  it('SPV Account + Ads + KOL (Yulianti) — TANPA ganti Divisi aktif', () => {
+    const yuli = r({ division: 'Account', level: 'spv', spv_divisi_tambahan: ['Ads', 'KOL', 'AI Optimizer'] });
+    expect(canAssignIntakeAdvertiser(yuli)).toBe(true);
+    expect(canAssignIntakeKol(yuli)).toBe(true);
+  });
+  it('Divisi aktif diganti ke Ads: role.division = Ads, cakupan tetap dihitung', () => {
+    const aktifAds = r({ division: 'Ads', level: 'spv', spv_divisi_tambahan: ['Ads', 'KOL'] });
+    expect(canAssignIntakeKol(aktifAds, ['Account', 'Ads', 'KOL'])).toBe(true);
+    expect(canAssignIntakeAdvertiser(aktifAds, ['Account', 'Ads', 'KOL'])).toBe(true);
+  });
+  it('SPV Account murni: Advertiser ya (= Tetapkan PIC Ads), KOL tidak', () => {
+    const spvAcc = r({ division: 'Account', level: 'spv' });
+    expect(canAssignIntakeAdvertiser(spvAcc)).toBe(true);
+    expect(canAssignIntakeKol(spvAcc)).toBe(false);
+  });
+  it('SPV KOL murni: KOL ya, Advertiser tidak', () => {
+    const spvKol = r({ division: 'KOL', level: 'spv' });
+    expect(canAssignIntakeKol(spvKol)).toBe(true);
+    expect(canAssignIntakeAdvertiser(spvKol)).toBe(false);
+  });
+  it('staff / lead / OD: tidak keduanya', () => {
+    for (const role of [r({ division: 'Account', level: 'staff' }), r({ division: 'Ads', level: 'lead' }), r({ od: true }), null]) {
+      expect(canAssignIntakeAdvertiser(role)).toBe(false);
+      expect(canAssignIntakeKol(role)).toBe(false);
+    }
+  });
+});
+
+describe('LSEB-52 buildAdvertiserAssignments', () => {
+  const svcs = [{ service_id: 'SVC-1' }, { service_id: 'SVC-2' }];
+  it('Satu PIC untuk semua layanan → setiap layanan advertiser yang sama', () => {
+    expect(buildAdvertiserAssignments(svcs, 'satu', 'EMP-A', {})).toEqual([
+      { service_id: 'SVC-1', advertiser_id: 'EMP-A' },
+      { service_id: 'SVC-2', advertiser_id: 'EMP-A' },
+    ]);
+  });
+  it('Satu PIC belum dipilih → kosong', () => {
+    expect(buildAdvertiserAssignments(svcs, 'satu', '', {})).toEqual([]);
+  });
+  it('Per layanan → hanya layanan yang dipilih, advertiser berbeda boleh', () => {
+    expect(buildAdvertiserAssignments(svcs, 'per_layanan', 'EMP-A', { 'SVC-2': 'EMP-B' })).toEqual([
+      { service_id: 'SVC-2', advertiser_id: 'EMP-B' },
+    ]);
+    expect(buildAdvertiserAssignments(svcs, 'per_layanan', '', { 'SVC-1': 'EMP-A', 'SVC-2': 'EMP-B' })).toEqual([
+      { service_id: 'SVC-1', advertiser_id: 'EMP-A' },
+      { service_id: 'SVC-2', advertiser_id: 'EMP-B' },
+    ]);
   });
 });

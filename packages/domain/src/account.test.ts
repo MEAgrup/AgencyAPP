@@ -416,8 +416,8 @@ describeDb('intakeQueue + workload (§3 Rule 1 / Rule 5)', () => {
     const row = (await intakeQueue(sql, accountLead())).find((r) => r.clientId === q1);
     expect(row?.serviceCount).toBe(2);
     expect(row?.services).toEqual([
-      { serviceId: svcA, name: 'TikTok Shop Full Management' },
-      { serviceId: svcB, name: 'TikTok Shop Full Management' },
+      { serviceId: svcA, name: 'TikTok Shop Full Management', assignedAdvertiserId: '', assignedAdvertiserNama: '' },
+      { serviceId: svcB, name: 'TikTok Shop Full Management', assignedAdvertiserId: '', assignedAdvertiserNama: '' },
     ]);
 
     for (const a of [od(), director()]) {

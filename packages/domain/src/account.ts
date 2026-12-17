@@ -39,6 +39,7 @@ import { executors, withTransaction, type Queryable, type Sql, type TransactionS
 import { onBriefReachedTerminal, validateBriefApproval } from './board';
 import * as stage from './stage';
 import { withLeadTeam } from './leadteam';
+import { canAssignPic, isiPicBriefBilaKosong, validatePicForDivision } from './task';
 import {
   effectiveGate,
   MSG_TIER_LOCKED,
@@ -74,6 +75,8 @@ export const MSG_INVALID_AM = '[Account Manager tidak valid: harus staff divisi 
 export const MSG_SAME_AM = '[Account Manager tujuan sama dengan yang sekarang]';
 /** Reassignment reason is mandatory (§3 Rule 3, logged). */
 export const MSG_REASON_REQUIRED = '[alasan reassignment wajib diisi]';
+/** LSEB-52: PIC KOL kosong pada Assign KOL (→ 400). Kandidat tak valid memakai pesan Kelola Task. */
+export const MSG_INVALID_KOL_PIC = '[PIC KOL tidak valid: harus staff divisi KOL yang aktif]';
 
 // ---------------------------------------------------------------------------
 // Errors — each carries the verbatim BI message. Status mapping follows the
@@ -145,6 +148,10 @@ export function canReadIntake(a: Actor): boolean {
 export interface IntakeService {
   serviceId: string;
   name: string;
+  /** LSEB-52: PIC Advertiser default layanan ini ('' = belum ditugaskan). */
+  assignedAdvertiserId: string;
+  /** Nama tampilan PIC Advertiser ('' bila belum ditugaskan). */
+  assignedAdvertiserNama: string;
 }
 
 /**
@@ -162,6 +169,10 @@ export interface IntakeClient {
   /** Services bought, oldest Service ID first; empty array (never absent) when none. */
   services: IntakeService[];
   releasedToAccountAt: Date | null;
+  /** LSEB-52: PIC KOL default klien ('' = belum ditugaskan). */
+  assignedKolId: string;
+  /** Nama tampilan PIC KOL ('' bila belum ditugaskan). */
+  assignedKolNama: string;
 }
 
 /**
@@ -208,16 +219,26 @@ export async function intakeQueue(sql: Queryable, actor: Actor): Promise<IntakeC
     {
       id: string; nama_pic: string; toko: string; kota: string; kategori: string;
       service_count: string; released_to_account_at: Date | null;
-      services: { service_id: string; name: string }[] | null;
+      services: { service_id: string; name: string; advertiser_id: string | null; advertiser_nama: string | null }[] | null;
+      assigned_kol_id: string | null; assigned_kol_nama: string | null;
     }[]
   >`
     -- SVC tagihan komisi (renewal jenis bayar_komisi) bukan layanan yang
     -- dibeli/di-onboard — dikecualikan (Yulianti 2026-11-25). Jenis lain tetap.
+    -- LSEB-52: PIC Advertiser default per layanan + PIC KOL default per klien.
     select c.id, c.nama_pic, c.toko, c.kota, c.kategori,
            (select count(*) from services s where s.client_id = c.id and not s.tagihan_komisi) as service_count,
-           (select json_agg(json_build_object('service_id', s.id, 'name', s.name) order by s.id)
+           (select json_agg(json_build_object(
+                     'service_id', s.id, 'name', s.name,
+                     'advertiser_id', s.assigned_advertiser_id,
+                     'advertiser_nama', case when s.assigned_advertiser_id is null then null
+                                             else private.employee_display_name(s.assigned_advertiser_id) end)
+                   order by s.id)
               from services s where s.client_id = c.id and not s.tagihan_komisi) as services,
-           c.released_to_account_at
+           c.released_to_account_at,
+           c.assigned_kol_id,
+           case when c.assigned_kol_id is null then null
+                else private.employee_display_name(c.assigned_kol_id) end as assigned_kol_nama
       from clients c
      where c.released_to_account_at is not null
        and c.assigned_am_id is null
@@ -226,8 +247,13 @@ export async function intakeQueue(sql: Queryable, actor: Actor): Promise<IntakeC
   return rows.map((r) => ({
     clientId: r.id, namaPic: r.nama_pic, toko: r.toko, kota: r.kota, kategori: r.kategori,
     serviceCount: Number(r.service_count),
-    services: (r.services ?? []).map((sv) => ({ serviceId: sv.service_id, name: sv.name })),
+    services: (r.services ?? []).map((sv) => ({
+      serviceId: sv.service_id, name: sv.name,
+      assignedAdvertiserId: sv.advertiser_id ?? '', assignedAdvertiserNama: sv.advertiser_nama ?? '',
+    })),
     releasedToAccountAt: r.released_to_account_at,
+    assignedKolId: r.assigned_kol_id ?? '',
+    assignedKolNama: r.assigned_kol_nama ?? '',
   }));
 }
 
@@ -390,6 +416,254 @@ export async function reassignAM(
     });
     return { clientId, previousAm: current, assignedAm: newAm, assignedBy: actor.employeeId, reason: why };
   });
+}
+
+// ---------------------------------------------------------------------------
+// LSEB-52 — Assign Advertiser (per layanan) & Assign KOL (per klien) dari
+// Antrean Intake (request Yulianti Handayani 2026-12-14, instruksi pemilik
+// 2026-12-17; docs/decisions/2026-12-17-intake-assign-advertiser-kol.md).
+//
+// Sama seperti AM, ini RELASI (penunjuk PIC default), bukan status: ditulis
+// lewat UPDATE terjaga + baris audit immutable, tanpa mesin status. Bedanya
+// dengan AM: penugasan ini TIDAK mengeluarkan klien dari Antrean Intake (yang
+// mengeluarkan tetap hanya Assign AM), boleh diganti kapan saja (tercatat
+// sebelum→sesudah), dan berlaku juga sesudah AM ditunjuk.
+//
+// Cara ia "meneruskan antrean" ke akun PIC TIDAK membuat jalur baca kedua:
+// PIC default dipakai di satu-satunya titik lahir Brief (`insertBrief`) dan
+// mengisi Brief terbuka yang belum ber-PIC lewat primitif yang sudah ada
+// (`task.isiPicBriefBilaKosong`) — jadi Brief itu muncul di antrean PIC lewat
+// `assigned_pic` seperti Brief yang ditetapkan dari Kelola Task. PIC Brief yang
+// sudah terisi tidak pernah ditimpa; penggantian per Brief tetap Kelola Task.
+// ---------------------------------------------------------------------------
+
+/** Divisi CDPS PIC Advertiser (cermin `ads.ADS_DIVISION`). */
+export const INTAKE_ADS_DIVISION = 'Ads';
+/** Divisi CDPS PIC KOL (cermin `kol.KOL_DIVISION`). */
+export const INTAKE_KOL_DIVISION = 'KOL';
+
+/** Aktor tidak berwenang menugaskan Advertiser dari Antrean Intake (→ 403). */
+export const MSG_ASSIGN_ADVERTISER_FORBIDDEN = '[anda tidak memiliki akses untuk menugaskan Advertiser]';
+/** Aktor tidak berwenang menugaskan KOL dari Antrean Intake (→ 403). */
+export const MSG_ASSIGN_KOL_FORBIDDEN = '[anda tidak memiliki akses untuk menugaskan KOL]';
+/** Tidak ada pasangan layanan → advertiser yang dikirim (→ 400). */
+export const MSG_ADVERTISER_ASSIGNMENT_EMPTY = '[pilih minimal satu layanan beserta advertiser-nya]';
+/** Layanan yang dikirim bukan layanan (non-komisi) milik klien ini, atau terkirim dua kali (→ 400). */
+export const MSG_ADVERTISER_SERVICE_INVALID = '[layanan tidak valid untuk klien ini]';
+
+/** Status Brief yang tidak lagi menerima PIC default (selesai / di-dispatch ke vendor). */
+const BRIEF_STATUS_TANPA_PIC_DEFAULT = ['[Approved]', '[Dispatched to Vendor]'];
+
+/**
+ * canAssignIntakeAdvertiser — gerbang Assign Advertiser. SENGAJA = gerbang
+ * Tetapkan PIC Brief Ads di Kelola Task (`task.canAssignPic(actor, 'Ads')`):
+ * Director, SPV yang mencakup divisi Ads (utama/tambahan), dan SPV/Head of
+ * Account (keputusan 2026-11-27 pic-ads-head-of-account). Satu jawaban untuk
+ * "siapa boleh menunjuk Advertiser", di mana pun tombolnya berada.
+ */
+export function canAssignIntakeAdvertiser(a: Actor): boolean {
+  return canAssignPic(a, INTAKE_ADS_DIVISION);
+}
+
+/**
+ * canAssignIntakeKol — gerbang Assign KOL = `task.canAssignPic(actor, 'KOL')`:
+ * Director atau SPV yang mencakup divisi KOL (utama/tambahan, keputusan
+ * 2026-12-16 SPV multi-divisi). OD tidak pernah (read-only).
+ */
+export function canAssignIntakeKol(a: Actor): boolean {
+  return canAssignPic(a, INTAKE_KOL_DIVISION);
+}
+
+/** Satu pasangan layanan → advertiser pada Assign Advertiser. */
+export interface AdvertiserAssignmentInput {
+  serviceId: string;
+  advertiserId: string;
+}
+
+/** Hasil Assign Advertiser per layanan. */
+export interface AdvertiserAssignmentResult {
+  serviceId: string;
+  previousAdvertiser: string | null;
+  assignedAdvertiser: string;
+}
+
+/** Hasil Assign Advertiser (semua layanan dalam satu transaksi). */
+export interface IntakeAdvertiserAssignment {
+  clientId: string;
+  assignments: AdvertiserAssignmentResult[];
+  /** Brief Ads terbuka yang belum ber-PIC dan kini terisi PIC default. */
+  briefsFilled: number;
+  assignedBy: string;
+}
+
+/** Hasil Assign KOL (level klien). */
+export interface IntakeKolAssignment {
+  clientId: string;
+  previousKol: string | null;
+  assignedKol: string;
+  briefsFilled: number;
+  assignedBy: string;
+}
+
+/**
+ * isiBriefTerbukaTanpaPic mengisi PIC Brief TERBUKA divisi `division` yang
+ * belum ber-PIC pada layanan-layanan `serviceIds` — lewat primitif
+ * `task.isiPicBriefBilaKosong` (tidak menimpa, diaudit `pic_assigned`).
+ */
+async function isiBriefTerbukaTanpaPic(
+  tx: Queryable, actor: Actor, serviceIds: string[], division: string, picId: string,
+): Promise<number> {
+  if (serviceIds.length === 0) return 0;
+  const rows = await tx<{ id: string }[]>`
+    select b.id from briefs b
+     where b.service_id = any(${serviceIds}::text[])
+       and b.assigned_division = ${division}
+       and b.assigned_pic is null
+       and b.status <> all(${BRIEF_STATUS_TANPA_PIC_DEFAULT}::text[])
+     order by b.id asc`;
+  let n = 0;
+  for (const r of rows) {
+    if (await isiPicBriefBilaKosong(tx, r.id, picId, actor, 'antrean_intake')) n += 1;
+  }
+  return n;
+}
+
+/**
+ * assignIntakeAdvertisers menetapkan PIC Advertiser default PER LAYANAN untuk
+ * klien yang sudah dirilis ke Account (request Yulianti: satu klien bisa punya
+ * beberapa layanan iklan di platform berbeda, masing-masing advertiser-nya).
+ * "Satu PIC untuk semua layanan" = UI mengirim advertiser yang sama untuk
+ * setiap layanan. Advertiser wajib staff Ads aktif (validator Kelola Task).
+ * Semua layanan + auditnya + pengisian Brief terbuka commit dalam satu transaksi.
+ */
+export async function assignIntakeAdvertisers(
+  sql: Sql, actor: Actor, clientId: string, items: AdvertiserAssignmentInput[],
+): Promise<IntakeAdvertiserAssignment> {
+  if (!canAssignIntakeAdvertiser(actor)) {
+    throw new ForbiddenError(MSG_ASSIGN_ADVERTISER_FORBIDDEN);
+  }
+  const list = (items ?? []).map((it) => ({
+    serviceId: (it?.serviceId ?? '').trim(), advertiserId: (it?.advertiserId ?? '').trim(),
+  }));
+  if (list.length === 0) {
+    throw new ValidationError(MSG_ADVERTISER_ASSIGNMENT_EMPTY);
+  }
+  const seen = new Set<string>();
+  for (const it of list) {
+    if (it.serviceId === '' || seen.has(it.serviceId)) {
+      throw new ValidationError(MSG_ADVERTISER_SERVICE_INVALID);
+    }
+    if (it.advertiserId === '') {
+      throw new ValidationError(MSG_ADVERTISER_ASSIGNMENT_EMPTY);
+    }
+    seen.add(it.serviceId);
+  }
+
+  return withTransaction(sql, async (tx) => {
+    const ex = executors(tx);
+    const { released } = await lockClientForAssignment(tx, clientId);
+    if (!released) {
+      throw new NotFoundError();
+    }
+    const ids = list.map((it) => it.serviceId);
+    const svc = await tx<{ id: string; assigned_advertiser_id: string | null }[]>`
+      select id, assigned_advertiser_id from services
+       where client_id = ${clientId} and id = any(${ids}::text[]) and not tagihan_komisi
+       order by id for update`;
+    if (svc.length !== list.length) {
+      throw new ValidationError(MSG_ADVERTISER_SERVICE_INVALID);
+    }
+    for (const adv of new Set(list.map((it) => it.advertiserId))) {
+      await validatePicForDivision(tx, adv, INTAKE_ADS_DIVISION);
+    }
+    const current = new Map(svc.map((r) => [r.id, r.assigned_advertiser_id]));
+    const assignments: AdvertiserAssignmentResult[] = [];
+    let briefsFilled = 0;
+    for (const it of list) {
+      const prev = current.get(it.serviceId) ?? null;
+      if (prev !== it.advertiserId) {
+        await tx`update services set assigned_advertiser_id = ${it.advertiserId} where id = ${it.serviceId}`;
+        await ex.audit.insertAudit({
+          entityType: 'service', entityId: it.serviceId, actorEmployeeId: actor.employeeId,
+          action: 'advertiser_assigned',
+          beforeJson: { assigned_advertiser_id: prev },
+          afterJson: { assigned_advertiser_id: it.advertiserId, assigned_by: actor.employeeId, via: 'antrean_intake' },
+          createdBy: actor.employeeId,
+        });
+      }
+      briefsFilled += await isiBriefTerbukaTanpaPic(tx, actor, [it.serviceId], INTAKE_ADS_DIVISION, it.advertiserId);
+      assignments.push({ serviceId: it.serviceId, previousAdvertiser: prev, assignedAdvertiser: it.advertiserId });
+    }
+    return { clientId, assignments, briefsFilled, assignedBy: actor.employeeId };
+  });
+}
+
+/**
+ * assignIntakeKol menetapkan PIC KOL default SATU KALI pada level klien (PIC
+ * KOL bertanggung jawab atas klien secara keseluruhan, seperti AM). PIC wajib
+ * staff KOL aktif (validator Kelola Task). Brief KOL terbuka tanpa PIC di semua
+ * layanan klien ikut terisi.
+ */
+export async function assignIntakeKol(
+  sql: Sql, actor: Actor, clientId: string, kolId: string,
+): Promise<IntakeKolAssignment> {
+  if (!canAssignIntakeKol(actor)) {
+    throw new ForbiddenError(MSG_ASSIGN_KOL_FORBIDDEN);
+  }
+  const kol = (kolId ?? '').trim();
+  if (kol === '') {
+    throw new ValidationError(MSG_INVALID_KOL_PIC);
+  }
+  return withTransaction(sql, async (tx) => {
+    const ex = executors(tx);
+    const rows = await tx<{ released_to_account_at: Date | null; assigned_kol_id: string | null }[]>`
+      select released_to_account_at, assigned_kol_id from clients where id = ${clientId} for update`;
+    if (rows.length === 0 || rows[0].released_to_account_at === null) {
+      throw new NotFoundError();
+    }
+    await validatePicForDivision(tx, kol, INTAKE_KOL_DIVISION);
+    const prev = rows[0].assigned_kol_id;
+    if (prev !== kol) {
+      await tx`update clients set assigned_kol_id = ${kol} where id = ${clientId}`;
+      await ex.audit.insertAudit({
+        entityType: 'client', entityId: clientId, actorEmployeeId: actor.employeeId, action: 'kol_assigned',
+        beforeJson: { assigned_kol_id: prev },
+        afterJson: { assigned_kol_id: kol, assigned_by: actor.employeeId, via: 'antrean_intake' },
+        createdBy: actor.employeeId,
+      });
+    }
+    const svc = await tx<{ id: string }[]>`select id from services where client_id = ${clientId} order by id`;
+    const briefsFilled = await isiBriefTerbukaTanpaPic(tx, actor, svc.map((s) => s.id), INTAKE_KOL_DIVISION, kol);
+    return { clientId, previousKol: prev, assignedKol: kol, briefsFilled, assignedBy: actor.employeeId };
+  });
+}
+
+/**
+ * defaultBriefPic — PIC awal Brief baru dari penugasan Antrean Intake:
+ * Brief Ads → advertiser default layanannya; Brief KOL → PIC KOL default
+ * kliennya. Hanya dipakai bila orang itu MASIH lolos validator Kelola Task
+ * (staff aktif divisi tujuan) — orang yang sudah pindah/nonaktif diabaikan
+ * diam-diam dan Brief lahir tanpa PIC seperti sebelum LSEB-52 (bukan galat:
+ * AM tidak boleh terhalang membuat Brief karena data PIC default basi).
+ */
+export async function defaultBriefPic(tx: Queryable, serviceId: string, division: string): Promise<string | null> {
+  if (division !== INTAKE_ADS_DIVISION && division !== INTAKE_KOL_DIVISION) {
+    return null;
+  }
+  const rows = division === INTAKE_ADS_DIVISION
+    ? await tx<{ pic: string | null }[]>`select assigned_advertiser_id as pic from services where id = ${serviceId}`
+    : await tx<{ pic: string | null }[]>`
+        select c.assigned_kol_id as pic from clients c where c.id = private.service_client_id(${serviceId})`;
+  const pic = rows[0]?.pic ?? null;
+  if (!pic) {
+    return null;
+  }
+  try {
+    await validatePicForDivision(tx, pic, division);
+    return pic;
+  } catch {
+    return null;
+  }
 }
 
 // ===========================================================================
@@ -2235,6 +2509,17 @@ export async function insertBrief(
     },
     createdBy: actor.employeeId,
   });
+  // LSEB-52 — PIC awal dari penugasan Antrean Intake (Advertiser per layanan /
+  // KOL per klien). Hanya bila pemanggil tidak membawa PIC; diisi lewat primitif
+  // yang sama dengan klaim/Coordinator (diaudit pic_assigned, tidak menimpa).
+  let picAwal = (input.assignedPic ?? '').trim();
+  if (picAwal === '') {
+    const def = await defaultBriefPic(tx, serviceId, input.assignedDivision);
+    if (def !== null && (await isiPicBriefBilaKosong(tx, id, def, actor, 'default_antrean_intake'))) {
+      picAwal = def;
+    }
+  }
+
   // M16 §5.4/LT-27 — closes the long-standing gap: dispatching a Brief to a
   // division never notified anyone; the division had to poll its own queue
   // (`listDivisionQueue`). Fires for BOTH birth paths (manual + one-click
@@ -2254,7 +2539,7 @@ export async function insertBrief(
 
   return {
     id, serviceId, strategyId: strategyId ?? '', assignedDivision: input.assignedDivision,
-    assignedPic: (input.assignedPic ?? '').trim(), deliverableType: input.deliverableType,
+    assignedPic: picAwal, deliverableType: input.deliverableType,
     quantityTarget: input.quantityTarget, dueDate: input.dueDate.trim(), priority: input.priority,
     recurring, recurringFrequency: (input.recurringFrequency ?? '').trim(), recurringCount: recCount ?? 0,
     recurringEndDate: (input.recurringEndDate ?? '').trim(), instructions: (input.instructions ?? '').trim(),
