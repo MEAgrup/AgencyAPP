@@ -30,6 +30,19 @@
  *   - Sales PIC = `transactions.created_by` (yang melakukan closing / eksekusi
  *     perpanjangan / penagihan komisi).
  *
+ * ## Jenis baris MSDPS: DITURUNKAN dari urutan pembayaran klien (2026-12-17)
+ *
+ * Kiriman Bridge v1 tidak membawa jenis deal, dan `client_external_billing`
+ * tidak punya kolom jenis — jadi jenis baris MSDPS dihitung saat dibaca, lewat
+ * `klasifikasiJenisBridge` (murni, diuji):
+ *   - Pembayaran PERTAMA klien (CDPS maupun MSDPS, urut tanggal verifikasi,
+ *     seri → id) = `awal`.
+ *   - Pembayaran MSDPS berikutnya: ada layanan (Master Service) yang SAMA dengan
+ *     layanan klien sebelumnya → `perpanjangan`; semua layanannya baru →
+ *     `cross_sell`; layanan tak bisa dibandingkan (tidak terhubung / kosong)
+ *     → `perpanjangan` (aman: tidak pernah salah tampil `awal`).
+ *   Tanpa migrasi dan tanpa backfill — data lama ikut benar begitu dideploy.
+ *
  * ## Refund & alih jasa — satu-satunya data baru
  *
  * `client_payment_adjustments` (`PAD-`): diinput Finance/Director, diputus
@@ -255,6 +268,75 @@ export function jenisDasar(renewalJenis: string | null): JenisPembayaran {
   return JENIS_AWAL;
 }
 
+/** Awalan `contracts.catatan` yang ditulis `bridge.accept`: `Bridge MSDPS — <DEAL>`. */
+export const PREFIKS_KONTRAK_BRIDGE = 'Bridge MSDPS — ';
+
+/** Satu baris atestasi MSDPS yang akan diklasifikasi. `layanan` null/kosong = tak terhubung ke layanan. */
+export interface BarisBridgeUntukJenis {
+  key: string;
+  /** `client_external_billing.diverifikasi_pada`. */
+  tanggal: Date;
+  /** `client_external_billing.id` (bigserial) — tie-break deterministik. */
+  id: string;
+  /** Master Service (`master_service_id`) pada order Bridge ini. */
+  layanan: readonly string[] | null;
+}
+
+/** Layanan non-Bridge (closing Sales / kontrak CDPS) klien, dengan waktu lahirnya. */
+export interface LayananCdpsUntukJenis {
+  masterServiceId: string;
+  createdAt: Date;
+}
+
+function bandingBaris(a: { tanggal: Date; id: string }, b: { tanggal: Date; id: string }): number {
+  const d = a.tanggal.getTime() - b.tanggal.getTime();
+  if (d !== 0) return d < 0 ? -1 : 1;
+  try {
+    const x = BigInt(a.id);
+    const y = BigInt(b.id);
+    return x === y ? 0 : x < y ? -1 : 1;
+  } catch {
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  }
+}
+
+/**
+ * klasifikasiJenisBridge — jenis tiap baris MSDPS sebuah klien (kunci = `key`).
+ *
+ * `pembayaranCdpsPertama` = waktu transaksi CDPS tertua klien (null bila tidak
+ * ada). Baris pertama secara kronologis (urut tanggal verifikasi, lalu id)
+ * dan tidak didahului transaksi CDPS = `awal`. Selebihnya: bandingkan layanan
+ * order dengan layanan klien SEBELUMNYA (layanan CDPS yang lahir sebelum
+ * baris ini + layanan baris MSDPS yang lebih awal):
+ *   - ada irisan → `perpanjangan` (termasuk campuran lama + baru, dan kontrak
+ *     yang tumpang tindih);
+ *   - semuanya baru → `cross_sell`;
+ *   - tak bisa dibandingkan → `perpanjangan`.
+ */
+export function klasifikasiJenisBridge(
+  rows: readonly BarisBridgeUntukJenis[],
+  pembayaranCdpsPertama: Date | null,
+  layananCdps: readonly LayananCdpsUntukJenis[],
+): Map<string, JenisPembayaran> {
+  const urut = [...rows].sort(bandingBaris);
+  const hasil = new Map<string, JenisPembayaran>();
+  const layananBridgeSebelumnya = new Set<string>();
+  urut.forEach((row, i) => {
+    const adaSebelumnya = i > 0 || (pembayaranCdpsPertama !== null && pembayaranCdpsPertama.getTime() <= row.tanggal.getTime());
+    const layananOrder = row.layanan ?? [];
+    if (!adaSebelumnya) {
+      hasil.set(row.key, JENIS_AWAL);
+    } else {
+      const dikenal = new Set<string>(layananBridgeSebelumnya);
+      for (const l of layananCdps) if (l.createdAt.getTime() <= row.tanggal.getTime()) dikenal.add(l.masterServiceId);
+      if (layananOrder.length === 0 || dikenal.size === 0) hasil.set(row.key, JENIS_PERPANJANGAN);
+      else hasil.set(row.key, layananOrder.some((l) => dikenal.has(l)) ? JENIS_PERPANJANGAN : JENIS_CROSS_SELL);
+    }
+    for (const l of layananOrder) layananBridgeSebelumnya.add(l);
+  });
+  return hasil;
+}
+
 /** Jenis yang menambah Total Pembayaran (semua jenis transaksi; bukan refund/alih jasa). */
 const JENIS_PEMBAYARAN = new Set<string>([JENIS_AWAL, JENIS_KOMISI, JENIS_PERPANJANGAN, JENIS_CROSS_SELL, JENIS_TERMIN]);
 
@@ -415,7 +497,34 @@ export async function paymentHistory(sql: Queryable, actor: Actor, clientId: str
            nominal_terbayar_saat_diteruskan::text as nominal
       from client_external_billing
      where client_id = ${clientId}`;
-  for (const b of cebs) rows.push(rowFromAtestasiMsdps(b));
+  if (cebs.length > 0) {
+    // Jenis diturunkan dari urutan pembayaran klien (lihat header). Layanan Bridge
+    // dihubungkan lewat kontrak yang ditulis bridge.accept ("Bridge MSDPS — <DEAL>").
+    const svcs = await sql<{ master_service_id: string; created_at: Date; catatan: string | null }[]>`
+      select s.master_service_id, s.created_at, ct.catatan
+        from services s left join contracts ct on ct.id = s.contract_id
+       where s.client_id = ${clientId} and s.master_service_id is not null and not coalesce(s.tagihan_komisi, false)`;
+    const layananCdps: LayananCdpsUntukJenis[] = [];
+    const layananPerDeal = new Map<string, string[]>();
+    for (const s of svcs) {
+      if (s.catatan !== null && s.catatan.startsWith(PREFIKS_KONTRAK_BRIDGE)) {
+        const deal = s.catatan.slice(PREFIKS_KONTRAK_BRIDGE.length);
+        layananPerDeal.set(deal, [...(layananPerDeal.get(deal) ?? []), s.master_service_id]);
+      } else {
+        layananCdps.push({ masterServiceId: s.master_service_id, createdAt: s.created_at });
+      }
+    }
+    const cdpsPertama = trxs.length === 0 ? null : trxs.map((t) => t.created_at).reduce((a, b) => (b < a ? b : a));
+    const jenisBridge = klasifikasiJenisBridge(
+      cebs.map((b) => ({
+        key: b.id, tanggal: b.diverifikasi_pada, id: b.id,
+        layanan: layananPerDeal.get(b.external_deal_code) ?? null,
+      })),
+      cdpsPertama,
+      layananCdps,
+    );
+    for (const b of cebs) rows.push(rowFromAtestasiMsdps(b, jenisBridge.get(b.id) ?? JENIS_AWAL));
+  }
 
   // Nama Sales PIC — satu lookup untuk semua baris.
   const picIds = [...new Set(rows.map((r) => r.salesPicId).filter((x): x is string => x !== null))];
@@ -440,7 +549,7 @@ export function rowFromAtestasiMsdps(b: {
   id: string; external_deal_code: string; external_trx_ref: string; nilai: string | null;
   diverifikasi_pada: Date; diverifikasi_oleh_external: string | null; dilaporkan_oleh: string;
   persen: string | null; nominal: string | null;
-}): PaymentHistoryRow {
+}, jenis: JenisPembayaran = JENIS_AWAL): PaymentHistoryRow {
   const fmt = (v: string) => money.format(money.parse(v));
   let nominal: string | null = null;
   let dasar: string;
@@ -458,7 +567,7 @@ export function rowFromAtestasiMsdps(b: {
   }
   const oleh = b.diverifikasi_oleh_external ? `, diverifikasi ${b.diverifikasi_oleh_external}` : '';
   return {
-    key: `CEB-${b.id}`, tanggal: tz.dateString(b.diverifikasi_pada), jenis: JENIS_AWAL,
+    key: `CEB-${b.id}`, tanggal: tz.dateString(b.diverifikasi_pada), jenis,
     salesPicId: b.dilaporkan_oleh, salesPicNama: null, nominal, status: 'terverifikasi', sumber: SUMBER_MSDPS,
     transactionId: null, installmentId: null, skema: null, penyesuaianId: null,
     catatan: `Bridge MSDPS ${b.external_deal_code} (${b.external_trx_ref}) — ${dasar}${oleh}. Pelunasan sesudahnya hanya tercatat di MSDPS.`,

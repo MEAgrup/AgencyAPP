@@ -20,6 +20,7 @@ import {
   createPenyesuaian,
   ForbiddenError,
   jenisDasar,
+  klasifikasiJenisBridge,
   MSG_ALASAN_TOLAK,
   MSG_EMPAT_MATA,
   MSG_NOMINAL_TIDAK_VALID,
@@ -143,12 +144,150 @@ describe('rowFromAtestasiMsdps', () => {
   });
 });
 
+describe('rowFromAtestasiMsdps — jenis', () => {
+  const base = {
+    id: '7', external_deal_code: 'DEAL-9', external_trx_ref: 'TRX-EXT-1', diverifikasi_pada: new Date('2026-10-02T03:00:00Z'),
+    diverifikasi_oleh_external: 'BD Rina', dilaporkan_oleh: 'EMP-BRIDGE', nilai: '1000000.00', persen: null, nominal: null,
+  };
+  it('default awal; jenis turunan dipakai apa adanya', () => {
+    expect(rowFromAtestasiMsdps(base).jenis).toBe('awal');
+    expect(rowFromAtestasiMsdps(base, 'perpanjangan').jenis).toBe('perpanjangan');
+    expect(rowFromAtestasiMsdps(base, 'cross_sell').jenis).toBe('cross_sell');
+  });
+});
+
+describe('klasifikasiJenisBridge — jenis baris MSDPS diturunkan dari urutan pembayaran', () => {
+  const d = (s: string) => new Date(s);
+  const ACC = 'MSV-ACCOUNT';
+  const LIVE = 'MSV-LIVESTREAM';
+  const ADS = 'MSV-ADS';
+
+  it('order Bridge pertama (klien baru) = awal', () => {
+    const r = klasifikasiJenisBridge([{ key: 'a', tanggal: d('2026-11-17T07:30:51Z'), id: '8', layanan: [ACC] }], null, []);
+    expect(r.get('a')).toBe('awal');
+  });
+
+  it('Geprekin Aja: order ulang layanan sama = perpanjangan, order pertama tetap awal', () => {
+    const r = klasifikasiJenisBridge([
+      { key: '20', tanggal: d('2026-12-16T02:09:21Z'), id: '20', layanan: [ACC] },
+      { key: '8', tanggal: d('2026-11-17T07:30:51Z'), id: '8', layanan: [ACC] },
+    ], null, []);
+    expect(r.get('8')).toBe('awal');
+    expect(r.get('20')).toBe('perpanjangan');
+  });
+
+  it('Susu Mbok Darmi: tiga order, kontrak tumpang tindih, semua layanan sama → awal, perpanjangan, perpanjangan', () => {
+    const r = klasifikasiJenisBridge([
+      { key: '21', tanggal: d('2026-12-11T03:16:13Z'), id: '21', layanan: [ACC] },
+      { key: '22', tanggal: d('2026-12-11T03:15:11Z'), id: '22', layanan: [ACC] },
+      { key: '10', tanggal: d('2026-11-12T09:12:51Z'), id: '10', layanan: [ACC] },
+    ], null, []);
+    expect(r.get('10')).toBe('awal');
+    expect(r.get('22')).toBe('perpanjangan');
+    expect(r.get('21')).toBe('perpanjangan');
+  });
+
+  it('tanggal verifikasi sama persis: tie-break id (numerik, 9 < 10) — hanya yang terawal yang awal', () => {
+    const same = d('2026-12-11T03:00:00Z');
+    const r = klasifikasiJenisBridge([
+      { key: '10', tanggal: same, id: '10', layanan: [ACC] },
+      { key: '9', tanggal: same, id: '9', layanan: [ACC] },
+    ], null, []);
+    expect(r.get('9')).toBe('awal');
+    expect(r.get('10')).toBe('perpanjangan');
+    // deterministik terhadap urutan masukan
+    const r2 = klasifikasiJenisBridge([
+      { key: '9', tanggal: same, id: '9', layanan: [ACC] },
+      { key: '10', tanggal: same, id: '10', layanan: [ACC] },
+    ], null, []);
+    expect([...r2.entries()].sort()).toEqual([...r.entries()].sort());
+  });
+
+  it('order ulang layanan BERBEDA = cross_sell', () => {
+    const r = klasifikasiJenisBridge([
+      { key: 'a', tanggal: d('2026-11-01T00:00:00Z'), id: '1', layanan: [ACC] },
+      { key: 'b', tanggal: d('2026-12-01T00:00:00Z'), id: '2', layanan: [LIVE] },
+    ], null, []);
+    expect(r.get('b')).toBe('cross_sell');
+  });
+
+  it('campuran layanan lama + baru = perpanjangan', () => {
+    const r = klasifikasiJenisBridge([
+      { key: 'a', tanggal: d('2026-11-01T00:00:00Z'), id: '1', layanan: [ACC] },
+      { key: 'b', tanggal: d('2026-12-01T00:00:00Z'), id: '2', layanan: [LIVE, ACC] },
+    ], null, []);
+    expect(r.get('b')).toBe('perpanjangan');
+  });
+
+  it('layanan dari order Bridge yang lebih awal ikut dikenal: A, lalu B (cross_sell), lalu B lagi (perpanjangan)', () => {
+    const r = klasifikasiJenisBridge([
+      { key: 'a', tanggal: d('2026-11-01T00:00:00Z'), id: '1', layanan: [ACC] },
+      { key: 'b', tanggal: d('2026-11-15T00:00:00Z'), id: '2', layanan: [LIVE] },
+      { key: 'c', tanggal: d('2026-12-01T00:00:00Z'), id: '3', layanan: [LIVE] },
+    ], null, []);
+    expect([r.get('a'), r.get('b'), r.get('c')]).toEqual(['awal', 'cross_sell', 'perpanjangan']);
+  });
+
+  it('klien asal Sales: order Bridge pertama sesudah closing CDPS — layanan sama = perpanjangan, beda = cross_sell', () => {
+    const closing = d('2026-10-01T00:00:00Z');
+    const cdps = [{ masterServiceId: ADS, createdAt: closing }];
+    const same = klasifikasiJenisBridge([{ key: 'a', tanggal: d('2026-11-01T00:00:00Z'), id: '1', layanan: [ADS] }], closing, cdps);
+    const beda = klasifikasiJenisBridge([{ key: 'a', tanggal: d('2026-11-01T00:00:00Z'), id: '1', layanan: [ACC] }], closing, cdps);
+    expect(same.get('a')).toBe('perpanjangan');
+    expect(beda.get('a')).toBe('cross_sell');
+  });
+
+  it('layanan CDPS yang lahir SESUDAH order Bridge tidak dihitung sebagai layanan sebelumnya', () => {
+    const r = klasifikasiJenisBridge(
+      [{ key: 'a', tanggal: d('2026-11-01T00:00:00Z'), id: '1', layanan: [ACC] }],
+      d('2026-10-01T00:00:00Z'),
+      [{ masterServiceId: ACC, createdAt: d('2026-12-01T00:00:00Z') }, { masterServiceId: ADS, createdAt: d('2026-10-01T00:00:00Z') }],
+    );
+    expect(r.get('a')).toBe('cross_sell');
+  });
+
+  it('Bridge lebih awal daripada transaksi CDPS = tetap awal', () => {
+    const r = klasifikasiJenisBridge(
+      [{ key: 'a', tanggal: d('2026-10-01T00:00:00Z'), id: '1', layanan: [ACC] }],
+      d('2026-11-01T00:00:00Z'),
+      [],
+    );
+    expect(r.get('a')).toBe('awal');
+  });
+
+  it('layanan tak terhubung / kosong, atau layanan sebelumnya tak diketahui, tapi ada pembayaran sebelumnya = perpanjangan (bukan awal)', () => {
+    const tak = klasifikasiJenisBridge([
+      { key: 'a', tanggal: d('2026-11-01T00:00:00Z'), id: '1', layanan: [ACC] },
+      { key: 'b', tanggal: d('2026-12-01T00:00:00Z'), id: '2', layanan: null },
+      { key: 'c', tanggal: d('2026-12-02T00:00:00Z'), id: '3', layanan: [] },
+    ], null, []);
+    expect([tak.get('a'), tak.get('b'), tak.get('c')]).toEqual(['awal', 'perpanjangan', 'perpanjangan']);
+    // order pertama tanpa metadata layanan lalu order kedua: sebelumnya tak diketahui
+    const x = klasifikasiJenisBridge([
+      { key: 'a', tanggal: d('2026-11-01T00:00:00Z'), id: '1', layanan: null },
+      { key: 'b', tanggal: d('2026-12-01T00:00:00Z'), id: '2', layanan: [ACC] },
+    ], null, []);
+    expect([x.get('a'), x.get('b')]).toEqual(['awal', 'perpanjangan']);
+    // klien Sales dengan transaksi CDPS tapi tanpa data layanan
+    const y = klasifikasiJenisBridge([{ key: 'a', tanggal: d('2026-12-01T00:00:00Z'), id: '1', layanan: [ACC] }], d('2026-10-01T00:00:00Z'), []);
+    expect(y.get('a')).toBe('perpanjangan');
+  });
+
+  it('tanpa baris = peta kosong', () => {
+    expect(klasifikasiJenisBridge([], null, []).size).toBe(0);
+  });
+});
+
 describe('jenisDasar', () => {
   it('memetakan jenis renewal; tanpa RNW- = awal', () => {
     expect(jenisDasar(null)).toBe('awal');
     expect(jenisDasar('bayar_komisi')).toBe('komisi');
     expect(jenisDasar('perpanjangan')).toBe('perpanjangan');
     expect(jenisDasar('cross_sell')).toBe('cross_sell');
+  });
+  it('regresi: jenis transaksi CDPS-native tidak berubah (RNW- lain/tidak dikenal tetap awal)', () => {
+    expect(jenisDasar('jenis_lain')).toBe('awal');
+    expect(jenisDasar('')).toBe('awal');
   });
 });
 
@@ -457,5 +596,58 @@ describeDb('klien Bridge MEAGO — atestasi MSDPS tampil read-only (butir d)', (
     expect(h.ringkasan.totalPembayaran).toBe('0.00');
     // Gerbang baca yang sama: Sales lain tetap ditolak.
     await expect(paymentHistory(sql, andi(), clientId)).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describeDb('klien Bridge MEAGO — jenis diturunkan (perpanjangan / cross-sell)', () => {
+  async function ceb(clientId: string, deal: string, at: string) {
+    await sql`
+      insert into client_external_billing
+        (client_id, sumber, external_deal_code, external_trx_ref, bentuk_kerjasama, nilai,
+         diverifikasi_pada, diverifikasi_oleh_external, dilaporkan_oleh, persen_terbayar_saat_diteruskan, nominal_terbayar_saat_diteruskan)
+      values (${clientId}, 'meago', ${deal}, ${'TRX-' + deal}, 'Berbayar', 1000000, ${at}, 'BD', 'ZZ-PHFINA', 100, 1000000)`;
+  }
+  async function bridgeContract(clientId: string, deal: string, masterServiceId: string, n: number) {
+    const ctr = `CTR-ZZ-PH${n}`;
+    await sql`
+      insert into contracts (id, client_id, durasi_bulan, tanggal_mulai, tanggal_akhir, catatan, created_by)
+      values (${ctr}, ${clientId}, 1, '2026-12-01', '2027-01-01', ${'Bridge MSDPS — ' + deal}, 'ZZ-PHFINA')`;
+    await sql`
+      insert into services (id, client_id, contract_id, master_service_id, master_version_no, name, standard_price, commission_rule,
+                            status, requires_strategy_plan, sumber, created_by)
+      values (${'SVC-ZZ-PH' + n}, ${clientId}, ${ctr}, ${masterServiceId}, 1, 'Bridge', 0, 'flat Rp 0', '[Awaiting Onboarding]', false, 'meago', 'ZZ-PHFINA')`;
+  }
+
+  it('klien Sales yang lalu menerima order Bridge: layanan sama = perpanjangan, layanan lain = cross_sell; transaksi CDPS tidak berubah', async () => {
+    const svc = await seedService('MSV-ZZ-PH20');
+    const svcLain = await seedService('MSV-ZZ-PH21');
+    const { clientId } = await closedClient(budi(), svc);
+    // Closing CDPS terjadi "sekarang"; order Bridge diverifikasi sesudahnya (tahun 2100).
+    const mulai = '2100-01-01T00:00:00Z';
+    const lalu = '2100-02-01T00:00:00Z';
+    await ceb(clientId, 'DEAL-ZZ-A', mulai);
+    await bridgeContract(clientId, 'DEAL-ZZ-A', svc, 1);
+    await ceb(clientId, 'DEAL-ZZ-B', lalu);
+    await bridgeContract(clientId, 'DEAL-ZZ-B', svcLain, 2);
+
+    const h = await paymentHistory(sql, finA(), clientId);
+    const m = h.rows.filter((r) => r.sumber === 'msdps').sort((a, b) => a.key.localeCompare(b.key));
+    const jenis = Object.fromEntries(m.map((r) => [(r.catatan ?? '').match(/DEAL-ZZ-[AB]/)?.[0] ?? '', r.jenis]));
+    expect(jenis).toEqual({ 'DEAL-ZZ-A': 'perpanjangan', 'DEAL-ZZ-B': 'cross_sell' });
+    // regresi: baris CDPS tetap jenis dasarnya
+    expect(h.rows.filter((r) => r.sumber === 'cdps').every((r) => r.jenis === 'awal' || r.jenis === 'termin')).toBe(true);
+  });
+
+  it('Bridge lebih awal dari transaksi CDPS: order pertama awal, order ulang layanan sama perpanjangan', async () => {
+    const svc = await seedService('MSV-ZZ-PH22');
+    const { clientId } = await closedClient(budi(), svc);
+    // Order Bridge diverifikasi jauh SEBELUM closing CDPS (tahun 2000) → order pertama = awal.
+    await ceb(clientId, 'DEAL-ZZ-C', '2000-01-01T00:00:00Z');
+    await bridgeContract(clientId, 'DEAL-ZZ-C', svc, 3);
+    await ceb(clientId, 'DEAL-ZZ-D', '2000-02-01T00:00:00Z');
+    await bridgeContract(clientId, 'DEAL-ZZ-D', svc, 4);
+    const h = await paymentHistory(sql, finA(), clientId);
+    const per = Object.fromEntries(h.rows.filter((r) => r.sumber === 'msdps').map((r) => [(r.catatan ?? '').match(/DEAL-ZZ-[CD]/)?.[0] ?? '', r.jenis]));
+    expect(per).toEqual({ 'DEAL-ZZ-C': 'awal', 'DEAL-ZZ-D': 'perpanjangan' });
   });
 });
