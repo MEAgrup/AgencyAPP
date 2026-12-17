@@ -24,4 +24,4 @@ Sudah aman (dibuktikan tes regresi `isian-tampil.test.ts`): `lini_produk`, `pesa
 
 ## Setelah dirilis
 
-Deck yang sudah terakit menyimpan payload beku. Rincian usia/kota/pemicu langsung tampil di pratinjau/PDF karena sudah tersimpan; judul kelompok pembeli, kutipan ulasan, dan posisi GMV tampil setelah **Rakit ulang** (kutipan dan posisi sudah tersimpan di payload dan langsung tampil; judul kelompok baru ikut setelah rakit ulang).
+Deck yang sudah terakit menyimpan payload beku. Usia, kota, pemicu beli, kutipan ulasan, dan posisi GMV kategori sudah tersimpan di payload, jadi langsung tampil di pratinjau/PDF. Judul kelompok pembeli (`kelompok`) baru ada di payload setelah **Rakit ulang**; catatan Wawasan Bisnis juga baru masuk payload setelah rakit ulang.
