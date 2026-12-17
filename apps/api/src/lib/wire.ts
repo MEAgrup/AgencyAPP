@@ -448,6 +448,8 @@ export interface ServiceQueueRowWire {
   /** the client's target GMV — anchor + ±20% baseline for a new Strategy (QA revisi). */
   client_target_gmv: string | null;
   released_to_account_at: string | null;
+  /** LSEB-48 — Riset Awal klien sudah disubmit (syarat Buat Strategi). */
+  riset_awal_selesai: boolean;
 }
 
 export function serviceQueueRowToWire(r: account.ServiceQueueRow): ServiceQueueRowWire {
@@ -473,6 +475,7 @@ export function serviceQueueRowToWire(r: account.ServiceQueueRow): ServiceQueueR
     brief_count: r.briefCount,
     client_target_gmv: r.clientTargetGmv,
     released_to_account_at: r.releasedToAccountAt ? r.releasedToAccountAt.toISOString() : null,
+    riset_awal_selesai: r.risetAwalSelesai,
   };
 }
 

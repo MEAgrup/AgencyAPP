@@ -22,6 +22,7 @@
  * depend on run history (the trap HANDOFF_M6ABC_SESI1 §5 warns about).
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { deleteRisetAwalFixtures, seedRisetAwalSelesai } from './__fixtures__/riset-awal';
 import { ident, interview as iv, pdt as pdtCore, permission, visibility } from '@cdps/core';
 import * as interview from './interview';
 import { createClient, type Sql } from '@cdps/db';
@@ -33,10 +34,13 @@ import {
   ValidationError,
   createBrief,
   guardBriefCreation,
+  setStrategyRequirement,
   type BriefInput,
 } from './account';
 import { decideGate, DECISION_TANPA_PLAN } from './plangate';
 import {
+  MSG_RISET_AWAL_BELUM_SELESAI,
+  risetAwalSelesai,
   MSG_AKSES_BLOCKER_DATE,
   MSG_AKSES_BLOCKER_STATUS,
   MSG_AKSES_DUPLICATE,
@@ -339,6 +343,7 @@ afterEach(async () => {
   await sql`delete from briefs where created_by like 'ZZ-%'`;
   await sql`delete from services where created_by like 'ZZ-%'`;
   await sql`delete from contracts where created_by like 'ZZ-%'`;
+  await deleteRisetAwalFixtures(sql);
   await sql`delete from clients where created_by like 'ZZ-%'`;
   // The ZZ-AM employee the RAB-09 prefill test seeds (interview FK) — after the
   // interviews that reference it are gone.
@@ -359,6 +364,7 @@ async function seedService(tier = 'plan_wajib'): Promise<string> {
        sales_pic_id, commission_payment_pic_id, assigned_am_id, released_to_account_at, created_by)
     values (${clientId}, 'Rani', 'Alpha Digital', 'Bandung', 'https://shopee.co.id/alpha',
             'Home Living', 0, 0, 0, 'ZZ-SALES', 'ZZ-SALES', 'ZZ-AM', now(), 'ZZ-AM')`;
+  await seedRisetAwalSelesai(sql, clientId);
   const msv = await sql<{ service_id: string; version_no: number }[]>`
     select service_id, version_no from master_service_versions
      where name = 'Ads Management' order by version_no desc limit 1`;
@@ -5758,6 +5764,89 @@ describeDb('A-3 — approval → Brief, the seam (Account #5)', () => {
     // throwing and rolling the whole revision approval back.
     await approveStrategi(sql, spv(), v2.id);
     expect(await statusOf(serviceId)).toBe('[Briefed]');
+  });
+});
+
+// ===========================================================================
+// LSEB-48 (keputusan pemilik 2026-12-17) — Riset Awal → Strategi → Brief.
+// Gerbang keras: Strategi tidak bisa dibuat sebelum Riset Awal klien disubmit;
+// Brief layanan plan_wajib tetap terkunci sampai Strategi Aktif; layanan
+// tanpa_plan pada klien yang sama tetap langsung Brief; SPV/Director boleh
+// melepas plan_wajib ke Direct (kasus khusus, beralasan, ter-audit).
+// ===========================================================================
+describeDb('LSEB-48 — Riset Awal → Strategi → Brief', () => {
+  const clientOf = async (serviceId: string): Promise<string> =>
+    (await sql<{ client_id: string }[]>`select client_id from services where id = ${serviceId}`)[0].client_id;
+  const hapusRisetAwal = async (clientId: string): Promise<void> => {
+    await sql`delete from interview where id = ${'RA-FIX-' + clientId}`;
+  };
+  const strategiCount = async (clientId: string): Promise<number> =>
+    (await sql<{ n: number }[]>`select count(*)::int as n from strategi where client_id = ${clientId}`)[0].n;
+
+  it('menolak Buat Strategi saat Riset Awal belum ada, tanpa menulis apa pun', async () => {
+    const serviceId = await seedService('plan_wajib');
+    const clientId = await clientOf(serviceId);
+    await hapusRisetAwal(clientId);
+    expect(await risetAwalSelesai(sql, clientId)).toBe(false);
+    await expect(createStrategi(sql, am(), serviceId, HEADER)).rejects.toThrow(MSG_RISET_AWAL_BELUM_SELESAI);
+    expect(await strategiCount(clientId)).toBe(0);
+    await expect(guardBriefCreation(sql, serviceId)).rejects.toThrow(MSG_STRATEGY_REQUIRED);
+  });
+
+  it('Riset Awal yang masih Berjalan (belum disubmit) tetap ditolak', async () => {
+    const serviceId = await seedService('plan_wajib');
+    const clientId = await clientOf(serviceId);
+    await hapusRisetAwal(clientId);
+    await sql`
+      insert into interview (id, client_id, am_pengisi_id, status, alasan_pembatalan, created_by)
+      values (${'RA-FIX-' + clientId}, ${clientId}, 'RA-FIX-AM', 'Dibatalkan', 'fixture', 'ZZ-AM')`;
+    await sql`
+      insert into interview_riset_awal (interview_id, status, dimulai_oleh)
+      values (${'RA-FIX-' + clientId}, 'Berjalan', 'RA-FIX-AM')`;
+    await expect(createStrategi(sql, am(), serviceId, HEADER)).rejects.toThrow(MSG_RISET_AWAL_BELUM_SELESAI);
+  });
+
+  it('Rule 1a (ditentukan_am) juga ditolak tanpa Riset Awal — dan tidak meninggalkan override', async () => {
+    const serviceId = await seedService('ditentukan_am');
+    await hapusRisetAwal(await clientOf(serviceId));
+    await expect(createStrategi(sql, am(), serviceId, HEADER)).rejects.toThrow(MSG_RISET_AWAL_BELUM_SELESAI);
+    const [row] = await sql<{ requires_strategy_plan_override: boolean | null }[]>`
+      select requires_strategy_plan_override from services where id = ${serviceId}`;
+    expect(row.requires_strategy_plan_override).toBeNull();
+  });
+
+  it('setelah Riset Awal disubmit: Strategi bisa dibuat, Brief tetap terkunci sampai Strategi Aktif', async () => {
+    const serviceId = await seedService('plan_wajib');
+    expect(await risetAwalSelesai(sql, await clientOf(serviceId))).toBe(true);
+    const strg = await createStrategi(sql, am(), serviceId, HEADER);
+    expect(strg.status).toBe('Draft');
+    await expect(guardBriefCreation(sql, serviceId)).rejects.toThrow(MSG_STRATEGY_REQUIRED);
+  });
+
+  it('klien campuran (O57): layanan tanpa_plan langsung Brief walau Riset Awal belum ada; plan_wajib tetap tertahan', async () => {
+    const wajib = await seedService('plan_wajib');
+    const clientId = await clientOf(wajib);
+    await hapusRisetAwal(clientId);
+    const tanpa = `${wajib}-T`;
+    await sql`
+      insert into services
+        (id, client_id, master_service_id, master_version_no, name, standard_price,
+         commission_rule, status, requires_strategy_plan, plan_tier, created_by)
+      select ${tanpa}, sv.client_id, sv.master_service_id, sv.master_version_no,
+             'Layanan Tanpa Plan', sv.standard_price, sv.commission_rule, '[Awaiting Onboarding]',
+             false, 'tanpa_plan', 'ZZ-AM'
+        from services sv where sv.id = ${wajib}`;
+    await expect(guardBriefCreation(sql, tanpa)).resolves.toBeUndefined();
+    await expect(guardBriefCreation(sql, wajib)).rejects.toThrow(MSG_STRATEGY_REQUIRED);
+    await expect(createStrategi(sql, am(), wajib, HEADER)).rejects.toThrow(MSG_RISET_AWAL_BELUM_SELESAI);
+  });
+
+  it('override SPV plan_wajib → Direct (kasus khusus) membuka Brief tanpa Riset Awal; AM pemilik tetap ditolak', async () => {
+    const serviceId = await seedService('plan_wajib');
+    await hapusRisetAwal(await clientOf(serviceId));
+    await expect(setStrategyRequirement(sql, am(), serviceId, false, 'cukup brief')).rejects.toThrow();
+    await setStrategyRequirement(sql, spv(), serviceId, false, 'kasus khusus disetujui SPV');
+    await expect(guardBriefCreation(sql, serviceId)).resolves.toBeUndefined();
   });
 });
 

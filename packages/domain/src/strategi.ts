@@ -511,6 +511,13 @@ export const MSG_APPROVE_FORBIDDEN =
   '[anda tidak memiliki akses untuk menyetujui atau mengembalikan Strategi]';
 /** M6A Rule 1: only a plan-gated Service has a Strategi. */
 export const MSG_NOT_PLAN_GATED = '[layanan ini tidak memerlukan Strategi]';
+/**
+ * LSEB-48 (keputusan pemilik 2026-12-17): untuk layanan yang wajib Strategi,
+ * Riset Awal klien (langkah 1 "Mulai Riset & Interview") wajib sudah disubmit
+ * sebelum Strategi BARU boleh dibuat. Riset Awal → Strategi Aktif → Buat Brief.
+ */
+export const MSG_RISET_AWAL_BELUM_SELESAI =
+  '[Riset Awal klien ini belum selesai — selesaikan dan submit Riset Awal lewat tombol "Mulai Riset & Interview" sebelum membuat Strategi]';
 /** Rule 2 + the in-flight partial index. */
 export const MSG_STRATEGI_EXISTS = '[Strategi untuk layanan ini sudah ada]';
 /** Edits are Draft-only (§7 permissions: AM writes A–I on Draft / Draft Revisi). */
@@ -3518,6 +3525,27 @@ function normalizeHeader(input: StrategiHeaderInput): Required<StrategiHeaderInp
 // ---------------------------------------------------------------------------
 
 /**
+ * risetAwalSelesai — apakah klien sudah punya Riset Awal yang disubmit
+ * (`interview_riset_awal.status = 'Selesai'`) pada sesi Interview mana pun.
+ *
+ * Tingkat KLIEN, bukan layanan: sejak O57 (2026-12-11) satu sesi Riset Awal &
+ * Interview menaungi semua layanan klien. Sesi yang kemudian dibatalkan tetap
+ * dihitung — riset toko yang sudah disubmit tidak hilang karena jadwal
+ * interviewnya batal. Kembaran SQL-nya ada di `account.serviceQueueCols`
+ * (`riset_awal_selesai`), supaya tombol di UI dan gerbang server membaca
+ * definisi yang sama.
+ */
+export async function risetAwalSelesai(sql: Queryable, clientId: string): Promise<boolean> {
+  const rows = await sql<{ ok: boolean }[]>`
+    select exists (
+      select 1 from interview i
+        join interview_riset_awal ra on ra.interview_id = i.id
+       where i.client_id = ${clientId} and ra.status = 'Selesai'
+    ) as ok`;
+  return rows[0]?.ok === true;
+}
+
+/**
  * createStrategi opens version 1 in `Draft` for a plan-gated Service (Rule 1).
  *
  * "Plan-gated" is resolved through the M6C precedence (`effectiveGate`), not by
@@ -3556,13 +3584,20 @@ export async function createStrategi(
       override: svc.override,
       keputusanAm: (svc.gateDecision as 'butuh_plan' | 'tanpa_plan' | null) ?? null,
     });
+    if (!eff.requiresPlan && !eff.perluPenentuan) {
+      throw new ConflictError(MSG_NOT_PLAN_GATED);
+    }
+    // LSEB-48 (2026-12-17): Riset Awal → Strategi. Diperiksa SEBELUM catatan
+    // override Rule 1a di bawah, supaya penolakan tidak meninggalkan apa pun.
+    // Strategi yang sudah ada (Draft/Aktif/revisi) tidak lewat pintu ini, jadi
+    // tidak terdampak.
+    if (!(await risetAwalSelesai(tx, svc.clientId))) {
+      throw new ConflictError(MSG_RISET_AWAL_BELUM_SELESAI);
+    }
+    // Conclusively no-Plan (locked `tanpa_plan` with no escalation, or an
+    // explicit `tanpa_plan` G-B decision already on record) was rejected above —
+    // this Service really does not need a Strategi, Rule 1a does not apply.
     if (!eff.requiresPlan) {
-      // Conclusively no-Plan (locked `tanpa_plan` with no escalation, or an
-      // explicit `tanpa_plan` G-B decision already on record) — this Service
-      // really does not need a Strategi, Rule 1a does not apply.
-      if (!eff.perluPenentuan) {
-        throw new ConflictError(MSG_NOT_PLAN_GATED);
-      }
       // `ditentukan_am`, never answered: the act of creating a Strategi is the
       // decision. Record it exactly like a manual M6-OA-1 override so the
       // audit trail names what happened and `effectiveGate` reads `butuh_plan`

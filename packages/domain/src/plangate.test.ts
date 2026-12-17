@@ -12,6 +12,7 @@
  *   audited, and the Brief gate obeys it; escalation/de-escalation asymmetry.
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { deleteRisetAwalFixtures, seedRisetAwalSelesai } from './__fixtures__/riset-awal';
 import { permission } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import {
@@ -352,6 +353,7 @@ afterEach(async () => {
   await sql`delete from strategi where created_by like 'ZZ-%'`;
   await sql`delete from services where created_by like 'ZZ-%'`;
   await sql`delete from contracts where created_by like 'ZZ-%'`;
+  await deleteRisetAwalFixtures(sql);
   await sql`delete from clients where created_by like 'ZZ-%'`;
 });
 
@@ -570,6 +572,7 @@ async function seedClientRow(): Promise<string> {
        sales_pic_id, commission_payment_pic_id, assigned_am_id, released_to_account_at, created_by)
     values (${clientId}, 'Rani', 'Sini Store', 'Bandung', 'https://shopee.co.id/sinistore',
             'Home Living', 0, 0, 0, 'ZZ-SALES', 'ZZ-SALES', 'ZZ-AM', now(), 'ZZ-AM')`;
+  await seedRisetAwalSelesai(sql, clientId);
   return clientId;
 }
 

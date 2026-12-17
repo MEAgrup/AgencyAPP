@@ -429,6 +429,25 @@ describeDb('createService', () => {
     expect(v.planTier).toBe('plan_wajib');
     expect(v.requiresStrategyPlan).toBe(true);
   });
+
+  it('LSEB-48: layanan baru tanpa pilihan tier = plan_wajib (wajib Riset Awal & Strategi)', async () => {
+    const id = await createService(sql, salesLead(), {
+      name: 'Jasa Baru Default', standardPrice: '1000000',
+      commissionRule: '0% of standard price', effectiveFrom: '2020-01-01', active: true,
+    });
+    const v = await effectiveAt(sql, id, TODAY);
+    expect(v.planTier).toBe('plan_wajib');
+    expect(v.requiresStrategyPlan).toBe(true);
+  });
+
+  it('LSEB-48: tanpa_plan yang dipilih eksplisit tetap tanpa_plan', async () => {
+    const id = await createService(sql, salesLead(), {
+      name: 'Jasa Baru Tanpa Plan', standardPrice: '1000000',
+      commissionRule: '0% of standard price', effectiveFrom: '2020-01-01',
+      planTier: 'tanpa_plan', active: true,
+    });
+    expect((await effectiveAt(sql, id, TODAY)).planTier).toBe('tanpa_plan');
+  });
 });
 
 describeDb('updateService', () => {

@@ -28,6 +28,7 @@ import { POST as baselineSubmit, GET as baselineGet } from '../app/api/v1/interv
 import { POST as baselineConfirm } from '../app/api/v1/interview/[id]/baseline/confirm/route';
 import { GET as prefillGet } from '../app/api/v1/strategi/[id]/baseline-prefill/route';
 import { POST as strategiCreate } from '../app/api/v1/services/[id]/strategi/route';
+import { POST as risetAwalSubmit } from '../app/api/v1/interview/[id]/riset-awal/route';
 import { PUT as channelsPut } from '../app/api/v1/strategi/[id]/channels/route';
 import { PUT as baselinePut } from '../app/api/v1/strategi/[id]/channels/[channelId]/baseline/route';
 import { GET as kekuranganGet } from '../app/api/v1/strategi/[id]/kekurangan/route';
@@ -516,6 +517,18 @@ dDb('UAT §10 butir 1+2 — Section B terisi dari SATU Riset Awal (GET /strategi
       values (${SVC}, ${CLI}, ${msv[0].service_id}, ${msv[0].version_no},
               'Full Store Management', '40000000.00', '10%', '[Awaiting Onboarding]',
               true, 'plan_wajib', ${AM})`;
+    // LSEB-48 (2026-12-17): Strategi hanya bisa dibuat sesudah Riset Awal klien
+    // disubmit. Sebelum submit: 409 dengan pesan BI; sesudah: 201.
+    const ditolak = await strategiCreate(post(`/services/${SVC}/strategi`, amToken, {
+      durasi_kontrak_bulan: 6,
+      tanggal_mulai_kontrak: '2026-09-01',
+      tanggal_akhir_kontrak: '2027-02-28',
+      tanggal_mulai_siklus: '2026-09-01',
+    }), ctx(SVC));
+    expect(ditolak.status).toBe(409);
+    expect(JSON.stringify(await body<unknown>(ditolak))).toContain('Riset Awal klien ini belum selesai');
+    const submitted = await risetAwalSubmit(post(`/interview/${ITV}/riset-awal`, amToken, {}), ctx(ITV));
+    expect(submitted.status).toBe(200);
     const res = await strategiCreate(post(`/services/${SVC}/strategi`, amToken, {
       durasi_kontrak_bulan: 6,
       tanggal_mulai_kontrak: '2026-09-01',
@@ -809,6 +822,7 @@ dDb('UAT §10 butir 4 — klien lama: 4 field lama saja, halaman MENGATAKAN payl
       values (${SVC_LAMA}, ${CLI_LAMA}, ${msv[0].service_id}, ${msv[0].version_no},
               'Full Store Management', '40000000.00', '10%', '[Awaiting Onboarding]',
               true, 'plan_wajib', ${AM})`;
+    expect((await risetAwalSubmit(post(`/interview/${ITV_LAMA}/riset-awal`, amToken, {}), ctx(ITV_LAMA))).status).toBe(200);
     const created = await strategiCreate(post(`/services/${SVC_LAMA}/strategi`, amToken, {
       durasi_kontrak_bulan: 3,
       tanggal_mulai_kontrak: '2026-09-01',

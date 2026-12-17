@@ -344,7 +344,9 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
     try {
       const res = await setStrategyRequirement(id, reqValue, reqReason);
       setReqMessage(
-        `Kebutuhan Strategy & Plan diset ke ${res.requires_strategy_plan ? 'wajib' : 'tidak wajib'} (pin MSL: ${res.pinned_requires_strategy_plan ? 'wajib' : 'tidak wajib'}).`,
+        res.requires_strategy_plan
+          ? 'Layanan tetap wajib Riset Awal & Strategi.'
+          : 'Layanan dipindahkan ke jalur tanpa Strategi — Brief bisa langsung dibuat.',
       );
       setReqReason('');
       // The execution path just changed — refetch so the header, the next-step
@@ -621,6 +623,47 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
         </section>
       )}
 
+      {/* LSEB-48 (keputusan pemilik 2026-12-17) — kasus khusus: SPV/Head Account
+          atau Director boleh memindahkan layanan ber-tier Plan Wajib ke jalur
+          tanpa Strategi (langsung Buat Brief), dengan alasan tertulis yang masuk
+          audit (`strategy_requirement_override`). AM/staff tidak melihat pintu
+          ini dan server tetap menolak mereka (MSG_TIER_LOCKED). */}
+      {service &&
+        !readOnly &&
+        (isAccountLead(role) || !!role?.director) &&
+        service.status === SERVICE_AWAITING_ONBOARDING &&
+        service.plan_tier === 'plan_wajib' &&
+        service.requires_strategy_plan && (
+          <section className="card">
+            <div className="cardHeader">
+              <h2>Kasus khusus &middot; Jalur tanpa Strategi</h2>
+            </div>
+            <p className="muted" style={{ fontSize: 13 }}>
+              Layanan ini <strong>wajib Riset Awal &amp; Strategi</strong> sebelum Brief. Untuk kasus
+              khusus, SPV/Head Account atau Director dapat memindahkannya ke jalur langsung Buat
+              Brief. Alasan wajib diisi dan tercatat di riwayat layanan.
+            </p>
+            <form className="form" onSubmit={handleOverride}>
+              {reqError && <div className="alert alertError" role="alert">{reqError}</div>}
+              {reqMessage && <div className="alert alertSuccess" role="status">{reqMessage}</div>}
+              <div className="field">
+                <label htmlFor="req-reason">Alasan kasus khusus</label>
+                <input
+                  id="req-reason"
+                  required
+                  value={reqReason}
+                  onChange={(e) => setReqReason(e.target.value)}
+                />
+              </div>
+              <div>
+                <button type="submit" className="btn btnSecondary" disabled={reqSubmitting}>
+                  {reqSubmitting ? 'Menyimpan…' : 'Pindahkan ke jalur tanpa Strategi'}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
       {/* M6C — the plan-gate determination. Mounted ABOVE Strategy & Plan because
           it is the gate that decides whether a Strategy is needed at all. Shown
           for every tier (read-only on the two locked ones) so the AM can see why
@@ -817,7 +860,22 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
                 </span>
               </div>
               <div>
-                <button type="submit" className="btn btnPrimary" disabled={stgSubmitting}>
+                {/* LSEB-48 (keputusan pemilik 2026-12-17): Riset Awal → Strategi.
+                    Server menolak createStrategi tanpa Riset Awal yang disubmit
+                    (MSG_RISET_AWAL_BELUM_SELESAI); tombol dikunci di sini supaya
+                    AM diarahkan ke langkahnya, bukan ke pesan error. */}
+                {service?.riset_awal_selesai === false && (
+                  <div className="alert alertWarning" role="status" style={{ marginBottom: 8 }}>
+                    Riset Awal klien ini belum selesai. Selesaikan dan submit Riset Awal lewat
+                    tombol <strong>Mulai Riset &amp; Interview</strong> di atas, lalu kembali ke sini
+                    untuk membuat Strategi.
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  className="btn btnPrimary"
+                  disabled={stgSubmitting || service?.riset_awal_selesai === false}
+                >
                   {stgSubmitting ? 'Membuat…' : 'Buat Strategi (STRG-)'}
                 </button>
               </div>

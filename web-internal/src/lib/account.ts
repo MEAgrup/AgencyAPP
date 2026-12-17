@@ -196,6 +196,13 @@ export interface ServiceQueueRow {
   /** the client's target GMV — anchor + ±20% baseline for a new Strategy (QA revisi). */
   client_target_gmv: string | null;
   released_to_account_at: string | null;
+  /**
+   * LSEB-48 (2026-12-17) — Riset Awal klien sudah disubmit. Strategi baru untuk
+   * layanan wajib hanya bisa dibuat setelah ini `true` (gerbang server
+   * `createStrategi`); UI mengunci tombolnya dan mengarahkan AM ke
+   * "Mulai Riset & Interview".
+   */
+  riset_awal_selesai: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -513,6 +520,13 @@ export function nextOnboardingStep(s: ServiceQueueRow): OnboardingStep {
       // `strategy_id` (the STR- row) is null and always will be.
       if (s.strategi_id !== null) {
         return strategiOnboardingStep(s.strategi_status);
+      }
+      // LSEB-48: Strategi baru menunggu Riset Awal klien disubmit — tombolnya
+      // terkunci di server, jadi label langkah berikutnya menyebut Riset Awal,
+      // bukan menawarkan pintu yang pasti ditolak. `=== false` (bukan falsy)
+      // supaya baris lama tanpa kolom ini tidak salah diberi label.
+      if (s.riset_awal_selesai === false) {
+        return { kind: 'draft_strategy', label: 'Selesaikan Riset Awal dulu' };
       }
       if (s.strategy_id === null) {
         return { kind: 'draft_strategy', label: 'Buat Strategy & Plan' };
