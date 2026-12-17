@@ -509,24 +509,97 @@ describeDb('bridge — permissions (D10: lead Account or Director only)', () => 
   });
 });
 
-describeDb('bridge.accept — dedup race on external_id', () => {
-  it('two accepts on the same external_id: one succeeds, the second fails atomically with no orphan client', async () => {
+describeDb('bridge.accept — order ulang dari merchant yang sudah terhubung (repeat order)', () => {
+  /** Terima order pertama merchant baru → CLI- + client_external_ref terbentuk. */
+  async function terimaOrderPertama(externalId: string): Promise<string> {
     await insEmployees();
-    const msvAccount = await seedMasterService('Paket Account Uji Race');
+    const msvAccount = await seedMasterService(`Paket Account Uji Ulang ${uniq()}`);
     await insServiceMap('Account', msvAccount);
-    const externalId = `ZBR-SHOP-${uniq()}`;
-
-    const orderA = await bridge.intake(sql, rawPayload({ externalId }), `ZBR-DEAL-${uniq()}:1`);
-    const resA = await bridge.accept(sql, leadAccount(), orderA.ordCode, acceptInput());
+    const first = await bridge.intake(sql, rawPayload({ externalId }), `ZBR-DEAL-${uniq()}:1`);
+    const resA = await bridge.accept(sql, leadAccount(), first.ordCode, acceptInput());
     expect(resA.status).toBe('[Diterima]');
+    return resA.clientId as string;
+  }
+
+  async function hitung(externalId: string, clientId: string): Promise<{ refs: number; ctr: number; svc: number; billing: number; clients: number }> {
+    const n = async (q: Promise<{ n: string }[]>): Promise<number> => Number((await q)[0].n);
+    return {
+      refs: await n(sql<{ n: string }[]>`select count(*)::text as n from client_external_ref where external_id = ${externalId}`),
+      ctr: await n(sql<{ n: string }[]>`select count(*)::text as n from contracts where client_id = ${clientId}`),
+      svc: await n(sql<{ n: string }[]>`select count(*)::text as n from services where client_id = ${clientId} and sumber = 'meago'`),
+      billing: await n(sql<{ n: string }[]>`select count(*)::text as n from client_external_billing where client_id = ${clientId}`),
+      clients: await n(sql<{ n: string }[]>`select count(*)::text as n from clients where created_by like 'ZBR-%'`),
+    };
+  }
+
+  it('dengan client_id yang SAMA dengan klien tertaut: menempel ke klien itu, tanpa client_external_ref ganda', async () => {
+    const externalId = `ZBR-SHOP-${uniq()}`;
+    const clientId = await terimaOrderPertama(externalId);
 
     const orderB = await bridge.intake(sql, rawPayload({ externalId }), `ZBR-DEAL-${uniq()}:1`);
-    await expect(bridge.accept(sql, leadAccount(), orderB.ordCode, acceptInput())).rejects.toThrow();
+    const resB = await bridge.accept(sql, leadAccount(), orderB.ordCode, acceptInput({ existingClientId: clientId }));
+    expect(resB.status).toBe('[Diterima]');
+    expect(resB.clientId).toBe(clientId);
 
-    const refs = await sql<{ n: string }[]>`select count(*)::text as n from client_external_ref where external_id = ${externalId}`;
-    expect(refs[0].n).toBe('1');
-    const clients = await sql<{ n: string }[]>`select count(*)::text as n from clients where created_by like 'ZBR-%'`;
-    expect(clients[0].n).toBe('1');
+    // Satu link, tetapi kontrak + layanan + atestasi order kedua tetap tercatat.
+    expect(await hitung(externalId, clientId)).toEqual({ refs: 1, ctr: 2, svc: 2, billing: 2, clients: 1 });
+  });
+
+  it('TANPA client_id (dikosongkan): otomatis menempel ke klien yang sudah tertaut, bukan klien ganda / 500', async () => {
+    const externalId = `ZBR-SHOP-${uniq()}`;
+    const clientId = await terimaOrderPertama(externalId);
+
+    const orderB = await bridge.intake(sql, rawPayload({ externalId }), `ZBR-DEAL-${uniq()}:1`);
+    const resB = await bridge.accept(sql, leadAccount(), orderB.ordCode, acceptInput());
+    expect(resB.status).toBe('[Diterima]');
+    expect(resB.clientId).toBe(clientId);
+
+    const orderC = await bridge.intake(sql, rawPayload({ externalId }), `ZBR-DEAL-${uniq()}:1`);
+    const resC = await bridge.accept(sql, leadAccount(), orderC.ordCode, acceptInput({ existingClientId: '' }));
+    expect(resC.clientId).toBe(clientId);
+
+    expect(await hitung(externalId, clientId)).toEqual({ refs: 1, ctr: 3, svc: 3, billing: 3, clients: 1 });
+  });
+
+  it('dengan client_id BERBEDA dari klien tertaut: ConflictError berpesan BI, tidak menulis apa pun', async () => {
+    const externalId = `ZBR-SHOP-${uniq()}`;
+    const clientId = await terimaOrderPertama(externalId);
+    const lain = `ZBR-CLI-${uniq()}`;
+    await sql`
+      insert into clients (id, nama_pic, toko, kota, link_toko, kategori, gmv_baseline, target_gmv,
+        total_sales, sales_pic_id, commission_payment_pic_id, created_by)
+      values (${lain}, 'PIC', 'Toko Lain', 'Bandung', 'link', 'Dining', '0', '0', '0',
+        'ZBR-LEAD', 'ZBR-LEAD', 'ZBR-TEST')`;
+
+    const orderB = await bridge.intake(sql, rawPayload({ externalId }), `ZBR-DEAL-${uniq()}:1`);
+    const err = await bridge.accept(sql, leadAccount(), orderB.ordCode, acceptInput({ existingClientId: lain })).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as Error).message).toBe(bridge.msgMerchantSudahTerhubung(clientId));
+    expect((err as Error).message).toContain(clientId);
+
+    // Atomik: order B tetap [Masuk], klien lain tidak tersentuh, jumlah baris tidak berubah.
+    const st = await sql<{ status: string; client_id: string | null }[]>`select status, client_id from external_orders where id = ${orderB.ordCode}`;
+    expect(st[0]).toEqual({ status: '[Masuk]', client_id: null });
+    expect(await hitung(externalId, clientId)).toEqual({ refs: 1, ctr: 1, svc: 1, billing: 1, clients: 2 });
+    const kosong = await sql<{ n: string }[]>`select count(*)::text as n from contracts where client_id = ${lain}`;
+    expect(kosong[0].n).toBe('0');
+  });
+
+  it('dua accept bersamaan untuk merchant BARU: satu klien, satu link, keduanya diterima (bukan 500)', async () => {
+    await insEmployees();
+    const msvAccount = await seedMasterService('Paket Account Uji Balapan');
+    await insServiceMap('Account', msvAccount);
+    const externalId = `ZBR-SHOP-${uniq()}`;
+    const orderA = await bridge.intake(sql, rawPayload({ externalId }), `ZBR-DEAL-${uniq()}:1`);
+    const orderB = await bridge.intake(sql, rawPayload({ externalId }), `ZBR-DEAL-${uniq()}:1`);
+
+    const [resA, resB] = await Promise.all([
+      bridge.accept(sql, leadAccount(), orderA.ordCode, acceptInput()),
+      bridge.accept(sql, leadAccount(), orderB.ordCode, acceptInput()),
+    ]);
+    expect(resA.clientId).not.toBeNull();
+    expect(resB.clientId).toBe(resA.clientId);
+    expect(await hitung(externalId, resA.clientId as string)).toEqual({ refs: 1, ctr: 2, svc: 2, billing: 2, clients: 1 });
   });
 });
 
