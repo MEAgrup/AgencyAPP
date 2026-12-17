@@ -32,6 +32,7 @@ import { getPlanDetail } from './plan';
 import { rakitLaporanShopee, rakitLaporanTiktok } from './pdt';
 import { bacaFaktaCreatorPeriode, bacaFaktaShopDaily } from './pdt-prefill';
 import { getStrategi, type StrategiDetail } from './strategi';
+import { ForbiddenError as AksesStrategiDitolak } from './account';
 
 type Actor = permission.Actor;
 
@@ -168,6 +169,34 @@ export interface DeckDetail {
   isian: IsianDeck[];
   bolehTulis: boolean;
   bolehTerbitkan: boolean;
+  /** Kewajiban klien (A-14 + E-12 tanpa tanggal) yang tanggalnya diisi lewat isian `tanggal_kewajiban`. */
+  kewajibanTanggal: KewajibanTanggalDeck[];
+  /** Kata kunci Strategi B-5.4 per channel deck — baris formulir volume kata kunci. */
+  kataKunciStrategi: KataKunciDeck[];
+  /** Produk PDT bulan terakhir per channel — pilihan formulir lini produk / pengelompokan listing. */
+  skuPilihan: SkuPilihanDeck[];
+}
+
+export interface KewajibanTanggalDeck {
+  /** Kunci stabil (`a14:<kode>` / `e12:<id>`) — dikirim balik apa adanya, tidak ditampilkan. */
+  kunci: string;
+  label: string;
+  sumber: 'A-14' | 'E-12';
+}
+
+export interface KataKunciDeck {
+  channel: bd.Channel;
+  keyword: string;
+}
+
+export interface SkuPilihanDeck {
+  channel: bd.Channel;
+  /** Nilai yang disimpan isian: `platform_product_id`, atau nama produk bila ID tidak ada. */
+  id: string;
+  nama: string;
+  gmv: number | null;
+  /** `false` = produk tanpa ID platform; tidak bisa dipakai pengelompokan listing. */
+  punyaIdPlatform: boolean;
 }
 
 export interface DeckDaftarBaris {
@@ -590,6 +619,44 @@ async function iklanRinci(sql: Queryable, cpId: number, ch: bd.Channel, bulan: s
   };
 }
 
+/**
+ * Pesanan per SKU bulan itu dari fakta PDT (`pdt_fact_sku_period`, basis dan saringan
+ * sama dengan bagian "produk" Laporan PDT). Kunci = `platform_product_id`, atau nama
+ * produk bila ID tidak ada — sama dengan `skuId` deck. TikTok memakai `pesanan_sku`
+ * (kolom yang dipanen export Analitik Produk), Shopee `pesanan`; masing-masing jatuh
+ * ke kolom lain bila kosong. Murni — diuji tanpa DB.
+ */
+export function petaPesananSku(
+  ch: bd.Channel,
+  rows: readonly { platform_product_id: string | null; nama_produk: string | null; pesanan: number | string | null; pesanan_sku: number | string | null }[],
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    const kunci = r.platform_product_id ?? r.nama_produk;
+    if (!kunci) continue;
+    const utama = ch === 'shopee' ? r.pesanan : r.pesanan_sku;
+    const cadangan = ch === 'shopee' ? r.pesanan_sku : r.pesanan;
+    const v = utama ?? cadangan;
+    if (v === null || v === undefined) continue;
+    const n = Number(v);
+    if (!Number.isFinite(n)) continue;
+    // Satu baris per produk per periode (fakta di-upsert per batch); tidak dijumlah.
+    out.set(kunci, n);
+  }
+  return out;
+}
+
+async function pesananSkuBulan(sql: Queryable, cpId: number, ch: bd.Channel, bulan: string): Promise<Map<string, number>> {
+  const rows = await sql<{ platform_product_id: string | null; nama_produk: string | null; pesanan: number | null; pesanan_sku: number | null }[]>`
+    select platform_product_id, nama_produk, pesanan, pesanan_sku
+      from pdt_fact_sku_period
+     where client_platform_id = ${cpId}
+       and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
+       and sku_id is null and basis = ${ch === 'shopee' ? 'siap_dikirim' : 'net'}
+       and periode = ${awalBulan(bulan)}::date`;
+  return petaPesananSku(ch, rows);
+}
+
 function kanalPenjualan(ch: bd.Channel, l: LaporanPdt): Partial<Record<bd.KanalPenjualan, number | null>> {
   const out: Partial<Record<bd.KanalPenjualan, number | null>> = {};
   const kode: Record<string, bd.KanalPenjualan> = ch === 'shopee'
@@ -614,10 +681,11 @@ async function inputBulan(
     kpi = t.kpi;
     hariData = t.hari;
   }
-  const [pemb, kreator, ik] = await Promise.all([
+  const [pemb, kreator, ik, pesananSku] = await Promise.all([
     pembeliBulan(sql, cpId, ch, bulan, potongToko),
     bacaFaktaCreatorPeriode(sql, cpId, awalBulan(bulan)),
     iklanRinci(sql, cpId, ch, bulan),
+    pesananSkuBulan(sql, cpId, ch, bulan),
   ]);
   const tokped = ch === 'tiktok' ? (laporan as pdtCore.PdtLaporanTiktok).tokopedia : null;
   const meta = ch === 'shopee' ? (laporan as pdtCore.PdtLaporanShopee).metaCpas ?? null : null;
@@ -650,7 +718,8 @@ async function inputBulan(
         nama: p.namaProduk ?? p.platformProductId ?? '',
         gmv: p.gmv,
         pengunjung: p.traffic,
-        pesanan: null,
+        // Pesanan per SKU dari fakta PDT — dipakai harga per satuan "Toko Anda" (A4).
+        pesanan: pesananSku.get(p.platformProductId ?? p.namaProduk ?? '') ?? null,
         cvr: p.cvr,
         kuadran: p.kuadran,
         biayaIklan: iklan ? iklan.biaya : null,
@@ -801,12 +870,92 @@ export async function daftarDeck(sql: Queryable, actor: Actor, clientId: string)
   return out;
 }
 
+/** Strategi yang dipaku deck sebagai input mesin; `null` bila belum ada atau pembaca tidak berhak membaca Strategi. */
+async function strategiUntukDeck(sql: Queryable, actor: Actor, d: DeckRow): Promise<bd.InputStrategi | null> {
+  const st = await strategiKontrak(sql, d.contract_id);
+  if (!st) return null;
+  try {
+    return inputStrategiDari(await getStrategi(sql, actor, st.id));
+  } catch (e) {
+    if (e instanceof AksesStrategiDitolak) return null;
+    throw e;
+  }
+}
+
+const CHANNEL_DARI_STRATEGI: Record<bd.ChannelStrategi, bd.Channel> = { Shopee: 'shopee', 'TikTok Shop': 'tiktok', Tokopedia: 'tiktok' };
+
+/** Kata kunci B-5.4 per channel deck, tanpa duplikat (pencocokan perakit: huruf kecil, spasi dirapatkan). */
+export function kataKunciDariStrategi(s: bd.InputStrategi | null): KataKunciDeck[] {
+  if (!s) return [];
+  const out: KataKunciDeck[] = [];
+  const dilihat = new Set<string>();
+  for (const c of s.channel) {
+    const ch = CHANNEL_DARI_STRATEGI[c.channel];
+    for (const k of c.topKeyword) {
+      const kunci = `${ch}|${k.trim().replace(/\s+/g, ' ').toLowerCase()}`;
+      if (k.trim() === '' || dilihat.has(kunci)) continue;
+      dilihat.add(kunci);
+      out.push({ channel: ch, keyword: k.trim() });
+    }
+  }
+  return out;
+}
+
+const SKU_PILIHAN_MAKS = 50;
+
+/** Produk bulan PDT terakhir per channel aktif klien, urut GMV — maksimal `SKU_PILIHAN_MAKS` per channel. */
+async function skuPilihanDeck(sql: Queryable, clientId: string): Promise<SkuPilihanDeck[]> {
+  const rows = await sql<{ platform: string; platform_product_id: string | null; nama_produk: string | null; gmv: string | null }[]>`
+    with cp as (
+      select id, platform from client_platforms
+       where client_id = ${clientId} and active and platform in ('Shopee', 'TikTok Shop')
+    ), f as (
+      select cp.platform, s.platform_product_id, s.nama_produk, s.gmv,
+             dense_rank() over (partition by s.client_platform_id order by s.periode desc) as rk
+        from pdt_fact_sku_period s join cp on cp.id = s.client_platform_id
+       where s.sku_id is null
+         and s.basis = case cp.platform when 'Shopee' then 'siap_dikirim' else 'net' end
+         and s.batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
+    )
+    select platform, platform_product_id, nama_produk, gmv::text as gmv
+      from f where rk = 1
+     order by gmv desc nulls last`;
+  return pilihSku(rows);
+}
+
+/** Murni: baris fakta → pilihan formulir (dibatasi per channel, tanpa duplikat). */
+export function pilihSku(rows: readonly { platform: string; platform_product_id: string | null; nama_produk: string | null; gmv: string | number | null }[]): SkuPilihanDeck[] {
+  const out: SkuPilihanDeck[] = [];
+  const hitung: Partial<Record<bd.Channel, number>> = {};
+  const dilihat = new Set<string>();
+  for (const r of rows) {
+    const ch = PLATFORM_DECK[r.platform];
+    const id = r.platform_product_id ?? r.nama_produk;
+    if (!ch || !id || dilihat.has(`${ch}|${id}`)) continue;
+    if ((hitung[ch] ?? 0) >= SKU_PILIHAN_MAKS) continue;
+    dilihat.add(`${ch}|${id}`);
+    hitung[ch] = (hitung[ch] ?? 0) + 1;
+    out.push({
+      channel: ch, id, nama: r.nama_produk ?? r.platform_product_id ?? id,
+      gmv: r.gmv === null ? null : Number(r.gmv), punyaIdPlatform: r.platform_product_id !== null,
+    });
+  }
+  return out;
+}
+
 export async function bacaDeck(sql: Queryable, actor: Actor, id: string): Promise<DeckDetail> {
   const d = await muatDeckRow(sql, id);
   const l = lingkupDari(d);
   if (!canBacaDeck(actor, l)) throw new ForbiddenError(MSG_FORBIDDEN);
-  const [kiriman, isian] = await Promise.all([kirimanDeck(sql, id), isianTerbaru(sql, id)]);
-  return { deck: deckDari(d), kiriman, isian, bolehTulis: canTulisDeck(actor, l), bolehTerbitkan: canTerbitkanDeck(actor) };
+  const [kiriman, isian, strategi, skuPilihan] = await Promise.all([
+    kirimanDeck(sql, id), isianTerbaru(sql, id), strategiUntukDeck(sql, actor, d), skuPilihanDeck(sql, d.client_id),
+  ]);
+  return {
+    deck: deckDari(d), kiriman, isian, bolehTulis: canTulisDeck(actor, l), bolehTerbitkan: canTerbitkanDeck(actor),
+    kewajibanTanggal: strategi ? bd.kewajibanPerluTanggal(strategi) : [],
+    kataKunciStrategi: kataKunciDariStrategi(strategi),
+    skuPilihan,
+  };
 }
 
 interface NarasiRow { revisi: number; sumber: 'mesin' | 'am'; slot: bd.NarasiSlot; ditulis_oleh: string; ditulis_pada: string }
@@ -1121,19 +1270,33 @@ export async function tulisIsian(
   const channel = body.channel ?? null;
   if (channel !== null && channel !== 'shopee' && channel !== 'tiktok') throw new ValidationError(bd.MSG_INCOMPLETE);
   if (body.nilai === undefined || body.nilai === null) throw new ValidationError(bd.MSG_INCOMPLETE);
-  await requireTulis(sql, actor, deckId);
+  const kunci = body.kunci as bd.KunciIsian;
+  const perChannel = bd.ISIAN_PER_CHANNEL.includes(kunci);
+  if (perChannel && channel === null) throw new ValidationError(bd.MSG_ISIAN_CHANNEL_WAJIB);
+  if (!perChannel && channel !== null) throw new ValidationError(bd.MSG_ISIAN_TANPA_CHANNEL);
+  const deck = await requireTulis(sql, actor, deckId);
+  // Bentuk isian divalidasi SEBELUM disimpan: isian yang tidak bisa dibaca perakit
+  // ditolak dengan pesan jelas, bukan disimpan lalu diabaikan (keputusan 2026-12-17).
+  let kunciKewajiban: string[] | undefined;
+  if (kunci === 'tanggal_kewajiban') {
+    const s = await strategiUntukDeck(sql, actor, deck);
+    kunciKewajiban = s ? bd.kewajibanPerluTanggal(s).map((k) => k.kunci) : [];
+  }
+  const hasil = bd.validasiIsian(kunci, body.nilai, { kunciKewajiban });
+  if (!hasil.ok) throw new ValidationError(hasil.pesan);
+  const nilai = hasil.nilai;
   return withTransaction(sql, async (tx) => {
     const [r] = await tx<{ id: number; diisi_pada: string }[]>`
       insert into brand_deck_isian (deck_id, kunci, channel, nilai, diisi_oleh)
       values (${deckId}, ${body.kunci as string}, ${channel as string | null},
-              ${tx.json(body.nilai as Parameters<TransactionSql['json']>[0])}, ${actor.employeeId})
+              ${tx.json(nilai as Parameters<TransactionSql['json']>[0])}, ${actor.employeeId})
       returning id::int as id, diisi_pada::text as diisi_pada`;
     await executors(tx).audit.insertAudit({
       entityType: 'brand_deck', entityId: deckId, actorEmployeeId: actor.employeeId, action: 'brand_deck.isian_ditulis',
       beforeJson: null, afterJson: { isian_id: r.id, kunci: body.kunci, channel },
       createdBy: actor.employeeId,
     });
-    return { id: r.id, kunci: body.kunci as bd.KunciIsian, channel: channel as bd.Channel | null, nilai: body.nilai, diisiOleh: actor.employeeId, diisiPada: r.diisi_pada };
+    return { id: r.id, kunci: body.kunci as bd.KunciIsian, channel: channel as bd.Channel | null, nilai, diisiOleh: actor.employeeId, diisiPada: r.diisi_pada };
   });
 }
 

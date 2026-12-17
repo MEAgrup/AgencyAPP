@@ -23,7 +23,6 @@ import {
   bacaBrandDeck,
   CHANNEL_DECK,
   KUNCI_ISIAN,
-  parseNilaiIsian,
   pratinjauBrandDeck,
   rakitKirimanBrandDeck,
   ringkasPayload,
@@ -32,10 +31,8 @@ import {
   type BrandDeckPratinjau,
   type JenisKirimanDeck,
 } from '@/lib/branddeck';
-
-function tampilNilai(v: unknown): string {
-  return typeof v === 'string' ? v : JSON.stringify(v, null, 2);
-}
+import { nilaiBerbentukForm, ringkasIsian, type KonteksForm } from '@/lib/branddeck-isian';
+import IsianForm from '@/components/branddeck/IsianForm';
 
 export default function BrandDeckDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -53,7 +50,6 @@ export default function BrandDeckDetailPage({ params }: { params: Promise<{ id: 
 
   const [kunci, setKunci] = useState(KUNCI_ISIAN[0].kunci);
   const [channel, setChannel] = useState<'shopee' | 'tiktok' | ''>('');
-  const [nilaiTeks, setNilaiTeks] = useState('');
 
   const muat = useCallback(async () => {
     setLoading(true);
@@ -103,16 +99,13 @@ export default function BrandDeckDetailPage({ params }: { params: Promise<{ id: 
     if (ok && kid !== null) router.push(`/account/brand-deck/kiriman/${kid}`);
   }
 
-  async function simpanIsian() {
+  async function simpanIsian(nilai: unknown) {
     const ch = defKunci.perChannel ? (channel === '' ? null : channel) : null;
     const ok = await jalankan(
-      () => tulisIsianBrandDeck(id, { kunci, channel: ch, nilai: parseNilaiIsian(nilaiTeks) }),
-      'Isian disimpan. Berlaku di rakitan berikutnya.',
+      () => tulisIsianBrandDeck(id, { kunci, channel: ch, nilai }),
+      'Isian disimpan. Rakit ulang kiriman supaya deck memakai isian terbaru.',
     );
-    if (ok) {
-      setNilaiTeks('');
-      await muat();
-    }
+    if (ok) await muat();
   }
 
   if (loading && !detail) return <p className="muted">Memuat…</p>;
@@ -120,6 +113,14 @@ export default function BrandDeckDetailPage({ params }: { params: Promise<{ id: 
   if (!detail) return null;
 
   const { deck, kiriman, isian, boleh_tulis } = detail;
+  const ctxUntuk = (ch: 'shopee' | 'tiktok' | null): KonteksForm => ({
+    channel: ch,
+    kewajiban: detail.kewajiban_tanggal,
+    kataKunci: detail.kata_kunci_strategi,
+    sku: detail.sku_pilihan,
+  });
+  const chAktif = defKunci.perChannel ? (channel === '' ? null : channel) : null;
+  const tersimpan = isian.find((i) => i.kunci === kunci && (i.channel ?? null) === chAktif);
 
   return (
     <div className="stack">
@@ -284,14 +285,17 @@ export default function BrandDeckDetailPage({ params }: { params: Promise<{ id: 
         <ul className="muted">
           {KUNCI_ISIAN.filter((k) => k.wajib).map((k) => {
             const terisi = isian.filter((i) => i.kunci === k.kunci);
+            const sah = terisi.filter((i) => nilaiBerbentukForm(k.kunci, i.nilai, ctxUntuk((i.channel as 'shopee' | 'tiktok' | null) ?? null)));
             const ket = terisi.length === 0
               ? 'belum diisi'
-              : k.perChannel
-                ? `terisi: ${[...new Set(terisi.map((i) => i.channel ?? '—'))].join(', ')}`
-                : 'terisi';
+              : sah.length === 0
+                ? 'perlu diisi ulang lewat formulir'
+                : k.perChannel
+                  ? `terisi: ${[...new Set(sah.map((i) => i.channel ?? '—'))].join(', ')}`
+                  : 'terisi';
             return (
               <li key={k.kunci}>
-                {k.label} — {terisi.length === 0 ? <strong>{ket}</strong> : ket}
+                {k.label} — {sah.length === 0 ? <strong>{ket}</strong> : ket}
               </li>
             );
           })}
@@ -322,19 +326,19 @@ export default function BrandDeckDetailPage({ params }: { params: Promise<{ id: 
                 </select>
               )}
             </div>
-            <div className="field">
-              <label htmlFor="bd-nilai">Nilai (teks, atau JSON untuk daftar/objek)</label>
-              <textarea id="bd-nilai" rows={5} value={nilaiTeks} onChange={(e) => setNilaiTeks(e.target.value)} />
-            </div>
-            <div>
-              <button
-                className="btn btnPrimary"
-                disabled={sibuk || nilaiTeks.trim() === '' || (defKunci.perChannel && channel === '')}
-                onClick={() => void simpanIsian()}
-              >
-                Simpan isian
-              </button>
-            </div>
+            {defKunci.perChannel && channel === '' ? (
+              <p className="muted">Pilih channel dulu untuk mengisi {defKunci.label}.</p>
+            ) : (
+              <IsianForm
+                key={`${kunci}|${chAktif ?? ''}|${tersimpan?.id ?? 0}`}
+                kunci={kunci}
+                label={defKunci.label}
+                nilaiTersimpan={tersimpan?.nilai}
+                ctx={ctxUntuk(chAktif)}
+                sibuk={sibuk}
+                onSimpan={simpanIsian}
+              />
+            )}
           </div>
         )}
         {isian.length === 0 ? (
@@ -354,9 +358,11 @@ export default function BrandDeckDetailPage({ params }: { params: Promise<{ id: 
                 {isian.map((i) => (
                   <tr key={i.id}>
                     <td>{KUNCI_ISIAN.find((k) => k.kunci === i.kunci)?.label ?? i.kunci}</td>
-                    <td>{i.channel ?? '—'}</td>
+                    <td>{CHANNEL_DECK.find((c) => c.value === i.channel)?.label ?? '—'}</td>
                     <td>
-                      <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{tampilNilai(i.nilai)}</pre>
+                      {ringkasIsian(i.kunci, i.nilai, ctxUntuk((i.channel as 'shopee' | 'tiktok' | null) ?? null)).map((baris, j) => (
+                        <div key={j} style={{ whiteSpace: 'pre-wrap' }}>{baris}</div>
+                      ))}
                     </td>
                     <td>
                       {i.diisi_pada}

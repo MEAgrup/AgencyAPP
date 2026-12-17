@@ -64,6 +64,31 @@ export interface BrandDeckDetail {
   isian: BrandDeckIsian[];
   boleh_tulis: boolean;
   boleh_terbitkan: boolean;
+  /** Kewajiban klien dari Strategi (aset A-14 + ketergantungan E-12) yang tanggalnya diisi di formulir. */
+  kewajiban_tanggal: BrandDeckKewajibanTanggal[];
+  /** Kata kunci Strategi B-5.4 per channel — baris formulir volume kata kunci. */
+  kata_kunci_strategi: BrandDeckKataKunci[];
+  /** Produk PDT bulan terakhir per channel — pilihan formulir lini produk / pengelompokan listing. */
+  sku_pilihan: BrandDeckSkuPilihan[];
+}
+
+export interface BrandDeckKewajibanTanggal {
+  kunci: string;
+  label: string;
+  sumber: string;
+}
+
+export interface BrandDeckKataKunci {
+  channel: string;
+  keyword: string;
+}
+
+export interface BrandDeckSkuPilihan {
+  channel: string;
+  id: string;
+  nama: string;
+  gmv: number | null;
+  punya_id_platform: boolean;
 }
 
 export interface BrandDeckDaftarBaris {
@@ -272,18 +297,4 @@ export function daftarKepatuhanBrandDeck(): Promise<BrandDeckKewajiban[]> {
 /** `<a href>`/`<iframe src>` langsung (cookie sesi), pola `pdtLaporanHtmlUrl`. */
 export function brandDeckHtmlUrl(kid: number, mode: ModeRenderDeck, download = false): string {
   return `/api/v1/account/brand-deck/kiriman/${kid}/html?mode=${mode}${download ? '&download=1' : ''}`;
-}
-
-/** Nilai isian dari teks form: JSON bila sah (larik/objek/angka), selain itu teks apa adanya. */
-export function parseNilaiIsian(teks: string): unknown {
-  const t = teks.trim();
-  if (t === '') return null;
-  if (/^[[{]/.test(t) || /^-?\d+(\.\d+)?$/.test(t)) {
-    try {
-      return JSON.parse(t) as unknown;
-    } catch {
-      return t;
-    }
-  }
-  return t;
 }

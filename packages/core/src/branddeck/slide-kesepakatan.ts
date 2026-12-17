@@ -13,6 +13,7 @@ import {
   visStrategi,
   type Konteks,
 } from './konteks';
+import { kunciKewajibanAset, kunciKewajibanKetergantungan, labelAsetKlien, petaTanggalKewajiban } from './isian';
 import { konstanta, perlu, terisi, teks, turunan, usulan } from './nilai';
 import { denganVis } from './pohon';
 import { tambahHari } from './rumus';
@@ -37,29 +38,27 @@ export function kewajibanKlien(ctx: Konteks): KewajibanKlien[] {
     });
   }
   const it = isian(ctx, 'tanggal_kewajiban', null);
-  const tgl = new Map(asArray<unknown>(it?.nilai).map((x) => {
-    const o = asObj(x) ?? {};
-    return [String(o.ketergantungan_id ?? ''), str(o.tanggal)] as const;
-  }));
+  // Kunci stabil (`e12:<id>` / `a14:<kode>`), bentuk lama `ketergantungan_id` tetap terbaca.
+  const tgl = petaTanggalKewajiban(it?.nilai);
+  const tanggalIsian = (kunci: string): Nilai => {
+    const t = tgl.get(kunci) ?? null;
+    return usulan(t, 'tanggal', it && t !== null ? [sumberIsian(it)] : [],
+      { apa: 'tanggal kewajiban klien', dariMana: 'isian tanggal kewajiban' });
+  };
   for (const k of s.ketergantungan) {
-    let tanggal: Nilai;
-    if (k.kapan !== null && RE_ISO_TANGGAL.test(k.kapan)) {
-      tanggal = terisi(k.kapan, 'tanggal', [sumberStrategi(ctx, 'E-12')], { apa: 'tanggal kewajiban klien', dariMana: 'Strategi E-12' }, { vis: visStrategi('E-12') });
-    } else {
-      const t = tgl.get(k.id) ?? null;
-      tanggal = usulan(t !== null && RE_ISO_TANGGAL.test(t) ? t : null, 'tanggal', it ? [sumberIsian(it)] : [],
-        { apa: 'tanggal kewajiban klien', dariMana: 'isian tanggal kewajiban' });
-    }
+    const tanggal = k.kapan !== null && RE_ISO_TANGGAL.test(k.kapan)
+      ? terisi(k.kapan, 'tanggal', [sumberStrategi(ctx, 'E-12')], { apa: 'tanggal kewajiban klien', dariMana: 'Strategi E-12' }, { vis: visStrategi('E-12') })
+      : tanggalIsian(kunciKewajibanKetergantungan(k.id));
     out.push({
       item: teks(k.item, [sumberStrategi(ctx, 'E-12')], { apa: 'kewajiban klien', dariMana: 'Strategi E-12' }, { vis: visStrategi('E-12') }),
       tanggal,
       pemilik: pemilikKlien(null, 'E-12'),
     });
   }
-  for (const a of s.asetDariKlien) {
+  for (const a of [...new Set(s.asetDariKlien)]) {
     out.push({
-      item: teks(a, [sumberStrategi(ctx, 'A-14')], { apa: 'aset dari klien', dariMana: 'Strategi A-14' }, { vis: visStrategi('A-14') }),
-      tanggal: perlu('tanggal', { apa: 'tanggal kewajiban klien', dariMana: 'isian tanggal kewajiban' }),
+      item: teks(labelAsetKlien(a), [sumberStrategi(ctx, 'A-14')], { apa: 'aset dari klien', dariMana: 'Strategi A-14' }, { vis: visStrategi('A-14') }),
+      tanggal: tanggalIsian(kunciKewajibanAset(a)),
       pemilik: pemilikKlien(null, 'A-14'),
     });
   }
@@ -109,7 +108,8 @@ export function slideC2(ctx: Konteks): Record<string, unknown> {
   const s = ctx.input.strategi;
   const g3 = (v: string | null, apa: string): Nilai => teks(v, [sumberStrategi(ctx, 'G-3')], { apa, dariMana: 'Strategi G-3' }, { vis: visStrategi('G-3') });
   const ls = isian(ctx, 'langkah_berikutnya', null);
-  const langkah = ls
+  // Isian lama yang bukan daftar (teks bebas) diperlakukan kosong — tetap ditandai, bukan hilang diam-diam.
+  const langkah = ls && asArray<unknown>(ls.nilai).length > 0
     ? asArray<unknown>(ls.nilai).slice(0, 3).map((x) => {
       const o = asObj(x) ?? {};
       const t = str(o.tanggal);
