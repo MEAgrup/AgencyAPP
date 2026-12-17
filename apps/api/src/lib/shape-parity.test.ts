@@ -567,6 +567,9 @@ const WIRE_TO_FE: Record<string, string> = {
   SchemeChangeRequestWire: 'finance.ts::SchemeChangeRequest',
   // M6 account & service
   IntakeClientWire: 'account.ts::IntakeClient',
+  IntakeServiceWire: 'account.ts::IntakeService',
+  IntakeAdvertiserAssignmentWire: 'account.ts::IntakeAdvertiserAssignment',
+  IntakeKolAssignmentWire: 'account.ts::IntakeKolAssignment',
   AMWorkloadWire: 'account.ts::AMWorkload',
   AMWorkloadClientWire: 'account.ts::AMWorkloadClient',
   AssignmentWire: 'account.ts::Assignment',

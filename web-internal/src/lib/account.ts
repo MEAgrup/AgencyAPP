@@ -31,8 +31,36 @@ export interface IntakeClient {
   kategori: string;
   service_count: number;
   /** Services bought (M6 §3 Flow 2), oldest Service ID first; [] when none. */
-  services: { service_id: string; name: string }[];
+  services: IntakeService[];
   released_to_account_at: string | null; // RFC3339 or null (explicit *time.Time)
+  /** LSEB-52: PIC KOL default klien ('' = belum ditugaskan). */
+  assigned_kol_id: string;
+  assigned_kol_nama: string;
+}
+
+/** One Service on an intake row (+ LSEB-52 PIC Advertiser default; '' = belum). */
+export interface IntakeService {
+  service_id: string;
+  name: string;
+  assigned_advertiser_id: string;
+  assigned_advertiser_nama: string;
+}
+
+/** LSEB-52 — hasil Assign Advertiser (per layanan) dari Antrean Intake. */
+export interface IntakeAdvertiserAssignment {
+  client_id: string;
+  assignments: { service_id: string; previous_advertiser: string | null; assigned_advertiser: string }[];
+  briefs_filled: number;
+  assigned_by: string;
+}
+
+/** LSEB-52 — hasil Assign KOL (level klien) dari Antrean Intake. */
+export interface IntakeKolAssignment {
+  client_id: string;
+  previous_kol: string | null;
+  assigned_kol: string;
+  briefs_filled: number;
+  assigned_by: string;
 }
 
 export interface AMWorkload {
@@ -375,6 +403,59 @@ export function canReadIntake(role: Role | null): boolean {
   return isAccountLead(role) || !!role?.od || !!role?.director;
 }
 
+/** Divisi CDPS PIC Advertiser / KOL (LSEB-52). */
+export const ADS_DIVISION = 'Ads';
+export const KOL_DIVISION = 'KOL';
+
+/**
+ * spvMencakup — Director, atau SPV yang mencakup `division` lewat divisi utama
+ * ATAU divisi SPV tambahan (keputusan 2026-12-16). Sengaja TIDAK bergantung pada
+ * "Divisi aktif" di header: `role.division` bisa berisi divisi aktif, jadi
+ * cakupan penuh (`divisiCakupan` dari useAuth + `spv_divisi_tambahan`) ikut
+ * diperiksa. Cermin `permission.isSpv` di server.
+ */
+export function spvMencakup(role: Role | null, division: string, divisiCakupan: readonly string[] = []): boolean {
+  if (!role) return false;
+  if (role.director) return true;
+  if (role.level !== 'spv' || division === '') return false;
+  return (
+    role.division === division ||
+    divisiCakupan.includes(division) ||
+    (role.spv_divisi_tambahan ?? []).includes(division)
+  );
+}
+
+/**
+ * LSEB-52 Assign Advertiser (Antrean Intake): cermin `account.canAssignIntakeAdvertiser`
+ * = gerbang Tetapkan PIC Brief Ads — Director, SPV Ads, atau SPV/Head Account.
+ */
+export function canAssignIntakeAdvertiser(role: Role | null, divisiCakupan: readonly string[] = []): boolean {
+  return spvMencakup(role, ADS_DIVISION, divisiCakupan) || spvMencakup(role, ACCOUNT_DIVISION, divisiCakupan);
+}
+
+/** LSEB-52 Assign KOL (Antrean Intake): Director atau SPV yang mencakup divisi KOL. */
+export function canAssignIntakeKol(role: Role | null, divisiCakupan: readonly string[] = []): boolean {
+  return spvMencakup(role, KOL_DIVISION, divisiCakupan);
+}
+
+/**
+ * Payload Assign Advertiser. `mode === 'satu'` = satu PIC untuk SEMUA layanan
+ * (level klien); `'per_layanan'` = hanya layanan yang dipilih advertiser-nya.
+ */
+export function buildAdvertiserAssignments(
+  services: readonly { service_id: string }[],
+  mode: 'satu' | 'per_layanan',
+  satuId: string,
+  perLayanan: Readonly<Record<string, string>>,
+): { service_id: string; advertiser_id: string }[] {
+  if (mode === 'satu') {
+    return satuId === '' ? [] : services.map((sv) => ({ service_id: sv.service_id, advertiser_id: satuId }));
+  }
+  return services
+    .map((sv) => ({ service_id: sv.service_id, advertiser_id: perLayanan[sv.service_id] ?? '' }))
+    .filter((x) => x.advertiser_id !== '');
+}
+
 /** Approve / request-revision on Strategy: Account lead or Director. */
 export function canApproveStrategy(role: Role | null): boolean {
   return isAccountLead(role) || !!role?.director;
@@ -405,6 +486,19 @@ export function listWorkload(): Promise<{ data: AMWorkload[] }> {
 
 export function assignAM(clientId: string, amId: string): Promise<Assignment> {
   return api.post<Assignment>(`/clients/${clientId}/assign-am`, { am_id: amId });
+}
+
+/** LSEB-52 — POST /clients/{id}/assign-advertiser (PIC Advertiser per layanan). */
+export function assignIntakeAdvertisers(
+  clientId: string,
+  assignments: { service_id: string; advertiser_id: string }[],
+): Promise<IntakeAdvertiserAssignment> {
+  return api.post<IntakeAdvertiserAssignment>(`/clients/${clientId}/assign-advertiser`, { assignments });
+}
+
+/** LSEB-52 — POST /clients/{id}/assign-kol (PIC KOL level klien). */
+export function assignIntakeKol(clientId: string, kolId: string): Promise<IntakeKolAssignment> {
+  return api.post<IntakeKolAssignment>(`/clients/${clientId}/assign-kol`, { kol_id: kolId });
 }
 
 export function reassignAM(clientId: string, amId: string, reason: string): Promise<Assignment> {

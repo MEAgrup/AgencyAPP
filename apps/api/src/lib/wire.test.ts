@@ -23,6 +23,8 @@ import {
   campaignRollupToWire,
   complaintToWire,
   intakeClientToWire,
+  intakeAdvertiserAssignmentToWire,
+  intakeKolAssignmentToWire,
   marketingCampaignToWire,
   marketingMetricsToWire,
   performanceRecordToWire,
@@ -221,26 +223,43 @@ describe('M6 account wire mappers', () => {
       clientId: 'CLI-202607-0001', namaPic: 'Ibu Alpha', toko: 'Alpha Digital', kota: 'Jakarta',
       kategori: 'Fashion', serviceCount: 2,
       services: [
-        { serviceId: 'SVC-202607-0001', name: 'TikTok Shop Full Management' },
-        { serviceId: 'SVC-202607-0002', name: 'Shopee Ads' },
+        { serviceId: 'SVC-202607-0001', name: 'TikTok Shop Full Management', assignedAdvertiserId: '', assignedAdvertiserNama: '' },
+        { serviceId: 'SVC-202607-0002', name: 'Shopee Ads', assignedAdvertiserId: 'EMP-ADS1', assignedAdvertiserNama: 'Andi Ads' },
       ],
       releasedToAccountAt: new Date('2026-07-01T00:00:00.000Z'),
+      assignedKolId: 'EMP-KOL1', assignedKolNama: 'Kiki KOL',
     };
     expect(intakeClientToWire(c)).toEqual({
       client_id: 'CLI-202607-0001', nama_pic: 'Ibu Alpha', toko: 'Alpha Digital', kota: 'Jakarta',
       kategori: 'Fashion', service_count: 2,
       services: [
-        { service_id: 'SVC-202607-0001', name: 'TikTok Shop Full Management' },
-        { service_id: 'SVC-202607-0002', name: 'Shopee Ads' },
+        { service_id: 'SVC-202607-0001', name: 'TikTok Shop Full Management', assigned_advertiser_id: '', assigned_advertiser_nama: '' },
+        { service_id: 'SVC-202607-0002', name: 'Shopee Ads', assigned_advertiser_id: 'EMP-ADS1', assigned_advertiser_nama: 'Andi Ads' },
       ],
       released_to_account_at: '2026-07-01T00:00:00.000Z',
+      assigned_kol_id: 'EMP-KOL1', assigned_kol_nama: 'Kiki KOL',
+    });
+  });
+
+  it('LSEB-52 intakeAdvertiserAssignmentToWire / intakeKolAssignmentToWire', () => {
+    expect(intakeAdvertiserAssignmentToWire({
+      clientId: 'CLI-1', briefsFilled: 1, assignedBy: 'EMP-SPV',
+      assignments: [{ serviceId: 'SVC-1', previousAdvertiser: null, assignedAdvertiser: 'EMP-ADS1' }],
+    })).toEqual({
+      client_id: 'CLI-1', briefs_filled: 1, assigned_by: 'EMP-SPV',
+      assignments: [{ service_id: 'SVC-1', previous_advertiser: null, assigned_advertiser: 'EMP-ADS1' }],
+    });
+    expect(intakeKolAssignmentToWire({
+      clientId: 'CLI-1', previousKol: 'EMP-OLD', assignedKol: 'EMP-KOL1', briefsFilled: 0, assignedBy: 'EMP-SPV',
+    })).toEqual({
+      client_id: 'CLI-1', previous_kol: 'EMP-OLD', assigned_kol: 'EMP-KOL1', briefs_filled: 0, assigned_by: 'EMP-SPV',
     });
   });
 
   it('intakeClientToWire renders a null release timestamp as null', () => {
     const c: account.IntakeClient = {
       clientId: 'CLI-1', namaPic: 'P', toko: 'T', kota: 'K', kategori: 'F',
-      serviceCount: 0, services: [], releasedToAccountAt: null,
+      serviceCount: 0, services: [], releasedToAccountAt: null, assignedKolId: '', assignedKolNama: '',
     };
     expect(intakeClientToWire(c).released_to_account_at).toBeNull();
     expect(intakeClientToWire(c).services).toEqual([]);
