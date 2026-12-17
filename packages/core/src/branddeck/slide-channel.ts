@@ -573,7 +573,7 @@ export function slideB6(ctx: Konteks, kc: KonteksChannel): Record<string, unknow
   const rj = roas(kc, jalan);
 
   const isi = isian(ctx, 'tindakan_b6', kc.channel);
-  const tindakan = isi
+  const tindakan = isi && asArray<unknown>(isi.nilai).length > 0
     ? asArray<unknown>(isi.nilai).slice(0, 3).map((t) => {
       const o = asObj(t) ?? {};
       const tgl = str(o.tanggal);

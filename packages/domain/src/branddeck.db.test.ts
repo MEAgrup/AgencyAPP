@@ -390,6 +390,52 @@ dDb('kiriman, narasi, publikasi, izin, RLS, imutabilitas', () => {
     expect(d.isian.filter((i) => i.kunci === 'pesan_utama').map((i) => i.nilai)).toEqual(['Tidur nyenyak, alami']);
   });
 
+  it('isian terstruktur: teks bebas ditolak, channel dijaga, nilai disimpan dalam bentuk kanonik', async () => {
+    await expect(tulisIsian(sql, AM, deckId, { kunci: 'persona', nilai: 'Ibu-ibu suka arisan' }))
+      .rejects.toThrow(/^\[isian Kelompok pembeli \(persona\) tidak sah: /);
+    await expect(tulisIsian(sql, AM, deckId, { kunci: 'posisi_gmv_kategori', channel: null, nilai: { tanggal: '2026-12-16', sumber: 'x', peringkat: [{ toko: 'A', posisi: 1 }] } }))
+      .rejects.toThrow(bdCore.MSG_ISIAN_CHANNEL_WAJIB);
+    await expect(tulisIsian(sql, AM, deckId, { kunci: 'persona', channel: 'shopee', nilai: [{ kelompok: 'A', usia: '20', kota: 'B', pemicu: 'C' }] }))
+      .rejects.toThrow(bdCore.MSG_ISIAN_TANPA_CHANNEL);
+    const p = await tulisIsian(sql, AM, deckId, { kunci: 'persona', nilai: [{ kelompok: ' Muslimah muda ', usia: '20–28', kota: 'Makassar', pemicu: 'Pesta' }, { kelompok: '', usia: '', kota: '', pemicu: '' }] });
+    expect(p.nilai).toEqual([{ kelompok: 'Muslimah muda', usia: '20–28', kota: 'Makassar', pemicu: 'Pesta' }]);
+    const d = await bacaDeck(sql, AM, deckId);
+    expect(d.isian.find((i) => i.kunci === 'persona')?.nilai).toEqual(p.nilai);
+  });
+
+  it('tanggal kewajiban: hanya kunci kewajiban Strategi aktif yang diterima; daftar kewajiban tanpa ID mentah di label', async () => {
+    const d = await bacaDeck(sql, AM, deckId);
+    for (const k of d.kewajibanTanggal) {
+      expect(k.kunci).toMatch(/^(a14|e12):/);
+      expect(k.label).not.toMatch(/_/);
+    }
+    await expect(tulisIsian(sql, AM, deckId, { kunci: 'tanggal_kewajiban', nilai: [{ kunci: 'a14:tidak_ada_di_strategi', tanggal: '2026-12-20' }] }))
+      .rejects.toThrow(/\[isian Tanggal kewajiban klien tidak sah: /);
+    if (d.kewajibanTanggal.length > 0) {
+      const k = d.kewajibanTanggal[0];
+      const r = await tulisIsian(sql, AM, deckId, { kunci: 'tanggal_kewajiban', nilai: [{ kunci: k.kunci, tanggal: '2026-12-20' }] });
+      expect(r.nilai).toEqual([{ kunci: k.kunci, tanggal: '2026-12-20' }]);
+    }
+  });
+
+  it('pilihan produk formulir lini produk dari PDT bulan terakhir', async () => {
+    const d = await bacaDeck(sql, AM, deckId);
+    const ids = d.skuPilihan.filter((s) => s.channel === 'shopee').map((s) => s.id);
+    expect(ids).toEqual(expect.arrayContaining(['P-1', 'P-2']));
+    expect(d.skuPilihan.find((s) => s.id === 'P-1')?.punyaIdPlatform).toBe(true);
+  });
+
+  it('A4 harga per satuan "Toko Anda": pesanan per SKU dari PDT terbawa ke perakit', async () => {
+    const { payload } = await pratinjauDeck(sql, AM, deckId, 'penuh');
+    const a3 = payload.slides.find((s) => s.kode === 'A3')?.data as { sku?: Record<string, bdCore.Nilai>[] } | undefined;
+    const a4 = payload.slides.find((s) => s.kode === 'A4')?.data as { kompetitor: { tokoSendiri: Record<string, bdCore.Nilai> } };
+    const p1 = a3?.sku?.find((r) => bdCore.isNilai(r.nama) && r.nama.nilai === 'P-1');
+    if (p1 && p1.peran.nilai === 'Pahlawan') {
+      // P-1: GMV 9.000.000 ÷ 90 pesanan (fixture di atas)
+      expect(a4.kompetitor.tokoSendiri.hargaPahlawan?.nilai).toBe(100_000);
+    }
+  });
+
   it('suntingNarasi: slot tak dikenal ditolak; revisi baru sumber am', async () => {
     await expect(suntingNarasi(sql, AM, kidLolos, { 'X.tidak_ada': 'a' })).rejects.toThrow(bdCore.MSG_NARASI_SLOT);
     const r = await suntingNarasi(sql, AM, kidLolos, { 'T.arah': 'Fokus Shopee dulu.' });

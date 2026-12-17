@@ -379,7 +379,8 @@ export function slideA5(ctx: Konteks, a3Channel: Channel | null): Record<string,
   }
 
   const ku = isian(ctx, 'kutipan_ulasan', null);
-  const kutipan = ku
+  // Isian lama yang bukan daftar (teks bebas) diperlakukan kosong — tetap ditandai, bukan hilang diam-diam.
+  const kutipan = ku && asArray<unknown>(ku.nilai).length > 0
     ? asArray<unknown>(ku.nilai).slice(0, 3).map((q) => {
       const o = asObj(q) ?? {};
       return {

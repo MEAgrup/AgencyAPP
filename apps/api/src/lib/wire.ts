@@ -11624,6 +11624,29 @@ export interface BrandDeckDetailWire {
   isian: BrandDeckIsianWire[];
   boleh_tulis: boolean;
   boleh_terbitkan: boolean;
+  kewajiban_tanggal: BrandDeckKewajibanTanggalWire[];
+  kata_kunci_strategi: BrandDeckKataKunciWire[];
+  sku_pilihan: BrandDeckSkuPilihanWire[];
+}
+
+/** Kewajiban klien (A-14 / E-12) yang tanggalnya diisi lewat formulir isian — `kunci` stabil, bukan ID tampil. */
+export interface BrandDeckKewajibanTanggalWire {
+  kunci: string;
+  label: string;
+  sumber: string;
+}
+
+export interface BrandDeckKataKunciWire {
+  channel: string;
+  keyword: string;
+}
+
+export interface BrandDeckSkuPilihanWire {
+  channel: string;
+  id: string;
+  nama: string;
+  gmv: number | null;
+  punya_id_platform: boolean;
 }
 
 export interface BrandDeckDaftarBarisWire {
@@ -11742,6 +11765,9 @@ export function brandDeckDetailToWire(d: branddeck.DeckDetail): BrandDeckDetailW
     isian: d.isian.map(brandDeckIsianToWire),
     boleh_tulis: d.bolehTulis,
     boleh_terbitkan: d.bolehTerbitkan,
+    kewajiban_tanggal: d.kewajibanTanggal.map((k) => ({ kunci: k.kunci, label: k.label, sumber: k.sumber })),
+    kata_kunci_strategi: d.kataKunciStrategi.map((k) => ({ channel: k.channel, keyword: k.keyword })),
+    sku_pilihan: d.skuPilihan.map((s) => ({ channel: s.channel, id: s.id, nama: s.nama, gmv: s.gmv ?? null, punya_id_platform: s.punyaIdPlatform })),
   };
 }
 
