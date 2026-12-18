@@ -1,0 +1,201 @@
+# CDPS — Module 23: Master Deck Account Manager ("Master Deck AM")
+
+**Status:** DIBANGUN atas permintaan pemilik 2026-12-18 — "ini adalah req bentuk format laporan PDT yang dibutuhkan team. Setiap slide perlu dibuat menjadi tampilan sama dengan contoh termasuk gambar dan tabel. Untuk bagian text semua bisa di edit. Kalau ada bagian yang datanya tidak ada, beritahu." Rancangan di dokumen ini **menunggu persetujuan pemilik** (lihat `docs/decisions/2026-12-18-m23-master-deck-am.md`); migrasinya belum diterapkan ke produksi.
+**Rujukan bentuk:** berkas tim Client Operation "Master Deck Account Manager MEA.pptx" (Google Drive, 22 slide: 17 utama + 5 lampiran). Isi teks, urutan, ukuran, warna, tabel, dan grafik tiap slide diambil dari berkas itu dan ditanam di `packages/core/src/masterdeck/templat.ts`.
+**Bergantung pada:**
+- PDT dan M20 (perakit Laporan PDT bulanan dan mingguan — sumber semua angka toko)
+- M6A Strategi (kategori, USP, kompetitor, kata kunci, quick win, pilar, fase, risiko, resource)
+- Phase 0 (ID, audit, Role Matrix)
+
+**Bukan pengganti:** Laporan PDT (M20) tetap laporan angka berkala ke klien; Brand Deck (M22) tetap deck Brand Analysis & Roadmap 90 Hari klien premium dengan snapshot beku dan publikasi bermesin. Master Deck AM adalah **deck presentasi kerja AM** dengan bentuk yang diminta tim — berdampingan dengan keduanya.
+
+---
+
+## 1. Background
+
+Tim Account menyiapkan deck presentasi klien secara manual di PowerPoint untuk tiga pertemuan: **Onboarding** (klien baru), **Weekly** (review 15–20 menit), dan **Monthly** (evaluasi & rencana). Tim sudah menyepakati satu bentuk baku "3 in 1": satu deck 22 slide, dan tiap mode memakai sebagian slide-nya. Angka di dalamnya disalin tangan dari dasbor marketplace, padahal sebagian besar sudah ada di Laporan PDT.
+
+Modul ini membuat deck itu di CDPS dengan tampilan yang sama dengan berkas tim, mengisi otomatis bagian yang datanya ada di sistem, dan membiarkan AM menyunting **semua** teks langsung di slide.
+
+### 1.1 Prinsip yang tidak boleh dilanggar
+
+1. **Bentuk = berkas tim.** 22 slide, kanvas 16:9 (1280×720), palet oranye MEA, tabel dan grafik yang sama. Grafik digambar ulang sebagai SVG/HTML dari angka yang tertulis di slide, bukan gambar tempel — jadi ikut berubah saat angkanya disunting.
+2. **Semua teks bisa disunting.** Isi maupun teks baku (judul slide, kepala kolom, label kartu). Tidak ada teks yang terkunci.
+3. **Tidak ada angka karangan.** Bidang angka yang sumbernya tidak ada di sistem tampil `[perlu data]` (status `p`) — tidak pernah nol, perkiraan, atau angka ilustrasi dari berkas tim.
+4. **Asal-usul setiap teks terlihat.** Tiap bidang membawa status: `d` data sistem · `u` usulan mesin (turunan beraturan tertulis dari angka sistem) · `c` contoh (teks ilustrasi berkas tim, belum diganti) · `p` perlu data · `i` isian/konfirmasi AM. Teks baku templat tidak berstatus.
+5. **Angka identik dengan Laporan PDT** untuk toko dan periode yang sama. Deck memakai perakit Laporan PDT, bukan agregasi tandingan.
+6. **Deck yang masih berisi teks contoh tidak bisa menyamar sebagai final:** tampilan baca/cetak membawa pita "DRAF · n teks masih contoh" di slide yang bersangkutan.
+
+---
+
+## 2. Bentuk deck
+
+### 2.1 Slide dan mode
+
+| No | Slide | Onboarding | Weekly | Monthly |
+|---|---|---|---|---|
+| — | Sampul "Master Deck" + penjelasan 3 in 1 | ✓ | ✓ | ✓ |
+| 02 | Executive Summary — posisi bisnis brand | ✓ | ✓ | ✓ |
+| 03 | Business Understanding — profil klien & posisi di siklus bisnis | ✓ | | |
+| 04 | Scope of Work — Business Objective | ✓ | | |
+| 05 | Store & Channel Audit — kesehatan toko & kontribusi kanal | ✓ | | ✓ |
+| 06 | Performance Trend | ✓ | ✓ | ✓ |
+| 07 | Traffic & Conversion — funnel konversi | ✓ | ✓ | ✓ |
+| 08 | Market & Competitor — persona & market mapping | ✓ | | ✓ |
+| 09 | Product & SKU — portofolio SKU | ✓ | | ✓ |
+| 10 | Diagnosis — SWOT & akar masalah | ✓ | | ✓ |
+| 11 | Gap & Priority | ✓ | | ✓ |
+| 12 | Brand & Content — positioning & strategi konten | ✓ | | ✓ |
+| 13 | Operational Execution — blueprint & jadwal LIVE | ✓ | ✓ | ✓ |
+| 14 | Budget & Advertising | ✓ | ✓ | ✓ |
+| 15 | Roadmap & Timeline 90 hari | ✓ | | ✓ |
+| 16 | KPI & Measurement — scorecard | ✓ | ✓ | ✓ |
+| 17 | Risk & Next Steps | ✓ | ✓ | ✓ |
+| L1 | Lampiran — Market overview | ✓ | | ✓ |
+| L2 | Lampiran — Competitor benchmark | ✓ | | ✓ |
+| L3 | Lampiran — Consumer insight | ✓ | | ✓ |
+| L4 | Lampiran — Data per channel | | ✓ | ✓ |
+| L5 | Lampiran — Promo, retensi & proyeksi | ✓ | | ✓ |
+
+Slide di luar mode tetap ada di dokumen dan terlihat di layar sunting (ditandai "di luar mode"), tetapi tidak ikut tampilan baca/cetak. AM boleh menyembunyikan slide mana pun dari cetakan.
+
+### 2.2 Periode
+
+- **Weekly:** satu minggu Senin–Minggu; `periode_mulai` wajib hari Senin. Selain itu `[periode weekly harus berupa tanggal hari Senin (YYYY-MM-DD)]`.
+- **Monthly dan Onboarding:** satu bulan kalender; `periode_mulai` wajib tanggal 1. Selain itu `[periode harus berupa tanggal awal bulan (YYYY-MM-01)]`. Untuk Onboarding, bulan itu adalah bulan data acuan (baseline).
+- Satu deck per **(toko, mode, periode)**. Membuat yang kedua ditolak `[master deck untuk toko, mode, dan periode ini sudah ada]`.
+- Toko = satu `client_platform`. Hanya TikTok Shop dan Shopee (yang punya Laporan PDT, PDT-22); selain itu `[master deck hanya tersedia untuk toko TikTok Shop dan Shopee]`.
+
+---
+
+## 3. Flow
+
+### 3.1 Buat deck
+AM memilih klien → toko → mode → periode. Server memuat **sumber** dalam satu transaksi: Laporan PDT periode deck, Laporan PDT periode sebelumnya (pembanding), tren empat periode (periode kosong di depan dibuang), data klien (nama toko, nama AM, platform aktif), dan Strategi versi Aktif/terbaru klien itu bila penyusun berhak membacanya. Mesin `isiDariSumber` menimpa templat dengan data itu, lalu deck disimpan dengan ID `MDK-YYYYMM-NNNN` (dibuat setelah validasi lolos) sebagai revisi 0.
+
+### 3.2 Sunting
+Deck tampil di dalam bingkai sebagai HTML yang sama dengan versi cetak. Klik teks → ubah → Enter (atau klik di luar) menyimpan; Esc membatalkan. Garis bawah berwarna menunjukkan status asal-usul. Grafik (batang, donut, funnel, matriks risiko, roadmap) membaca angka dari teks yang sama, jadi berubah begitu teksnya disimpan.
+
+### 3.3 Operasi sunting
+Satu simpan = daftar operasi = **satu revisi**:
+
+| Operasi | Arti |
+|---|---|
+| `set` | Ubah satu bidang isi. Status menjadi `i`. Maksimal 600 karakter (`[teks terlalu panjang — maksimal 600 karakter per bidang]`). |
+| `label` | Ubah teks baku (judul slide, kepala kolom, label). `null` = kembali ke bawaan. |
+| `tambah` / `hapus` | Tambah/hapus baris tabel, poin, palang roadmap, titik peta. Maksimal 24 baris per larik (`[jumlah baris sudah mencapai batas maksimal]`). |
+| `konfirmasi` | Tandai teks contoh sebagai sudah benar (`c` → `i`), satu slide atau seluruh deck. |
+| `sembunyi` | Sembunyikan/tampilkan satu slide dari tampilan cetak. |
+
+Operasi hanya boleh menunjuk bidang yang ada di dokumen; selain itu `[bagian deck yang disunting tidak ditemukan]`. Bentuk operasi yang tidak dikenal: `[perubahan deck tidak dikenali]`. Setiap simpan membawa nomor revisi yang dilihat penyunting; bila deck sudah diubah orang lain, simpan ditolak `[deck sudah diubah orang lain — muat ulang lalu ulangi perubahan Anda]` dan tidak ada yang tertimpa.
+
+### 3.4 Segarkan data
+Menarik ulang Laporan PDT + Strategi. Bidang (dan larik) yang sudah disentuh AM (`i`) dipertahankan; sisanya mengikuti data terbaru. Tercatat sebagai satu revisi `segarkan`.
+
+### 3.5 Cetak / PDF
+Tampilan baca membuka dokumen HTML mandiri (nol permintaan jaringan; logo, gaya, skrip tertanam) dengan tombol **Unduh PDF** — satu slide per halaman 16:9.
+
+---
+
+## 4. Data
+
+### 4.1 Dokumen `cdps.masterdeck.v1`
+`{ schema, mode, isi, label, sembunyi }`. `isi` = satu objek per slide (`s01`…`s17`, `l1`…`l5`) yang daunnya string; status per bidang di peta `_s` objek induknya. `label` = timpaan teks baku. `sembunyi` = kunci slide yang disembunyikan. Mesin murni: `packages/core/src/masterdeck/`.
+
+### 4.2 Tabel
+- **`master_deck`** — `id` (`MDK-`), `client_id`, `client_platform_id`, `mode`, `periode_mulai`, `periode_selesai`, `isi` (dokumen terkini), `revisi`, `data_disegarkan_pada`, pembuat/pengubah. UNIQUE (`client_platform_id`, `mode`, `periode_mulai`). **Tanpa kolom status** — deck ini alat kerja, tidak punya siklus hidup, jadi tidak ada mesin status.
+- **`master_deck_revisi`** — append-only (UPDATE/DELETE ditolak `forbid_mutation`). Revisi 0 `buat` menyimpan dokumen awal; `sunting` menyimpan daftar operasi; `segarkan` menyimpan dokumen sesudah data ditarik ulang. `master_deck.isi` selalu sama dengan dokumen `buat`/`segarkan` terakhir + operasi `sunting` sesudahnya (diuji).
+- Setiap perubahan juga menulis satu baris `audit_log` (`master_deck.dibuat`, `master_deck.disunting`, `master_deck.data_disegarkan`).
+
+Migrasi: `supabase/migrations/20270101160000_m23_master_deck.sql`. Tidak ada jalur hapus deck di v1.
+
+### 4.3 Aturan usulan mesin (`u`)
+- **Target = acuan + 20%** (KPI biaya: − 20%) — "aturan target MEA" berkas tim (slide 11). Acuan: periode berjalan untuk Onboarding, periode sebelumnya untuk Weekly/Monthly.
+- **Capaian = aktual ÷ target** (KPI biaya dibalik); status `On track` ≥ 95%, `Perhatian` 85–94%, `Di bawah` < 85% (slide 16).
+- **Status tren KPI** (slide 2): membaik → `On track`; memburuk ≤ 10% → `Perhatian`; lebih → `Di bawah target`.
+- Kalimat tantangan, fokus, insight, dan temuan hanya merangkai angka sumber; tidak menyimpulkan sebab.
+
+---
+
+## 5. Izin
+
+Menumpang predikat Laporan PDT — tidak ada aturan baru.
+
+| Peran | Baca & cetak | Buat / sunting / segarkan |
+|---|---|---|
+| AM pemilik klien | ✓ | ✓ |
+| SPV Account, Director | ✓ | ✓ |
+| Divisi Ads (membantu AM, PDT-ADS-BANTU-AM) | ✓ | ✓ |
+| OD | ✓ | — |
+| Sales PIC klien itu; SPV Sales; Sales Admin | ✓ | — |
+| Lainnya | — | — |
+
+Selain itu `[anda tidak memiliki akses ke data ini]`. RLS `master_deck_sel` / `master_deck_revisi_sel` mencerminkan kolom baca; tulis hanya lewat domain (service role). Strategi hanya ikut mengisi deck bila penyusun berhak membaca Strategi itu (AM pemilik, SPV Account, OD, Director) — divisi Ads tetap bisa membuat deck, tetapi bagian Strategi dibiarkan templat.
+
+Klien tidak mengakses modul ini (tidak ada jalur portal di v1); deck sampai ke klien sebagai PDF yang dipresentasikan AM.
+
+---
+
+## 6. API
+
+| Method & path | Fungsi |
+|---|---|
+| `GET /api/v1/account/master-deck[?client_id=&client_platform_id=]` | Daftar deck yang boleh dibaca |
+| `POST /api/v1/account/master-deck` `{client_platform_id, mode, periode_mulai}` | Buat deck |
+| `GET /api/v1/account/master-deck/{id}` | Identitas + hitungan status per slide |
+| `POST /api/v1/account/master-deck/{id}/sunting` `{revisi, ops[]}` | Terapkan operasi (satu revisi); balasan memuat HTML slide yang terkena |
+| `POST /api/v1/account/master-deck/{id}/segarkan` `{revisi}` | Tarik ulang data |
+| `GET /api/v1/account/master-deck/{id}/html[?sunting=1][&download=1]` | Dokumen HTML deck (baca/cetak, atau sunting untuk penulis) |
+
+Layar: `web-internal` `/account/master-deck` (daftar + buat) dan `/account/master-deck/{id}` (penyunting).
+
+---
+
+## 7. Ketersediaan data per slide
+
+`✓ sistem` = terisi otomatis. `usulan` = dihitung mesin dari angka sistem (bisa disunting). `✗ tidak ada` = **datanya tidak ada di CDPS** → tampil `[perlu data]`, diisi AM. `manual` = bagian kualitatif; templat berisi teks contoh yang wajib diganti AM.
+
+| Slide | Terisi otomatis | Tidak ada datanya / manual |
+|---|---|---|
+| Sampul | Nama klien, platform, periode, nama AM | — |
+| 02 Executive Summary | GMV, pesanan, konversi toko, AOV, ROI GMV Max / ROAS iklan, rasio biaya iklan + perubahan vs periode lalu (sistem); status, tantangan, fokus, target +20% (usulan) | **Peluang pertumbuhan** (manual) |
+| 03 Business Understanding | Kategori, USP (Strategi); AOV; kanal aktif | **Posisi di siklus bisnis** (Seeding…Decline) · **target market** · **model bisnis** · **Why / How / What** — manual |
+| 04 Scope of Work | Lama kontrak, kuota konten + KOL, budget iklan, frekuensi review (Strategi) | **Target GMV kontrak** · **tabel lingkup kerja & status** · **kesiapan klien** — manual |
+| 05 Store & Channel Audit | Rating toko (Strategi); total GMV & kontribusi kanal (PDT); respons chat & poin penalti (**Shopee saja**) | ✗ **Skor pengalaman toko** · ✗ **Kirim ≤ 48 jam** · ✗ **Pengembalian dana** · ✗ **Pengikut toko** · ✗ **Respons chat & pelanggaran akun TikTok** |
+| 06 Performance Trend | GMV, biaya iklan, ROI/ROAS empat periode; judul & insight (usulan) | Sebab & fokus periode berikutnya — manual. **Weekly:** ✗ biaya iklan & ROI per minggu (fakta iklan PDT disimpan per bulan) |
+| 07 Traffic & Conversion | Kunjungan toko, pesanan dibayar; tambah ke keranjang (**TikTok saja**) | ✗ **Impresi produk** · ✗ **Checkout** · ✗ **Tambah ke keranjang Shopee** · rasio antar-tahap yang bergantung padanya. Tabel AIDA — manual |
+| 08 Market & Competitor | Nama kompetitor (Strategi) | **Persona** · **posisi tiap brand di peta harga × USP** · **pelajaran dari kompetitor** — manual |
+| 09 Product & SKU | Hero & Slow Moving (usulan dari SKU teratas & kuadran PDT) | ✗ **Margin per SKU** → kuadran **Margin Puller** & **Traffic Puller** tidak bisa diisi. Strategi produk — manual |
+| 10 Diagnosis | Baris temuan (usulan dari angka) | **SWOT** · **akar masalah** · **aksi** — manual |
+| 11 Gap & Priority | Posisi sekarang (sistem), target & gap +20% (usulan); Quick Wins & Major Projects (Strategi) | **Fill-ins** · **Low priority** — manual |
+| 12 Brand & Content | Pesan utama (USP), batasan klaim, minimal konten/bulan (Strategi) | **Positioning statement** · **pilar konten & porsinya** · **hook** · **reason to believe** — manual |
+| 13 Operational Execution | Target KPI LIVE, afiliasi, iklan (usulan) | **Blueprint per kanal** · ✗ **jadwal LIVE mingguan** (tidak ada jadwal host di sistem) — manual |
+| 14 Budget & Advertising | Syarat scale (usulan); tiga skenario GMV (usulan; bulanan saja) | ✗ **Break-even ROI & profit kontribusi** (butuh margin) · aturan stop/hold — manual |
+| 15 Roadmap & Timeline | Nama tiga fase (Strategi) | **Isi & posisi palang roadmap, PIC** — manual |
+| 16 KPI Scorecard | Baseline, target +20%, aktual, capaian, status untuk GMV, pesanan, ROI/ROAS, konversi, GMV LIVE/jam, kreator menjual, konten tayang; jam LIVE terbaik, kreator teratas, SKU teratas; promo terbaik (**Shopee saja**) | ✗ **Konten/video winning** · ✗ **promo terbaik TikTok**. **Weekly:** ✗ ROI, GMV LIVE/jam, kreator menjual, konten tayang per minggu |
+| 17 Risk & Next Steps | Risiko + mitigasi + kemungkinan (Strategi) | **Dampak tiap risiko** · **langkah berikutnya, PIC, tenggat** — manual |
+| L1 Market overview | Kata kunci utama, tanggal besar (Strategi) | ✗ **Ukuran pasar, pertumbuhan kategori, volume pencarian** |
+| L2 Competitor benchmark | Nama, harga, terjual/bulan, rating, aktivitas kompetitor (Strategi); hero product & rating klien | Baris lain (USP, kekuatan konten, celah) — manual |
+| L3 Consumer insight | — | Seluruhnya manual (✗ tidak ada data ulasan / riset konsumen di sistem) |
+| L4 Data per channel | Video: GMV, CTR ke produk, jumlah video. LIVE: GMV, jam, GMV/jam, jam & host terbaik. Afiliasi: GMV, kontribusi, kreator menjual, kreator teratas. Iklan: biaya, ROI/ROAS, GMV, biaya per pesanan | ✗ **Median views** · ✗ **CTOR** · ✗ **retensi LIVE** · ✗ **afiliator baru** · ✗ **kreatif iklan terbaik** · ✗ **stok aman / operasional toko**. **Weekly:** seluruh slide ini `[perlu data]` |
+| L5 Promo, retensi & proyeksi | — | Seluruhnya manual (✗ kalender promo, repeat order, proyeksi) |
+
+**Catatan Weekly.** Laporan PDT mingguan hanya memuat KPI toko harian (GMV, pesanan, pengunjung, konversi). Iklan, LIVE, video, afiliasi, dan produk disimpan PDT satu slot per bulan, jadi tidak bisa dipotong per minggu (PDT-MINGGUAN) — di deck Weekly bagian itu `[perlu data]` dan tidak dipinjam dari angka bulanan.
+
+---
+
+## 8. Batasan v1 (belum dikerjakan — perlu keputusan bila ingin)
+
+1. **Target dari Strategi/Plan.** Target deck memakai aturan +20% berkas tim; target GMV/ROAS per bulan di Strategi (D-2) dan Plan belum ditarik otomatis.
+2. **Portal klien.** Tidak ada publikasi/portal; deck dibagikan sebagai PDF.
+3. **Sumber data baru** untuk bidang `✗` di §7 (skor toko, kirim ≤ 48 jam, pengembalian dana, pengikut, impresi, checkout, margin per SKU, median views, CTOR, jadwal LIVE) — perlu modul/parsers PDT baru atau isian tetap per toko.
+4. **Hapus deck / salin deck dari periode lalu.**
+5. **Unggah gambar** (foto produk, tangkapan layar) ke slide.
+
+---
+
+## 9. Tes
+
+- `packages/core/src/masterdeck/masterdeck.test.ts` — struktur 22 slide & slide per mode; format/parse angka; setiap bidang bisa disunting dan tidak ada jalan menulis di luar bidang; pengisi data (bulanan, mingguan, onboarding, tanpa data) tidak membawa angka ilustrasi ke bidang data; penyaji mandiri, aman dari HTML titipan, tampilan baca tanpa perangkat sunting.
+- `packages/domain/src/masterdeck.db.test.ts` — izin per peran, validasi sebelum ID, angka deck = payload Laporan PDT, satu deck per (toko, mode, periode), kunci optimistik, riwayat append-only + hitung ulang dari riwayat, CHECK skema, segarkan data, RLS per peran.
+- `apps/api/src/app/api/v1/account/master-deck/route.test.ts` — auth, status galat + pesan BI, bentuk snake_case, header dokumen HTML.
