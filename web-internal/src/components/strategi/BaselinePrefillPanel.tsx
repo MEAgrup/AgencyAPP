@@ -109,6 +109,11 @@ export default function BaselinePrefillPanel({ prefill }: { prefill: StrategiBas
     >
       <div className="row" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <strong>Dari Riset Awal</strong>
+        {prefill.toko_baru === true && (
+          <span className="badge badge-gray" title="Baseline 0 karena toko baru (belum ada histori 3 bulan)">
+            Toko Baru — bulan tanpa data dianggap 0
+          </span>
+        )}
         <span style={{ flex: 1 }} />
         <Link href={`/account/interview/${prefill.interview_id}`} className="btn btnGhost btnSm">
           Buka Riset Awal

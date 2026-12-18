@@ -6377,6 +6377,8 @@ export interface StrategiChannelBaselineSuggestionWire {
 
 export interface StrategiBaselinePrefillWire {
   interview_id: string;
+  /** LSEB-53 */
+  toko_baru: boolean;
   channels: StrategiChannelBaselineSuggestionWire[];
 }
 
@@ -6385,6 +6387,7 @@ export function strategiBaselinePrefillToWire(
 ): StrategiBaselinePrefillWire {
   return {
     interview_id: p.interviewId,
+    toko_baru: p.tokoBaru === true,
     channels: p.channels.map((c) => ({
       client_platform_id: c.clientPlatformId,
       platform: c.platform,
@@ -6999,6 +7002,8 @@ export interface InterviewWire {
   retroaktif: boolean;
   alasan_kekosongan: string | null;
   alasan_pembatalan: string | null;
+  /** LSEB-53: centang "Toko baru (belum ada baseline 3 bulan)". */
+  toko_baru: boolean;
   created_at: string;
   created_by: string;
 }
@@ -7404,6 +7409,7 @@ export function interviewToWire(i: interview.Interview): InterviewWire {
     retroaktif: i.retroaktif,
     alasan_kekosongan: i.alasanKekosongan,
     alasan_pembatalan: i.alasanPembatalan,
+    toko_baru: i.tokoBaru === true,
     created_at: i.createdAt,
     created_by: i.createdBy,
   };

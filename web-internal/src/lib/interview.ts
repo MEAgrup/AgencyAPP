@@ -29,6 +29,8 @@ export interface Interview {
   retroaktif: boolean;
   alasan_kekosongan: string | null;
   alasan_pembatalan: string | null;
+  /** LSEB-53: centang "Toko baru (belum ada baseline 3 bulan)". */
+  toko_baru?: boolean;
   created_at: string;
   created_by: string;
 }
@@ -197,6 +199,11 @@ export function getInterview(id: string): Promise<InterviewDetail> {
 
 export function saveInterviewAnswers(id: string, answers: AnswerWire[]): Promise<InterviewDetail> {
   return api.put<InterviewDetail>(`/interview/${id}/answers`, { answers });
+}
+
+/** PUT /interview/{id}/toko-baru — LSEB-53: simpan centang "Toko Baru". */
+export function setInterviewTokoBaru(id: string, tokoBaru: boolean): Promise<InterviewDetail> {
+  return api.put<InterviewDetail>(`/interview/${id}/toko-baru`, { toko_baru: tokoBaru });
 }
 
 /** POST /interview/{id}/score — computes + PERSISTS the qualification (advisory). */
