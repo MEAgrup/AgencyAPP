@@ -107,6 +107,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   PaymentHistoryValidationError: 400, // paymenthistory (Payment History, 2026-11-28)
   RefundValidationError: 400, // refund (Refund layanan, 2026-12-11)
   KontrakValidationError: 400, // kontrak (Draft Kontrak Otomatis, 2026-12-15)
+  MasterDeckValidationError: 400, // masterdeck.ValidationError (M23)
   PdtValidationError: 400, // pdt.ValidationError (G1-09)
   PerformanceValidationError: 400, // performance.ValidationError
   ProductExchangeValidationError: 400, // productexchange.ValidationError (PX-M2a)
@@ -161,6 +162,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   PaymentHistoryForbiddenError: 403, // paymenthistory (Payment History, 2026-11-28)
   RefundForbiddenError: 403, // refund (Refund layanan, 2026-12-11)
   KontrakForbiddenError: 403, // kontrak (Draft Kontrak Otomatis, 2026-12-15)
+  MasterDeckForbiddenError: 403, // masterdeck.ForbiddenError (M23)
   SalesForbiddenError: 403, // sales.ForbiddenError
   SalesPerfForbiddenError: 403, // salesperf.ForbiddenError
   ScsForbiddenError: 403, // scs.ForbiddenError (M19 separuh SCS)
@@ -200,6 +202,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   PaymentHistoryNotFoundError: 404, // paymenthistory (Payment History, 2026-11-28)
   RefundNotFoundError: 404, // refund (Refund layanan, 2026-12-11)
   KontrakNotFoundError: 404, // kontrak (Draft Kontrak Otomatis, 2026-12-15)
+  MasterDeckNotFoundError: 404, // masterdeck.NotFoundError (M23)
   SalesNotFoundError: 404, // sales.NotFoundError
   ServiceNotFoundError: 404, // msl.ServiceNotFoundError
   ScsNotFoundError: 404, // scs.NotFoundError (M19 separuh SCS)
@@ -230,6 +233,7 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   PaymentHistoryConflictError: 409, // paymenthistory (Payment History, 2026-11-28)
   RefundConflictError: 409, // refund (Refund layanan, 2026-12-11)
   KontrakConflictError: 409, // kontrak (Draft Kontrak Otomatis, 2026-12-15)
+  MasterDeckConflictError: 409, // masterdeck.ConflictError (M23) — deck sudah ada / revisi basi
   InternalTaskConflictError: 409, // internaltask.ConflictError
   KolConflictError: 409, // kol.ConflictError
   LeadAlreadyResolvedError: 409, // leads.AlreadyResolvedError
