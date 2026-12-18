@@ -180,3 +180,55 @@ describe('Section A fields captured in the Interview form (QA §3.A 2026-08-20)'
     expect(row!.nilai_angka).toBeNull();
   });
 });
+
+// LSEB-53 — angka 0 sah untuk AOV & Omzet 3 bulan; Toko Baru: kosong = 0.
+describe('LSEB-53 skoring baseline 0 / Toko Baru', () => {
+  const neba = (): InterviewDraft => {
+    const d = perfectDraft();
+    d['B2-9'] = { raw: '0', sumber: '', dasar: '' };
+    d['B1-5'] = { raw: '0', sumber: SUMBER_ANGKA.KlienHitung, dasar: '' };
+    return d;
+  };
+
+  it('toko lama dengan AOV & Omzet = 0 → skor keluar (standar), tanpa perlu Toko Baru', () => {
+    const p = previewKualifikasi(neba());
+    expect(p.ready).toBe(true);
+    expect(p.missing).toEqual([]);
+    expect(p.hasil?.skorTotal).toBeGreaterThan(0);
+  });
+
+  it('toko baru dengan AOV & Omzet 0 → skor keluar, sama dengan perhitungan standar', () => {
+    const a = previewKualifikasi(neba(), { tokoBaru: true });
+    const b = previewKualifikasi(neba(), { tokoBaru: false });
+    expect(a.ready).toBe(true);
+    expect(a.hasil?.skorTotal).toBe(b.hasil?.skorTotal);
+  });
+
+  it('toko baru dengan AOV & Omzet kosong → dianggap 0 dan skor keluar', () => {
+    const d = perfectDraft();
+    d['B2-9'] = { raw: '', sumber: '', dasar: '' };
+    d['B1-5'] = { raw: '', sumber: '', dasar: '' };
+    expect(previewKualifikasi(d, { tokoBaru: false }).ready).toBe(false);
+    const p = previewKualifikasi(d, { tokoBaru: true });
+    expect(p.ready).toBe(true);
+    const nol = previewKualifikasi(neba(), { tokoBaru: true });
+    expect(p.hasil?.skorTotal).toBe(nol.hasil?.skorTotal);
+  });
+
+  it('toko lama normal (> 0) → perilaku tidak berubah', () => {
+    const p = previewKualifikasi(perfectDraft());
+    expect(p.ready).toBe(true);
+    expect(p.hasil?.skorTotal).toBe(100);
+    const kosong = perfectDraft();
+    kosong['B1-5'] = { raw: '', sumber: '', dasar: '' };
+    const q = previewKualifikasi(kosong);
+    expect(q.ready).toBe(false);
+    expect(q.missing.map((m) => m.fieldKey)).toContain('B1-5');
+  });
+
+  it('nilai negatif tetap dianggap belum lengkap', () => {
+    const d = perfectDraft();
+    d['B2-9'] = { raw: '-5', sumber: '', dasar: '' };
+    expect(buildScoreInput(d).input).toBeNull();
+  });
+});

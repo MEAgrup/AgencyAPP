@@ -2282,6 +2282,8 @@ export interface ChannelBaselineSuggestion {
 
 export interface StrategiBaselinePrefill {
   interviewId: string;
+  /** LSEB-53: sesi Interview sumber baseline ditandai "Toko Baru". */
+  tokoBaru: boolean;
   channels: ChannelBaselineSuggestion[];
 }
 
@@ -2719,7 +2721,8 @@ export async function getBaselinePrefill(
     };
   }));
 
-  return { interviewId: chosen.id, channels };
+  const tb = await sql<{ toko_baru: boolean | null }[]>`select toko_baru from interview where id = ${chosen.id}`;
+  return { interviewId: chosen.id, tokoBaru: tb[0]?.toko_baru === true, channels };
 }
 
 async function loadDetail(sql: Queryable, head: Strategi): Promise<StrategiDetail> {
@@ -7223,6 +7226,7 @@ export async function checkCompleteness(sql: Queryable, id: string): Promise<Kek
     tanggalBesarCount,
     triggerCount,
     dispatchCount,
+    tbRows,
   ] = await Promise.all([
     sql<
       {
@@ -7334,10 +7338,19 @@ export async function checkCompleteness(sql: Queryable, id: string): Promise<Kek
 
     sql<{ n: number }[]>`
       select count(*)::int as n from strategi_dispatch where strategi_id = ${id}`,
+
+    // LSEB-53: sesi Interview terakhir klien ditandai "Toko Baru"? Bulan baseline
+    // yang tidak ada dianggap 0 karena toko baru, jadi baris bulanan yang kurang
+    // dari periode dan alasan periode <3 bulan tidak menahan submit.
+    sql<{ toko_baru: boolean | null }[]>`
+      select toko_baru from interview
+       where client_id = ${head.clientId} and status <> 'Dibatalkan'
+       order by created_at desc, id desc limit 1`,
   ]);
   if (channels.length === 0) {
     out.push({ kode: 'B-0', pesan: MSG_NO_CHANNEL });
   }
+  const klienTokoBaru = tbRows[0]?.toko_baru === true;
 
   // B-0 identity + baseline window (Rule 4/5/5a). Since 2026-08-22 a Draft may
   // save a channel half-filled (owner QA), so what used to be a save-time throw
@@ -7368,7 +7381,8 @@ export async function checkCompleteness(sql: Queryable, id: string): Promise<Kek
       if (
         c.periode_baseline_bulan !== null &&
         c.periode_baseline_bulan < 3 &&
-        (c.alasan_periode_pendek ?? '').trim() === ''
+        (c.alasan_periode_pendek ?? '').trim() === '' &&
+        !klienTokoBaru
       ) {
         out.push({ kode: `B-0.8/${c.channel}`, pesan: MSG_ALASAN_PENDEK_REQUIRED });
       }
@@ -7386,7 +7400,7 @@ export async function checkCompleteness(sql: Queryable, id: string): Promise<Kek
     if (c.status_channel !== 'Eksisting') continue;
     const want = c.periode_baseline_bulan ?? 0;
     const got = baselineCountOf.get(String(c.id)) ?? 0;
-    if (got !== want || want === 0) {
+    if ((got !== want || want === 0) && !(klienTokoBaru && got < want)) {
       out.push({ kode: `B-1/${c.channel}`, pesan: MSG_BASELINE_INCOMPLETE });
     }
     out.push(...kekuranganSectionB(c));

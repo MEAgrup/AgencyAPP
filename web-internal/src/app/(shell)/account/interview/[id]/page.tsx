@@ -65,6 +65,7 @@ import {
   resolveInterviewPrasyarat,
   RISET_AWAL_STATUS,
   saveInterviewAnswers,
+  setInterviewTokoBaru,
   scheduleInterview,
   scoreInterview,
   submitRisetAwal,
@@ -270,7 +271,8 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
 
   const editable = detail !== null && isAnswerEditable(detail.interview.status) && canWrite;
   const fields = useMemo(() => draftFields(layout), [layout]);
-  const preview = useMemo(() => (draft ? previewKualifikasi(draft) : null), [draft]);
+  const tokoBaru = detail?.interview.toko_baru === true;
+  const preview = useMemo(() => (draft ? previewKualifikasi(draft, { tokoBaru }) : null), [draft, tokoBaru]);
 
   const saveAnswers = useCallback(async () => {
     if (!draft || !editable) return;
@@ -369,7 +371,7 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
 
   const hitungSimpan = () => {
     if (!draft) return;
-    const { input } = buildScoreInput(draft);
+    const { input } = buildScoreInput(draft, { tokoBaru: detail?.interview.toko_baru === true });
     if (!input) return;
     // Flush any pending answer edits first so the persisted score matches what
     // the AM sees on screen, then persist the score.
@@ -397,6 +399,13 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
   const estimasiIssues = estimasiTanpaDasar(draft, fields);
   const arsip = layout ? jawabanDiLuarTemplate(detail.answers, layout) : [];
   const scoreReady = preview.ready;
+  // LSEB-53: interview yang sudah Selesai sebelum perbaikan (mis. toko baru
+  // dengan AOV/Omzet 0) belum pernah bisa menyimpan skor. Penulis boleh
+  // menghitung & menyimpan skor susulan sekali supaya skor & Prasyarat Klien keluar.
+  const bolehSimpanSkorSusulan =
+    canWrite &&
+    kualifikasi === null &&
+    [INTERVIEW_STATUS.Selesai, INTERVIEW_STATUS.SelesaiDenganCatatan].includes(iv.status as never);
 
   // RAB-08 — what the Interview door already knows from upstream (riset awal
   // isian + the client's sales record), so Blok B does not re-ask it. Plain call
@@ -447,6 +456,11 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
             <span className={`badge badge-${interviewStatusTone(iv.status)}`}>{iv.status}</span>
             <span className="muted">versi {iv.versi_no}</span>
             {iv.retroaktif && <span className="badge badge-gray">Retroaktif</span>}
+            {tokoBaru && (
+              <span className="badge badge-gray" title="Baseline 0 karena toko baru (belum ada histori 3 bulan)">
+                Toko Baru
+              </span>
+            )}
             <span style={{ flex: 1 }} />
             <button type="button" className="btn btnGhost btnSm" onClick={() => setPrintMode('internal')}>
               Cetak (internal)
@@ -455,6 +469,35 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
               Cetak (klien)
             </button>
           </div>
+          {/* LSEB-53 — centang "Toko Baru". Membedakan toko baru (AOV/omzet 0
+              karena belum ada histori 3 bulan) dari toko lama yang memang tidak
+              ada penjualan. CRO/AM cukup mengisi/upload bulan yang sudah ada
+              datanya; bulan yang tidak ada dianggap 0 karena toko baru. */}
+          {iv.status !== INTERVIEW_STATUS.Dibatalkan && (
+            <div className="row" style={{ gap: 8, marginTop: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              <label className="row" style={{ gap: 6, alignItems: 'center', fontSize: 13, cursor: canWrite ? 'pointer' : 'default' }}>
+                <input
+                  type="checkbox"
+                  checked={tokoBaru}
+                  disabled={!canWrite || acting || iv.status === INTERVIEW_STATUS.Dibatalkan}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    void act(async () => {
+                      setDetail(await setInterviewTokoBaru(id, next));
+                    });
+                  }}
+                />
+                <strong>Toko baru</strong> (belum ada baseline 3 bulan)
+              </label>
+              {tokoBaru && (
+                <span className="muted" style={{ fontSize: 12 }}>
+                  Cukup isi/upload bulan yang sudah ada datanya. Bulan yang tidak ada datanya dianggap 0 karena toko
+                  baru; AOV &amp; Omzet 3 bulan yang kosong juga dianggap 0.
+                </span>
+              )}
+            </div>
+          )}
+
           {/* The three steps of Kelola Klien. Step 3 is not a panel here — its
               form (Strategi & Plan, or Buat Brief for a Direct-path Service)
               lives on the Service hub — so it renders as the same forward link
@@ -524,6 +567,7 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
             clientId={iv.client_id}
             onSubmit={submitRiset}
             onReload={reloadBaseline}
+            tokoBaru={tokoBaru}
           />
         )}
 
@@ -849,9 +893,9 @@ export default function KelolaKlienPage({ params }: { params: Promise<{ id: stri
 
           {/* RIGHT: pinned sidebar */}
           <div className="stack" style={{ width: 320, flexShrink: 0 }}>
-            <ScoringSidebar preview={preview} persisted={kualifikasi} />
+            <ScoringSidebar preview={preview} persisted={kualifikasi} tokoBaru={tokoBaru} />
 
-            {editable && (
+            {(editable || bolehSimpanSkorSusulan) && (
               <div className="card">
                 <button
                   type="button"
@@ -902,6 +946,12 @@ function PrintInternal({ detail }: { detail: InterviewDetail }) {
       </p>
       {detail.riset_awal && (
         <p>
+          {iv.toko_baru === true && (
+            <>
+              <strong>Toko Baru</strong> — baseline 0 karena toko baru (belum ada histori 3 bulan)
+              <br />
+            </>
+          )}
           Riset awal: {detail.riset_awal.status} · lama pengerjaan{' '}
           {formatDurasiMenit(detail.riset_awal.durasi_menit)}
         </p>

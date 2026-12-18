@@ -1162,6 +1162,8 @@ export interface StrategiChannelBaselineSuggestion {
 
 export interface StrategiBaselinePrefill {
   interview_id: string;
+  /** LSEB-53: Interview sumber baseline ditandai Toko Baru. */
+  toko_baru?: boolean;
   channels: StrategiChannelBaselineSuggestion[];
 }
 

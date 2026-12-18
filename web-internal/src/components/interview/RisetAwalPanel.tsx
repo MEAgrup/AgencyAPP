@@ -82,8 +82,11 @@ export default function RisetAwalPanel({
   clientId,
   onSubmit,
   onReload,
+  tokoBaru = false,
 }: {
   risetAwal: InterviewRisetAwal | null;
+  /** LSEB-53: sesi ditandai "Toko Baru" — bulan baseline yang tidak ada dianggap 0. */
+  tokoBaru?: boolean;
   /** The per-platform baseline read-model (null while it is still loading). */
   baseline: RisetAwalBaseline | null;
   canWrite: boolean;
@@ -227,6 +230,7 @@ export default function RisetAwalPanel({
               canWrite={canWrite && !selesai}
               canEditClientProfile={canEditClientProfile}
               onReload={onReload}
+              tokoBaru={tokoBaru}
             />
           ))}
         </div>
@@ -319,10 +323,12 @@ function PlatformBaselineCard({
   canWrite,
   canEditClientProfile,
   onReload,
+  tokoBaru = false,
 }: {
   interviewId: string;
   platform: RisetAwalPlatform;
   clientId: string;
+  tokoBaru?: boolean;
   analisa: RisetAwalAnalisa | null;
   canWrite: boolean;
   canEditClientProfile: boolean;
@@ -456,11 +462,11 @@ function PlatformBaselineCard({
                 Kembali ke upload export asli
               </button>
             </div>
-            <ManualForm interviewId={interviewId} platform={platform} manualOverride onReload={onReload} />
+            <ManualForm interviewId={interviewId} platform={platform} manualOverride onReload={onReload} tokoBaru={tokoBaru} />
           </div>
         ) : (
           <div className="stack" style={{ gap: 8 }}>
-            <AnalisaPenuhForm interviewId={interviewId} platform={platform} onReload={onReload} />
+            <AnalisaPenuhForm interviewId={interviewId} platform={platform} onReload={onReload} tokoBaru={tokoBaru} />
             <button
               type="button"
               className="btn btnGhost btnSm"
@@ -472,7 +478,7 @@ function PlatformBaselineCard({
           </div>
         )
       ) : (
-        <ManualForm interviewId={interviewId} platform={platform} onReload={onReload} />
+        <ManualForm interviewId={interviewId} platform={platform} onReload={onReload} tokoBaru={tokoBaru} />
       )}
     </div>
   );
@@ -498,10 +504,12 @@ function AnalisaPenuhForm({
   interviewId,
   platform,
   onReload,
+  tokoBaru = false,
 }: {
   interviewId: string;
   platform: RisetAwalPlatform;
   onReload: () => Promise<void>;
+  tokoBaru?: boolean;
 }) {
   const mesin = mesinPlatform(platform.platform);
   const [files, setFiles] = useState<UploadedFile[]>([]);
@@ -652,7 +660,9 @@ function AnalisaPenuhForm({
 
       <details>
         <summary className="muted" style={{ fontSize: 13, cursor: 'pointer' }}>
-          Riwayat GMV 6 bulan (opsional) — tanda campaign/belum/masalah tetap penilaian AM
+          {tokoBaru
+            ? 'Riwayat GMV per bulan — Toko Baru: cukup isi bulan yang sudah ada datanya; bulan yang tidak ada dianggap 0 karena toko baru'
+            : 'Riwayat GMV 6 bulan (opsional) — tanda campaign/belum/masalah tetap penilaian AM'}
         </summary>
         <table className="table" style={{ fontSize: 13, marginTop: 8 }}>
           <thead>
@@ -771,9 +781,11 @@ function ManualForm({
   platform,
   manualOverride,
   onReload,
+  tokoBaru = false,
 }: {
   interviewId: string;
   platform: RisetAwalPlatform;
+  tokoBaru?: boolean;
   /** True only when an engine platform (TikTok Shop) opts OUT of the engine via
    *  the "AM Baseline" shortcut (owner QA 2026-08-27) — not for a platform that
    *  is manual/analisa_tipis by nature (Shopee, Tokopedia, …). */
@@ -781,6 +793,7 @@ function ManualForm({
   onReload: () => Promise<void>;
 }) {
   const [m, setM] = useState<ManualFields>(EMPTY_MANUAL);
+  const [histManual, setHistManual] = useState<HistRowWire[]>([emptyHist(), emptyHist(), emptyHist()]);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -798,6 +811,19 @@ function ManualForm({
       periode_akhir: m.periode_akhir.trim() === '' ? null : m.periode_akhir.trim(),
       tanggal_ambil: m.tanggal_ambil.trim() === '' ? null : m.tanggal_ambil.trim(),
     };
+    const histRows = tokoBaru
+      ? histManual.filter((h) => String(h.gmv).trim() !== '' || String(h.label).trim() !== '')
+      : [];
+    if (histRows.length > 0) wire.hist = histRows;
+    // LSEB-53: Toko Baru — kolom yang dikosongkan dianggap 0 (belum ada data).
+    if (tokoBaru) {
+      wire.gmv_bulan = wire.gmv_bulan ?? 0;
+      wire.order = wire.order ?? 0;
+      wire.aov = wire.aov ?? 0;
+      wire.sku_total = wire.sku_total ?? 0;
+      wire.belanja_iklan = wire.belanja_iklan ?? 0;
+      wire.roas = wire.roas ?? 0;
+    }
     if ([wire.gmv_bulan, wire.order, wire.aov, wire.sku_total, wire.belanja_iklan, wire.roas].some((v) => v == null)) {
       setErr('[entri manual minimal wajib: GMV/bulan, order, AOV, jumlah SKU, belanja iklan, ROAS]');
       return;
@@ -873,6 +899,61 @@ function ManualForm({
           </div>
         </div>
       </details>
+      {tokoBaru && (
+        <div className="stack" style={{ gap: 6 }}>
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            <strong>Toko Baru</strong> — cukup isi bulan yang sudah ada datanya. Kolom yang dikosongkan dan bulan
+            yang tidak ada dianggap 0 karena toko baru. Omzet 3 bulan = jumlah GMV bulan yang diisi di bawah (kalau
+            tidak diisi, pakai GMV / bulan).
+          </p>
+          <table className="table" style={{ fontSize: 13 }}>
+            <thead>
+              <tr>
+                <th>Bulan (mis. Agu 2026)</th>
+                <th>GMV (Rp)</th>
+                <th>Order</th>
+              </tr>
+            </thead>
+            <tbody>
+              {histManual.map((h, i) => (
+                <tr key={i}>
+                  <td>
+                    <input
+                      value={h.label}
+                      disabled={saving}
+                      onChange={(e) =>
+                        setHistManual((rows) => rows.map((r, idx) => (idx === i ? { ...r, label: e.target.value, key: e.target.value } : r)))
+                      }
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      value={h.gmv}
+                      disabled={saving}
+                      onChange={(e) =>
+                        setHistManual((rows) => rows.map((r, idx) => (idx === i ? { ...r, gmv: e.target.value } : r)))
+                      }
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      value={h.order}
+                      disabled={saving}
+                      onChange={(e) =>
+                        setHistManual((rows) => rows.map((r, idx) => (idx === i ? { ...r, order: e.target.value } : r)))
+                      }
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <div>
         <button type="button" className="btn btnPrimary btnSm" disabled={saving} onClick={submit}>
           {saving ? 'Menyimpan…' : 'Submit baseline platform'}

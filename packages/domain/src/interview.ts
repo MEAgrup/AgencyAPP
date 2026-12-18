@@ -177,6 +177,8 @@ export interface Interview {
   retroaktif: boolean;
   alasanKekosongan: string | null;
   alasanPembatalan: string | null;
+  /** LSEB-53: centang "Toko baru (belum ada baseline 3 bulan)". */
+  tokoBaru: boolean;
   createdAt: string;
   createdBy: string;
 }
@@ -312,6 +314,7 @@ interface InterviewRow {
   retroaktif: boolean;
   alasan_kekosongan: string | null;
   alasan_pembatalan: string | null;
+  toko_baru?: boolean | null;
   created_at: string | Date;
   created_by: string;
 }
@@ -335,6 +338,7 @@ function rowToInterview(r: InterviewRow): Interview {
     retroaktif: r.retroaktif,
     alasanKekosongan: r.alasan_kekosongan,
     alasanPembatalan: r.alasan_pembatalan,
+    tokoBaru: r.toko_baru === true,
     createdAt: iso(r.created_at)!,
     createdBy: r.created_by,
   };
@@ -788,6 +792,41 @@ export async function openKelolaKlien(sql: Sql, actor: Actor, input: CreateInter
   if (open.length > 0) return getInterview(sql, actor, open[0].id);
 
   return createInterview(sql, actor, { ...input, serviceId: null, contractId: null });
+}
+
+// ---------------------------------------------------------------------------
+// LSEB-53 — penanda "Toko Baru"
+// ---------------------------------------------------------------------------
+
+/**
+ * setTokoBaru menyimpan centang "Toko baru (belum ada baseline 3 bulan)" pada
+ * sesi Interview. Hak tulis sama dengan isian Interview (CRO/AM pemilik, lead
+ * Account, Director). Boleh diubah selama sesi belum dibatalkan — termasuk
+ * setelah Selesai, supaya sesi lama seperti toko baru yang skornya belum pernah
+ * keluar tetap bisa ditandai. Setiap perubahan menulis audit_log sebelum→sesudah.
+ * Tidak mengubah skor: perhitungan skor tetap standar (angka 0 sah).
+ */
+export async function setTokoBaru(sql: Sql, actor: Actor, id: string, tokoBaru: boolean): Promise<InterviewDetail> {
+  return withTransaction(sql, async (tx) => {
+    const { ownerAm, interview } = await loadScope(tx, id);
+    if (!canWriteInterview(actor, ownerAm)) throw new ForbiddenError(MSG_FORBIDDEN);
+    if (interview.status === iv.INTERVIEW_STATES.Dibatalkan) {
+      throw new ConflictError('[interview sudah dibatalkan — penanda toko baru tidak bisa diubah]');
+    }
+    if (interview.tokoBaru !== tokoBaru) {
+      await tx`update interview set toko_baru = ${tokoBaru}, updated_at = now() where id = ${id}`;
+      await executors(tx).audit.insertAudit({
+        entityType: ENTITY,
+        entityId: id,
+        actorEmployeeId: actor.employeeId,
+        action: 'toko_baru',
+        beforeJson: { toko_baru: interview.tokoBaru },
+        afterJson: { toko_baru: tokoBaru },
+        createdBy: actor.employeeId,
+      });
+    }
+    return getInterview(tx, actor, id);
+  });
 }
 
 // ---------------------------------------------------------------------------
