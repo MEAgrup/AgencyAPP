@@ -95,7 +95,10 @@ BEGIN
                              'brand_deck_isian', 'brand_deck_konfig',
                              -- Draft Kontrak Otomatis (20270101110000): versi
                              -- dokumen (path docx + snapshot isian) append-only.
-                             'kontrak_draft_versi'] LOOP
+                             'kontrak_draft_versi',
+                             -- M23 Master Deck AM (20270101160000): riwayat
+                             -- dokumen (awal, operasi sunting, penyegaran data).
+                             'master_deck_revisi'] LOOP
         ASSERT (
             SELECT count(*) FROM information_schema.triggers
             WHERE event_object_table = t AND action_statement LIKE '%forbid_mutation%'

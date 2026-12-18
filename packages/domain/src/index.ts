@@ -235,3 +235,7 @@ export * as branddeck from './branddeck';
 // Draft Kontrak (SPK) Otomatis (Yohan 2026-12-15) — Data Kontrak per attempt →
 // draft SPK dari template `docs/legal/templates/`, mesin #42 `kontrak_draft`.
 export * as kontrak from './kontrak';
+// M23 Master Deck AM (docs/prd/CDPS_Module23_Master_Deck_AM.md) — deck Onboarding /
+// Weekly / Monthly per toko: isi awal dari Laporan PDT + Strategi, semua teks
+// bisa disunting, riwayat append-only. Tanpa mesin status.
+export * as masterdeck from './masterdeck';
