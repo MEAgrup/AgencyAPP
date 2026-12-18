@@ -16,6 +16,7 @@ import { money, notification, pdt, permission, pilarkatalog, statemachine, tz } 
 import { executors, withTransaction, type Queryable, type Sql, type TransactionSql } from '@cdps/db';
 import { ACCOUNT_DIVISION, type Actor } from './account';
 import * as ads from './ads';
+import { withLeadTeam } from './leadteam';
 import * as pdtVerdict from './pdt-verdict';
 
 /**
@@ -101,9 +102,23 @@ const SALES_DIVISION_PDT = 'Sales';
  * Sejak 2026-12-17: SPV Sales (se-divisi, termasuk SPV multi-divisi) dan Sales
  * Admin membaca SEMUA klien (migrasi 20270101120000); staf Sales biasa tetap
  * hanya klien yang ia pegang sebagai Sales PIC.
+ *
+ * Sejak 2026-12-18 (PDT-LEAD-TIM-BACA): Lead Account (level `lead`, cakupan
+ * TIM `lead_team_members`) MEMBACA laporan klien yang AM pemiliknya
+ * (`clients.assigned_am_id`) anggota timnya — cermin lengan tim
+ * `clients_select`/`client_platforms_select` yang sudah menampilkan klien itu
+ * di dropdown. `teamMemberIds` wajib dimuat pemanggil (`withLeadTeam`);
+ * belum dimuat = fail-closed. Unggah/kirim/sunting/terbit/cabut TIDAK ikut
+ * terbuka: `canUploadBatch`/`canKirimLaporan`/`canTerbitkanLaporan` tetap
+ * hanya AM pemilik (dirinya sendiri), SPV Account/Director, atau Ads.
  */
 export function canBacaLaporanPdt(actor: Actor, lingkup: PdtLingkupKlien): boolean {
   if (canKirimLaporan(actor, lingkup)) return true;
+  // PDT-LEAD-TIM-BACA (2026-12-18) — Lead Account, klien milik AM anggota timnya. Read-only.
+  if (
+    permission.inDivision(actor, ACCOUNT_DIVISION)
+    && permission.isTeamLeadOf(actor, lingkup.ownerAm)
+  ) return true;
   // PDT-SALES-BACA-SPV (keputusan pemilik 2026-12-17, feedback Cucu & tim Sales):
   // SPV Sales dan Sales Admin membaca laporan SEMUA klien — cermin policy
   // clients_select, yang sudah menampilkan seluruh klien kepada keduanya, jadi
@@ -5290,12 +5305,13 @@ export async function rakitLaporanShopeeMingguan(
  */
 export async function bacaLaporanPdt(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   clientPlatformId: number,
   periodeAwalBulan: string,
   now: Date = new Date(),
   jenis: PdtJenisPeriode = 'bulanan',
 ): Promise<pdt.PdtLaporanTiktok | pdt.PdtLaporanShopee> {
+  const actor = await withLeadTeam(sql, actor0); // PDT-LEAD-TIM-BACA
   const row = await loadClientPlatformUntukPdt(sql, clientPlatformId);
   // PDT-SALES-BACA — membaca terbuka juga untuk Sales PIC klien (read-only).
   if (!canBacaLaporanPdt(actor, lingkupDari(row))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
@@ -5603,7 +5619,8 @@ export type PdtKirimanRingkas = Omit<PdtLaporanKirimanHasil, 'laporan'>;
  * Melihat isi snapshot yang sudah dibekukan adalah kebutuhan TERPISAH — belum
  * ada endpoint/fungsi untuk itu, di luar cakupan di sini.
  */
-export async function riwayatKirimanPdt(sql: Sql, actor: Actor, clientPlatformId: number): Promise<PdtKirimanRingkas[]> {
+export async function riwayatKirimanPdt(sql: Sql, actor0: Actor, clientPlatformId: number): Promise<PdtKirimanRingkas[]> {
+  const actor = await withLeadTeam(sql, actor0); // PDT-LEAD-TIM-BACA
   const row = await loadClientPlatformUntukPdt(sql, clientPlatformId);
   if (!canBacaLaporanPdt(actor, lingkupDari(row))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
 
@@ -5667,7 +5684,8 @@ export interface PdtKirimanUntukRender {
  * SESUNGGUHNYA — klien hanya boleh baca laporan TOKONYA SENDIRI — hidup di
  * jalur portal terpisah (R10, Gelombang D), bukan di sini.
  */
-export async function bacaKirimanLaporanPdt(sql: Sql, actor: Actor, kirimanId: number): Promise<PdtKirimanUntukRender> {
+export async function bacaKirimanLaporanPdt(sql: Sql, actor0: Actor, kirimanId: number): Promise<PdtKirimanUntukRender> {
+  const actor = await withLeadTeam(sql, actor0); // PDT-LEAD-TIM-BACA
   const [row] = await sql<{ id: number; client_platform_id: number; payload: unknown }[]>`
     select id, client_platform_id, payload
       from pdt_laporan_kiriman
@@ -5875,7 +5893,8 @@ export interface PdtInsightState {
  * read-only. Lazy-seed (revisi 0 + publikasi `[Draf]`) kalau kiriman ini
  * belum pernah disentuh Gelombang C — jadi berlaku untuk kiriman LAMA sekalipun.
  */
-export async function bacaInsightKiriman(sql: Sql, actor: Actor, kirimanId: number): Promise<PdtInsightState> {
+export async function bacaInsightKiriman(sql: Sql, actor0: Actor, kirimanId: number): Promise<PdtInsightState> {
+  const actor = await withLeadTeam(sql, actor0); // PDT-LEAD-TIM-BACA
   const { lingkup } = await loadKirimanScope(sql, kirimanId);
   if (!canBacaLaporanPdt(actor, lingkup) && !actor.role.od) throw new ForbiddenError(MSG_FORBIDDEN);
   const bolehTerbitkan = canTerbitkanLaporan(actor, lingkup.ownerAm);

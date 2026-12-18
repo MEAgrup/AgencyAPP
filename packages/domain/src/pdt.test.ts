@@ -265,6 +265,53 @@ describe('canBacaLaporanPdt — PDT-SALES-BACA-SPV: SPV Sales & Sales Admin memb
   });
 });
 
+// PDT-LEAD-TIM-BACA (2026-12-18, gejala Siti Rohmah / Sofie Ratna Artanti) —
+// Lead Account (level `lead`, cakupan TIM) MEMBACA laporan klien yang AM
+// pemiliknya anggota timnya; tidak pernah unggah/kirim/sunting/terbit/cabut.
+describe('canBacaLaporanPdt — PDT-LEAD-TIM-BACA: Lead Account membaca klien anggota timnya', () => {
+  const AM_TIM = 'ZPDT-AM-TIM';
+  const leadAccount = (tim: string[] | 'belum-dimuat' = [AM_TIM]) => ({
+    employeeId: 'ZPDT-LEAD-ACC',
+    role: permission.makeRole({ division: 'Account', level: 'lead' }),
+    teamMemberIds: tim === 'belum-dimuat' ? undefined : tim,
+  });
+  const leadCreative = () => ({
+    employeeId: 'ZPDT-LEAD-CRE',
+    role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+    teamMemberIds: [AM_TIM],
+  });
+
+  it('Lead Account boleh MEMBACA laporan klien yang AM-nya anggota timnya', () => {
+    expect(canBacaLaporanPdt(leadAccount(), lk(AM_TIM))).toBe(true);
+  });
+
+  it('klien di luar timnya, klien tanpa AM, atau tim belum dimuat ⇒ ditolak (fail-closed)', () => {
+    expect(canBacaLaporanPdt(leadAccount(), lk('ZPDT-AM-LUAR'))).toBe(false);
+    expect(canBacaLaporanPdt(leadAccount(), lk(null))).toBe(false);
+    expect(canBacaLaporanPdt(leadAccount('belum-dimuat'), lk(AM_TIM))).toBe(false);
+    expect(canBacaLaporanPdt(leadAccount([]), lk(AM_TIM))).toBe(false);
+  });
+
+  it('Lead divisi non-Account tidak mendapat arm ini; staff Account dengan teamMemberIds pun tidak', () => {
+    expect(canBacaLaporanPdt(leadCreative(), lk(AM_TIM))).toBe(false);
+    const staffBertim = { employeeId: 'ZPDT-STAFF', role: permission.makeRole({ division: 'Account', level: 'staff' }), teamMemberIds: [AM_TIM] };
+    expect(canBacaLaporanPdt(staffBertim, lk(AM_TIM))).toBe(false);
+  });
+
+  it('Lead Account TETAP tidak boleh unggah, kirim/sunting, atau terbitkan klien anggota timnya', () => {
+    expect(canUploadBatch(leadAccount(), lk(AM_TIM))).toBe(false);
+    expect(canKirimLaporan(leadAccount(), lk(AM_TIM))).toBe(false);
+    expect(canTerbitkanLaporan(leadAccount(), AM_TIM)).toBe(false);
+  });
+
+  it('klien yang ia pegang SENDIRI sebagai AM tetap penuh (baca + tulis), seperti staff', () => {
+    const lead = leadAccount();
+    expect(canBacaLaporanPdt(lead, lk(lead.employeeId))).toBe(true);
+    expect(canKirimLaporan(lead, lk(lead.employeeId))).toBe(true);
+    expect(canTerbitkanLaporan(lead, lead.employeeId)).toBe(true);
+  });
+});
+
 describe('platformKeVokabPdt (PDT-22 — vokab client_platforms.platform ≠ vokab pdt)', () => {
   it('Shopee → shopee, TikTok Shop → tiktok', () => {
     expect(platformKeVokabPdt('Shopee')).toBe('shopee');
@@ -9083,5 +9130,96 @@ describeDb('PDT-SALES-BACA-SPV — SPV Sales & Sales Admin membaca semua klien, 
       await expect(cabutKiriman(sql, a, kirimanId, 'alasan')).rejects.toThrow(ForbiddenError);
       await expect(listRiwayatBatchPdt(sql, a, cpId)).rejects.toThrow(ForbiddenError);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PDT-LEAD-TIM-BACA (2026-12-18) — Lead Account membaca laporan PDT klien yang
+// AM pemiliknya (`assigned_am_id`) anggota timnya (`lead_team_members`),
+// READ-ONLY. Tim dimuat dari TABEL oleh domain (`withLeadTeam`), bukan dari
+// aktor pemanggil — aktor di sini sengaja TANPA `teamMemberIds`.
+// ---------------------------------------------------------------------------
+describeDb('PDT-LEAD-TIM-BACA — Lead Account membaca laporan klien anggota timnya, read-only', () => {
+  const LEAD = 'ZPDT-LEADTIM-DB';
+  const AM_LUAR = 'ZPDT-AM-LUAR-DB';
+  const leadAccount = () => ({ employeeId: LEAD, role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+  const leadCreative = () => ({ employeeId: LEAD, role: permission.makeRole({ division: 'Creative', level: 'lead' }) });
+
+  beforeAll(async () => {
+    if (!sql) return;
+    await sql`
+      insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+      values (${LEAD}, 'Lead Account Uji PDT', 'zpdt-leadtim-db@mea.co.id', 'Account', 'Lead Account', true, 'SYSTEM'),
+             (${AM_LUAR}, 'AM Luar Tim Uji PDT', 'zpdt-am-luar-db@mea.co.id', 'Account', 'Account Manager', true, 'SYSTEM')
+      on conflict (employee_id) do nothing`;
+    await sql`
+      insert into lead_team_members (lead_employee_id, member_employee_id, aktif, created_by)
+      values (${LEAD}, ${OWNER_AM}, true, 'SYSTEM')
+      on conflict (lead_employee_id, member_employee_id) do update set aktif = true`;
+  });
+
+  afterAll(async () => {
+    if (!sql) return;
+    await sql`delete from lead_team_members where lead_employee_id = ${LEAD}`;
+    await sql`delete from employees where employee_id in (${LEAD}, ${AM_LUAR})`;
+  });
+
+  async function fixture(am: string = OWNER_AM): Promise<{ cpId: number; kirimanId: number }> {
+    const clientId = nextClientId();
+    await insertClient(clientId, am);
+    const cpId = await insertClientPlatform(clientId, 'Shopee');
+    const pengirim = { employeeId: am, role: permission.makeRole({ division: 'Account', level: 'staff' }) };
+    const dikirim = await kirimLaporanPdt(sql, pengirim, cpId, '2026-07-01');
+    return { cpId, kirimanId: dikirim.id };
+  }
+
+  it('membaca laporan langsung, riwayat kiriman, snapshot, render, dan narasi klien milik AM anggota timnya', async () => {
+    const { cpId, kirimanId } = await fixture();
+    await expect(bacaLaporanPdt(sql, leadAccount(), cpId, '2026-07-01')).resolves.toHaveProperty('platform', 'shopee');
+    const riwayat = await riwayatKirimanPdt(sql, leadAccount(), cpId);
+    expect(riwayat.map((r) => r.id)).toEqual([kirimanId]);
+    await expect(bacaKirimanLaporanPdt(sql, leadAccount(), kirimanId)).resolves.toHaveProperty('id', kirimanId);
+    await expect(laporanUntukRenderPdt(sql, leadAccount(), kirimanId, 'internal')).resolves.toHaveProperty('id', kirimanId);
+    const state = await bacaInsightKiriman(sql, leadAccount(), kirimanId);
+    expect(state.bolehTerbitkan).toBe(false);
+  });
+
+  it('klien di luar timnya ditolak di setiap jalur baca', async () => {
+    const { cpId, kirimanId } = await fixture(AM_LUAR);
+    await expect(bacaLaporanPdt(sql, leadAccount(), cpId, '2026-07-01')).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+    await expect(riwayatKirimanPdt(sql, leadAccount(), cpId)).rejects.toThrow(ForbiddenError);
+    await expect(bacaKirimanLaporanPdt(sql, leadAccount(), kirimanId)).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+    await expect(laporanUntukRenderPdt(sql, leadAccount(), kirimanId, 'internal')).rejects.toThrow(ForbiddenError);
+    await expect(bacaInsightKiriman(sql, leadAccount(), kirimanId)).rejects.toThrow(ForbiddenError);
+  });
+
+  it('anggota tim NONAKTIF tidak lagi membuka laporan kliennya', async () => {
+    const { cpId } = await fixture();
+    await sql`update lead_team_members set aktif = false where lead_employee_id = ${LEAD} and member_employee_id = ${OWNER_AM}`;
+    try {
+      await expect(bacaLaporanPdt(sql, leadAccount(), cpId, '2026-07-01')).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+    } finally {
+      await sql`update lead_team_members set aktif = true where lead_employee_id = ${LEAD} and member_employee_id = ${OWNER_AM}`;
+    }
+  });
+
+  it('Lead divisi non-Account dengan tim yang sama tetap ditolak', async () => {
+    const { cpId, kirimanId } = await fixture();
+    await expect(bacaLaporanPdt(sql, leadCreative(), cpId, '2026-07-01')).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+    await expect(bacaKirimanLaporanPdt(sql, leadCreative(), kirimanId)).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+  });
+
+  it('Lead Account TIDAK boleh unggah, kirim, menyunting narasi, menerbitkan (ulang), atau mencabut klien anggota timnya', async () => {
+    const { cpId, kirimanId } = await fixture();
+    await expect(listRiwayatBatchPdt(sql, leadAccount(), cpId)).rejects.toThrow(ForbiddenError);
+    await expect(previewUploadBatch(sql, leadAccount(), cpId, [])).rejects.toThrow(ForbiddenError);
+    await expect(kirimLaporanPdt(sql, leadAccount(), cpId, '2026-07-01')).rejects.toThrow(ForbiddenError);
+    await expect(simpanInsightKiriman(sql, leadAccount(), kirimanId, {
+      ringkasan: 'x', poin: ['p'], rekomendasi_tinggi: [], rekomendasi_sedang: [], outlook: 'o', indikator: [],
+    })).rejects.toThrow(ForbiddenError);
+    await expect(resetInsightKiriman(sql, leadAccount(), kirimanId)).rejects.toThrow(ForbiddenError);
+    await expect(terbitkanKiriman(sql, leadAccount(), kirimanId)).rejects.toThrow(ForbiddenError);
+    await expect(terbitkanUlangKiriman(sql, leadAccount(), kirimanId)).rejects.toThrow(ForbiddenError);
+    await expect(cabutKiriman(sql, leadAccount(), kirimanId, 'alasan')).rejects.toThrow(ForbiddenError);
   });
 });
