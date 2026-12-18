@@ -22,12 +22,13 @@
  * boleh menyunting Laporan PDT toko itu), baca = `pdt.canBacaLaporanPdt` ∪
  * peran baca-semua (OD). RLS
  * `master_deck_sel` mencerminkan predikat baca (migrasi
- * `20270101160000_m23_master_deck.sql`). Tulis hanya lewat service role.
+ * `20270101170000_m23_master_deck.sql`). Tulis hanya lewat service role.
  */
 import { masterdeck as md, permission, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql, type TransactionSql } from '@cdps/db';
 import { ForbiddenError as AksesStrategiDitolak } from './account';
 import { inputStrategiDari } from './branddeck';
+import { withLeadTeam } from './leadteam';
 import {
   canBacaLaporanPdt, canKirimLaporan, platformKeVokabPdt, rakitLaporanShopee, rakitLaporanShopeeMingguan,
   rakitLaporanTiktok, rakitLaporanTiktokMingguan, rentangMinggu, type PdtLingkupKlien,
@@ -367,8 +368,9 @@ export async function muatSumber(
 
 /** Deck yang boleh dibaca aktor, terbaru dulu. `clientId`/`clientPlatformId` menyaring. */
 export async function daftarDeck(
-  sql: Queryable, actor: Actor, saring: { clientId?: string | null; clientPlatformId?: number | null } = {},
+  sql: Queryable, actor0: Actor, saring: { clientId?: string | null; clientPlatformId?: number | null } = {},
 ): Promise<MasterDeckRingkas[]> {
+  const actor = await withLeadTeam(sql, actor0); // Lead Account: tim dimuat untuk predikat baca
   const rows = await sql<DeckRow[]>`
     select d.id, d.client_id, d.client_platform_id::int as client_platform_id, d.mode,
            d.periode_mulai::text as periode_mulai, d.periode_selesai::text as periode_selesai,
@@ -385,7 +387,8 @@ export async function daftarDeck(
   return rows.filter((r) => canBacaMasterDeck(actor, lingkupDari(r))).map((r) => ringkasDari(r, actor));
 }
 
-export async function bacaDeck(sql: Queryable, actor: Actor, id: string): Promise<MasterDeckDetail> {
+export async function bacaDeck(sql: Queryable, actor0: Actor, id: string): Promise<MasterDeckDetail> {
+  const actor = await withLeadTeam(sql, actor0);
   const r = await muatDeckRow(sql, id);
   if (!canBacaMasterDeck(actor, lingkupDari(r))) throw new ForbiddenError(MSG_FORBIDDEN);
   return detailDari(r, actor);
@@ -395,7 +398,8 @@ export async function bacaDeck(sql: Queryable, actor: Actor, id: string): Promis
  * HTML deck. `sunting` (teks bisa diklik, semua slide) hanya untuk yang boleh
  * menulis; pembaca mendapat tampilan baca/cetak.
  */
-export async function renderDeck(sql: Queryable, actor: Actor, id: string, opsi: { sunting?: boolean } = {}): Promise<RenderDeck> {
+export async function renderDeck(sql: Queryable, actor0: Actor, id: string, opsi: { sunting?: boolean } = {}): Promise<RenderDeck> {
+  const actor = await withLeadTeam(sql, actor0);
   const r = await muatDeckRow(sql, id);
   const l = lingkupDari(r);
   if (!canBacaMasterDeck(actor, l)) throw new ForbiddenError(MSG_FORBIDDEN);

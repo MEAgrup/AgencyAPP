@@ -227,7 +227,7 @@ check "sm_machines"      "select count(*) from sm_machines"      "42"
 # DRAFT KONTRAK OTOMATIS (20270101110000): +9 tabel kontrak_data, kontrak_paket(+_isian, +_peta_jasa, +_pilihan),
 #     kontrak_draft, kontrak_draft_versi, kontrak_penyimpangan, kontrak_pengaturan (213→222), +1 prefix KTR (50→51),
 #     +1 mesin #42 kontrak_draft (41→42), +4 event katalog v33 m0.kontrak.* (110→114).
-# M23 MASTER DECK AM (20270101160000): +2 tabel master_deck, master_deck_revisi (222→224), +1 prefix MDK (51→52).
+# M23 MASTER DECK AM (20270101170000): +2 tabel master_deck, master_deck_revisi (222→224), +1 prefix MDK (51→52).
 #     Nol mesin (deck tanpa status), nol event baru.
 check "notif_events"     "select count(*) from notif_events"     "114"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------

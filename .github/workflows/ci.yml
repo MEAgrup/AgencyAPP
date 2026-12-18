@@ -612,7 +612,7 @@ jobs:
       # DRAFT KONTRAK OTOMATIS (20270101110000): 222 = 213 + kontrak_data, kontrak_paket, kontrak_paket_isian,
       #       kontrak_paket_peta_jasa, kontrak_paket_pilihan, kontrak_draft, kontrak_draft_versi,
       #       kontrak_penyimpangan, kontrak_pengaturan.
-      # M23 MASTER DECK AM (20270101160000): 224 = 222 + master_deck, master_deck_revisi.
+      # M23 MASTER DECK AM (20270101170000): 224 = 222 + master_deck, master_deck_revisi.
       - name: Verify table count (expect 224)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc \
@@ -657,7 +657,7 @@ jobs:
       # PAYMENT HISTORY: 49 = 48 + PAD (20261231080000_payment_history_penyesuaian.sql).
       # REFUND LAYANAN: 50 = 49 + RFD. DRAFT KONTRAK OTOMATIS: 51 = 50 + KTR
       #      (20270101110000_draft_kontrak_otomatis.sql).
-      # M23 MASTER DECK AM: 52 = 51 + MDK (20270101160000_m23_master_deck.sql).
+      # M23 MASTER DECK AM: 52 = 51 + MDK (20270101170000_m23_master_deck.sql).
       - name: Verify entity_prefix registry (expect 52)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc "select count(*) from entity_prefix;")

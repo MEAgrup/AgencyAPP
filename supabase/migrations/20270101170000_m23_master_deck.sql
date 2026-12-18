@@ -21,6 +21,9 @@
 --   3. RLS: policy SELECT cermin `canBacaLaporanPdt` (yang boleh membaca Laporan
 --      PDT toko itu boleh membaca deck-nya). Tulis hanya lewat domain (service
 --      role) — nol policy INSERT/UPDATE/DELETE.
+--      Lengan tim Lead Account (`*_lead_tim`) mengikuti PDT-LEAD-TIM-BACA
+--      (migrasi 20270101160000): Lead Account membaca deck klien anggota
+--      timnya, read-only.
 --
 -- Hitungan: tabel public 222 → 224; entity_prefix 51 → 52 (MDK). Nol mesin,
 -- nol event notifikasi baru.
@@ -142,3 +145,21 @@ CREATE POLICY master_deck_revisi_sel ON public.master_deck_revisi FOR SELECT TO 
             OR (public.jwt_is_spv() AND 'Account' = ANY(public.jwt_spv_divisi_tambahan()))
             OR (public.jwt_is_spv() AND 'Sales' = ANY(public.jwt_divisions()))
             OR public.jwt_is_sales_admin())));
+
+-- Lengan tim Lead Account — cermin pdt_laporan_kiriman_lead_tim (PDT-LEAD-TIM-BACA,
+-- migrasi 20270101160000): policy permissive terpisah, di-OR-kan dengan *_sel.
+CREATE POLICY master_deck_lead_tim ON public.master_deck FOR SELECT TO authenticated
+  USING (public.jwt_is_lead() AND 'Account' = ANY (public.jwt_divisions())
+         AND private.jwt_team_owns_client((master_deck.client_id)::text));
+
+COMMENT ON POLICY master_deck_lead_tim ON public.master_deck IS
+  'M23 §5 — Lead Account membaca Master Deck klien milik anggota timnya (lead_team_members), read-only.';
+
+CREATE POLICY master_deck_revisi_lead_tim ON public.master_deck_revisi FOR SELECT TO authenticated
+  USING (public.jwt_is_lead() AND 'Account' = ANY (public.jwt_divisions()) AND EXISTS (
+           SELECT 1 FROM public.master_deck lt_d
+            WHERE lt_d.id = master_deck_revisi.deck_id
+              AND private.jwt_team_owns_client((lt_d.client_id)::text)));
+
+COMMENT ON POLICY master_deck_revisi_lead_tim ON public.master_deck_revisi IS
+  'M23 §5 — Lead Account membaca riwayat Master Deck klien milik anggota timnya, read-only.';

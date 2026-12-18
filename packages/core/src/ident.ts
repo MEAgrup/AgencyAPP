@@ -209,7 +209,7 @@ export const PREFIXES = {
   KTR: { entity: 'Draft Kontrak (SPK) otomatis — satu per attempt per varian', module: 'M0 (Kontrak)' },
   // M23 Master Deck AM (docs/prd/CDPS_Module23_Master_Deck_AM.md, keputusan
   // 2026-12-18): deck Onboarding / Weekly / Monthly per toko per periode;
-  // tanpa mesin status, registered by 20270101160000_m23_master_deck.sql.
+  // tanpa mesin status, registered by 20270101170000_m23_master_deck.sql.
   MDK: { entity: 'Master Deck AM — deck Onboarding / Weekly / Monthly (per toko per periode)', module: 'M23' },
 } as const satisfies Record<string, PrefixInfo>;
 

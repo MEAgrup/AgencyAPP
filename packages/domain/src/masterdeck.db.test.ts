@@ -29,6 +29,8 @@ const DIR = mk('ZMD-DIR', 'Management', 'lead', { director: true });
 const SALES = mk('ZMD-SALES', 'Sales', 'staff');
 const SALES2 = mk('ZMD-SALES2', 'Sales', 'staff');
 const SPV_SALES = mk('ZMD-SPVSALES', 'Sales', 'spv');
+// Lead Account (cakupan TIM, PDT-LEAD-TIM-BACA 2026-12-18): timnya dimuat domain dari lead_team_members.
+const LEAD = mk('ZMD-LEAD', 'Account', 'lead');
 
 // ---------------------------------------------------------------------------
 // Tanpa DB
@@ -48,6 +50,10 @@ describe('predikat izin (PRD §5) — menumpang predikat Laporan PDT', () => {
     ['Sales PIC klien (read-only)', SALES, false, true],
     ['Sales bukan PIC', SALES2, false, false],
     ['SPV Sales (read-only, semua klien)', SPV_SALES, false, true],
+    ['Lead Account, AM pemilik anggota timnya (read-only)', { ...LEAD, teamMemberIds: ['ZMD-AM'] }, false, true],
+    ['Lead Account, AM pemilik di luar timnya', { ...LEAD, teamMemberIds: ['ZMD-AM2'] }, false, false],
+    ['Lead Account, tim belum dimuat (fail-closed)', LEAD, false, false],
+    ['Lead divisi lain dengan tim yang sama', { ...mk('ZMD-LEAD', 'Creative', 'lead'), teamMemberIds: ['ZMD-AM'] }, false, false],
   ];
   for (const [nama, a, tulis, baca] of kasus) {
     it(nama, () => {
@@ -95,6 +101,7 @@ let cpTokopedia = 0;
 async function bersihkan(): Promise<void> {
   // master_deck_revisi append-only: TRUNCATE melewati trigger baris (preseden brand_deck*).
   await sql`truncate master_deck_revisi, master_deck`;
+  await sql`delete from lead_team_members where lead_employee_id like 'ZMD-%'`;
   await sql`delete from pdt_fact_ads where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
   await sql`delete from pdt_fact_shop_daily where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
   await sql`delete from pdt_upload_batch where client_id = ${CLIENT}`;
@@ -123,7 +130,8 @@ async function tokoHarian(batchId: number, bulan: string, dari: number, sampai: 
 beforeAll(async () => {
   if (!sql) return;
   for (const [id, d] of [['ZMD-AM', 'Account'], ['ZMD-AM2', 'Account'], ['ZMD-SPV', 'Account'], ['ZMD-ADS', 'Ads'], ['ZMD-CRE', 'Creative'],
-    ['ZMD-OD', 'HR'], ['ZMD-DIR', 'Management'], ['ZMD-SALES', 'Sales'], ['ZMD-SALES2', 'Sales'], ['ZMD-SPVSALES', 'Sales']] as const) {
+    ['ZMD-OD', 'HR'], ['ZMD-DIR', 'Management'], ['ZMD-SALES', 'Sales'], ['ZMD-SALES2', 'Sales'], ['ZMD-SPVSALES', 'Sales'],
+    ['ZMD-LEAD', 'Account']] as const) {
     await sql`insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
       values (${id}, ${`Nama ${id}`}, ${`${id}@mea.id`}, ${d}, ${`ZMD-${d}`}, true, 'ZMD-SEED') on conflict (employee_id) do nothing`;
   }
@@ -242,6 +250,22 @@ dDb('buat deck', () => {
     expect((await daftarDeck(sql, AM, { clientId: CLIENT })).map((d) => d.mode).sort()).toEqual(['monthly', 'onboarding', 'weekly']);
     expect(await daftarDeck(sql, AM2, { clientId: CLIENT })).toEqual([]);
     expect((await daftarDeck(sql, SALES, { clientPlatformId: cpShopee })).every((d) => !d.bolehSunting)).toBe(true);
+  });
+
+  it('Lead Account: baca deck klien anggota timnya saja, tidak bisa menyunting', async () => {
+    // Belum punya tim → tidak melihat apa pun.
+    await expect(bacaDeck(sql, LEAD, id)).rejects.toThrow(MSG_FORBIDDEN);
+    expect(await daftarDeck(sql, LEAD, { clientId: CLIENT })).toEqual([]);
+    await sql`insert into lead_team_members (lead_employee_id, member_employee_id, aktif, created_by) values ('ZMD-LEAD', 'ZMD-AM', true, 'ZMD-SEED')`;
+    const d = await bacaDeck(sql, LEAD, id);
+    expect(d.id).toBe(id);
+    expect(d.bolehSunting).toBe(false);
+    expect((await daftarDeck(sql, LEAD, { clientId: CLIENT })).length).toBe(3);
+    expect((await renderDeck(sql, LEAD, id)).html).toContain('<section class="slide');
+    await expect(renderDeck(sql, LEAD, id, { sunting: true })).rejects.toThrow(MSG_FORBIDDEN);
+    await expect(suntingDeck(sql, LEAD, id, { revisi: 0, ops: [{ op: 'set', path: 's02.target', nilai: 'x' }] })).rejects.toThrow(MSG_FORBIDDEN);
+    await expect(segarkanData(sql, LEAD, id, { revisi: 0 })).rejects.toThrow(MSG_FORBIDDEN);
+    await expect(buatDeck(sql, LEAD, { clientPlatformId: cpShopee, mode: 'monthly', periodeMulai: '2026-10-01' })).rejects.toThrow(MSG_FORBIDDEN);
   });
 });
 
@@ -385,6 +409,10 @@ dDb('RLS (§5) — cermin canBacaLaporanPdt; tulis tertutup', () => {
     expect(await terlihat(claims({ employeeId: 'ZMD-CRE', division: 'Creative', level: 'spv' }))).toEqual([0, 0]);
     // Lead (tim) Account bukan SPV: tidak se-divisi (keputusan 2026-12-15).
     expect(await terlihat(claims({ employeeId: 'ZMD-AM2', division: 'Account', level: 'lead' }))).toEqual([0, 0]);
+    // Lead Account membaca deck klien anggota timnya (policy *_lead_tim, cermin PDT-LEAD-TIM-BACA).
+    expect(await terlihat(claims({ employeeId: 'ZMD-LEAD', division: 'Account', level: 'lead' }))).toEqual(semua);
+    expect(await terlihat(claims({ employeeId: 'ZMD-LEAD', division: 'Creative', level: 'lead' }))).toEqual([0, 0]);
+    expect(await terlihat(claims({ employeeId: 'ZMD-LEAD', division: 'Account', level: 'staff' }))).toEqual([0, 0]);
     expect(await terlihat(claims({}))).toEqual([0, 0]);
   });
 

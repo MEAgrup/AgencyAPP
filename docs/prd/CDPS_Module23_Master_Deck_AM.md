@@ -107,7 +107,7 @@ Tampilan baca membuka dokumen HTML mandiri (nol permintaan jaringan; logo, gaya,
 - **`master_deck_revisi`** — append-only (UPDATE/DELETE ditolak `forbid_mutation`). Revisi 0 `buat` menyimpan dokumen awal; `sunting` menyimpan daftar operasi; `segarkan` menyimpan dokumen sesudah data ditarik ulang. `master_deck.isi` selalu sama dengan dokumen `buat`/`segarkan` terakhir + operasi `sunting` sesudahnya (diuji).
 - Setiap perubahan juga menulis satu baris `audit_log` (`master_deck.dibuat`, `master_deck.disunting`, `master_deck.data_disegarkan`).
 
-Migrasi: `supabase/migrations/20270101160000_m23_master_deck.sql`. Tidak ada jalur hapus deck di v1.
+Migrasi: `supabase/migrations/20270101170000_m23_master_deck.sql`. Tidak ada jalur hapus deck di v1.
 
 ### 4.3 Aturan usulan mesin (`u`)
 - **Target = acuan + 20%** (KPI biaya: − 20%) — "aturan target MEA" berkas tim (slide 11). Acuan: periode berjalan untuk Onboarding, periode sebelumnya untuk Weekly/Monthly.
@@ -128,9 +128,10 @@ Menumpang predikat Laporan PDT — tidak ada aturan baru.
 | Divisi Ads (membantu AM, PDT-ADS-BANTU-AM) | ✓ | ✓ |
 | OD | ✓ | — |
 | Sales PIC klien itu; SPV Sales; Sales Admin | ✓ | — |
+| Lead Account, untuk klien yang AM pemiliknya anggota timnya (mengikuti PDT-LEAD-TIM-BACA, 2026-12-18) | ✓ | — |
 | Lainnya | — | — |
 
-Selain itu `[anda tidak memiliki akses ke data ini]`. RLS `master_deck_sel` / `master_deck_revisi_sel` mencerminkan kolom baca; tulis hanya lewat domain (service role). Strategi hanya ikut mengisi deck bila penyusun berhak membaca Strategi itu (AM pemilik, SPV Account, OD, Director) — divisi Ads tetap bisa membuat deck, tetapi bagian Strategi dibiarkan templat.
+Selain itu `[anda tidak memiliki akses ke data ini]`. RLS `master_deck_sel` / `master_deck_revisi_sel` (plus lengan tim `master_deck_lead_tim` / `master_deck_revisi_lead_tim`) mencerminkan kolom baca; tulis hanya lewat domain (service role). Strategi hanya ikut mengisi deck bila penyusun berhak membaca Strategi itu (AM pemilik, SPV Account, OD, Director) — divisi Ads tetap bisa membuat deck, tetapi bagian Strategi dibiarkan templat.
 
 Klien tidak mengakses modul ini (tidak ada jalur portal di v1); deck sampai ke klien sebagai PDF yang dipresentasikan AM.
 
