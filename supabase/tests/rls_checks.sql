@@ -2222,6 +2222,105 @@ END $$;
 
 RESET ROLE;
 
+-- (f) PDT-LEAD-TIM-BACA (migrasi 20270101160000, policy *_lead_tim) — Lead Account
+--     (level lead, cakupan TIM lead_team_members) MEMBACA laporan klien yang
+--     dipegang anggota timnya (kiriman + narasi + status publikasi),
+--     read-only. Klien luar tim = 0, fakta mentah = 0, Lead divisi lain = 0,
+--     tulis/ubah publikasi ditolak.
+INSERT INTO employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by) VALUES
+  ('EMP-P51-LEAD', 'p51 lead acc', 'p51.lead@example.test', 'ACCOUNT', 'P51 ACC', true, 'SYSTEM'),
+  ('EMP-P51-AM',   'p51 am tim',   'p51.am@example.test',   'ACCOUNT', 'P51 ACC', true, 'SYSTEM'),
+  ('EMP-P51-AMX',  'p51 am lain',  'p51.amx@example.test',  'ACCOUNT', 'P51 ACC', true, 'SYSTEM');
+INSERT INTO lead_team_members (lead_employee_id, member_employee_id, aktif, created_by) VALUES
+  ('EMP-P51-LEAD', 'EMP-P51-AM', true, 'SYSTEM');
+INSERT INTO clients (id, nama_pic, toko, kota, link_toko, kategori, gmv_baseline, target_gmv,
+                     sales_pic_id, commission_payment_pic_id, assigned_am_id, created_by)
+VALUES ('ZPDT-RLS-LT1', 'PIC LT 1', 'Toko Tim Lead', 'Bandung', 'https://example.test/lt1',
+        'Fashion', 0, 0, 'EMP-P51-SLS', 'EMP-P51-SLS', 'EMP-P51-AM', 'SYSTEM'),
+       ('ZPDT-RLS-LT2', 'PIC LT 2', 'Toko Luar Tim', 'Bandung', 'https://example.test/lt2',
+        'Fashion', 0, 0, 'EMP-P51-SLS', 'EMP-P51-SLS', 'EMP-P51-AMX', 'SYSTEM');
+INSERT INTO client_platforms (client_id, platform, active, created_by)
+VALUES ('ZPDT-RLS-LT1', 'Shopee', true, 'SYSTEM'),
+       ('ZPDT-RLS-LT2', 'Shopee', true, 'SYSTEM');
+INSERT INTO pdt_laporan_kiriman (client_platform_id, periode_mulai, periode_selesai, payload, parser_versi, dikirim_oleh)
+SELECT cp.id, '2026-07-01', '2026-07-31', '{"schema":"zpdt-rls-leadtim"}'::jsonb, 1, 'EMP-0002'
+  FROM client_platforms cp WHERE cp.client_id IN ('ZPDT-RLS-LT1', 'ZPDT-RLS-LT2');
+INSERT INTO pdt_laporan_insight (kiriman_id, revisi, sumber, ringkasan, poin, rekomendasi_tinggi,
+                                 rekomendasi_sedang, outlook, indikator, tahap_narasi, ditulis_oleh)
+SELECT k.id, 0, 'mesin', 'ringkasan', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'outlook', '[]'::jsonb, NULL, 'EMP-0002'
+  FROM pdt_laporan_kiriman k WHERE k.payload->>'schema' = 'zpdt-rls-leadtim';
+INSERT INTO pdt_laporan_publikasi (kiriman_id, status, insight_revisi)
+SELECT k.id, '[Draf]', 0 FROM pdt_laporan_kiriman k WHERE k.payload->>'schema' = 'zpdt-rls-leadtim';
+
+SET LOCAL ROLE authenticated;
+
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-P51-LEAD","division":"Account","level":"lead"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman k JOIN client_platforms cp ON cp.id = k.client_platform_id
+       WHERE cp.client_id = 'ZPDT-RLS-LT1') <> 1
+  THEN RAISE EXCEPTION 'PDT-LEAD-TIM-BACA pdt_laporan_kiriman: Lead Account harus melihat laporan klien anggota timnya'; END IF;
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-leadtim') <> 1
+  THEN RAISE EXCEPTION 'PDT-LEAD-TIM-BACA pdt_laporan_kiriman: Lead Account TIDAK boleh melihat laporan klien luar timnya'; END IF;
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-sales') <> 0
+  THEN RAISE EXCEPTION 'PDT-LEAD-TIM-BACA pdt_laporan_kiriman: Lead Account tidak mendapat arm se-divisi'; END IF;
+  IF (SELECT count(*) FROM pdt_laporan_insight i JOIN pdt_laporan_kiriman k ON k.id = i.kiriman_id
+       WHERE k.payload->>'schema' = 'zpdt-rls-leadtim') <> 1
+     OR (SELECT count(*) FROM pdt_laporan_insight) <> 1
+  THEN RAISE EXCEPTION 'PDT-LEAD-TIM-BACA pdt_laporan_insight: Lead Account harus melihat narasi klien timnya saja (tepat 1)'; END IF;
+  IF (SELECT count(*) FROM pdt_laporan_publikasi p JOIN pdt_laporan_kiriman k ON k.id = p.kiriman_id
+       WHERE k.payload->>'schema' = 'zpdt-rls-leadtim') <> 1
+     OR (SELECT count(*) FROM pdt_laporan_publikasi) <> 1
+  THEN RAISE EXCEPTION 'PDT-LEAD-TIM-BACA pdt_laporan_publikasi: Lead Account harus melihat status klien timnya saja (tepat 1)'; END IF;
+  IF (SELECT count(*) FROM pdt_fact_shop_daily) <> 0
+  THEN RAISE EXCEPTION 'PDT-LEAD-TIM-BACA: Lead Account tidak boleh membaca fakta mentah pdt_fact_shop_daily'; END IF;
+END $$;
+
+-- Tetap read-only: Lead Account tidak bisa mengubah publikasi atau menulis kiriman/narasi.
+DO $$
+DECLARE v_baris int;
+BEGIN
+  BEGIN
+    UPDATE pdt_laporan_publikasi SET status = '[Terbit]'
+     WHERE kiriman_id IN (SELECT id FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-leadtim');
+    GET DIAGNOSTICS v_baris = ROW_COUNT;
+    IF v_baris <> 0 THEN RAISE EXCEPTION 'PDT-LEAD-TIM-BACA: Lead Account TIDAK boleh mengubah status publikasi'; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO pdt_laporan_kiriman (client_platform_id, periode_mulai, periode_selesai, payload, parser_versi, dikirim_oleh)
+    SELECT cp.id, '2026-08-01', '2026-08-31', '{"schema":"zpdt-rls-leadtim-tulis"}'::jsonb, 1, 'EMP-P51-LEAD'
+      FROM client_platforms cp WHERE cp.client_id = 'ZPDT-RLS-LT1';
+    RAISE EXCEPTION 'PDT-LEAD-TIM-BACA: Lead Account TIDAK boleh menulis kiriman laporan';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO pdt_laporan_insight (kiriman_id, revisi, sumber, ringkasan, poin, rekomendasi_tinggi,
+                                     rekomendasi_sedang, outlook, indikator, tahap_narasi, ditulis_oleh)
+    SELECT k.id, 1, 'am', 'x', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'o', '[]'::jsonb, NULL, 'EMP-P51-LEAD'
+      FROM pdt_laporan_kiriman k WHERE k.payload->>'schema' = 'zpdt-rls-leadtim';
+    RAISE EXCEPTION 'PDT-LEAD-TIM-BACA: Lead Account TIDAK boleh menulis narasi';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+
+-- Lead divisi lain (Creative) dengan employee_id & tim yang sama: nol.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-P51-LEAD","division":"Creative","level":"lead"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-leadtim') <> 0
+     OR (SELECT count(*) FROM pdt_laporan_insight) <> 0
+     OR (SELECT count(*) FROM pdt_laporan_publikasi) <> 0
+  THEN RAISE EXCEPTION 'PDT-LEAD-TIM-BACA: arm tim Lead hanya untuk klaim divisi Account'; END IF;
+END $$;
+
+-- Staff Account ber-employee_id sama (bukan lead) tidak mendapat arm tim.
+SELECT set_config('request.jwt.claims', '{"app_metadata":{"employee_id":"EMP-P51-LEAD","division":"Account","level":"staff"}}', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM pdt_laporan_kiriman WHERE payload->>'schema' = 'zpdt-rls-leadtim') <> 0
+  THEN RAISE EXCEPTION 'PDT-LEAD-TIM-BACA: arm tim hanya untuk level lead'; END IF;
+END $$;
+
+RESET ROLE;
+
 -- ---------------------------------------------------------------------------
 -- 52. BRIDGE-DP (migrasi 20261229010000, keputusan pemilik 2026-11-04 opsi b)
 --     — Finance (staff maupun lead) membaca `client_external_billing` untuk
