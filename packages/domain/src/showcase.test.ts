@@ -865,3 +865,62 @@ describeDb('materiPitch — dokumen yang meninggalkan gedung', () => {
     await expect(materiPitch(sql, creative())).rejects.toBeInstanceOf(ForbiddenError);
   });
 });
+
+describeDb('urutan dari poin tertinggi (pemilik 2026-12-19, t282u)', () => {
+  async function lolos(toko: string, akhir: number, gmvAkhir: number): Promise<string> {
+    const c = await seedClient({ toko });
+    await seedLaporan(c, 8.2, 1, 100_000_000);
+    await seedLaporan(c, 8.3, 2, 100_000_000);
+    await seedLaporan(c, akhir, 3, gmvAkhir);
+    return c;
+  }
+  const urut = <T,>(ids: readonly T[], milik: readonly T[]) => ids.filter((x) => milik.includes(x));
+
+  it('Klien Terbaik: skor terakhir turun, skor sama ⇒ GMV run-rate terakhir turun, lalu clientId naik — sama untuk AM dan Sales', async () => {
+    // Dibuat dalam urutan yang BUKAN urutan skor, supaya lulus hanya bila benar diurutkan.
+    const rendah = await lolos('Urut Rendah', 8.1, 900_000_000);
+    const seriB = await lolos('Urut Seri B', 8.6, 300_000_000);
+    const tinggi = await lolos('Urut Tinggi', 9.5, 10_000_000);
+    const seriGmvBesar = await lolos('Urut Seri GMV Besar', 8.6, 800_000_000);
+    const seriA = await lolos('Urut Seri A', 8.6, 300_000_000);
+    const milik = [rendah, seriB, tinggi, seriGmvBesar, seriA];
+    const harap = [tinggi, seriGmvBesar, ...[seriB, seriA].sort(), rendah];
+
+    const vAm = await listShowcase(sql, am());
+    expect(urut(vAm.klien.map((k) => k.clientId), milik)).toEqual(harap);
+    const vSales = await listShowcase(sql, sales(aktorUnik('SALES')));
+    expect(urut(vSales.klien.map((k) => k.clientId), milik)).toEqual(harap);
+  });
+
+  it('materi pitch memakai urutan yang sama (hanya klien berizin)', async () => {
+    const rendah = await lolos('Pitch Urut Rendah', 8.1, 100_000_000);
+    const tinggi = await lolos('Pitch Urut Tinggi', 9.6, 100_000_000);
+    const tengahTakBerizin = await lolos('Pitch Urut Tengah Tak Berizin', 9.0, 100_000_000);
+    const tengah = await lolos('Pitch Urut Tengah', 8.8, 100_000_000);
+    for (const c of [rendah, tinggi, tengah]) await beriIzinPitch(sql, am(), c);
+
+    const html = (await materiPitch(sql, am())).html;
+    const pos = (t: string) => html.indexOf('<strong>' + t + '</strong>');
+    expect(pos('Pitch Urut Tinggi')).toBeGreaterThan(-1);
+    expect(pos('Pitch Urut Tinggi')).toBeLessThan(pos('Pitch Urut Tengah'));
+    expect(pos('Pitch Urut Tengah')).toBeLessThan(pos('Pitch Urut Rendah'));
+    expect(html).not.toContain('Pitch Urut Tengah Tak Berizin');
+    expect(tengahTakBerizin).toBeTruthy();
+  });
+
+  it('Belum memenuhi ambang: skor terakhir turun, tanpa skor di bawah', async () => {
+    const kosong = await seedClient({ toko: 'Tersisih Kosong' });
+    const jatuh = await seedClient({ toko: 'Tersisih Jatuh' });
+    await seedLaporan(jatuh, 9.0, 1);
+    await seedLaporan(jatuh, 8.5, 2);
+    await seedLaporan(jatuh, 4.5, 3);
+    const hampir = await seedClient({ toko: 'Tersisih Hampir' });
+    await seedLaporan(hampir, 7.0, 1);
+    await seedLaporan(hampir, 7.2, 2);
+    await seedLaporan(hampir, 7.6, 3);
+    const milik = [kosong, jatuh, hampir];
+    const v = await listShowcase(sql, am());
+    expect(urut(v.tersisih.map((t) => t.clientId), milik)).toEqual([hampir, jatuh, kosong]);
+  });
+});
+
