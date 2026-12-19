@@ -276,7 +276,19 @@ export function pilihKlienShowcase(klien: readonly KlienLaporan[]): ShowcaseHasi
             ? 1
             : 0,
   );
-  tersisih.sort((a, b) => (a.clientId < b.clientId ? -1 : a.clientId > b.clientId ? 1 : 0));
+  // Pemilik 2026-12-19 (t282u): "Urutan untuk ditampilkan, buat dari point
+  // tertinggi". Daftar "Belum memenuhi ambang" sebelumnya diurut clientId
+  // (urutan pendaftaran klien), bukan poinnya. Kini skor terakhir turun —
+  // klien tanpa skor (belum ada laporan ber-skor) selalu di bawah — lalu
+  // clientId naik sebagai tie-breaker deterministik.
+  tersisih.sort((a, b) => {
+    if (a.skorTerakhir === null || b.skorTerakhir === null) {
+      if (a.skorTerakhir !== b.skorTerakhir) return a.skorTerakhir === null ? 1 : -1;
+    } else if (a.skorTerakhir !== b.skorTerakhir) {
+      return b.skorTerakhir - a.skorTerakhir;
+    }
+    return a.clientId < b.clientId ? -1 : a.clientId > b.clientId ? 1 : 0;
+  });
 
   return {
     klien: lolos,

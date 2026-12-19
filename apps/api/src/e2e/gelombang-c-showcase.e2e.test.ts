@@ -364,3 +364,62 @@ dDb('§C butir 3 — riwayat izin utuh dan tak bisa diubah (C-5, aturan rumah #3
     expect((await body<{ error: string }>(res)).error).toMatch(/^\[.*\]$/);
   });
 });
+
+dDb('urutan dari poin tertinggi (pemilik 2026-12-19, t282u)', () => {
+  const P = 'ZZ-UATC-URUT-';
+  const TINGGI = P + '1-TINGGI';
+  const SERI_GMV = P + '2-SERI-GMV';
+  const SERI = P + '3-SERI';
+  const RENDAH = P + '4-RENDAH';
+  const TENGAH_TAK_BERIZIN = P + '5-TENGAH';
+  const TERSISIH_HAMPIR = P + '6-HAMPIR';
+
+  async function tiga(id: string, akhir: number, gmvAkhir: number): Promise<void> {
+    await seedKlien(id);
+    await seedLaporan(id, 8.2, 1, 100_000_000);
+    await seedLaporan(id, 8.3, 2, 100_000_000);
+    await seedLaporan(id, akhir, 3, gmvAkhir);
+  }
+
+  beforeAll(async () => {
+    if (!sql) return;
+    // Dibuat dalam urutan id yang BUKAN urutan skor.
+    await tiga(TINGGI, 9.7, 10_000_000);
+    await tiga(SERI_GMV, 8.6, 800_000_000);
+    await tiga(SERI, 8.6, 300_000_000);
+    await tiga(RENDAH, 8.1, 900_000_000);
+    await tiga(TENGAH_TAK_BERIZIN, 9.1, 100_000_000);
+    await seedKlien(TERSISIH_HAMPIR);
+    await seedLaporan(TERSISIH_HAMPIR, 7.0, 1, 10_000_000);
+    await seedLaporan(TERSISIH_HAMPIR, 7.2, 2, 10_000_000);
+    await seedLaporan(TERSISIH_HAMPIR, 7.6, 3, 10_000_000);
+    for (const id of [TINGGI, SERI_GMV, SERI, RENDAH]) {
+      expect((await izinPost(post('/clients/' + id + '/izin-pitch', amToken, {}), ctx(id))).status).toBe(200);
+    }
+  });
+
+  const milik = [TINGGI, SERI_GMV, SERI, RENDAH, TENGAH_TAK_BERIZIN];
+  const harap = [TINGGI, TENGAH_TAK_BERIZIN, SERI_GMV, SERI, RENDAH];
+
+  it('GET /showcase: Klien Terbaik dari skor terakhir tertinggi, skor sama ⇒ GMV terakhir tertinggi (AM dan Sales)', async () => {
+    for (const tok of [amToken, salesToken]) {
+      const v = await body<ShowcaseViewWire>(await showcaseGet(get('/showcase', tok)));
+      expect(v.klien.map((k) => k.client_id).filter((x) => milik.includes(x))).toEqual(harap);
+    }
+  });
+
+  it('GET /showcase: Belum memenuhi ambang dari skor terakhir tertinggi, tanpa skor paling bawah', async () => {
+    const v = await body<ShowcaseViewWire>(await showcaseGet(get('/showcase', amToken)));
+    const t = [TERSISIH_HAMPIR, CLIENT_RENDAH, CLIENT_KOSONG];
+    expect(v.tersisih.map((x) => x.client_id).filter((x) => t.includes(x))).toEqual([TERSISIH_HAMPIR, CLIENT_RENDAH, CLIENT_KOSONG]);
+  });
+
+  it('GET /showcase/pitch: materi pitch memakai urutan yang sama, hanya klien berizin', async () => {
+    const html = await (await pitchGet(get('/showcase/pitch', salesToken))).text();
+    const pos = (id: string) => html.indexOf('<strong>Toko ' + id + '</strong>');
+    const urutPitch = [TINGGI, SERI_GMV, SERI, RENDAH];
+    for (const id of urutPitch) expect(pos(id)).toBeGreaterThan(-1);
+    for (let i = 1; i < urutPitch.length; i += 1) expect(pos(urutPitch[i - 1])).toBeLessThan(pos(urutPitch[i]));
+    expect(html).not.toContain('Toko ' + TENGAH_TAK_BERIZIN);
+  });
+});
