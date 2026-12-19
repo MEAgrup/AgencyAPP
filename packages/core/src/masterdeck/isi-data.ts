@@ -13,6 +13,7 @@
  * Murni: tanpa DB, tanpa jam — hasil sama untuk sumber yang sama.
  */
 import { salin, tulis, tulisLarik } from './dok';
+import { JAM_PER_SLOT, jamWib } from './live';
 import type { LaporanPdt, SumberDeck, TitikTren } from './sumber';
 import {
   angkaRingkas,
@@ -114,10 +115,18 @@ function ringkasNama(nama: string | null | undefined, maks = 38): string | null 
 
 const persenBulat = (pecahan: number): string => `${Math.round(pecahan * 100)}%`;
 
-/** Jam (WIB) sesi LIVE ber-GMV terbesar → `19.00`. Stempel waktu fakta sudah waktu toko. */
+const dua = (n: number): string => String(n).padStart(2, '0');
+
+/** Jam mulai (WIB) sesi LIVE ber-GMV terbesar → `19.00`. `waktuPosting` adalah instant UTC, jadi digeser ke WIB dulu. */
 function jamSesi(waktu: string | null): string | null {
-  const m = waktu ? /[T ](\d{2}):(\d{2})/.exec(waktu) : null;
-  return m ? `${m[1]}.${m[2]}` : null;
+  const w = jamWib(waktu);
+  return w ? `${dua(w.jam)}.${dua(w.menit)}` : null;
+}
+
+/** Potongan judul video untuk kartu deck: `"Judul yang dipotong…"`. */
+function kutipJudul(judul: string | null | undefined, maks: number): string | null {
+  const t = ringkasNama(judul, maks);
+  return t ? `"${t}"` : null;
 }
 
 export function isiDariSumber(dokMasuk: MasterDeckDok, s: SumberDeck): MasterDeckDok {
@@ -221,7 +230,14 @@ export function isiDariSumber(dokMasuk: MasterDeckDok, s: SumberDeck): MasterDec
   const chat = L && 'layanan' in L ? L.layanan?.chat?.responseRate ?? null : null;
   indikator(2, chat === null ? null : persenBulat(chat), chat === null ? null : chat >= 0.9 ? 'Baik' : chat >= 0.8 ? 'Perhatian' : 'Kurang');
   indikator(3, null, null);
-  indikator(4, null, null);
+  const refund = s.tambahan?.refund ?? null;
+  const refundKini = refund?.kini ?? null;
+  const deltaRefund = deltaTeks(refundKini, refund?.lalu ?? null);
+  indikator(
+    4,
+    refundKini === null ? null : `${fRp(refundKini)}${deltaRefund === null ? '' : ` (${deltaRefund})`}`,
+    refundKini === null || refund?.lalu == null ? null : refundKini <= refund.lalu ? 'Baik' : 'Perhatian',
+  );
   const penalti = L && 'layanan' in L ? L.layanan?.poinPenaltiTotal ?? null : null;
   indikator(5, penalti === null ? null : `${fBil(penalti)} poin penalti`, penalti === null ? null : penalti === 0 ? 'Baik' : 'Perhatian');
   indikator(6, null, null);
@@ -270,17 +286,22 @@ export function isiDariSumber(dokMasuk: MasterDeckDok, s: SumberDeck): MasterDec
   }
 
   // ---- 07 funnel ------------------------------------------------------------
-  const atc = L && L.tahap ? L.tahap.funnel.find((f) => f.kode === 'atc')?.nilai ?? null : null;
-  // Checkout = "Pesanan Dibuat" (Shopee, tingkat toko) — arahan pemilik 2026-12-19.
+  // Shopee (arahan pemilik 2026-12-19): Impresi produk = Σ "Produk Unik Dilihat", Tambah ke
+  // keranjang = Σ "Pengunjung Produk (Menambahkan Produk ke Keranjang)", Checkout = "Pesanan
+  // Dibuat". TikTok: keranjang dari Ads Manager (Laporan PDT); impresi dan checkout tidak ada.
+  const fp = s.tambahan?.funnelProduk ?? null;
+  const impresi = fp?.impresi ?? null;
+  const atc = fp?.atc ?? (L && L.tahap ? L.tahap.funnel.find((f) => f.kode === 'atc')?.nilai ?? null : null);
   const checkout = s.tambahan?.checkout ?? null;
-  const langkah: (number | null)[] = [null, kini.pengunjung, atc, checkout, kini.pesanan];
+  const langkah: (number | null)[] = [impresi, kini.pengunjung, atc, checkout, kini.pesanan];
   langkah.forEach((v, i) => set(`s07.funnel.${i}.nilai`, v === null ? null : angkaRingkas(v)));
   const turun = (atas: number | null, bawah: number | null, ket: string): string | null => {
     const r = bagi(bawah, atas);
     return r === null ? null : `↓ ${persenTeks(r, 1)} ${ket}`;
   };
   const lolos = [
-    null,
+    // Rasio klik memakai pasangan kolom yang SAMA butirnya (unik dilihat → unik diklik, per produk).
+    turun(impresi, fp?.klik ?? null, 'klik produk'),
     turun(kini.pengunjung, atc, 'masuk keranjang'),
     turun(atc, checkout, 'checkout'),
     turun(checkout, kini.pesanan, 'jadi pesanan'),
@@ -410,13 +431,20 @@ export function isiDariSumber(dokMasuk: MasterDeckDok, s: SumberDeck): MasterDec
 
   const sesiTop = L?.sesiLive?.top[0] ?? null;
   const jamTop = jamSesi(sesiTop?.waktuPosting ?? null);
+  // Slot terbaik = blok 3 jam ber-GMV/jam tertinggi (`slotLiveTerbaik`); bila belum ada blok
+  // yang memenuhi syarat, jatuh ke jam mulai sesi ber-GMV tertinggi.
+  const slot = s.tambahan?.live?.slot ?? null;
+  const slotTeks = slot === null ? null : `${dua(slot.mulaiJam)}.00–${dua(slot.mulaiJam + JAM_PER_SLOT)}.00`;
+  const jamTerbaik = slot !== null
+    ? `${slotTeks} (${fRp(slot.gmvPerJam)}/jam · ${fBil(slot.sesi)} sesi)`
+    : jamTop === null ? null : `Mulai ${jamTop} (sesi GMV tertinggi${sesiTop?.gmv != null ? `, ${fRp(sesiTop.gmv)}` : ''})`;
   const kreatorTop = (L?.kreator?.top ?? []).slice(0, 3).map((k) => `@${k.handle.replace(/^@/, '')}`);
   const skuTop = top.slice(0, 3).map((p) => ringkasNama(p.namaProduk, 30)).filter((x): x is string => x !== null);
   // Konten winning = 5 video dengan penjualan tertinggi, toko + afiliasi (arahan pemilik 2026-12-19).
   const videoTop = (s.tambahan?.videoTop ?? []).slice(0, 5);
   const namaVideo = (v: { handle: string | null; akunToko: boolean }): string => (v.handle ? `@${v.handle.replace(/^@/, '')}` : v.akunToko ? 'Video toko' : 'Video kreator');
   set('s16.menang.0.nilai', videoTop.length > 0 ? videoTop.map((v) => `${namaVideo(v)} ${fRp(v.gmv)}`).join(' · ') : null);
-  set('s16.menang.1.nilai', jamTop === null ? null : `Mulai ${jamTop} (sesi GMV tertinggi${sesiTop?.gmv != null ? `, ${fRp(sesiTop.gmv)}` : ''})`, 'u');
+  set('s16.menang.1.nilai', jamTerbaik, 'u');
   const promoTop = L && 'promo' in L && L.promo ? [...L.promo.diskonPerTipe].sort((a, b) => (b.penjualanSiapDikirim ?? 0) - (a.penjualanSiapDikirim ?? 0))[0] ?? null : null;
   set('s16.menang.2.nilai', promoTop && promoTop.penjualanSiapDikirim !== null ? `${promoTop.tipe} (${fRp(promoTop.penjualanSiapDikirim)})` : null);
   set('s16.menang.3.nilai', kreatorTop.length > 0 ? kreatorTop.join(' · ') : null);
@@ -460,27 +488,38 @@ export function isiDariSumber(dokMasuk: MasterDeckDok, s: SumberDeck): MasterDec
 
   // ---- L4 channel deep-dive -------------------------------------------------
   const video = L?.video ?? null;
-  set('l4.kanal.0.m.0.nilai', kini.gmvVideo === null ? null : fRp(kini.gmvVideo));
+  // Shopee tidak punya rincian per video; ringkasan Video Shopee (satu baris per periode,
+  // basis siap dikirim — sama dengan KPI) mengisi GMV dan CTR-nya.
+  const videoShopee = L && 'videoShopee' in L ? L.videoShopee ?? null : null;
+  const gmvVideo = kini.gmvVideo ?? videoShopee?.gmvSiapDikirim ?? null;
+  set('l4.kanal.0.m.0.nilai', gmvVideo === null ? null : fRp(gmvVideo));
   const medianVv = s.tambahan?.medianVvToko ?? null;
   set('l4.kanal.0.m.1.nilai', medianVv === null ? null : fBil(Math.round(medianVv)));
-  const ctrVideo = bagi(video?.klikProduk ?? null, video?.vv ?? null);
+  const ctrVideo = bagi(video?.klikProduk ?? null, video?.vv ?? null) ?? bagi(videoShopee?.klikProduk ?? null, videoShopee?.ditonton ?? null);
   set('l4.kanal.0.m.2.nilai', ctrVideo === null ? null : persenTeks(ctrVideo, 2), 'u');
   set('l4.kanal.0.m.3.nilai', kini.kontenTayang === null ? null : fBil(kini.kontenTayang));
-  set('l4.kanal.0.c.0.t', videoTop.length > 0 ? `${namaVideo(videoTop[0])} · ${fRp(videoTop[0].gmv)}${videoTop[0].vv !== null ? ` · ${angkaRingkas(videoTop[0].vv)} tayangan` : ''}` : null);
-  set('l4.kanal.0.c.1.t', null);
+  // Kartu L4 hanya muat dua baris per catatan, jadi masing-masing SATU video dengan judulnya
+  // (judul terisi sejak parser PDT versi 11). Lima video terlaris lengkapnya ada di slide 16.
+  const baik = videoTop[0] ?? null;
+  set('l4.kanal.0.c.0.t', baik === null ? null : [kutipJudul(baik.judul, 22), namaVideo(baik), fRp(baik.gmv)].filter(Boolean).join(' '));
+  // Perlu dievaluasi: video akun toko bertayangan terbanyak yang belum menghasilkan penjualan.
+  const evaluasi = (s.tambahan?.videoEvaluasi ?? [])[0] ?? null;
+  set('l4.kanal.0.c.1.t', evaluasi === null ? null : `${kutipJudul(evaluasi.judul, 22) ?? 'Video toko'} · ${angkaRingkas(evaluasi.vv)} tayangan · Rp0`, 'u');
 
   set('l4.kanal.1.m.0.nilai', kini.gmvLive === null ? null : fRp(kini.gmvLive));
   set('l4.kanal.1.m.1.nilai', kini.jamLive === null ? null : kini.jamLive.toFixed(1).replace('.', ','));
   set('l4.kanal.1.m.2.nilai', kini.gmvLivePerJam === null ? null : fRp(kini.gmvLivePerJam));
-  set('l4.kanal.1.m.3.nilai', null);
-  set('l4.kanal.1.c.0.t', jamTop === null ? null : `mulai ${jamTop}`, 'u');
+  const ctorLive = s.tambahan?.live?.ctor ?? null;
+  set('l4.kanal.1.m.3.nilai', ctorLive === null ? null : persenTeks(ctorLive, 2));
+  set('l4.kanal.1.c.0.t', slotTeks ?? (jamTop === null ? null : `mulai ${jamTop}`), 'u');
   set('l4.kanal.1.c.1.t', sesiTop?.creatorHandle ? `@${sesiTop.creatorHandle.replace(/^@/, '')}` : sesiTop?.akunToko ? 'akun toko' : null, 'u');
 
   set('l4.kanal.2.m.0.nilai', kini.gmvAfiliasi === null ? null : fRp(kini.gmvAfiliasi));
   set('l4.kanal.2.m.1.label', 'Kontribusi ke GMV');
   set('l4.kanal.2.m.1.nilai', kini.kontribusiAfiliasi === null ? null : persenTeks(kini.kontribusiAfiliasi, 1));
   set('l4.kanal.2.m.2.nilai', kini.kreatorMenjual === null ? null : fBil(kini.kreatorMenjual));
-  set('l4.kanal.2.m.3.nilai', null);
+  const afiliatorBaru = s.tambahan?.afiliatorBaru ?? null;
+  set('l4.kanal.2.m.3.nilai', afiliatorBaru === null ? null : fBil(afiliatorBaru), 'u');
   set('l4.kanal.2.c.0.t', kreatorTop.length > 0 ? kreatorTop.join(' · ') : null);
   set('l4.kanal.2.c.1.label', 'Belum menjual:');
   set('l4.kanal.2.c.1.t', kini.kreatorTotal !== null && kini.kreatorMenjual !== null ? `${fBil(kini.kreatorTotal - kini.kreatorMenjual)} kreator` : null, 'u');
@@ -493,7 +532,11 @@ export function isiDariSumber(dokMasuk: MasterDeckDok, s: SumberDeck): MasterDec
   const kamp = L?.kampanye ?? null;
   const kampLengkap = kamp !== null && kamp.top.length >= kamp.totalKampanye;
   const pesananIklan = kampLengkap ? kamp.top.reduce<number | null>((a, k) => (k.pesanan === null ? a : (a ?? 0) + k.pesanan), null) : null;
-  set('l4.kanal.3.m.3.nilai', bagi(kini.biayaIklan, pesananIklan) === null ? null : fRp(bagi(kini.biayaIklan, pesananIklan) as number), 'u');
+  // Biaya per pesanan: angka Laporan PDT (TikTok, metrik `cpa` tahap Conversion) bila ada;
+  // kalau tidak, biaya ÷ Σ pesanan kampanye — hanya bila SEMUA kampanye terbawa di payload.
+  const cpaLaporan = L && L.tahap ? L.tahap.blok.flatMap((b) => b.metrik).find((x) => x.kode === 'cpa')?.nilai ?? null : null;
+  const cpa = cpaLaporan ?? bagi(kini.biayaIklan, pesananIklan);
+  set('l4.kanal.3.m.3.nilai', cpa === null ? null : fRp(cpa), cpaLaporan !== null ? 'd' : 'u');
   set('l4.kanal.3.c.0.t', null);
   const boros = kamp ? [...kamp.top].filter((k) => k.biaya > 0).sort((a, b) => (a.roas ?? 0) - (b.roas ?? 0))[0] ?? null : null;
   set('l4.kanal.3.c.1.t', boros ? `${ringkasNama(boros.label, 34)} (${boros.roas === null ? 'tanpa penjualan' : fKali(boros.roas)})` : null, 'u');

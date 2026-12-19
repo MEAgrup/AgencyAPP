@@ -348,7 +348,7 @@ export async function muatSumber(
   const kanal = await tx<{ platform: string }[]>`
     select platform from client_platforms where client_id = ${toko.client_id} and active order by id`;
   const st = await muatStrategi(tx, actor, toko.client_id, platform);
-  const tambahan = await muatFaktaTambahan(tx, toko.id, platform, mingguan, mulai, selesai);
+  const tambahan = await muatFaktaTambahan(tx, toko.id, platform, mingguan, mulai, selesai, awal[awal.length - 2] ?? null);
 
   return {
     mode,
@@ -368,31 +368,109 @@ export async function muatSumber(
  * Fakta yang tidak dibawa payload Laporan PDT, dibaca langsung dari tabel PDT
  * dengan saringan batch yang SAMA dengan perakit laporan (batch `ditolak` tidak
  * ikut):
- *  - video terlaris (toko + afiliasi) dan median tayangan video toko —
- *    `pdt_fact_content` disimpan per BULAN, jadi mode Weekly tidak mendapatkannya;
+ *  - video terlaris (toko + afiliasi) berikut judulnya, video toko yang perlu
+ *    dievaluasi, median tayangan video toko, CTOR dan slot terbaik LIVE,
+ *    afiliator baru — `pdt_fact_content` / `pdt_fact_creator_period` disimpan
+ *    per BULAN, jadi mode Weekly tidak mendapatkannya;
  *  - Shopee: Σ "Pesanan Dibuat" tingkat toko (`pdt_fact_shop_daily` basis
- *    `dibuat`) = langkah Checkout di funnel slide 07.
+ *    `dibuat`) = langkah Checkout, dan Σ per produk impresi unik / klik unik /
+ *    pengunjung keranjang (`pdt_fact_sku_period`, bulanan) = langkah Impresi
+ *    produk dan Tambah ke keranjang di funnel slide 07;
+ *  - Σ pengembalian dana periode deck dan periode sebelumnya.
+ *
+ * Kolom yang lahir di parser PDT versi 11 (`judul`, `waktu_posting` LIVE TikTok,
+ * `pesanan`, tiga kolom funnel Shopee) kosong untuk batch yang belum diproses
+ * ulang — bidangnya jatuh ke `[perlu data]`, bukan nol.
  */
 async function muatFaktaTambahan(
   tx: Queryable, cpId: number, platform: 'tiktok' | 'shopee', mingguan: boolean, mulai: string, selesai: string,
+  mulaiLalu: string | null,
 ): Promise<md.FaktaTambahan> {
   let videoTop: md.FaktaTambahan['videoTop'] = [];
   let medianVvToko: number | null = null;
+  let videoEvaluasi: NonNullable<md.FaktaTambahan['videoEvaluasi']> = [];
+  let live: md.FaktaTambahan['live'] = null;
+  let afiliatorBaru: number | null = null;
+  let funnelProduk: md.FaktaTambahan['funnelProduk'] = null;
   if (!mingguan) {
-    const rows = await tx<{ creator_handle: string | null; gmv: string; vv: number | null; is_akun_toko: boolean }[]>`
-      select creator_handle, gmv, vv, is_akun_toko
+    const rows = await tx<{ creator_handle: string | null; gmv: string; vv: number | null; is_akun_toko: boolean; judul: string | null }[]>`
+      select creator_handle, gmv, vv, is_akun_toko, judul
         from pdt_fact_content
        where client_platform_id = ${cpId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
          and periode = ${mulai}::date and jenis = 'video' and gmv > 0
        order by gmv desc, platform_content_id
        limit 5`;
-    videoTop = rows.map((r) => ({ handle: r.creator_handle, gmv: Number(r.gmv), vv: r.vv, akunToko: r.is_akun_toko }));
+    videoTop = rows.map((r) => ({ handle: r.creator_handle, gmv: Number(r.gmv), vv: r.vv, akunToko: r.is_akun_toko, judul: r.judul }));
     const [med] = await tx<{ median: string | null }[]>`
       select percentile_cont(0.5) within group (order by vv) as median
         from pdt_fact_content
        where client_platform_id = ${cpId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
          and periode = ${mulai}::date and jenis = 'video' and is_akun_toko and vv is not null`;
     medianVvToko = med?.median == null ? null : Number(med.median);
+
+    const evaluasi = await tx<{ judul: string | null; vv: number }[]>`
+      select judul, vv
+        from pdt_fact_content
+       where client_platform_id = ${cpId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
+         and periode = ${mulai}::date and jenis = 'video' and is_akun_toko
+         and vv > 0 and coalesce(gmv, 0) = 0
+       order by vv desc, platform_content_id
+       limit 1`;
+    videoEvaluasi = evaluasi.map((r) => ({ judul: r.judul, vv: r.vv }));
+
+    const sesi = await tx<{ waktu_posting: Date | string | null; durasi_detik: number | null; gmv: string | null; klik_produk: number | null; pesanan: number | null }[]>`
+      select waktu_posting, durasi_detik, gmv, klik_produk, pesanan
+        from pdt_fact_content
+       where client_platform_id = ${cpId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
+         and periode = ${mulai}::date and jenis = 'live'`;
+    if (sesi.length > 0) {
+      const berCtor = sesi.filter((r) => r.klik_produk !== null && r.pesanan !== null);
+      const klik = berCtor.reduce((a, r) => a + (r.klik_produk as number), 0);
+      const pesanan = berCtor.reduce((a, r) => a + (r.pesanan as number), 0);
+      live = {
+        ctor: klik > 0 ? pesanan / klik : null,
+        slot: md.slotLiveTerbaik(
+          sesi.filter((r) => r.waktu_posting !== null).map((r) => ({
+            mulai: new Date(r.waktu_posting as Date | string).toISOString(),
+            durasiDetik: r.durasi_detik,
+            gmv: r.gmv === null ? null : Number(r.gmv),
+          })),
+        ),
+      };
+    }
+
+    const [af] = await tx<{ lama: number; baru: number }[]>`
+      select (select count(*)::int from pdt_fact_creator_period l
+               where l.client_platform_id = ${cpId} and l.periode < ${mulai}::date
+                 and l.batch_id not in (select id from pdt_upload_batch where status = 'ditolak')) as lama,
+             (select count(*)::int from pdt_fact_creator_period k
+               where k.client_platform_id = ${cpId} and k.periode = ${mulai}::date
+                 and k.batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
+                 and not exists (
+                   select 1 from pdt_fact_creator_period l
+                    where l.client_platform_id = k.client_platform_id and l.creator_handle = k.creator_handle
+                      and l.periode < k.periode
+                      and l.batch_id not in (select id from pdt_upload_batch where status = 'ditolak'))) as baru`;
+    afiliatorBaru = af.lama === 0 ? null : af.baru;
+
+    if (platform === 'shopee') {
+      // Dua basis membawa angka trafik yang sama (pandangan alternatif atas periode yang
+      // sama) — dibaca dari SATU basis supaya tidak terhitung dua kali.
+      const [f] = await tx<{ n_impresi: number; impresi: string; n_klik: number; klik: string; n_atc: number; atc: string }[]>`
+        select count(impresi_unik)::int as n_impresi, coalesce(sum(impresi_unik), 0) as impresi,
+               count(klik_unik)::int as n_klik, coalesce(sum(klik_unik), 0) as klik,
+               count(pengunjung_atc)::int as n_atc, coalesce(sum(pengunjung_atc), 0) as atc
+          from pdt_fact_sku_period
+         where client_platform_id = ${cpId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
+           and periode = ${mulai}::date and basis = 'siap_dikirim' and sku_id is null`;
+      if (f.n_impresi > 0 || f.n_klik > 0 || f.n_atc > 0) {
+        funnelProduk = {
+          impresi: f.n_impresi === 0 ? null : Number(f.impresi),
+          klik: f.n_klik === 0 ? null : Number(f.klik),
+          atc: f.n_atc === 0 ? null : Number(f.atc),
+        };
+      }
+    }
   }
   let checkout: number | null = null;
   if (platform === 'shopee') {
@@ -403,7 +481,23 @@ async function muatFaktaTambahan(
          and basis = 'dibuat' and tanggal >= ${mulai}::date and tanggal <= ${selesai}::date`;
     checkout = d.n === 0 ? null : Number(d.pesanan);
   }
-  return { videoTop, medianVvToko, checkout };
+  // Pengembalian dana: basis DAN kanal yang sama dengan KPI Laporan PDT (TikTok `net` kanal
+  // `tiktok` — baris kanal `tokopedia` tidak ikut; Shopee `siap_dikirim`).
+  const basisKpi = platform === 'tiktok' ? 'net' : 'siap_dikirim';
+  const jumlahRefund = async (dari: string, sampai: string): Promise<number | null> => {
+    const [r] = await tx<{ n: number; refund: string }[]>`
+      select count(refund)::int as n, coalesce(sum(refund), 0) as refund
+        from pdt_fact_shop_daily
+       where client_platform_id = ${cpId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
+         and basis = ${basisKpi} and kanal = ${platform}
+         and tanggal >= ${dari}::date and tanggal <= ${sampai}::date`;
+    return r.n === 0 ? null : Number(r.refund);
+  };
+  const refund = {
+    kini: await jumlahRefund(mulai, selesai),
+    lalu: mulaiLalu === null ? null : await jumlahRefund(mulaiLalu, tz.addDaysToDate(mulai, -1)),
+  };
+  return { videoTop, medianVvToko, checkout, funnelProduk, videoEvaluasi, live, refund, afiliatorBaru };
 }
 
 // ---------------------------------------------------------------------------

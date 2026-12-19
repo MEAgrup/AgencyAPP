@@ -105,6 +105,8 @@ async function bersihkan(): Promise<void> {
   await sql`delete from pdt_fact_ads where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
   await sql`delete from pdt_fact_shop_daily where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
   await sql`delete from pdt_fact_content where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
+  await sql`delete from pdt_fact_sku_period where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
+  await sql`delete from pdt_fact_creator_period where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
   await sql`delete from pdt_upload_batch where client_id = ${CLIENT}`;
   await sql`delete from client_platforms where client_id = ${CLIENT}`;
   await sql`delete from clients where id = ${CLIENT}`;
@@ -169,11 +171,48 @@ beforeAll(async () => {
     ['V5', null, false, 650_000, 800, '2026-11-01', bNov], ['V6', 'kreator.c', false, 120_000, 50, '2026-11-01', bNov],
     ['V7', 'tokozmd', true, 0, 500, '2026-11-01', bNov], ['V8', 'kreator.lama', false, 9_000_000, 70000, '2026-10-01', bOkt],
   ];
+  // Judul lahir di parser PDT versi 11: V2 dan V7 sudah membawanya, sisanya batch lama (NULL).
+  const judul: Record<string, string> = { V2: 'Review jujur paket hemat ZMD', V7: 'Tips simpan produk biar awet' };
   for (const [vid, handle, toko, gmv, vv, periode, b] of video) {
     await sql`
-      insert into pdt_fact_content (client_platform_id, platform_content_id, batch_id, parser_versi, jenis, creator_handle, is_akun_toko, vv, gmv, periode)
-      values (${cpShopee}, ${vid}, ${b}, 1, 'video', ${handle}, ${toko}, ${vv}, ${gmv}, ${periode}::date)`;
+      insert into pdt_fact_content (client_platform_id, platform_content_id, batch_id, parser_versi, jenis, creator_handle, is_akun_toko, vv, gmv, periode, judul)
+      values (${cpShopee}, ${vid}, ${b}, 1, 'video', ${handle}, ${toko}, ${vv}, ${gmv}, ${periode}::date, ${judul[vid] ?? null})`;
   }
+  // Sesi LIVE November (jam WIB): blok 18–21 = 2 sesi, 4 jam, Rp800 rb → Rp200 rb/jam; blok 09–12
+  // = 2 sesi, 2 jam, Rp100 rb → Rp50 rb/jam; satu sesi dini hari tanggal 1 (UTC masih 31 Okt)
+  // membuktikan saringannya `periode`, bukan tanggal UTC. CTOR = (8+4+1+1) ÷ (200+100+50+50) = 3,5%.
+  const live: [string, string, number, number, number | null, number | null][] = [
+    ['L1', '2026-11-03T18:10:00+07:00', 7200, 500_000, 200, 8], ['L2', '2026-11-05T20:30:00+07:00', 7200, 300_000, 100, 4],
+    ['L3', '2026-11-04T09:00:00+07:00', 3600, 60_000, 50, 1], ['L4', '2026-11-06T11:59:00+07:00', 3600, 40_000, 50, 1],
+    ['L5', '2026-11-01T00:30:00+07:00', 3600, 0, null, null],
+  ];
+  for (const [lid, waktu, durasi, gmv, klik, pesanan] of live) {
+    await sql`
+      insert into pdt_fact_content (client_platform_id, platform_content_id, batch_id, parser_versi, jenis, is_akun_toko, vv, gmv, periode,
+        waktu_posting, durasi_detik, klik_produk, pesanan)
+      values (${cpShopee}, ${lid}, ${bNov}, 1, 'live', true, 100, ${gmv}, '2026-11-01', ${waktu}::timestamptz, ${durasi}, ${klik}, ${pesanan})`;
+  }
+  // Funnel per produk Shopee (parser PDT versi 11), ditulis pada DUA basis seperti penulis aslinya —
+  // deck harus membaca SATU basis: Σ impresi unik 50.000, klik unik 4.000, pengunjung keranjang 1.500.
+  for (const basis of ['dibuat', 'siap_dikirim']) {
+    for (const [pid, impresi, klik, atc] of [['P1', 30_000, 2_500, 1_000], ['P2', 20_000, 1_500, 500]] as const) {
+      await sql`
+        insert into pdt_fact_sku_period (client_platform_id, platform_product_id, periode, basis, batch_id, parser_versi, gmv,
+          impresi, klik, pengunjung, impresi_unik, klik_unik, pengunjung_atc, atc)
+        values (${cpShopee}, ${pid}, '2026-11-01', ${basis}, ${bNov}, 1, 1000000,
+          ${impresi * 4}, ${klik * 2}, ${klik}, ${impresi}, ${klik}, ${atc}, ${atc * 2})`;
+    }
+  }
+  // Afiliasi: Oktober 2 kreator; November 3 kreator, dua di antaranya baru.
+  for (const [handle, periode, b] of [['kreator.a', '2026-10-01', bOkt], ['kreator.lama', '2026-10-01', bOkt],
+    ['kreator.a', '2026-11-01', bNov], ['kreator.b', '2026-11-01', bNov], ['kreator.c', '2026-11-01', bNov]] as const) {
+    await sql`
+      insert into pdt_fact_creator_period (client_platform_id, creator_handle, periode, batch_id, parser_versi, gmv)
+      values (${cpShopee}, ${handle}, ${periode}::date, ${b}, 1, 100000)`;
+  }
+  // Pengembalian dana: Oktober Rp31 × 10.000 = Rp310 rb, November 20 hari × Rp20.000 = Rp400 rb.
+  await sql`update pdt_fact_shop_daily set refund = 10000 where client_platform_id = ${cpShopee} and basis = 'siap_dikirim' and tanggal < '2026-11-01'`;
+  await sql`update pdt_fact_shop_daily set refund = 20000 where client_platform_id = ${cpShopee} and basis = 'siap_dikirim' and tanggal >= '2026-11-01'`;
   await sql`
     insert into pdt_fact_ads (client_platform_id, sumber, kampanye_id, periode, batch_id, parser_versi, biaya, gmv, klik, tayangan, tujuan)
     values (${cpShopee}, 'shopee_ads_cpc', 'KAMP-A', '2026-11-01', ${bNov}, 1, '3600000.00', '24000000.00', 3600, 90000, 'lower')`;
@@ -246,6 +285,23 @@ dDb('buat deck', () => {
     });
     // Median tayangan video TOKO (300, 100, 500) = 300.
     expect(nilai(dok, 'l4.kanal.0.m.1.nilai')).toBe('300');
+    // Parser PDT versi 11 — funnel Shopee lengkap: Σ per produk dari SATU basis (bukan dua kali lipat).
+    expect(dok.isi.s07.funnel.map((f) => f.nilai)).toEqual(['50,0 rb', '20,0 rb', '1,5 rb', '240', '200']);
+    expect(dok.isi.s07.funnel.slice(0, 3).map((f) => f.lolos)).toEqual(['↓ 8,0% klik produk', '↓ 7,5% masuk keranjang', '↓ 16,0% checkout']);
+    // Judul video (parser PDT versi 11): video terlaris dan video toko yang perlu dievaluasi.
+    expect(nilai(dok, 'l4.kanal.0.c.0.t')).toBe('"Review jujur paket he…" @tokozmd Rp2,5 jt');
+    expect(md.daun(dok.isi, 'l4.kanal.0.c.1.t')).toMatchObject({ nilai: '"Tips simpan produk bi…" · 500 tayangan · Rp0', status: 'u' });
+    // LIVE: slot 18–21 WIB (Rp800 rb ÷ 4 jam) mengalahkan 09–12; CTOR = 14 pesanan ÷ 400 klik.
+    expect(md.daun(dok.isi, 's16.menang.1.nilai')).toMatchObject({ nilai: '18.00–21.00 (Rp200 rb/jam · 2 sesi)', status: 'u' });
+    expect(nilai(dok, 'l4.kanal.1.c.0.t')).toBe('18.00–21.00');
+    expect(md.daun(dok.isi, 'l4.kanal.1.m.3.nilai')).toMatchObject({ nilai: '3,50%', status: 'd' });
+    // Sesi tanggal 1 pukul 00.30 WIB (UTC: 31 Okt) tetap terhitung sesi November di Laporan PDT.
+    expect(lap.sesiLive?.totalSesi).toBe(5);
+    // Afiliator baru: kreator.b & kreator.c belum pernah muncul sebelum November.
+    expect(md.daun(dok.isi, 'l4.kanal.2.m.3.nilai')).toMatchObject({ nilai: '2', status: 'u' });
+    // Pengembalian dana November Rp400 rb vs Oktober Rp310 rb → naik → Perhatian.
+    expect(md.daun(dok.isi, 's05.indikator.4.kini')).toMatchObject({ nilai: `Rp400 rb (${md.deltaTeks(400_000, 310_000)})`, status: 'd' });
+    expect(nilai(dok, 's05.indikator.4.status')).toBe('Perhatian');
     // Tanpa Strategi: bidang Strategi tidak dikarang.
     expect(md.daun(dok.isi, 's05.indikator.0.kini')).toMatchObject({ nilai: md.TEKS_PERLU_DATA, status: 'p' });
     expect(d.total.p).toBeGreaterThan(0);

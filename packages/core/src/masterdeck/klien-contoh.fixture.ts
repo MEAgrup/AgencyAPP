@@ -151,14 +151,23 @@ export function sumberContoh(mode: ModeDeck = 'monthly'): SumberDeck {
     kontrakBulan: 3,
     tambahan: {
       videoTop: [
-        { handle: 'bidan.rina', gmv: 6_400_000, vv: 80_300, akunToko: false },
-        { handle: 'alphadigital.id', gmv: 5_100_000, vv: 12_400, akunToko: true },
-        { handle: 'mama.kinan', gmv: 3_900_000, vv: 9_600, akunToko: false },
+        { handle: 'bidan.rina', gmv: 6_400_000, vv: 80_300, akunToko: false, judul: 'Kok bisa dibilang mirip lele?! Simak yuk bund #alphadigital' },
+        { handle: 'alphadigital.id', gmv: 5_100_000, vv: 12_400, akunToko: true, judul: 'Rutinitas pagi 3 langkah' },
+        { handle: 'mama.kinan', gmv: 3_900_000, vv: 9_600, akunToko: false, judul: null },
         { handle: null, gmv: 2_200_000, vv: null, akunToko: false },
         { handle: '@glow.dita', gmv: 1_800_000, vv: 5_100, akunToko: false },
       ],
       medianVvToko: 1_240.5,
       checkout: null,
+      funnelProduk: null,
+      videoEvaluasi: [
+        { judul: 'Unboxing paket glow series', vv: 18_200 },
+        { judul: null, vv: 9_400 },
+      ],
+      live: { ctor: 0.0385, slot: { mulaiJam: 18, gmvPerJam: 612_500, sesi: 14 } },
+      // Sengaja BUKAN Rp2,8 jt: itu angka ilustrasi templat, dan tes memastikan angka templat tidak bocor.
+      refund: { kini: 3_300_000, lalu: 2_200_000 },
+      afiliatorBaru: 37,
     },
   };
 }

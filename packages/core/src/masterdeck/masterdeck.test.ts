@@ -25,6 +25,7 @@ import {
   dokSah,
   dokTemplat,
   isiDariSumber,
+  jamWib,
   kaliTeks,
   nadaStatus,
   namaBerkasMasterDeck,
@@ -37,6 +38,7 @@ import {
   segarkanDok,
   slideTampil,
   slideTerkena,
+  slotLiveTerbaik,
   statusCapaian,
   strategiRingkasDari,
   terapkanOp,
@@ -285,11 +287,75 @@ describe('isi dari sumber (Laporan PDT + Strategi)', () => {
     expect(v('s16.menang.0.nilai')).toMatchObject({
       nilai: '@bidan.rina Rp6,4 jt · @alphadigital.id Rp5,1 jt · @mama.kinan Rp3,9 jt · Video kreator Rp2,2 jt · @glow.dita Rp1,8 jt', status: 'd',
     });
-    expect(v('l4.kanal.0.c.0.t')).toMatchObject({ nilai: '@bidan.rina · Rp6,4 jt · 80,3 rb tayangan', status: 'd' });
+    // L4 hanya muat satu video per catatan: yang terlaris, dengan judulnya (parser PDT versi 11).
+    expect(v('l4.kanal.0.c.0.t')).toMatchObject({ nilai: '"Kok bisa dibilang mir…" @bidan.rina Rp6,4 jt', status: 'd' });
+    // "Perlu dievaluasi": video akun toko bertayangan terbanyak tanpa penjualan — usulan mesin.
+    expect(v('l4.kanal.0.c.1.t')).toMatchObject({ nilai: '"Unboxing paket glow s…" · 18,2 rb tayangan · Rp0', status: 'u' });
+    const sumberLama = sumberContoh('monthly');
+    // Batch yang belum diproses ulang (judul kosong): tetap tampil, tanpa judul.
+    const lama = isiDariSumber(dokTemplat('monthly'), {
+      ...sumberLama,
+      tambahan: { ...sumberLama.tambahan!, videoTop: [{ handle: 'bidan.rina', gmv: 6_400_000, vv: 80_300, akunToko: false }], videoEvaluasi: [{ judul: null, vv: 9_400 }] },
+    });
+    expect(daun(lama.isi, 'l4.kanal.0.c.0.t')?.nilai).toBe('@bidan.rina Rp6,4 jt');
+    expect(daun(lama.isi, 'l4.kanal.0.c.1.t')?.nilai).toBe('Video toko · 9,4 rb tayangan · Rp0');
     expect(v('l4.kanal.0.m.1.nilai')).toMatchObject({ nilai: '1.241', status: 'd' });
     const s = sumberContoh('monthly');
     const tanpa = isiDariSumber(dokTemplat('monthly'), { ...s, tambahan: null });
-    for (const p of ['s16.menang.0.nilai', 'l4.kanal.0.c.0.t', 'l4.kanal.0.m.1.nilai']) expect(daun(tanpa.isi, p), p).toMatchObject({ nilai: TEKS_PERLU_DATA, status: 'p' });
+    for (const p of ['s16.menang.0.nilai', 'l4.kanal.0.c.0.t', 'l4.kanal.0.c.1.t', 'l4.kanal.0.m.1.nilai']) expect(daun(tanpa.isi, p), p).toMatchObject({ nilai: TEKS_PERLU_DATA, status: 'p' });
+  });
+
+  it('LIVE: slot terbaik (blok 3 jam, GMV/jam tertinggi) dan CTOR; tanpa slot jatuh ke jam mulai sesi terlaris dalam WIB', () => {
+    expect(v('s16.menang.1.nilai')).toMatchObject({ nilai: '18.00–21.00 (Rp613 rb/jam · 14 sesi)', status: 'u' });
+    expect(v('l4.kanal.1.c.0.t')).toMatchObject({ nilai: '18.00–21.00', status: 'u' });
+    expect(v('l4.kanal.1.m.3.nilai')).toMatchObject({ nilai: '3,85%', status: 'd' });
+    const s = sumberContoh('monthly');
+    // `waktuPosting` Laporan PDT adalah instant UTC: 12.06Z = 19.06 WIB. Dulu jam UTC-nya yang tercetak.
+    const lap = { ...s.laporan!, sesiLive: { top: [{ platformContentId: 'S1', creatorHandle: 'bidan.rina', akunToko: false, waktuPosting: '2026-11-14T12:06:00.000Z', durasiDetik: 7200, vv: 900, gmv: 4_200_000, gmvPerJam: 2_100_000, pengikutBaru: null, klikProduk: null }], totalSesi: 1, kontribusiTop: 1 } };
+    const tanpaSlot = isiDariSumber(dokTemplat('monthly'), { ...s, laporan: lap, tambahan: { ...s.tambahan!, live: { ctor: null, slot: null } } });
+    expect(daun(tanpaSlot.isi, 's16.menang.1.nilai')).toMatchObject({ nilai: 'Mulai 19.06 (sesi GMV tertinggi, Rp4,2 jt)', status: 'u' });
+    expect(daun(tanpaSlot.isi, 'l4.kanal.1.c.0.t')).toMatchObject({ nilai: 'mulai 19.06', status: 'u' });
+    expect(daun(tanpaSlot.isi, 'l4.kanal.1.m.3.nilai')).toMatchObject({ nilai: TEKS_PERLU_DATA, status: 'p' });
+  });
+
+  it('slotLiveTerbaik: blok jam mulai WIB, minimal 2 sesi dan 1 jam, pemenang GMV per jam', () => {
+    const sesi = (mulaiWib: string, jam: number, gmv: number | null) => ({ mulai: new Date(`${mulaiWib}:00+07:00`).toISOString(), durasiDetik: jam * 3600, gmv });
+    // 06–09: 2 sesi, 4 jam, Rp400 rb → Rp100 rb/jam. 18–21: 3 sesi, 6 jam, Rp900 rb → Rp150 rb/jam.
+    // 21–24: 1 sesi Rp5 jt (sangat laris tapi sendirian → bukan slot). 00–03: dini hari tanggal 1 (UTC masih bulan lalu).
+    const data = [
+      sesi('2026-08-03T06:10', 2, 150_000), sesi('2026-08-04T08:59', 2, 250_000),
+      sesi('2026-08-03T18:00', 2, 300_000), sesi('2026-08-05T19:30', 2, 300_000), sesi('2026-08-06T20:59', 2, 300_000),
+      sesi('2026-08-07T21:00', 1, 5_000_000),
+      sesi('2026-08-01T00:30', 1, 10_000), sesi('2026-08-02T02:00', 1, 20_000),
+    ];
+    expect(slotLiveTerbaik(data)).toEqual({ mulaiJam: 18, gmvPerJam: 150_000, sesi: 3 });
+    expect(jamWib('2026-07-31T17:30:00.000Z')).toEqual({ jam: 0, menit: 30 });
+    // Sesi tanpa durasi (Shopee) / tanpa GMV tidak dihitung; tak ada blok memenuhi syarat → null.
+    expect(slotLiveTerbaik([{ mulai: '2026-08-03T11:00:00.000Z', durasiDetik: null, gmv: 9 }, sesi('2026-08-03T18:00', 2, 300_000)])).toBeNull();
+    expect(slotLiveTerbaik([sesi('2026-08-03T18:00', 2, 0), sesi('2026-08-04T18:00', 2, 0)])).toBeNull();
+    expect(slotLiveTerbaik([])).toBeNull();
+  });
+
+  it('L4 Konten Shopee: tanpa rincian per video, GMV & CTR diambil dari ringkasan Video Shopee', () => {
+    const s = sumberContoh('monthly');
+    const videoShopee = { aktif: true, gmvDibuat: 9_000_000, gmvSiapDikirim: 8_400_000, klikProduk: 1_200, ditonton: 48_000 };
+    const d = isiDariSumber(dokTemplat('monthly'), { ...s, platform: 'shopee', laporan: { ...s.laporan!, video: null, videoShopee } as never, tambahan: null });
+    expect(daun(d.isi, 'l4.kanal.0.m.0.nilai')).toMatchObject({ nilai: 'Rp8,4 jt', status: 'd' });
+    expect(daun(d.isi, 'l4.kanal.0.m.2.nilai')).toMatchObject({ nilai: '2,50%', status: 'u' });
+    // Median tayangan & jumlah konten tidak ada di ekspor Shopee → tetap perlu data.
+    for (const p of ['l4.kanal.0.m.1.nilai', 'l4.kanal.0.m.3.nilai']) expect(daun(d.isi, p), p).toMatchObject({ nilai: TEKS_PERLU_DATA, status: 'p' });
+  });
+
+  it('slide 05 & L4: pengembalian dana, afiliator baru, biaya per pesanan', () => {
+    expect(v('s05.indikator.4.kini')).toMatchObject({ nilai: 'Rp3,3 jt (+50%)', status: 'd' });
+    expect(v('s05.indikator.4.status')).toMatchObject({ nilai: 'Perhatian', status: 'u' });
+    expect(v('l4.kanal.2.m.3.nilai')).toMatchObject({ nilai: '37', status: 'u' });
+    const s = sumberContoh('monthly');
+    // Tanpa periode pembanding: angkanya tetap tampil, statusnya tidak ditebak.
+    const d = isiDariSumber(dokTemplat('monthly'), { ...s, tambahan: { ...s.tambahan!, refund: { kini: 900_000, lalu: null }, afiliatorBaru: null } });
+    expect(daun(d.isi, 's05.indikator.4.kini')).toMatchObject({ nilai: 'Rp900 rb', status: 'd' });
+    expect(daun(d.isi, 's05.indikator.4.status')).toMatchObject({ nilai: 'Perlu data' });
+    expect(daun(d.isi, 'l4.kanal.2.m.3.nilai')).toMatchObject({ nilai: TEKS_PERLU_DATA, status: 'p' });
   });
 
   it('slide 07: Checkout = Pesanan Dibuat (Shopee); persen turun dihitung hanya bila dua sisinya ada', () => {
@@ -304,13 +370,28 @@ describe('isi dari sumber (Laporan PDT + Strategi)', () => {
     expect(dok.isi.s07.funnel[3].lolos).toBe(`↓ ${TEKS_PERLU_DATA}`);
   });
 
+  it('slide 07 Shopee: impresi & keranjang dari ekspor produk (parser PDT versi 11) — funnel lengkap lima langkah', () => {
+    const s = sumberContoh('monthly');
+    // Angka Fim Motor Agu 2026 (Σ lintas produk): 3.672.075 unik dilihat → 245.116 unik diklik; 51.989 orang ke keranjang.
+    const d = isiDariSumber(dokTemplat('monthly'), {
+      ...s, tambahan: { ...s.tambahan!, checkout: 900, funnelProduk: { impresi: 3_672_075, klik: 245_116, atc: 5_040 } },
+    });
+    expect(d.isi.s07.funnel.map((f) => f.nilai)).toEqual(['3,7 jt', '16,8 rb', '5,0 rb', '900', '731']);
+    expect(d.isi.s07.funnel.map((f) => f.lolos)).toEqual(['↓ 6,7% klik produk', '↓ 30,0% masuk keranjang', '↓ 17,9% checkout', '↓ 81,2% jadi pesanan', '']);
+    for (const i of [0, 1, 2, 3, 4]) expect(daun(d.isi, `s07.funnel.${i}.nilai`)?.status, String(i)).toBe('d');
+    // Keranjang Shopee menggantikan angka Ads Manager (TikTok) hanya bila memang ada.
+    const sebagian = isiDariSumber(dokTemplat('monthly'), { ...s, tambahan: { ...s.tambahan!, funnelProduk: { impresi: 1000, klik: null, atc: null } } });
+    expect(sebagian.isi.s07.funnel[0]).toMatchObject({ nilai: '1,0 rb', lolos: `↓ ${TEKS_PERLU_DATA}` });
+    expect(sebagian.isi.s07.funnel[2].nilai).toBe('2,1 rb');
+  });
+
   it('scorecard: baseline = periode lalu, target = +20%, capaian & status dihitung', () => {
     expect(dok.isi.s16.kpi[0]).toMatchObject({ nama: 'GMV', baseline: 'Rp111,5 jt', target: '≥Rp133,8 jt', aktual: 'Rp110,4 jt', capaian: '83%', status: 'Di bawah' });
     expect(dok.isi.s16.kpi[5]).toMatchObject({ nama: 'Kreator menjual', baseline: '46', target: '56', aktual: '50', capaian: '89%', status: 'Perhatian' });
   });
 
   it('bidang tanpa sumber menjadi [perlu data] — angka ilustrasi templat tidak ikut', () => {
-    for (const p of ['s05.indikator.1.kini', 's05.indikator.3.kini', 's05.indikator.6.kini', 's07.funnel.0.nilai', 's07.funnel.3.nilai', 'l4.kanal.1.m.3.nilai', 'l4.kanal.4.m.3.nilai']) {
+    for (const p of ['s05.indikator.1.kini', 's05.indikator.3.kini', 's05.indikator.6.kini', 's07.funnel.0.nilai', 's07.funnel.3.nilai', 'l4.kanal.4.m.3.nilai']) {
       expect(v(p), p).toMatchObject({ nilai: TEKS_PERLU_DATA, status: 'p' });
     }
     // Margin Puller tidak punya sumber (daftar Strategi hanya memuat SKU terlaris) → ajakan menulis perkiraan.

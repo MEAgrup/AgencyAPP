@@ -57,13 +57,48 @@ export interface FaktaTambahan {
   /**
    * Video periode deck dengan penjualan tertinggi — toko DAN afiliasi digabung,
    * GMV terbesar dulu, maksimum 5 (arahan pemilik 2026-12-19). Hanya bulanan:
-   * `pdt_fact_content` disimpan per bulan.
+   * `pdt_fact_content` disimpan per bulan. `judul` terisi sejak parser PDT versi 11.
    */
-  videoTop: { handle: string | null; gmv: number; vv: number | null; akunToko: boolean }[];
+  videoTop: { handle: string | null; gmv: number; vv: number | null; akunToko: boolean; judul?: string | null }[];
   /** Median tayangan video akun toko pada periode deck. */
   medianVvToko: number | null;
   /** Shopee: Σ "Pesanan Dibuat" tingkat toko pada periode deck = langkah Checkout. */
   checkout: number | null;
+  /**
+   * Shopee, bulanan — Σ lintas produk dari ekspor produk (parser PDT versi 11,
+   * arahan pemilik 2026-12-19): `impresi` = "Produk Unik Dilihat", `klik` =
+   * "Produk Unik Diklik", `atc` = "Pengunjung Produk (Menambahkan Produk ke
+   * Keranjang)". Dijumlah PER PRODUK: orang yang melihat dua produk terhitung
+   * dua kali — ini angka funnel produk, bukan pengunjung unik toko.
+   */
+  funnelProduk?: { impresi: number | null; klik: number | null; atc: number | null } | null;
+  /**
+   * Video AKUN TOKO periode deck yang tayangannya terbanyak tetapi tanpa
+   * penjualan, terbanyak dulu — bahan "Perlu dievaluasi" di L4 (kartunya hanya
+   * muat satu, jadi domain memuat satu).
+   */
+  videoEvaluasi?: { judul: string | null; vv: number }[];
+  /**
+   * LIVE periode deck, toko + afiliasi (cakupan yang sama dengan GMV LIVE Laporan
+   * PDT). `ctor` = Σ pesanan dibayar ÷ Σ klik produk; `slot` = `slotLiveTerbaik`.
+   */
+  live?: { ctor: number | null; slot: SlotLive | null } | null;
+  /** Σ pengembalian dana periode deck dan periode sebelumnya (`pdt_fact_shop_daily.refund`). */
+  refund?: { kini: number | null; lalu: number | null } | null;
+  /**
+   * Kreator afiliasi yang baru pertama kali muncul di data afiliasi toko pada
+   * periode deck. `null` bila toko belum punya data afiliasi periode sebelumnya
+   * (tidak bisa dibedakan baru vs lama).
+   */
+  afiliatorBaru?: number | null;
+}
+
+/** Blok jam mulai LIVE dengan GMV per jam tertinggi — lihat `slotLiveTerbaik`. */
+export interface SlotLive {
+  /** Jam mulai blok, WIB (0, 3, 6, … 21). Blok berakhir 3 jam kemudian. */
+  mulaiJam: number;
+  gmvPerJam: number;
+  sesi: number;
 }
 
 export interface SumberDeck {

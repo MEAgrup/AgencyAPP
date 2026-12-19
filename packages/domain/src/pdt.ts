@@ -1742,7 +1742,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
           creator_platform_id: baris.creatorPlatformId, creator_handle: baris.creatorHandle,
           is_akun_toko: baris.isAkunToko, waktu_posting: null, sku_id: null, vv: baris.vv, likes: baris.likes,
           komentar: null, dibagikan: baris.dibagikan, pengikut_baru: null, produk_dilihat: null,
-          klik_produk: baris.klikProduk, gmv: baris.gmv, durasi_detik: null,
+          klik_produk: baris.klikProduk, gmv: baris.gmv, durasi_detik: null, judul: baris.judul, pesanan: null,
         });
       }
     }
@@ -1753,7 +1753,8 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
       batch_id = excluded.batch_id, parser_versi = excluded.parser_versi,
       creator_platform_id = excluded.creator_platform_id, creator_handle = excluded.creator_handle,
       is_akun_toko = excluded.is_akun_toko, vv = excluded.vv, likes = excluded.likes,
-      dibagikan = excluded.dibagikan, klik_produk = excluded.klik_produk, gmv = excluded.gmv`);
+      dibagikan = excluded.dibagikan, klik_produk = excluded.klik_produk, gmv = excluded.gmv,
+      judul = excluded.judul`);
 
   // M9-OA-4 (`docs/DECISIONS.md` 2026-09-17) — `tt_affiliate_video` → `pdt_fact_content`
   // (lihat docblock `ekstrakBarisTtAffiliateVideo`, `@cdps/core` `pdt/fakta.ts`): sumber
@@ -1780,16 +1781,20 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
           creator_platform_id: null, creator_handle: baris.creatorHandle, is_akun_toko: false, waktu_posting: null,
           sku_id: null, vv: baris.vv, likes: baris.likes, komentar: null, dibagikan: null, pengikut_baru: null,
           produk_dilihat: null, klik_produk: null, gmv: baris.gmv, durasi_detik: baris.durasiDetik,
+          judul: baris.judul, pesanan: null,
         });
       }
     }
   }
+  // `judul`: `Video name` hanya MENGISI yang kosong — bila video yang sama juga ada di
+  // `tt_video` (ditulis lebih dulu di atas), caption dari Seller Center yang dipertahankan.
   await insertMassal(satuPerKunci(barisTtAffiliateVideo, (r) => [r.client_platform_id, r.platform_content_id, r.periode]), (p) => tx`
     insert into pdt_fact_content ${tx(p)}
     on conflict (client_platform_id, platform_content_id, periode) do update set
       batch_id = excluded.batch_id, parser_versi = excluded.parser_versi,
       creator_handle = excluded.creator_handle, vv = excluded.vv, likes = excluded.likes,
-      gmv = excluded.gmv, durasi_detik = excluded.durasi_detik`);
+      gmv = excluded.gmv, durasi_detik = excluded.durasi_detik,
+      judul = coalesce(pdt_fact_content.judul, excluded.judul)`);
 
   // G1-09 sub-langkah 2b-ii — modul KESEMBILAN (sesi 24), `shopee_live` → `pdt_fact_content`
   // (lihat docblock `ekstrakBarisShopeeLive`, `@cdps/core` `pdt/fakta.ts`). Sama pola
@@ -1826,8 +1831,9 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
   // presisi TERBUKTI 100% unik, sama pola `shopee_live`). BEDA dari `shopee_live`:
   // `creator_platform_id`/`creator_handle` TERISI (laporan ini campuran toko+afiliasi,
   // `is_akun_toko` per baris membedakannya — pola sama `tt_video`), `waktu_posting`
-  // SELALU NULL (zona waktu dashboard TikTok belum terverifikasi, lihat docblock
-  // `ekstrakBarisTtLive`), `durasi_detik` TERISI (`Durasi` "Xh Ymin" → detik). `periode`
+  // TERISI sejak parser versi 11 (`Waktu Live` dianggap WIB — disetujui pemilik
+  // 2026-12-19, lihat docblock `ekstrakBarisTtLive`), `klik_produk` + `pesanan` TERISI
+  // (dua penyusun CTOR), `durasi_detik` TERISI (`Durasi` "Xh Ymin" → detik). `periode`
   // — AWAL BULAN batch (sama pola dua modul di atas, migrasi sesi 34).
   const barisTtLive: BarisInsert[] = [];
   if (berkasTtLive.length > 0) {
@@ -1837,9 +1843,9 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
           client_platform_id: clientPlatformId, platform_content_id: baris.platformContentId,
           periode: periodeAwalBulan, batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI, jenis: 'live',
           creator_platform_id: baris.creatorPlatformId, creator_handle: baris.creatorHandle,
-          is_akun_toko: baris.isAkunToko, waktu_posting: null, sku_id: null, vv: baris.vv, likes: null, komentar: null,
-          dibagikan: null, pengikut_baru: null, produk_dilihat: null, klik_produk: null, gmv: baris.gmv,
-          durasi_detik: baris.durasiDetik,
+          is_akun_toko: baris.isAkunToko, waktu_posting: baris.waktuPosting, sku_id: null, vv: baris.vv, likes: null,
+          komentar: null, dibagikan: null, pengikut_baru: null, produk_dilihat: null, klik_produk: baris.klikProduk,
+          gmv: baris.gmv, durasi_detik: baris.durasiDetik, judul: null, pesanan: baris.pesanan,
         });
       }
     }
@@ -1850,7 +1856,8 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
       batch_id = excluded.batch_id, parser_versi = excluded.parser_versi,
       creator_platform_id = excluded.creator_platform_id, creator_handle = excluded.creator_handle,
       is_akun_toko = excluded.is_akun_toko, vv = excluded.vv, gmv = excluded.gmv,
-      durasi_detik = excluded.durasi_detik`);
+      durasi_detik = excluded.durasi_detik, waktu_posting = excluded.waktu_posting,
+      klik_produk = excluded.klik_produk, pesanan = excluded.pesanan`);
 
   // Sesi 34 (riset G2-01) — `tt_shop_analytics` → `pdt_fact_shop_daily`, basis 'net'
   // (lihat docblock `ekstrakBarisShopDailyTiktok`, `@cdps/core` `pdt/fakta.ts`, untuk
@@ -2051,7 +2058,8 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
   // kesetaraan yang sudah dibuktikan G1-07-SHOPEE-DOBEL-HITUNG ke sample asli
   // (Σ baris parent Siap Dikirim = Rp1.515.002.476 = shop-level PERSIS).
   //
-  // `impresi`/`klik`/`pengunjung` ditulis pada KEDUA basis: ketiganya trafik per produk yang
+  // `impresi`/`klik`/`pengunjung` (dan empat kolom funnel versi 11: `impresi_unik`/
+  // `klik_unik`/`pengunjung_atc`/`atc`) ditulis pada KEDUA basis: ketiganya trafik per produk yang
   // memang tidak berbasis pesanan, jadi ia sama untuk kedua pandangan. Basis
   // adalah pandangan ALTERNATIF atas periode yang sama, tidak pernah dijumlah
   // silang — jadi ini bukan dobel hitung.
@@ -2079,6 +2087,8 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
             nama_produk: baris.namaProduk, periode: periodeAwalBulan, basis: basis, batch_id: id,
             parser_versi: pdt.PDT_PARSER_VERSI, gmv: gmv, produk_terjual: produkTerjual, pesanan: pesanan,
             impresi: baris.dilihat, klik: baris.klik, pengunjung: baris.pengunjung,
+            impresi_unik: baris.impresiUnik, klik_unik: baris.klikUnik,
+            pengunjung_atc: baris.pengunjungAtc, atc: baris.atc,
           });
         }
       }
@@ -4926,6 +4936,12 @@ async function bacaKreator(sql: Queryable, clientPlatformId: number, periodeAwal
  * tabel ini punya — ia ber-key konten, bukan ber-key periode seperti
  * `pdt_fact_creator_period`), memakai batas bulan yang SAMA dengan
  * `bacaLive` supaya kedua bagian tidak pernah menghitung sesi yang berbeda.
+ *
+ * Batas bulannya batas bulan WIB (`at time zone 'Asia/Jakarta'`), bukan batas
+ * bulan zona sesi DB: `waktu_posting` adalah instant dari jam WIB, jadi sesi
+ * tanggal 1 pukul 00.00–06.59 WIB tersimpan sebagai tanggal terakhir bulan
+ * sebelumnya dalam UTC dan akan jatuh ke bulan yang salah. Sejak parser versi 11
+ * sesi LIVE TikTok ikut membawa `waktu_posting`, dan sesi dini hari umum di sana.
  */
 async function bacaSesiLive(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<pdt.PdtLaporanSesiLiveInput> {
   const rows = await sql<{
@@ -4938,8 +4954,8 @@ async function bacaSesiLive(sql: Queryable, clientPlatformId: number, periodeAwa
       from pdt_fact_content
      where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and jenis = 'live'
-       and waktu_posting >= ${periodeAwalBulan}::date
-       and waktu_posting < (${periodeAwalBulan}::date + interval '1 month')`;
+       and waktu_posting >= (${periodeAwalBulan}::date)::timestamp at time zone 'Asia/Jakarta'
+       and waktu_posting < (${periodeAwalBulan}::date + interval '1 month') at time zone 'Asia/Jakarta'`;
   if (rows.length === 0) return null;
   return rows.map((r) => ({
     platformContentId: r.platform_content_id,

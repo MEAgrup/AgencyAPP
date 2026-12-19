@@ -2491,6 +2491,8 @@ interface FactContentRow {
   creator_handle: string | null;
   is_akun_toko: boolean;
   waktu_posting: Date | null;
+  judul: string | null;
+  pesanan: number | null;
   sku_id: number | null;
   vv: number | null;
   likes: number | null;
@@ -4153,6 +4155,37 @@ describeDb('commitUploadBatch (B33-PARENT-SKU) — shopee_parent_sku → pdt_fac
     expect(Number(siap.gmv)).toBe(175749606);
   });
 
+  it('parser versi 11: empat kolom funnel per produk tersimpan di KEDUA basis; ekspor lama tanpa kolom itu ⇒ NULL', async () => {
+    const cpId = await fixture();
+    const header = [...HEADER_PARENT_SKU_FAKTA, 'Produk Unik Dilihat', 'Produk Unik Diklik',
+      'Pengunjung Produk (Menambahkan Produk ke Keranjang)', 'Dimasukkan ke Keranjang (Produk)'];
+    // Angka baris parent ASLI Fim Motor Agu 2026: ORANG (4.910) ≠ UNIT (11.108), unik (197.314) ≠ tayangan.
+    const produk = {
+      ...PRODUK_VARIO, 'Jumlah Produk Dilihat': '768556', 'Produk Diklik': '46307',
+      'Produk Unik Dilihat': '197314', 'Produk Unik Diklik': '23815',
+      'Pengunjung Produk (Menambahkan Produk ke Keranjang)': '4910', 'Dimasukkan ke Keranjang (Produk)': '11108',
+    };
+    await commitUploadBatch(sql, ownerActor(), cpId, [
+      shopeeAdsCpcBerkas('ads.xlsx', '938284780', '01/07/2026 - 31/07/2026'),
+      parentSkuFaktaBerkas('parentskudetail.xlsx', [produk], header),
+    ], []);
+    const rows = await sql<{ basis: string; impresi: number; impresi_unik: number | null; klik_unik: number | null; pengunjung_atc: number | null; atc: number | null }[]>`
+      select basis, impresi, impresi_unik, klik_unik, pengunjung_atc, atc from pdt_fact_sku_period where client_platform_id = ${cpId} order by basis`;
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r).toMatchObject({ impresi: 768556, impresi_unik: 197314, klik_unik: 23815, pengunjung_atc: 4910, atc: 11108 });
+
+    // Ekspor lama (header tanpa empat kolom itu): baris tetap lahir, kolom barunya NULL — bukan 0.
+    const cpLama = await fixture('938284781');
+    await commitUploadBatch(sql, ownerActor(), cpLama, [
+      shopeeAdsCpcBerkas('ads.xlsx', '938284781', '01/07/2026 - 31/07/2026'),
+      parentSkuFaktaBerkas('parentskudetail.xlsx', [PRODUK_VARIO]),
+    ], []);
+    const lama = await sql<{ impresi_unik: number | null; klik_unik: number | null; pengunjung_atc: number | null; atc: number | null }[]>`
+      select impresi_unik, klik_unik, pengunjung_atc, atc from pdt_fact_sku_period where client_platform_id = ${cpLama}`;
+    expect(lama).toHaveLength(2);
+    for (const r of lama) expect(r).toEqual({ impresi_unik: null, klik_unik: null, pengunjung_atc: null, atc: null });
+  });
+
   it('baris VARIAN tidak melahirkan baris fakta kedua — kunci unik per produk selamat', async () => {
     const cpId = await fixture();
     const berkas = [
@@ -4365,9 +4398,37 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul KESEPULUH) — tt_
       creator_platform_id: '6916141288326202370', creator_handle: 'bidanku.afita', is_akun_toko: true, sku_id: null,
       vv: 7048, durasi_detik: 2 * 3600 + 53 * 60,
     });
-    expect(live[0].waktu_posting).toBeNull(); // zona waktu dashboard TikTok belum terverifikasi
+    // Parser versi 11: `Waktu Live` dianggap WIB (disetujui pemilik 2026-12-19) — 19.06 WIB = 12.06 UTC.
+    expect(new Date(live[0].waktu_posting as Date).toISOString()).toBe('2026-07-31T12:06:00.000Z');
+    // Ekspor tanpa `Klik Produk`/`Pesanan Dibayar` ⇒ NULL (tidak diketahui), bukan 0.
+    expect(live[0]).toMatchObject({ klik_produk: null, pesanan: null, judul: null });
+    // Judul video (`Informasi Video`) ikut tersimpan dari `tt_video` di batch yang sama.
+    expect(rows.find((r) => r.jenis === 'video')).toMatchObject({ platform_content_id: 'V1', judul: 'info' });
     expect(Number(live[0].gmv)).toBe(556308);
     expect(live[1]).toMatchObject({ platform_content_id: 'KR-LAIN-202607311729', creator_platform_id: 'KR-LAIN', is_akun_toko: false });
+  });
+
+  it('parser versi 11: Klik Produk + Pesanan Dibayar (penyusun CTOR) tersimpan; unggah ulang memperbarui, bukan menggandakan', async () => {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, ['6916141288326202370']);
+    // Urutan kolom ekspor asli Avitaskin Agu 2026; baris pertama baris asli (CTOR 3,85% = 4 ÷ 104).
+    const header = ['ID Kreator', 'Kreator', 'Waktu Live', 'Durasi', 'GMV dari LIVE (Rp)', 'Produk Terjual', 'Pesanan Dibayar', 'CTOR', 'Penonton', 'Klik Produk'];
+    const liveBerkas = (pesanan: string): PdtPreviewBerkasInput => ({
+      nama: 'live.xlsx', sha256: `sha-tt-live-v11-${pesanan}`, bytes: 100, ditolakPagar: null, decodeGagal: null,
+      aoa: [header, ['6916141288326202370', 'bidanku.afita', '2026/07/31/ 08:00', '3h 29min', '957246', '2', pesanan, '3.85%', '5612', '104']],
+      sheets: null, modulTerdeteksi: 'tt_live', ambiguous: false, matches: ['tt_live'],
+    });
+    const video = ttVideoBerkasDenganPeriode('video.xlsx', '6916141288326202370', '01/07/2026 - 31/07/2026');
+    await commitUploadBatch(sql, ownerActor(), cpId, [video, liveBerkas('4')], []);
+    let [live] = (await loadFactContent(cpId)).filter((r) => r.jenis === 'live');
+    expect(live).toMatchObject({ klik_produk: 104, pesanan: 4, durasi_detik: 3 * 3600 + 29 * 60 });
+    expect(new Date(live.waktu_posting as Date).toISOString()).toBe('2026-07-31T01:00:00.000Z');
+    await commitUploadBatch(sql, ownerActor(), cpId, [video, liveBerkas('5')], []);
+    const sesudah = (await loadFactContent(cpId)).filter((r) => r.jenis === 'live');
+    expect(sesudah).toHaveLength(1);
+    [live] = sesudah;
+    expect(live).toMatchObject({ klik_produk: 104, pesanan: 5 });
   });
 
   it('dua kreator BERBEDA live di menit yang SAMA tetap dua baris terpisah (idKreator bagian identitas)', async () => {
