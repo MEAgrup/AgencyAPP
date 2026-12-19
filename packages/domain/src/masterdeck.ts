@@ -348,6 +348,7 @@ export async function muatSumber(
   const kanal = await tx<{ platform: string }[]>`
     select platform from client_platforms where client_id = ${toko.client_id} and active order by id`;
   const st = await muatStrategi(tx, actor, toko.client_id, platform);
+  const tambahan = await muatFaktaTambahan(tx, toko.id, platform, mingguan, mulai, selesai);
 
   return {
     mode,
@@ -359,7 +360,50 @@ export async function muatSumber(
     tren,
     strategi: st?.ringkas ?? null,
     kontrakBulan: st?.kontrakBulan ?? null,
+    tambahan,
   };
+}
+
+/**
+ * Fakta yang tidak dibawa payload Laporan PDT, dibaca langsung dari tabel PDT
+ * dengan saringan batch yang SAMA dengan perakit laporan (batch `ditolak` tidak
+ * ikut):
+ *  - video terlaris (toko + afiliasi) dan median tayangan video toko —
+ *    `pdt_fact_content` disimpan per BULAN, jadi mode Weekly tidak mendapatkannya;
+ *  - Shopee: Σ "Pesanan Dibuat" tingkat toko (`pdt_fact_shop_daily` basis
+ *    `dibuat`) = langkah Checkout di funnel slide 07.
+ */
+async function muatFaktaTambahan(
+  tx: Queryable, cpId: number, platform: 'tiktok' | 'shopee', mingguan: boolean, mulai: string, selesai: string,
+): Promise<md.FaktaTambahan> {
+  let videoTop: md.FaktaTambahan['videoTop'] = [];
+  let medianVvToko: number | null = null;
+  if (!mingguan) {
+    const rows = await tx<{ creator_handle: string | null; gmv: string; vv: number | null; is_akun_toko: boolean }[]>`
+      select creator_handle, gmv, vv, is_akun_toko
+        from pdt_fact_content
+       where client_platform_id = ${cpId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
+         and periode = ${mulai}::date and jenis = 'video' and gmv > 0
+       order by gmv desc, platform_content_id
+       limit 5`;
+    videoTop = rows.map((r) => ({ handle: r.creator_handle, gmv: Number(r.gmv), vv: r.vv, akunToko: r.is_akun_toko }));
+    const [med] = await tx<{ median: string | null }[]>`
+      select percentile_cont(0.5) within group (order by vv) as median
+        from pdt_fact_content
+       where client_platform_id = ${cpId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
+         and periode = ${mulai}::date and jenis = 'video' and is_akun_toko and vv is not null`;
+    medianVvToko = med?.median == null ? null : Number(med.median);
+  }
+  let checkout: number | null = null;
+  if (platform === 'shopee') {
+    const [d] = await tx<{ n: number; pesanan: string }[]>`
+      select count(*)::int as n, coalesce(sum(pesanan), 0) as pesanan
+        from pdt_fact_shop_daily
+       where client_platform_id = ${cpId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
+         and basis = 'dibuat' and tanggal >= ${mulai}::date and tanggal <= ${selesai}::date`;
+    checkout = d.n === 0 ? null : Number(d.pesanan);
+  }
+  return { videoTop, medianVvToko, checkout };
 }
 
 // ---------------------------------------------------------------------------

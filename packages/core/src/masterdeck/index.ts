@@ -12,7 +12,7 @@ export * from './teks';
 export * from './slide';
 export * from './dok';
 export * from './sumber';
-export { isiDariSumber, KENAIKAN_TARGET, titikTrenDari } from './isi-data';
+export { AMBANG_MARGIN_BAWAAN, isiDariSumber, KENAIKAN_TARGET, titikTrenDari } from './isi-data';
 export { strategiRingkasDari } from './strategi';
 export { bangunIsiTemplat } from './templat';
 export { renderMasterDeckHtml, renderSlideHtml, namaBerkasMasterDeck, PITA_CONTOH, type OpsiRenderMasterDeck } from './render';

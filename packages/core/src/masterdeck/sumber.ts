@@ -40,6 +40,30 @@ export interface StrategiRingkas {
   kolPerBulan: number | null;
   budgetIklanPerBulan: number | null;
   tanggalBesar: { tanggal: string; nama: string }[];
+  /**
+   * Margin per SKU unggulan dari Interview & Riset Awal (Strategi B-3.3, pecahan
+   * 0–1; `null` = AM belum mengisi). SKU di daftar ini adalah SKU TERLARIS toko.
+   */
+  skuMargin: { nama: string; margin: number | null }[];
+  /** Margin kotor brand (Strategi A-3, pecahan) — ambang "margin tinggi" di slide 09. */
+  marginKotor: number | null;
+}
+
+/**
+ * Fakta yang dibaca domain LANGSUNG dari tabel PDT (bukan dari payload Laporan
+ * PDT) karena Laporan tidak membawanya. `null` per bidang = tidak ada datanya.
+ */
+export interface FaktaTambahan {
+  /**
+   * Video periode deck dengan penjualan tertinggi — toko DAN afiliasi digabung,
+   * GMV terbesar dulu, maksimum 5 (arahan pemilik 2026-12-19). Hanya bulanan:
+   * `pdt_fact_content` disimpan per bulan.
+   */
+  videoTop: { handle: string | null; gmv: number; vv: number | null; akunToko: boolean }[];
+  /** Median tayangan video akun toko pada periode deck. */
+  medianVvToko: number | null;
+  /** Shopee: Σ "Pesanan Dibuat" tingkat toko pada periode deck = langkah Checkout. */
+  checkout: number | null;
 }
 
 export interface SumberDeck {
@@ -63,4 +87,6 @@ export interface SumberDeck {
   strategi: StrategiRingkas | null;
   /** Lama kontrak dalam bulan (dibulatkan), bila tanggal mulai & selesai kontrak ada. */
   kontrakBulan: number | null;
+  /** Fakta di luar payload Laporan PDT. Tidak diisi = diperlakukan kosong. */
+  tambahan?: FaktaTambahan | null;
 }

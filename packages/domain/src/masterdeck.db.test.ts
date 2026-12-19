@@ -104,6 +104,7 @@ async function bersihkan(): Promise<void> {
   await sql`delete from lead_team_members where lead_employee_id like 'ZMD-%'`;
   await sql`delete from pdt_fact_ads where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
   await sql`delete from pdt_fact_shop_daily where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
+  await sql`delete from pdt_fact_content where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
   await sql`delete from pdt_upload_batch where client_id = ${CLIENT}`;
   await sql`delete from client_platforms where client_id = ${CLIENT}`;
   await sql`delete from clients where id = ${CLIENT}`;
@@ -155,6 +156,24 @@ beforeAll(async () => {
     values (${cpShopee}, 'shopee_ads_cpc', 'KAMP-A', '2026-10-01', ${bOkt}, 1, '4000000.00', '30000000.00', 4000, 100000, 'lower')`;
   const bNov = await batch('2026-11-01', '2026-11-30');
   await tokoHarian(bNov, '2026-11', 1, 20, 1_200_000);
+  // "Pesanan Dibuat" tingkat toko (basis dibuat) — langkah Checkout slide 07: 20 hari × 12 = 240.
+  for (let d = 1; d <= 20; d += 1) {
+    await sql`
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, pesanan, pengunjung, pembeli, pembeli_baru)
+      values (${cpShopee}, ${`2026-11-${String(d).padStart(2, '0')}`}::date, 'dibuat', 'shopee', ${bNov}, 1, 1300000, 12, 1000, 9, 4)`;
+  }
+  // Video November: 6 berpenjualan (toko + afiliasi) + 1 tanpa penjualan; Oktober tidak boleh ikut.
+  const video: [string, string | null, boolean, number, number, string, number][] = [
+    ['V1', 'kreator.a', false, 900_000, 4000, '2026-11-01', bNov], ['V2', 'tokozmd', true, 2_500_000, 300, '2026-11-01', bNov],
+    ['V3', 'kreator.b', false, 1_700_000, 9000, '2026-11-01', bNov], ['V4', 'tokozmd', true, 400_000, 100, '2026-11-01', bNov],
+    ['V5', null, false, 650_000, 800, '2026-11-01', bNov], ['V6', 'kreator.c', false, 120_000, 50, '2026-11-01', bNov],
+    ['V7', 'tokozmd', true, 0, 500, '2026-11-01', bNov], ['V8', 'kreator.lama', false, 9_000_000, 70000, '2026-10-01', bOkt],
+  ];
+  for (const [vid, handle, toko, gmv, vv, periode, b] of video) {
+    await sql`
+      insert into pdt_fact_content (client_platform_id, platform_content_id, batch_id, parser_versi, jenis, creator_handle, is_akun_toko, vv, gmv, periode)
+      values (${cpShopee}, ${vid}, ${b}, 1, 'video', ${handle}, ${toko}, ${vv}, ${gmv}, ${periode}::date)`;
+  }
   await sql`
     insert into pdt_fact_ads (client_platform_id, sumber, kampanye_id, periode, batch_id, parser_versi, biaya, gmv, klik, tayangan, tujuan)
     values (${cpShopee}, 'shopee_ads_cpc', 'KAMP-A', '2026-11-01', ${bNov}, 1, '3600000.00', '24000000.00', 3600, 90000, 'lower')`;
@@ -218,6 +237,15 @@ dDb('buat deck', () => {
     // Tren: Agustus & September kosong dibuang; Oktober → November.
     expect(dok.isi.s06.gmv.map((g) => g.label)).toEqual(['Okt', 'Nov']);
     expect(dok.isi.s06.gmv.map((g) => g.nilai)).toEqual(['31,0', '24,0']);
+    // Checkout = Σ Pesanan Dibuat tingkat toko; 200 pesanan siap dikirim dari 240 dibuat.
+    expect(md.daun(dok.isi, 's07.funnel.3.nilai')).toMatchObject({ nilai: '240', status: 'd' });
+    expect(nilai(dok, 's07.funnel.3.lolos')).toBe('↓ 83,3% jadi pesanan');
+    // Konten winning = 5 video November terlaris, toko + afiliasi; video tanpa penjualan & bulan lain tidak ikut.
+    expect(md.daun(dok.isi, 's16.menang.0.nilai')).toMatchObject({
+      nilai: '@tokozmd Rp2,5 jt · @kreator.b Rp1,7 jt · @kreator.a Rp900 rb · Video kreator Rp650 rb · @tokozmd Rp400 rb', status: 'd',
+    });
+    // Median tayangan video TOKO (300, 100, 500) = 300.
+    expect(nilai(dok, 'l4.kanal.0.m.1.nilai')).toBe('300');
     // Tanpa Strategi: bidang Strategi tidak dikarang.
     expect(md.daun(dok.isi, 's05.indikator.0.kini')).toMatchObject({ nilai: md.TEKS_PERLU_DATA, status: 'p' });
     expect(d.total.p).toBeGreaterThan(0);

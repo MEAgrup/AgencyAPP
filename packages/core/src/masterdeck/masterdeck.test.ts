@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  AMBANG_MARGIN_BAWAAN,
   BATAS_BARIS,
   DAFTAR_SLIDE,
   GalatSunting,
@@ -263,16 +264,57 @@ describe('isi dari sumber (Laporan PDT + Strategi)', () => {
     expect(dok.isi.s07.funnel[1].lolos).toBe('↓ 12,5% masuk keranjang');
   });
 
+  it('slide 09: sumbu margin dari Interview & Riset Awal (margin per SKU unggulan di Strategi)', () => {
+    // Ambang = margin kotor brand 40%: Cream 45% → Hero, Sabun 22% → Traffic Puller; SKU tanpa margin tidak dikarang.
+    expect(v('s09.kuadran.1.sku')).toMatchObject({ nilai: 'Cream 5% (margin 45%)', status: 'd' });
+    expect(v('s09.kuadran.3.sku')).toMatchObject({ nilai: 'Sabun Wajah (margin 22%)', status: 'd' });
+    const s = sumberContoh('monthly');
+    // Margin kotor brand kosong → ambang bawaan 30%.
+    expect(AMBANG_MARGIN_BAWAAN).toBe(0.3);
+    const tanpaAmbang = isiDariSumber(dokTemplat('monthly'), { ...s, strategi: { ...s.strategi!, marginKotor: null, skuMargin: [{ nama: 'W15', margin: 0.2 }, { nama: 'X', margin: 0.3 }] } });
+    expect(daun(tanpaAmbang.isi, 's09.kuadran.1.sku')).toMatchObject({ nilai: 'X (margin 30%)', status: 'd' });
+    expect(daun(tanpaAmbang.isi, 's09.kuadran.3.sku')).toMatchObject({ nilai: 'W15 (margin 20%)', status: 'd' });
+    // AM belum mengisi margin satu pun → kedua kotak margin meminta PERKIRAAN, Hero tetap dari GMV PDT.
+    const kosong = isiDariSumber(dokTemplat('monthly'), { ...s, strategi: { ...s.strategi!, skuMargin: [{ nama: 'W15', margin: null }] } });
+    expect(daun(kosong.isi, 's09.kuadran.0.sku')).toMatchObject({ status: 'p' });
+    expect(daun(kosong.isi, 's09.kuadran.3.sku')).toMatchObject({ nilai: '[tulis perkiraan: SKU laris, margin tipis]', status: 'p' });
+    expect(daun(kosong.isi, 's09.kuadran.1.sku')?.status).toBe('u');
+  });
+
+  it('slide 16 & L4: konten winning = 5 video terlaris (toko + afiliasi), median tayangan video toko', () => {
+    expect(v('s16.menang.0.nilai')).toMatchObject({
+      nilai: '@bidan.rina Rp6,4 jt · @alphadigital.id Rp5,1 jt · @mama.kinan Rp3,9 jt · Video kreator Rp2,2 jt · @glow.dita Rp1,8 jt', status: 'd',
+    });
+    expect(v('l4.kanal.0.c.0.t')).toMatchObject({ nilai: '@bidan.rina · Rp6,4 jt · 80,3 rb tayangan', status: 'd' });
+    expect(v('l4.kanal.0.m.1.nilai')).toMatchObject({ nilai: '1.241', status: 'd' });
+    const s = sumberContoh('monthly');
+    const tanpa = isiDariSumber(dokTemplat('monthly'), { ...s, tambahan: null });
+    for (const p of ['s16.menang.0.nilai', 'l4.kanal.0.c.0.t', 'l4.kanal.0.m.1.nilai']) expect(daun(tanpa.isi, p), p).toMatchObject({ nilai: TEKS_PERLU_DATA, status: 'p' });
+  });
+
+  it('slide 07: Checkout = Pesanan Dibuat (Shopee); persen turun dihitung hanya bila dua sisinya ada', () => {
+    const s = sumberContoh('monthly');
+    const d = isiDariSumber(dokTemplat('monthly'), { ...s, tambahan: { videoTop: [], medianVvToko: null, checkout: 900 } });
+    expect(d.isi.s07.funnel.map((f) => f.nilai)).toEqual([TEKS_PERLU_DATA, '16,8 rb', '2,1 rb', '900', '731']);
+    expect(daun(d.isi, 's07.funnel.3.nilai')?.status).toBe('d');
+    expect(d.isi.s07.funnel[2].lolos).toMatch(/^↓ \d+,\d% checkout$/);
+    expect(d.isi.s07.funnel[3].lolos).toBe('↓ 81,2% jadi pesanan');
+    // Tanpa checkout: dua persen di sekitarnya tetap [perlu data], bukan 0%.
+    expect(dok.isi.s07.funnel[2].lolos).toBe(`↓ ${TEKS_PERLU_DATA}`);
+    expect(dok.isi.s07.funnel[3].lolos).toBe(`↓ ${TEKS_PERLU_DATA}`);
+  });
+
   it('scorecard: baseline = periode lalu, target = +20%, capaian & status dihitung', () => {
     expect(dok.isi.s16.kpi[0]).toMatchObject({ nama: 'GMV', baseline: 'Rp111,5 jt', target: '≥Rp133,8 jt', aktual: 'Rp110,4 jt', capaian: '83%', status: 'Di bawah' });
     expect(dok.isi.s16.kpi[5]).toMatchObject({ nama: 'Kreator menjual', baseline: '46', target: '56', aktual: '50', capaian: '89%', status: 'Perhatian' });
   });
 
   it('bidang tanpa sumber menjadi [perlu data] — angka ilustrasi templat tidak ikut', () => {
-    for (const p of ['s05.indikator.1.kini', 's05.indikator.3.kini', 's05.indikator.6.kini', 's07.funnel.0.nilai', 's16.menang.0.nilai', 'l4.kanal.0.m.1.nilai', 'l4.kanal.1.m.3.nilai', 'l4.kanal.4.m.3.nilai']) {
+    for (const p of ['s05.indikator.1.kini', 's05.indikator.3.kini', 's05.indikator.6.kini', 's07.funnel.0.nilai', 's07.funnel.3.nilai', 'l4.kanal.1.m.3.nilai', 'l4.kanal.4.m.3.nilai']) {
       expect(v(p), p).toMatchObject({ nilai: TEKS_PERLU_DATA, status: 'p' });
     }
-    expect(v('s09.kuadran.0.sku')).toMatchObject({ nilai: '[perlu data: margin per SKU]', status: 'p' });
+    // Margin Puller tidak punya sumber (daftar Strategi hanya memuat SKU terlaris) → ajakan menulis perkiraan.
+    expect(v('s09.kuadran.0.sku')).toMatchObject({ nilai: '[tulis perkiraan: SKU margin tinggi, penjualan masih rendah]', status: 'p' });
     // Semua angka KPI deck acuan yang BUKAN milik fixture harus hilang dari bidang data.
     const html = teksTampak(renderSlideHtml(dok, 's05'));
     expect(html).not.toContain('3.733');

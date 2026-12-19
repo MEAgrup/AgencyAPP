@@ -31,6 +31,10 @@ import { TEKS_PERLU_DATA, type MasterDeckDok, type StatusIsi } from './types';
 export const KENAIKAN_TARGET = 0.2;
 
 const PD = TEKS_PERLU_DATA;
+/** Ambang "margin tinggi" slide 09 bila margin kotor brand belum diisi di Strategi (usulan mesin, bisa disunting AM). */
+export const AMBANG_MARGIN_BAWAAN = 0.3;
+const PERKIRAAN_MARGIN = '[tulis perkiraan: SKU margin tinggi, penjualan masih rendah]';
+const PERKIRAAN_TRAFFIC = '[tulis perkiraan: SKU laris, margin tipis]';
 
 interface Angka {
   gmv: number | null;
@@ -267,13 +271,19 @@ export function isiDariSumber(dokMasuk: MasterDeckDok, s: SumberDeck): MasterDec
 
   // ---- 07 funnel ------------------------------------------------------------
   const atc = L && L.tahap ? L.tahap.funnel.find((f) => f.kode === 'atc')?.nilai ?? null : null;
-  const langkah: (number | null)[] = [null, kini.pengunjung, atc, null, kini.pesanan];
+  // Checkout = "Pesanan Dibuat" (Shopee, tingkat toko) — arahan pemilik 2026-12-19.
+  const checkout = s.tambahan?.checkout ?? null;
+  const langkah: (number | null)[] = [null, kini.pengunjung, atc, checkout, kini.pesanan];
   langkah.forEach((v, i) => set(`s07.funnel.${i}.nilai`, v === null ? null : angkaRingkas(v)));
+  const turun = (atas: number | null, bawah: number | null, ket: string): string | null => {
+    const r = bagi(bawah, atas);
+    return r === null ? null : `↓ ${persenTeks(r, 1)} ${ket}`;
+  };
   const lolos = [
     null,
-    bagi(atc, kini.pengunjung) === null ? null : `↓ ${persenTeks(bagi(atc, kini.pengunjung) as number, 1)} masuk keranjang`,
-    null,
-    null,
+    turun(kini.pengunjung, atc, 'masuk keranjang'),
+    turun(atc, checkout, 'checkout'),
+    turun(checkout, kini.pesanan, 'jadi pesanan'),
   ];
   lolos.forEach((t, i) => tulis(isi, `s07.funnel.${i}.lolos`, t ?? `↓ ${PD}`, t === null ? 'p' : 'u'));
 
@@ -288,10 +298,22 @@ export function isiDariSumber(dokMasuk: MasterDeckDok, s: SumberDeck): MasterDec
   if (hero.length > 0) set('s09.kuadran.1.sku', hero.join(' · '), 'u');
   const lambat = top.filter((p) => p.kuadran === 'tidur' || p.kuadran === 'evaluasi').slice(-2).map((p) => ringkasNama(p.namaProduk)).filter((x): x is string => x !== null);
   if (lambat.length > 0) set('s09.kuadran.2.sku', lambat.join(' · '), 'u');
-  if (L) {
-    // Sumbu margin tidak punya sumber: margin per SKU tidak dipanen PDT dan margin Strategi bersifat internal.
-    tulis(isi, 's09.kuadran.0.sku', '[perlu data: margin per SKU]', 'p');
-    tulis(isi, 's09.kuadran.3.sku', '[perlu data: margin per SKU]', 'p');
+  // Sumbu margin: Interview & Riset Awal (Strategi B-3.3 — margin per SKU unggulan). SKU di
+  // daftar itu adalah SKU TERLARIS, jadi margin ≥ ambang → Hero, di bawahnya → Traffic Puller.
+  // Ambang = margin kotor brand (Strategi A-3) bila diisi, kalau tidak AMBANG_MARGIN_BAWAAN.
+  // Yang tidak diisi AM tampil sebagai ajakan menulis PERKIRAAN (arahan pemilik 2026-12-19).
+  const bermargin = (st?.skuMargin ?? []).filter((k): k is { nama: string; margin: number } => k.margin !== null);
+  if (bermargin.length > 0) {
+    const ambang = st?.marginKotor ?? AMBANG_MARGIN_BAWAAN;
+    const tulisan = (k: { nama: string; margin: number }): string => `${ringkasNama(k.nama, 30)} (margin ${persenBulat(k.margin)})`;
+    const tinggi = bermargin.filter((k) => k.margin >= ambang).map(tulisan);
+    const rendah = bermargin.filter((k) => k.margin < ambang).map(tulisan);
+    if (tinggi.length > 0) set('s09.kuadran.1.sku', tinggi.slice(0, 3).join(' · '));
+    tulis(isi, 's09.kuadran.3.sku', rendah.length > 0 ? rendah.slice(0, 3).join(' · ') : PERKIRAAN_TRAFFIC, rendah.length > 0 ? 'd' : 'p');
+    tulis(isi, 's09.kuadran.0.sku', PERKIRAAN_MARGIN, 'p');
+  } else if (L || st) {
+    tulis(isi, 's09.kuadran.0.sku', PERKIRAAN_MARGIN, 'p');
+    tulis(isi, 's09.kuadran.3.sku', PERKIRAAN_TRAFFIC, 'p');
   }
 
   // ---- 10 diagnosis ---------------------------------------------------------
@@ -390,7 +412,10 @@ export function isiDariSumber(dokMasuk: MasterDeckDok, s: SumberDeck): MasterDec
   const jamTop = jamSesi(sesiTop?.waktuPosting ?? null);
   const kreatorTop = (L?.kreator?.top ?? []).slice(0, 3).map((k) => `@${k.handle.replace(/^@/, '')}`);
   const skuTop = top.slice(0, 3).map((p) => ringkasNama(p.namaProduk, 30)).filter((x): x is string => x !== null);
-  set('s16.menang.0.nilai', null);
+  // Konten winning = 5 video dengan penjualan tertinggi, toko + afiliasi (arahan pemilik 2026-12-19).
+  const videoTop = (s.tambahan?.videoTop ?? []).slice(0, 5);
+  const namaVideo = (v: { handle: string | null; akunToko: boolean }): string => (v.handle ? `@${v.handle.replace(/^@/, '')}` : v.akunToko ? 'Video toko' : 'Video kreator');
+  set('s16.menang.0.nilai', videoTop.length > 0 ? videoTop.map((v) => `${namaVideo(v)} ${fRp(v.gmv)}`).join(' · ') : null);
   set('s16.menang.1.nilai', jamTop === null ? null : `Mulai ${jamTop} (sesi GMV tertinggi${sesiTop?.gmv != null ? `, ${fRp(sesiTop.gmv)}` : ''})`, 'u');
   const promoTop = L && 'promo' in L && L.promo ? [...L.promo.diskonPerTipe].sort((a, b) => (b.penjualanSiapDikirim ?? 0) - (a.penjualanSiapDikirim ?? 0))[0] ?? null : null;
   set('s16.menang.2.nilai', promoTop && promoTop.penjualanSiapDikirim !== null ? `${promoTop.tipe} (${fRp(promoTop.penjualanSiapDikirim)})` : null);
@@ -436,11 +461,12 @@ export function isiDariSumber(dokMasuk: MasterDeckDok, s: SumberDeck): MasterDec
   // ---- L4 channel deep-dive -------------------------------------------------
   const video = L?.video ?? null;
   set('l4.kanal.0.m.0.nilai', kini.gmvVideo === null ? null : fRp(kini.gmvVideo));
-  set('l4.kanal.0.m.1.nilai', null);
+  const medianVv = s.tambahan?.medianVvToko ?? null;
+  set('l4.kanal.0.m.1.nilai', medianVv === null ? null : fBil(Math.round(medianVv)));
   const ctrVideo = bagi(video?.klikProduk ?? null, video?.vv ?? null);
   set('l4.kanal.0.m.2.nilai', ctrVideo === null ? null : persenTeks(ctrVideo, 2), 'u');
   set('l4.kanal.0.m.3.nilai', kini.kontenTayang === null ? null : fBil(kini.kontenTayang));
-  set('l4.kanal.0.c.0.t', null);
+  set('l4.kanal.0.c.0.t', videoTop.length > 0 ? `${namaVideo(videoTop[0])} · ${fRp(videoTop[0].gmv)}${videoTop[0].vv !== null ? ` · ${angkaRingkas(videoTop[0].vv)} tayangan` : ''}` : null);
   set('l4.kanal.0.c.1.t', null);
 
   set('l4.kanal.1.m.0.nilai', kini.gmvLive === null ? null : fRp(kini.gmvLive));

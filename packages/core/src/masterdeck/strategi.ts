@@ -42,5 +42,7 @@ export function strategiRingkasDari(s: InputStrategi, platform: 'tiktok' | 'shop
     kolPerBulan: jumlah(resource.filter((r) => r.jenis === 'kol').map((r) => r.jumlah)),
     budgetIklanPerBulan: jumlah(resource.filter((r) => r.jenis === 'budget_iklan').map((r) => r.nilai)),
     tanggalBesar: s.tanggalBesar.map((t) => ({ tanggal: t.tanggal, nama: t.nama })),
+    skuMargin: (ch?.topSku ?? []).filter((k) => teks(k.nama)).map((k) => ({ nama: k.nama.trim(), margin: k.marginPersen })),
+    marginKotor: s.marginKotorPersen,
   };
 }

@@ -111,6 +111,8 @@ export const STRATEGI_CONTOH: StrategiRingkas = {
   kolPerBulan: 70,
   budgetIklanPerBulan: 16_000_000,
   tanggalBesar: [{ tanggal: '2026-12-12', nama: '12.12' }],
+  skuMargin: [{ nama: 'Cream 5%', margin: 0.45 }, { nama: 'Sabun Wajah', margin: 0.22 }, { nama: 'Toner', margin: null }],
+  marginKotor: 0.4,
 };
 
 export function sumberContoh(mode: ModeDeck = 'monthly'): SumberDeck {
@@ -147,6 +149,17 @@ export function sumberContoh(mode: ModeDeck = 'monthly'): SumberDeck {
     ],
     strategi: STRATEGI_CONTOH,
     kontrakBulan: 3,
+    tambahan: {
+      videoTop: [
+        { handle: 'bidan.rina', gmv: 6_400_000, vv: 80_300, akunToko: false },
+        { handle: 'alphadigital.id', gmv: 5_100_000, vv: 12_400, akunToko: true },
+        { handle: 'mama.kinan', gmv: 3_900_000, vv: 9_600, akunToko: false },
+        { handle: null, gmv: 2_200_000, vv: null, akunToko: false },
+        { handle: '@glow.dita', gmv: 1_800_000, vv: 5_100, akunToko: false },
+      ],
+      medianVvToko: 1_240.5,
+      checkout: null,
+    },
   };
 }
 
