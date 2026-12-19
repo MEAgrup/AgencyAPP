@@ -1035,6 +1035,13 @@ describe('visibleNav — Showcase Klien Terbaik (C-1)', () => {
     expect(hrefs(role('Sales', 'spv'))).toContain('/showcase');
   });
 
+  it('seluruh tim Sales melihatnya (pemilik 2026-12-19): Lead Sales, Sales Admin, SPV divisi lain dengan Sales tambahan', () => {
+    expect(hrefs(role('Sales', 'lead'))).toContain('/showcase');
+    expect(hrefs(role('Sales', 'staff', { sales_admin: true }))).toContain('/showcase');
+    expect(hrefs(role('Finance', 'staff', { sales_admin: true }))).toContain('/showcase');
+    expect(hrefs(role('Creative', 'spv', { spv_divisi_tambahan: ['Sales'] }))).toContain('/showcase');
+  });
+
   it('...dan pengecualian itu berhenti di SATU halaman: Sales tetap tak melihat halaman klien lain', () => {
     const seen = hrefs(role('Sales', 'staff'));
     for (const href of ['/health', '/portal/management', '/account', '/account/rekap']) {

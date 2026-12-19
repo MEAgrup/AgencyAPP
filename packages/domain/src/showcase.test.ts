@@ -31,7 +31,6 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { permission, showcase as core } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import { ForbiddenError, ValidationError } from './account';
-import { createReport } from './report';
 import {
   beriIzinPitch,
   cabutIzinPitch,
@@ -225,32 +224,76 @@ async function seedClient(opts: { am?: string | null; toko?: string } = {}): Pro
   return id;
 }
 
-/** Sisipkan laporan ber-skor langsung — untuk menguji AMBANG, bukan mesinnya.
+/** Sisipkan Laporan PDT ber-skor langsung — untuk menguji AMBANG, bukan mesinnya.
  *  Beberapa periode (`bulan`) untuk KLIEN YANG SAMA berbagi SATU baris
  *  `client_platforms` — persis seperti realita (satu toko, banyak laporan
- *  bulanan) dan seperti yang ditegakkan `uq_client_platforms_active_platform`
- *  (PX-M2a §4b): tidak boleh dua baris aktif untuk (client_id, platform) yang
- *  sama. */
-async function seedLaporan(client: string, skor: number | null, bulan: number, gmv = 100_000_000): Promise<void> {
+ *  bulanan) dan seperti yang ditegakkan `uq_client_platforms_active_platform`.
+ *
+ *  Sejak LSEB-56 Showcase membaca Laporan PDT: baris `pdt_laporan_kiriman` +
+ *  `pdt_laporan_publikasi`. Bawaannya `[Terbit]` (laporan yang sudah sampai ke
+ *  klien); tes status mengirim `status` lain secara eksplisit. */
+type StatusPub = '[Draf]' | '[Terbit]' | '[Dicabut]' | null;
+interface OpsiPdt {
+  platform?: string;
+  jenis?: 'bulanan' | 'mingguan';
+  /** Senin, untuk mingguan. */
+  mulai?: string;
+  selesai?: string;
+  status?: StatusPub;
+  dikirimPada?: string;
+  menggantikan?: number | null;
+}
+
+async function platformUntuk(client: string, platform: string): Promise<number> {
   const existing = await sql<{ id: number }[]>`
-    select id from client_platforms where client_id = ${client} and platform = 'TikTok Shop' and active`;
-  const platformId = existing.length > 0
-    ? Number(existing[0].id)
-    : Number((await sql<{ id: number }[]>`
-        insert into client_platforms (client_id, platform, active, created_by)
-        values (${client}, 'TikTok Shop', true, ${OWNER}) returning id`)[0].id);
+    select id from client_platforms where client_id = ${client} and platform = ${platform} and active`;
+  if (existing.length > 0) return Number(existing[0].id);
+  return Number((await sql<{ id: number }[]>`
+    insert into client_platforms (client_id, platform, active, created_by)
+    values (${client}, ${platform}, true, ${OWNER}) returning id`)[0].id);
+}
+
+function akhirBulan(bulan: number): string {
   const mm = String(bulan).padStart(2, '0');
-  await sql`
-    insert into client_reports (client_id, client_platform_id, platform, periode_tipe,
-                                periode_mulai, periode_akhir, hari_periode, payload,
-                                skor, skor_label, gmv_net, gmv_kotor, gmv_runrate_bulanan,
-                                engine_versi, payload_schema, created_by, benchmark_versi)
-    values (${client}, ${platformId}, 'TikTok Shop', 'bulanan',
-            ${`2026-${mm}-01`}, ${`2026-${mm}-28`}, 28, '{}'::jsonb,
-            ${skor}, ${skor === null ? null : skor >= 8 ? 'SEHAT' : skor >= 6 ? 'PERLU PERHATIAN' : 'KRITIS'},
-            ${gmv}, ${gmv}, ${gmv},
-            'cdps.report.tiktok.v1', 'cdps.report.tiktok.v1', ${OWNER},
-            (select max(versi) from report_benchmark))`;
+  const d = new Date(Date.UTC(2026, bulan, 0)).getUTCDate();
+  return `2026-${mm}-${String(d).padStart(2, '0')}`;
+}
+
+async function seedKirimanPdt(
+  client: string, skor: number | null, bulan: number, gmv: number | null = 100_000_000, o: OpsiPdt = {},
+): Promise<number> {
+  const platform = o.platform ?? 'TikTok Shop';
+  const platformId = await platformUntuk(client, platform);
+  const jenis = o.jenis ?? 'bulanan';
+  const mm = String(bulan).padStart(2, '0');
+  const mulai = o.mulai ?? `2026-${mm}-01`;
+  const selesai = o.selesai ?? (jenis === 'bulanan' ? akhirBulan(bulan) : mulai);
+  const label = skor === null ? null : skor >= 8 ? 'SEHAT' : skor >= 6 ? 'PERLU PERHATIAN' : 'KRITIS';
+  const payload = { schema: 'cdps.pdt.laporan.tiktok.v1', kpi: { gmv }, skor: { total: skor, label } };
+  const [k] = await sql<{ id: number }[]>`
+    insert into pdt_laporan_kiriman (client_platform_id, jenis_periode, periode_mulai, periode_selesai, payload,
+                                     parser_versi, benchmark_versi, dikirim_pada, dikirim_oleh, menggantikan_kiriman_id)
+    values (${platformId}, ${jenis}, ${mulai}::date, ${selesai}::date, ${sql.json(payload as never)},
+            1, null, ${o.dikirimPada ?? new Date().toISOString()}::timestamptz, 'EMP-0002', ${o.menggantikan ?? null})
+    returning id`;
+  const id = Number(k.id);
+  const status = o.status === undefined ? '[Terbit]' : o.status;
+  if (status !== null) {
+    await sql`
+      insert into pdt_laporan_insight (kiriman_id, revisi, sumber, ringkasan, poin, rekomendasi_tinggi,
+                                       rekomendasi_sedang, outlook, indikator, ditulis_oleh)
+      values (${id}, 0, 'mesin', 'ringkasan', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'outlook', '[]'::jsonb, 'EMP-0002')`;
+    await sql`
+      insert into pdt_laporan_publikasi (kiriman_id, status, insight_revisi, diterbitkan_pada, diterbitkan_oleh, alasan_cabut)
+      values (${id}, ${status}, 0,
+              ${status === '[Terbit]' ? new Date().toISOString() : null}, ${status === '[Terbit]' ? 'EMP-0002' : null},
+              ${status === '[Dicabut]' ? 'dicabut untuk tes' : null})`;
+  }
+  return id;
+}
+
+async function seedLaporan(client: string, skor: number | null, bulan: number, gmv = 100_000_000): Promise<void> {
+  await seedKirimanPdt(client, skor, bulan, gmv);
 }
 
 /** Klien yang LOLOS ambang: tiga periode ber-skor ≥ ambang. */
@@ -281,6 +324,16 @@ afterEach(async () => {
     await sql`delete from client_report_insight where report_id in (
       select id from client_reports where client_id like 'ZSC-CLI-%')`;
     await sql`delete from client_reports where client_id like 'ZSC-CLI-%'`; // berkas + publikasi CASCADE
+    await sql`delete from pdt_laporan_publikasi where kiriman_id in (
+      select k.id from pdt_laporan_kiriman k join client_platforms cp on cp.id = k.client_platform_id
+       where cp.client_id like 'ZSC-CLI-%')`;
+    await sql`alter table pdt_laporan_insight disable trigger trg_pdt_laporan_insight_frozen`;
+    await sql`delete from pdt_laporan_insight where kiriman_id in (
+      select k.id from pdt_laporan_kiriman k join client_platforms cp on cp.id = k.client_platform_id
+       where cp.client_id like 'ZSC-CLI-%')`;
+    await sql`alter table pdt_laporan_insight enable trigger trg_pdt_laporan_insight_frozen`;
+    await sql`delete from pdt_laporan_kiriman where client_platform_id in (
+      select id from client_platforms where client_id like 'ZSC-CLI-%')`;
   } finally {
     await sql`alter table client_report_insight enable trigger trg_cri_no_delete`;
     await sql`alter table client_pitch_consents enable trigger trg_client_pitch_consents_frozen`;
@@ -521,115 +574,173 @@ describeDb('listShowcase — ambang, izin, dan kalimat jujur saat kosong', () =>
 });
 
 // ---------------------------------------------------------------------------
-// JAHITAN LINTAS-SISI — mesin laporan SUNGGUHAN → read model Showcase SUNGGUHAN
+// SUMBER DATA: Laporan PDT yang SUDAH TERBIT ke klien (LSEB-56, 2026-12-19)
 // ---------------------------------------------------------------------------
-const META = (m: string) => `Ringkasan Toko 2026-${m}-01 ~ 2026-${m}-28`;
-const SHOP_TT_HEADER = [
-  '', 'GMV', 'GMV dari LIVE kreator', 'Pengunjung', 'Pengembalian dana', 'Pesanan', 'Persentase konversi',
-  'AOV', 'Pembeli', 'Produk terjual', 'Impresi produk', 'Klik produk',
-  'GMV dari LIVE akun tertaut', 'GMV dari video afiliasi', 'GMV dari video akun tertaut',
-];
-const shopAoa = (bulan: string, gmv: string): unknown[][] => [
-  [META(bulan)],
-  ['Semua', 'Semua', 'Semua'],
-  SHOP_TT_HEADER,
-  ['Total nilai penjualan', gmv, 'Rp10.000.000', '50.000', 'Rp5.000.000', '1.000', '2,00%',
-    'Rp100.000', '900', '1.200', '500.000', '20.000', 'Rp8.000.000', 'Rp15.000.000', 'Rp12.000.000'],
-  ['Perubahan persentase', '5,00%', '', '-3,00%', '', '2,00%', '', '', '', '', '', '', '', '', ''],
-  [`01/${bulan}/2026`, 'Rp3.000.000', '', '', '', '30', '', '', '', '', '', '', '', '', ''],
-];
-
-describeDb('JAHITAN: report.createReport yang sungguhan → listShowcase yang sungguhan', () => {
-  it('tiga laporan dari MESIN menghasilkan satu baris Showcase dengan skor & GMV mesin itu juga', async () => {
-    // Kenapa ini ada: tes unit di kedua sisi jahitan bisa hijau sementara
-    // jahitannya putus, karena masing-masing memakai fixture-nya sendiri
-    // (pelajaran B2↔B3 dan `angle_video`, DECISIONS 2026-09-06/07). Di sini
-    // TIDAK ADA fixture `client_reports` — barisnya ditulis mesin laporan.
-    const client = await seedClient();
-    const pid = await sql<{ id: number }[]>`
-      insert into client_platforms (client_id, platform, active, created_by)
-      values (${client}, 'TikTok Shop', true, ${OWNER}) returning id`;
-    const platformId = Number(pid[0].id);
-
-    const dibuat = [];
-    for (const [bulan, gmv] of [['06', 'Rp100.000.000'], ['07', 'Rp150.000.000'], ['08', 'Rp220.000.000']] as const) {
-      dibuat.push(
-        await createReport(sql, am(), client, {
-          clientPlatformId: platformId,
-          periodeTipe: 'bulanan',
-          files: [{ filename: `toko-${bulan}.xlsx`, aoa: shopAoa(bulan, gmv), sha256: 'a'.repeat(64), ukuranBytes: 4096 }],
-        }),
-      );
-    }
-    const terakhir = dibuat[2];
-    const pertama = dibuat[0];
-    expect(terakhir.skor).not.toBeNull();
-
+describeDb('listShowcase — sumber Laporan PDT, hanya yang sudah terbit ke klien', () => {
+  it('tiga Laporan PDT terbit ber-skor ≥ 8 ⇒ klien lolos, dengan skor, label, GMV, dan platform dari payload PDT', async () => {
+    const c = await seedClient({ toko: 'Toko PDT Terbit' });
+    await seedKirimanPdt(c, 8.2, 1, 100_000_000);
+    await seedKirimanPdt(c, 8.5, 2, 150_000_000);
+    await seedKirimanPdt(c, 8.9, 3, 240_000_000);
     const v = await listShowcase(sql, am());
-    const lolos = v.klien.find((k) => k.clientId === client);
-    const tersisih = v.tersisih.find((t) => t.clientId === client);
-
-    // Sisi mana klien ini muncul TIDAK ditebak: ia diturunkan dari skor yang
-    // mesin benar-benar hasilkan, lalu diuji. Sebuah `if (lolos)` telanjang
-    // akan hijau juga saat cabang yang menarik tak pernah dijalani — persis
-    // bentuk "hijau di atas kode yang bug" yang berkas ini ada untuk mencegah.
-    const harusLolos = Number(terakhir.skor) >= core.AMBANG_SKOR_MIN;
-    expect(Boolean(lolos)).toBe(harusLolos);
-    expect(Boolean(tersisih)).toBe(!harusLolos);
-
-    if (lolos) {
-      expect(lolos.periodeDinilai).toBe(3);
-      expect(lolos.skorTerakhir).toBeCloseTo(Number(terakhir.skor), 5);
-      expect(lolos.trenGmv.awal).toBeCloseTo(pertama.gmvRunrateBulanan, 2);
-      expect(lolos.trenGmv.akhir).toBeCloseTo(terakhir.gmvRunrateBulanan, 2);
-      expect(lolos.periodeAkhir).toBe(terakhir.periodeAkhir);
-      expect(lolos.platform).toEqual(['TikTok Shop']);
-    } else {
-      expect(tersisih!.periodeBerskor).toBe(3);
-      expect(tersisih!.alasan).toBe('skor_kurang');
-      expect(tersisih!.skorTerakhir).toBeCloseTo(Number(terakhir.skor), 5);
-    }
+    const k = v.klien.find((x) => x.clientId === c);
+    expect(k).toBeDefined();
+    expect(k!.toko).toBe('Toko PDT Terbit');
+    expect(k!.kategori).toBe('Home Living');
+    expect(k!.periodeDinilai).toBe(3);
+    expect(k!.skorTerakhir).toBeCloseTo(8.9, 5);
+    expect(k!.skorLabelTerakhir).toBe('SEHAT');
+    expect(k!.trenSkor.awal).toBeCloseTo(8.2, 5);
+    expect(k!.trenGmv).toEqual({ awal: 100_000_000, akhir: 240_000_000, delta: 1.4 });
+    expect(k!.platform).toEqual(['TikTok Shop']);
+    expect(k!.periodeMulai).toBe('2026-01-01');
+    expect(k!.periodeAkhir).toBe('2026-03-31');
   });
 
-  it('GMV yang Showcase tampilkan adalah RUN-RATE mesin, bukan GMV mentah — laporan mingguan tidak jatuh 4x', async () => {
-    // Jahitan satuan: `client_reports.gmv_runrate_bulanan` adalah satuan yang
-    // SAMA untuk mingguan & bulanan (keputusan 3, DECISIONS 2026-08-19).
-    // Showcase membaca kolom itu; kalau suatu saat ia beralih ke `gmv_net`,
-    // tes ini memerah alih-alih materi pitch menunjukkan angka seperempatnya.
-    const client = await seedClient();
-    const pid = await sql<{ id: number }[]>`
-      insert into client_platforms (client_id, platform, active, created_by)
-      values (${client}, 'TikTok Shop', true, ${OWNER}) returning id`;
-    const d = await createReport(sql, am(), client, {
-      clientPlatformId: Number(pid[0].id),
-      periodeTipe: 'mingguan',
-      files: [{
-        filename: 'toko-minggu.xlsx',
-        aoa: [
-          ['Ringkasan Toko 2026-08-04 ~ 2026-08-10'],
-          ['Semua', 'Semua', 'Semua'],
-          SHOP_TT_HEADER,
-          ['Total nilai penjualan', 'Rp70.000.000', 'Rp1.000.000', '5.000', 'Rp1.000.000', '100', '2,00%',
-            'Rp700.000', '90', '120', '50.000', '2.000', 'Rp800.000', 'Rp1.500.000', 'Rp1.200.000'],
-        ],
-        sha256: 'b'.repeat(64),
-        ukuranBytes: 4096,
-      }],
-    });
-    expect(d.gmvRunrateBulanan).toBeGreaterThan(d.gmvNet * 4);
-
+  it('laporan mesin LAMA (`client_reports`) tidak lagi dibaca', async () => {
+    const c = await seedClient();
+    const pid = await platformUntuk(c, 'TikTok Shop');
+    for (const m of [1, 2, 3]) {
+      const mm = String(m).padStart(2, '0');
+      await sql`
+        insert into client_reports (client_id, client_platform_id, platform, periode_tipe,
+                                    periode_mulai, periode_akhir, hari_periode, payload,
+                                    skor, skor_label, gmv_net, gmv_kotor, gmv_runrate_bulanan,
+                                    engine_versi, payload_schema, created_by, benchmark_versi)
+        values (${c}, ${pid}, 'TikTok Shop', 'bulanan', ${`2026-${mm}-01`}, ${`2026-${mm}-28`}, 28, '{}'::jsonb,
+                9.0, 'SEHAT', 1, 1, 1, 'cdps.report.tiktok.v1', 'cdps.report.tiktok.v1', ${OWNER}, (select max(versi) from report_benchmark))`;
+    }
     const v = await listShowcase(sql, am());
-    const t = v.tersisih.find((x) => x.clientId === client);
-    const k = v.klien.find((x) => x.clientId === client);
-    // Satu laporan saja ⇒ pasti tersisih karena periode kurang; yang diuji di
-    // sini adalah SATUANNYA sampai, dan itu terbaca dari sisi mana pun.
-    expect(k).toBeUndefined();
+    expect(v.klien.find((x) => x.clientId === c)).toBeUndefined();
+    expect(v.tersisih.find((x) => x.clientId === c)?.alasan).toBe('belum_ada_laporan');
+  });
+
+  it('Laporan PDT [Draf] DIABAIKAN — klien yang semua laporannya masih draf = belum ada laporan terbit', async () => {
+    const c = await seedClient();
+    for (const m of [1, 2, 3]) await seedKirimanPdt(c, 9.0, m, 100_000_000, { status: '[Draf]' });
+    const v = await listShowcase(sql, am());
+    expect(v.klien.find((x) => x.clientId === c)).toBeUndefined();
+    expect(v.tersisih.find((x) => x.clientId === c)?.alasan).toBe('belum_ada_laporan');
+  });
+
+  it('kiriman tanpa baris publikasi sama sekali (kiriman lama) DIABAIKAN', async () => {
+    const c = await seedClient();
+    for (const m of [1, 2, 3]) await seedKirimanPdt(c, 9.0, m, 100_000_000, { status: null });
+    const v = await listShowcase(sql, am());
+    expect(v.tersisih.find((x) => x.clientId === c)?.alasan).toBe('belum_ada_laporan');
+  });
+
+  it('Laporan PDT [Dicabut] DIABAIKAN', async () => {
+    const c = await seedClient();
+    await seedKirimanPdt(c, 8.2, 1);
+    await seedKirimanPdt(c, 8.5, 2);
+    await seedKirimanPdt(c, 8.9, 3, 100_000_000, { status: '[Dicabut]' });
+    const v = await listShowcase(sql, am());
+    expect(v.klien.find((x) => x.clientId === c)).toBeUndefined();
+    const t = v.tersisih.find((x) => x.clientId === c);
     expect(t?.alasan).toBe('periode_kurang');
-    const baris = await sql<{ gmv_runrate_bulanan: string }[]>`
-      select gmv_runrate_bulanan from client_reports where client_id = ${client}`;
-    expect(Number(baris[0].gmv_runrate_bulanan)).toBeCloseTo(d.gmvRunrateBulanan, 2);
+    expect(t?.periodeBerskor).toBe(2);
   });
 
+  it('revisi lama yang sudah diganti DIABAIKAN — satu periode hanya dihitung sekali, dari kiriman terbarunya', async () => {
+    const c = await seedClient();
+    // Periode 1 dikirim dua kali; keduanya [Terbit]. Hanya yang terbaru yang dihitung.
+    const lama = await seedKirimanPdt(c, 9.5, 1, 100_000_000, { dikirimPada: '2026-02-01T00:00:00Z' });
+    await seedKirimanPdt(c, 8.1, 1, 100_000_000, { dikirimPada: '2026-02-02T00:00:00Z', menggantikan: lama });
+    await seedKirimanPdt(c, 8.5, 2);
+    let v = await listShowcase(sql, am());
+    let t = v.tersisih.find((x) => x.clientId === c);
+    expect(t?.alasan).toBe('periode_kurang');
+    expect(t?.periodeBerskor).toBe(2);
+
+    await seedKirimanPdt(c, 8.9, 3);
+    v = await listShowcase(sql, am());
+    const k = v.klien.find((x) => x.clientId === c);
+    expect(k?.periodeDinilai).toBe(3);
+    expect(k?.trenSkor.awal).toBeCloseTo(8.1, 5); // revisi terbaru periode 1, bukan 9,5
+  });
+
+  it('periode yang kiriman TERBARUNYA masih [Draf] tidak dihitung, walau versi lamanya [Terbit] (aturan portal klien R11.3)', async () => {
+    const c = await seedClient();
+    await seedKirimanPdt(c, 8.2, 1);
+    await seedKirimanPdt(c, 8.5, 2);
+    const lama = await seedKirimanPdt(c, 8.9, 3, 100_000_000, { dikirimPada: '2026-04-01T00:00:00Z' });
+    await seedKirimanPdt(c, 9.1, 3, 100_000_000, { dikirimPada: '2026-04-02T00:00:00Z', menggantikan: lama, status: '[Draf]' });
+    const v = await listShowcase(sql, am());
+    const t = v.tersisih.find((x) => x.clientId === c);
+    expect(t?.alasan).toBe('periode_kurang');
+    expect(t?.periodeBerskor).toBe(2);
+  });
+
+  it('laporan mingguan dan bulanan sama-sama dihitung; laporan lintas platform klien yang sama digabung', async () => {
+    const c = await seedClient();
+    await seedKirimanPdt(c, 8.2, 1, 100_000_000, { platform: 'TikTok Shop' });
+    await seedKirimanPdt(c, 8.4, 2, 150_000_000, { platform: 'Shopee' });
+    await seedKirimanPdt(c, 8.8, 3, 70_000_000, {
+      platform: 'Shopee', jenis: 'mingguan', mulai: '2026-03-02', selesai: '2026-03-08',
+    });
+    const v = await listShowcase(sql, am());
+    const k = v.klien.find((x) => x.clientId === c);
+    expect(k).toBeDefined();
+    expect(k!.periodeDinilai).toBe(3);
+    expect(k!.platform).toEqual(['Shopee', 'TikTok Shop']);
+    // Mingguan 7 hari: GMV 70 jt ⇒ run-rate 30 hari = 300 jt.
+    expect(k!.trenGmv.akhir).toBeCloseTo(300_000_000, 2);
+  });
+
+  it('Laporan PDT terbit tanpa skor (skor.total null) tidak dibaca sebagai 0', async () => {
+    const c = await seedClient();
+    for (const m of [1, 2, 3]) await seedKirimanPdt(c, null, m);
+    const v = await listShowcase(sql, am());
+    const t = v.tersisih.find((x) => x.clientId === c);
+    expect(t?.alasan).toBe('laporan_belum_berskor');
+    expect(t?.skorTerakhir).toBeNull();
+  });
+
+  it('GMV null pada payload ⇒ 0, bukan NaN', async () => {
+    const c = await seedClient();
+    await seedKirimanPdt(c, 8.2, 1, null);
+    await seedKirimanPdt(c, 8.5, 2, 150_000_000);
+    await seedKirimanPdt(c, 8.9, 3, 240_000_000);
+    const k = (await listShowcase(sql, am())).klien.find((x) => x.clientId === c);
+    expect(k!.trenGmv.awal).toBe(0);
+    expect(k!.trenGmv.delta).toBeNull();
+  });
+});
+
+describe('akses seluruh tim Sales (pemilik 2026-12-19)', () => {
+  const salesLeadTim = () => ({ employeeId: 'ZSC-SL-LEAD', role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+  const salesAdmin = () => ({ employeeId: 'ZSC-SA', role: permission.makeRole({ division: 'Sales', level: 'staff', salesAdmin: true }) });
+  const salesAdminLuar = () => ({ employeeId: 'ZSC-SA2', role: permission.makeRole({ division: 'Finance', level: 'staff', salesAdmin: true }) });
+  const spvLainSalesTambahan = () => ({
+    employeeId: 'ZSC-SPVX', role: permission.makeRole({ division: 'Creative', level: 'spv', spvDivisiTambahan: ['Sales'] }),
+  });
+  it('staff Sales, Lead Sales, SPV Sales, dan Sales Admin boleh membuka Showcase', () => {
+    expect(canReadShowcase(sales())).toBe(true);
+    expect(canReadShowcase(salesLeadTim())).toBe(true);
+    expect(canReadShowcase(salesLead())).toBe(true);
+    expect(canReadShowcase(salesAdmin())).toBe(true);
+    expect(canReadShowcase(salesAdminLuar())).toBe(true);
+    expect(canReadShowcase(spvLainSalesTambahan())).toBe(true);
+  });
+  it('semua peran Sales melihat versi Sales (hanya klien ber-izin)', () => {
+    for (const a of [sales(), salesLeadTim(), salesLead(), salesAdmin(), salesAdminLuar(), spvLainSalesTambahan()]) {
+      expect(melihatSebagaiSales(a)).toBe(true);
+    }
+  });
+  it('divisi non-berhak tetap ditolak', () => {
+    for (const d of ['Creative', 'Ads', 'KOL', 'Marketing', 'Finance', 'Store Operation', 'AI Optimizer', 'Live Stream']) {
+      expect(canReadShowcase({ employeeId: 'ZSC-X', role: permission.makeRole({ division: d, level: 'staff' }) })).toBe(false);
+      expect(canReadShowcase({ employeeId: 'ZSC-X', role: permission.makeRole({ division: d, level: 'spv' }) })).toBe(false);
+    }
+  });
+  it('peran Sales tetap tidak boleh mengelola izin pitch', () => {
+    expect(canKelolaIzinPitch(salesAdmin(), OWNER)).toBe(false);
+    expect(canKelolaIzinPitch(salesLeadTim(), OWNER)).toBe(false);
+  });
+});
+
+describeDb('JAHITAN izin & materi pitch', () => {
   it('JAHITAN izin: baris ledger yang sungguhan menentukan apa yang Sales lihat, bukan flag di memori', async () => {
     const c = await seedKlienLolos();
     // Tulis izin lewat jalur produk, baca lewat jalur produk, dan periksa

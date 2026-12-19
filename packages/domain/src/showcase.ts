@@ -39,7 +39,7 @@
  * pesan salah, yaitu bentuk kegagalan yang paling sulit didiagnosa. Gerbangnya
  * karena itu ditegakkan di sini, di TS, dan izinnya yang menyempitkan barisnya.
  */
-import { permission, showcase as core } from '@cdps/core';
+import { permission, report, showcase as core } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import {
   ACCOUNT_DIVISION,
@@ -80,6 +80,10 @@ export function canReadShowcase(actor: Actor): boolean {
   if (permission.canReadAll(actor)) return true; // OD + Director
   if (permission.inDivision(actor, ACCOUNT_DIVISION)) return true; // AM & lead Account
   if (permission.inDivision(actor, SALES_DIVISION)) return true; // C-1, keputusan pemilik 2026-09-07
+  // Pemilik 2026-12-19: "bisa dilihat semua sales". Sales Admin adalah peran
+  // berlapis, bukan divisi — sebut eksplisit supaya Sales Admin yang suatu saat
+  // terpetakan di luar divisi Sales tetap bisa membuka halaman ini.
+  if (permission.isSalesAdmin(actor)) return true;
   return false;
 }
 
@@ -94,7 +98,9 @@ export function canReadShowcase(actor: Actor): boolean {
  */
 export function melihatSebagaiSales(actor: Actor): boolean {
   if (permission.canReadAll(actor)) return false; // OD/Director melihat dengan haknya sendiri
-  return permission.inDivision(actor, SALES_DIVISION);
+  // Sales Admin ikut pandangan Sales (hanya klien ber-izin) — aksesnya datang
+  // dari peran Sales, bukan dari hak data klien.
+  return permission.inDivision(actor, SALES_DIVISION) || permission.isSalesAdmin(actor);
 }
 
 /**
@@ -152,7 +158,7 @@ export interface ShowcaseView extends core.ShowcaseHasil {
   disaringIzin: boolean;
   /** Berapa klien yang lolos ambang tapi disembunyikan karena belum berizin. */
   disembunyikanTanpaIzin: number;
-  /** Total laporan klien yang ada di sistem — konteks untuk halaman kosong. */
+  /** Total Laporan PDT yang sudah terbit ke klien — konteks untuk halaman kosong. */
   totalLaporan: number;
   /** Total klien aktif yang ditimbang. */
   totalKlienDitimbang: number;
@@ -400,25 +406,50 @@ export async function listShowcase(sql: Sql, actor: Actor): Promise<ShowcaseView
 
   const hariIni = hariIniJakarta();
 
-  // Klien + laporannya. Klien tanpa laporan IKUT terbawa (left join) — mereka
-  // adalah baris "belum ada laporan klien sama sekali" yang halaman tampilkan,
-  // dan menghilangkannya dengan inner join akan membuat halaman kosong
-  // kehilangan justru penjelasan yang C-2 tuntut.
+  // Klien + Laporan PDT-nya (LSEB-56, permintaan pemilik 2026-12-19: Showcase
+  // membaca Laporan PDT yang baru, bukan `client_reports` mesin lama yang sudah
+  // digantikan PDT dan kosong di produksi).
+  //
+  // HANYA laporan yang SUDAH TERBIT KE KLIEN yang dihitung — persis aturan
+  // daftar laporan portal klien (M20 R11.3, `client-portal.ts` `listReports`):
+  //   * publikasi kiriman itu `[Terbit]` (Draf, Dicabut, dan kiriman lama tanpa
+  //     baris publikasi tidak ikut);
+  //   * kiriman itu adalah kiriman TERBARU untuk (toko, jenis periode, periode)
+  //     — revisi lama yang sudah diganti tidak ikut, dan bila kiriman terbaru
+  //     suatu periode masih Draf/Dicabut, periode itu tidak dihitung sama
+  //     sekali (tidak jatuh balik ke versi Terbit yang lama), sama seperti yang
+  //     dilihat klien.
+  // Klien tanpa laporan terbit IKUT terbawa (left join) — mereka adalah baris
+  // "belum ada Laporan PDT yang sudah terbit" yang halaman tampilkan.
   const rows = await sql<Record<string, unknown>[]>`
-    select c.id            as client_id,
-           c.toko          as toko,
-           c.kategori      as kategori,
-           r.id            as report_id,
-           r.periode_mulai as periode_mulai,
-           r.periode_akhir as periode_akhir,
-           r.periode_tipe  as periode_tipe,
-           r.platform      as platform,
-           r.skor          as skor,
-           r.skor_label    as skor_label,
-           r.gmv_runrate_bulanan as gmv_runrate_bulanan
+    select c.id              as client_id,
+           c.toko            as toko,
+           c.kategori        as kategori,
+           k.id              as report_id,
+           k.periode_mulai   as periode_mulai,
+           k.periode_selesai as periode_akhir,
+           k.jenis_periode   as periode_tipe,
+           cp.platform       as platform,
+           k.payload -> 'skor' ->> 'total' as skor,
+           k.payload -> 'skor' ->> 'label' as skor_label,
+           k.payload -> 'kpi' ->> 'gmv'    as gmv,
+           (k.periode_selesai - k.periode_mulai + 1) as hari_periode
       from clients c
-      left join client_reports r on r.client_id = c.id
-     order by c.id, r.periode_akhir, r.id`;
+      left join client_platforms cp on cp.client_id = c.id
+      left join pdt_laporan_kiriman k
+        on k.client_platform_id = cp.id
+       and exists (
+         select 1 from pdt_laporan_publikasi pub
+          where pub.kiriman_id = k.id and pub.status = '[Terbit]'
+       )
+       and not exists (
+         select 1 from pdt_laporan_kiriman newer
+          where newer.client_platform_id = k.client_platform_id
+            and newer.jenis_periode = k.jenis_periode
+            and newer.periode_mulai = k.periode_mulai
+            and (newer.dikirim_pada, newer.id) > (k.dikirim_pada, k.id)
+       )
+     order by c.id, k.periode_selesai, k.id`;
 
   const izinRows = await sql<Record<string, unknown>[]>`
     select distinct on (client_id) ${sql.unsafe(IZIN_KOLOM)}
@@ -458,7 +489,15 @@ export async function listShowcase(sql: Sql, actor: Actor): Promise<ShowcaseView
       // membedakannya, dan itulah selisih "isi laporannya" vs "kliennya buruk").
       skor: r.skor === null ? null : Number(r.skor),
       skorLabel: (r.skor_label as string | null) ?? null,
-      gmvRunrateBulanan: Number(r.gmv_runrate_bulanan ?? 0),
+      // GMV run-rate bulanan: laporan bulanan apa adanya; laporan mingguan
+      // disetarakan ke 30 hari dengan fungsi yang SAMA dengan mesin lama
+      // (`report.gmvRunRateBulanan`), supaya tren GMV mingguan vs bulanan
+      // tidak jatuh ~4x. GMV `null` (tidak ada data) ⇒ 0, seperti sebelumnya.
+      gmvRunrateBulanan: report.gmvRunRateBulanan(
+        Number(r.gmv ?? 0),
+        String(r.periode_tipe) === 'mingguan' ? 'mingguan' : 'bulanan',
+        Number(r.hari_periode ?? 0),
+      ),
     });
   }
 
