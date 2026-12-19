@@ -70,7 +70,7 @@ export const AMBANG_MIN_PERIODE = 3;
  * berubah bersamanya di satu tempat — bukan tersebar di JSX.
  */
 export const AMBANG_SUMBER =
-  'Ambang diketok pemilik 2026-09-07 (gerbang C-4): skor ≥ 8,0 pada laporan terakhir — batas bawah label SEHAT di mesin laporan klien — dan minimal 3 periode laporan ber-skor.';
+  'Ambang diketok pemilik 2026-09-07 (gerbang C-4): skor ≥ 8,0 pada laporan terakhir — batas bawah label SEHAT di mesin laporan — dan minimal 3 periode Laporan PDT terbit yang ber-skor.';
 
 /** Kalimat ambang untuk kepala halaman — satu baris, angka dari konstanta di atas. */
 export const AMBANG_KALIMAT =
@@ -90,10 +90,10 @@ export type AlasanTidakLolos =
 
 /** Kalimat Bahasa Indonesia per alasan, dipakai halaman apa adanya. */
 export const ALASAN_KALIMAT: Readonly<Record<AlasanTidakLolos, string>> = {
-  belum_ada_laporan: 'belum ada laporan klien sama sekali',
-  laporan_belum_berskor: 'laporan sudah ada tapi belum ber-skor',
-  periode_kurang: `baru punya kurang dari ${AMBANG_MIN_PERIODE} periode laporan ber-skor`,
-  skor_kurang: `skor laporan terakhir di bawah ${AMBANG_SKOR_MIN.toFixed(1).replace('.', ',')}`,
+  belum_ada_laporan: 'belum ada Laporan PDT yang sudah terbit ke klien',
+  laporan_belum_berskor: 'Laporan PDT yang terbit sudah ada tapi belum ber-skor',
+  periode_kurang: `baru punya kurang dari ${AMBANG_MIN_PERIODE} periode Laporan PDT terbit yang ber-skor`,
+  skor_kurang: `skor Laporan PDT terbit terakhir di bawah ${AMBANG_SKOR_MIN.toFixed(1).replace('.', ',')}`,
 };
 
 /**
@@ -107,7 +107,7 @@ export const ALASAN_KALIMAT: Readonly<Record<AlasanTidakLolos, string>> = {
  * sekadar belum lengkap ke kelas yang sama dengan klien yang benar-benar buruk.
  */
 export interface LaporanRingkas {
-  /** Kunci baris laporan (`client_reports.id`), untuk penelusuran balik. */
+  /** Kunci baris laporan (`pdt_laporan_kiriman.id`), untuk penelusuran balik. */
   id: number;
   periodeMulai: string; // ISO yyyy-mm-dd
   periodeAkhir: string; // ISO yyyy-mm-dd
@@ -391,7 +391,7 @@ ${baris}
     <p class="lead">${esc(AMBANG_KALIMAT)}</p>
 ${isi}
     <footer>
-      Angka dihitung dari laporan performa klien MEA Agency dan tidak pernah diketik ulang.<br>
+      Angka dihitung dari Laporan PDT MEA Agency yang sudah terbit ke klien dan tidak pernah diketik ulang.<br>
       Hanya memuat klien yang telah memberikan izin pemakaian angkanya.<br>
       Dibuat ${esc(opts.dibuatPada)} oleh ${esc(opts.dibuatOleh)}.
     </footer>

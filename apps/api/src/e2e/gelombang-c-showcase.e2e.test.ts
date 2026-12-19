@@ -8,7 +8,7 @@
  * lewat `requireActor` (JWT HS256 yang di-mint tes ini), lewat `wire.ts`, lewat
  * domain, ke Postgres hasil `db-rebuild`:
  *
- *   1. **`client_reports` sungguhan → read model Showcase.** Laporannya ditulis
+ *   1. **Laporan PDT terbit → read model Showcase.** Laporannya ditulis
  *      `POST /clients/{id}/reports` — mesin laporan yang sungguhan, bukan
  *      fixture baris `client_reports`.
  *   2. **ledger izin (C-5) → daftar yang Sales lihat.** Izin diberikan lewat
@@ -124,16 +124,26 @@ async function seedLaporan(clientId: string, skor: number, bulan: number, gmv: n
       do update set created_by = excluded.created_by
     returning id`;
   const mm = String(bulan).padStart(2, '0');
+  const akhir = new Date(Date.UTC(2026, bulan, 0)).getUTCDate();
+  // LSEB-56: Showcase membaca Laporan PDT yang sudah TERBIT ke klien.
+  const payload = {
+    schema: 'cdps.pdt.laporan.tiktok.v1',
+    kpi: { gmv },
+    skor: { total: skor, label: skor >= 8 ? 'SEHAT' : skor >= 6 ? 'PERLU PERHATIAN' : 'KRITIS' },
+  };
+  const [k] = await sql<{ id: number }[]>`
+    insert into pdt_laporan_kiriman (client_platform_id, jenis_periode, periode_mulai, periode_selesai, payload,
+                                     parser_versi, benchmark_versi, dikirim_oleh)
+    values (${cp.id}, 'bulanan', ${`2026-${mm}-01`}::date, ${`2026-${mm}-${akhir}`}::date,
+            ${sql.json(payload as never)}, 1, null, 'EMP-0002')
+    returning id`;
   await sql`
-    insert into client_reports (client_id, client_platform_id, platform, periode_tipe,
-                                periode_mulai, periode_akhir, hari_periode, payload,
-                                skor, skor_label, gmv_net, gmv_kotor, gmv_runrate_bulanan,
-                                engine_versi, payload_schema, created_by, benchmark_versi)
-    values (${clientId}, ${cp.id}, 'TikTok Shop', 'bulanan',
-            ${`2026-${mm}-01`}, ${`2026-${mm}-28`}, 28, '{}'::jsonb,
-            ${skor}, ${skor >= 8 ? 'SEHAT' : skor >= 6 ? 'PERLU PERHATIAN' : 'KRITIS'},
-            ${gmv}, ${gmv}, ${gmv}, 'cdps.report.tiktok.v1', 'cdps.report.tiktok.v1', ${AM},
-            (select max(versi) from report_benchmark))`;
+    insert into pdt_laporan_insight (kiriman_id, revisi, sumber, ringkasan, poin, rekomendasi_tinggi,
+                                     rekomendasi_sedang, outlook, indikator, ditulis_oleh)
+    values (${k.id}, 0, 'mesin', 'ringkasan', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'outlook', '[]'::jsonb, 'EMP-0002')`;
+  await sql`
+    insert into pdt_laporan_publikasi (kiriman_id, status, insight_revisi, diterbitkan_pada, diterbitkan_oleh)
+    values (${k.id}, '[Terbit]', 0, now(), 'EMP-0002')`;
 }
 
 beforeAll(async () => {
@@ -161,6 +171,16 @@ async function bersihkan(): Promise<void> {
     await sql`delete from client_report_insight where report_id in (
       select id from client_reports where client_id like 'ZZ-UATC-%')`;
     await sql`delete from client_reports where client_id like 'ZZ-UATC-%'`;
+    await sql`delete from pdt_laporan_publikasi where kiriman_id in (
+      select k.id from pdt_laporan_kiriman k join client_platforms cp on cp.id = k.client_platform_id
+       where cp.client_id like 'ZZ-UATC-%')`;
+    await sql`alter table pdt_laporan_insight disable trigger trg_pdt_laporan_insight_frozen`;
+    await sql`delete from pdt_laporan_insight where kiriman_id in (
+      select k.id from pdt_laporan_kiriman k join client_platforms cp on cp.id = k.client_platform_id
+       where cp.client_id like 'ZZ-UATC-%')`;
+    await sql`alter table pdt_laporan_insight enable trigger trg_pdt_laporan_insight_frozen`;
+    await sql`delete from pdt_laporan_kiriman where client_platform_id in (
+      select id from client_platforms where client_id like 'ZZ-UATC-%')`;
   } finally {
     await sql`alter table client_report_insight enable trigger trg_cri_no_delete`;
     await sql`alter table client_pitch_consents enable trigger trg_client_pitch_consents_frozen`;

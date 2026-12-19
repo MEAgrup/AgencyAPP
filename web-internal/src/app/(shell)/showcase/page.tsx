@@ -214,7 +214,7 @@ export default function ShowcasePage() {
         <h1>Showcase Klien Terbaik</h1>
         <p className="muted">
           Klien yang performanya sudah terbukti lintas periode — bahan untuk materi pitch. Angkanya
-          dihitung dari laporan klien, tidak pernah diketik (aturan rumah #4).
+          dihitung dari Laporan PDT yang sudah terbit ke klien, tidak pernah diketik (aturan rumah #4).
         </p>
       </div>
 
@@ -231,7 +231,7 @@ export default function ShowcasePage() {
             <p><strong>{view.ambang.kalimat}</strong></p>
             <p className="muted" style={{ fontSize: '12px' }}>{view.ambang.sumber}</p>
             <p className="muted" style={{ fontSize: '12px' }}>
-              Ditimbang dari {view.total_klien_ditimbang} klien dan {view.total_laporan} laporan klien
+              Ditimbang dari {view.total_klien_ditimbang} klien dan {view.total_laporan} Laporan PDT yang sudah terbit ke klien
               yang ada di sistem saat ini.
             </p>
           </section>
@@ -274,12 +274,12 @@ export default function ShowcasePage() {
                 </p>
                 <p style={{ marginBottom: 0 }}>
                   Ini bukan kesalahan halaman: {view.ambang.kalimat} Saat ini sistem punya{' '}
-                  <strong>{view.total_laporan}</strong> laporan klien dari{' '}
+                  <strong>{view.total_laporan}</strong> Laporan PDT terbit dari{' '}
                   <strong>{view.total_klien_ditimbang}</strong> klien.
                   {sebagaiSales && view.disembunyikan_tanpa_izin > 0 && (
                     <> Selain itu {view.disembunyikan_tanpa_izin} klien sudah memenuhi ambang tetapi belum berizin.</>
                   )}
-                  {!sebagaiSales && ' Halaman ini akan terisi sendiri begitu laporan klien berikutnya masuk.'}
+                  {!sebagaiSales && ' Halaman ini akan terisi sendiri begitu Laporan PDT berikutnya terbit ke klien.'}
                 </p>
               </div>
             ) : (

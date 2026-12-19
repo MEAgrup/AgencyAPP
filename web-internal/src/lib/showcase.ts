@@ -110,14 +110,18 @@ export interface BeriIzinInput {
 export function canReadShowcaseUi(role: Role | null): boolean {
   if (!role) return false;
   if (role.director || role.od) return true;
-  return role.division === ACCOUNT_DIVISION || role.division === SALES_DIVISION;
+  if (role.sales_admin) return true;
+  const cocok = (d: string) => d === ACCOUNT_DIVISION || d === SALES_DIVISION;
+  if (cocok(role.division)) return true;
+  return role.level === 'spv' && (role.spv_divisi_tambahan ?? []).some(cocok);
 }
 
 /** Apakah pemirsa ini melihat versi Sales (disaring izin, tanpa daftar tersisih). */
 export function melihatSebagaiSalesUi(role: Role | null): boolean {
   if (!role) return false;
   if (role.director || role.od) return false;
-  return role.division === SALES_DIVISION;
+  if (role.division === SALES_DIVISION || role.sales_admin) return true;
+  return role.level === 'spv' && (role.spv_divisi_tambahan ?? []).includes(SALES_DIVISION);
 }
 
 /** Siapa yang boleh mencentang/mencabut izin. Sales TIDAK — aksesnya read-only. */

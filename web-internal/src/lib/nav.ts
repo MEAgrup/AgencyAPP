@@ -259,7 +259,19 @@ const KLIEN: NavNode[] = [
   // Matrix Fase 0 §4). Ditulis `ownedBy(ACCOUNT, SALES)` dan BUKAN dengan
   // menambahkan SALES ke baris `/clients` di atas: pengecualiannya berlaku
   // untuk SATU halaman, dan bentuk penulisannya harus membuat itu terlihat.
-  { href: '/showcase', label: 'Showcase Klien Terbaik', access: ownedBy(ACCOUNT, SALES) },
+  {
+    href: '/showcase',
+    label: 'Showcase Klien Terbaik',
+    // Pemilik 2026-12-19: seluruh tim Sales harus bisa melihat Showcase.
+    // Sales Admin ikut eksplisit (peran berlapis), dan SPV dengan divisi
+    // tambahan Account/Sales juga — cermin `showcase.canReadShowcase`.
+    access: (role) =>
+      ownedBy(ACCOUNT, SALES)(role)
+      || Boolean(role.sales_admin)
+      || (role.level === 'spv'
+        && (role.spv_divisi_tambahan ?? []).some((d) =>
+          [ACCOUNT, SALES].some((n) => n.toLowerCase() === d.toLowerCase()))),
+  },
 ];
 
 // ---------------------------------------------------------------------------

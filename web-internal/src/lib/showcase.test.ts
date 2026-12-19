@@ -22,6 +22,12 @@ describe('canReadShowcaseUi — C-1', () => {
     expect(canReadShowcaseUi(role('Sales', 'staff'))).toBe(true);
     expect(canReadShowcaseUi(role('Sales', 'spv'))).toBe(true);
   });
+  it('Lead Sales, Sales Admin, dan SPV dengan divisi tambahan Sales: ya (pemilik 2026-12-19)', () => {
+    expect(canReadShowcaseUi(role('Sales', 'lead'))).toBe(true);
+    expect(canReadShowcaseUi(role('Sales', 'staff', { sales_admin: true }))).toBe(true);
+    expect(canReadShowcaseUi(role('Finance', 'staff', { sales_admin: true }))).toBe(true);
+    expect(canReadShowcaseUi(role('Creative', 'spv', { spv_divisi_tambahan: ['Sales'] }))).toBe(true);
+  });
   it('Account, OD, Director: ya', () => {
     expect(canReadShowcaseUi(role('Account', 'staff'))).toBe(true);
     expect(canReadShowcaseUi(role('Account', 'spv'))).toBe(true);
