@@ -203,7 +203,12 @@ describeDb('POST /pdt/batches/preview — real DB', () => {
     expect(res.status).toBe(403);
   });
 
-  /** Sepuluh kolom WAJIB `shopee_parent_sku` + lima kolom opsional B33-PARENT-SKU. */
+  /**
+   * Sepuluh kolom WAJIB `shopee_parent_sku` + lima kolom opsional B33-PARENT-SKU
+   * + empat kolom funnel opsional parser versi 11 (PDT-PANEN-FUNNEL-JUDUL-JAM,
+   * 2026-12-19). Kolom opsional baru SELALU ditambahkan di UJUNG: tes `sebagian`
+   * di bawah memotong sepuluh kolom pertama sebagai "ekspor lama".
+   */
   const HEADER_PARENT_SKU_LENGKAP = [
     'Kode Produk', 'Kode Variasi', 'SKU Induk',
     'Total Penjualan (Pesanan Dibuat) (IDR)', 'Penjualan (Pesanan Siap Dikirim) (IDR)',
@@ -211,17 +216,20 @@ describeDb('POST /pdt/batches/preview — real DB', () => {
     'repeat order', 'Pengunjung Produk (Kunjungan)',
     'Produk', 'Produk (Pesanan Dibuat)', 'Produk (Pesanan Siap Dikirim)',
     'Pesanan Dibuat', 'Pesanan Siap Dikirim',
+    'Produk Unik Dilihat', 'Produk Unik Diklik',
+    'Pengunjung Produk (Menambahkan Produk ke Keranjang)', 'Dimasukkan ke Keranjang (Produk)',
   ];
   const BARIS_PARENT_LENGKAP = [
     'P1', 'V1', 'SKU1', '100000', '90000', '500', '50', '10%', '2', '400',
     'Produk Satu', '12', '11', '9', '8',
+    '300', '40', '20', '25',
   ];
 
   it('200: ZIP sungguhan ⇒ tabel hasil deteksi wire snake_case, kunci eksplisit', async () => {
     const clientId = nextClientId();
     await insertClient(clientId, 'ZZ-PDTRT-AM');
     const cpId = await insertClientPlatform(clientId, 'Shopee');
-    // Header LENGKAP (termasuk lima kolom B33-PARENT-SKU) — tes ini menguji
+    // Header LENGKAP (termasuk semua kolom opsional) — tes ini menguji
     // BENTUK wire, jadi berkasnya harus utuh supaya `status`/`pesan` tidak
     // ikut menguji kebijakan kolom. Kebijakannya diuji tes berikutnya.
     const aoa = [HEADER_PARENT_SKU_LENGKAP, BARIS_PARENT_LENGKAP];
