@@ -16,10 +16,16 @@
  *           untuk data klien. Ia tidak dipanggil dari mana pun selain rute
  *           Showcase — `showcase.permission.test.ts` memeriksa itu dengan
  *           memindai pemanggilnya, bukan dengan percaya.
- *       (b) **daftarnya hanya klien ber-izin** (C-3). Penyaringan itu ada di
- *           `listShowcase`, bukan di halaman: sebuah halaman yang lupa
- *           menyaring adalah kebocoran, sementara sebuah domain yang menyaring
- *           membuat halaman yang lupa jadi tidak mungkin.
+ *       (b) **izin pitch menjaga data yang DITARIK, bukan yang DILIHAT di
+ *           halaman** (pemilik 2026-12-19, `t280u`: "Tampilkan data dulu di menu
+ *           showcase untuk ijin pitch baru dibutuhkan kalau misalnya ada yg
+ *           datanya ditarik tim lain"). Sebelumnya pagar ini menyaring daftar
+ *           Sales ke klien ber-izin saja. Sekarang Sales melihat semua klien
+ *           yang lolos ambang di halaman `/showcase`, lengkap dengan badge
+ *           Berizin / Belum berizin; gerbang izin (C-3) tetap MUTLAK di
+ *           `materiPitch` — dokumen yang meninggalkan gedung hanya memuat
+ *           klien ber-izin, siapa pun yang mengunduhnya. Penyaringan itu ada di
+ *           domain, bukan di halaman.
  *       (c) **setiap akses Sales masuk audit log** — supaya "siapa melihat
  *           angka klien mana" bisa dijawab, bukan dikira-kira.
  *       (d) **tes permission menyebut Sales eksplisit** (aturan rumah #6),
@@ -92,13 +98,15 @@ export function canReadShowcase(actor: Actor): boolean {
  * atas data klien mana pun.
  *
  * Dipisah dari `canReadShowcase` karena ia menjawab pertanyaan yang berbeda dan
- * dipakai di dua tempat: menyaring daftar ke klien ber-izin saja, dan menulis
- * baris audit. Seorang Director yang kebetulan juga terpetakan ke divisi Sales
- * BUKAN "Sales" dalam pengertian ini — haknya datang dari peran berlapisnya.
+ * dipakai di dua tempat: menyembunyikan daftar "Belum memenuhi ambang", dan
+ * menulis baris audit. (Sejak pemilik 2026-12-19 ia TIDAK lagi menyaring daftar
+ * klien terbaik ke klien ber-izin.) Seorang Director yang kebetulan juga
+ * terpetakan ke divisi Sales BUKAN "Sales" dalam pengertian ini — haknya datang
+ * dari peran berlapisnya.
  */
 export function melihatSebagaiSales(actor: Actor): boolean {
   if (permission.canReadAll(actor)) return false; // OD/Director melihat dengan haknya sendiri
-  // Sales Admin ikut pandangan Sales (hanya klien ber-izin) — aksesnya datang
+  // Sales Admin ikut pandangan Sales (tanpa daftar tersisih, akses diaudit) — aksesnya datang
   // dari peran Sales, bukan dari hak data klien.
   return permission.inDivision(actor, SALES_DIVISION) || permission.isSalesAdmin(actor);
 }
@@ -154,9 +162,18 @@ export interface IzinStatus {
 
 /** Apa yang halaman Showcase terima. */
 export interface ShowcaseView extends core.ShowcaseHasil {
-  /** Apakah pemirsa ini melihat versi yang disaring izin (Sales). */
+  /**
+   * Apakah pemirsa ini melihat versi Sales (tanpa daftar "Belum memenuhi
+   * ambang", akses diaudit). Sejak pemilik 2026-12-19 ini TIDAK lagi berarti
+   * daftar klien terbaik disaring izin — kuncinya dipertahankan demi kontrak
+   * wire yang sudah ada.
+   */
   disaringIzin: boolean;
-  /** Berapa klien yang lolos ambang tapi disembunyikan karena belum berizin. */
+  /**
+   * Berapa klien lolos ambang yang disembunyikan dari daftar karena belum
+   * berizin. Sejak pemilik 2026-12-19 selalu `0`: daftar menampilkan semua
+   * klien lolos ambang; izin baru menyaring saat materi pitch ditarik.
+   */
   disembunyikanTanpaIzin: number;
   /** Total Laporan PDT yang sudah terbit ke klien — konteks untuk halaman kosong. */
   totalLaporan: number;
@@ -394,12 +411,13 @@ export async function cabutIzinPitch(
  * database, dan penyaringan izin harus bisa diuji DENGAN database — dua hal
  * yang gagal dengan cara berbeda.
  *
- * **Pagar (b) dan (c) C-1 ada di sini.** Aktor Sales menerima daftar yang sudah
- * disaring ke klien ber-izin saja, dan setiap kali ia membuka halaman ini satu
- * baris audit ditulis — memuat klien mana yang ia lihat, bukan sekadar bahwa ia
- * membuka halamannya. "Siapa melihat angka klien mana" adalah pertanyaan yang
- * pemilik sebut sendiri, dan ia tidak terjawab oleh baris audit yang hanya
- * berbunyi "Sales membuka Showcase".
+ * **Pagar (b) dan (c) C-1 ada di sini.** Pemilik 2026-12-19: Sales melihat
+ * SEMUA klien yang lolos ambang di halaman ini, termasuk yang belum berizin —
+ * izin pitch baru dibutuhkan saat datanya ditarik (`materiPitch`). Setiap kali
+ * Sales membuka halaman ini satu baris audit ditulis — memuat klien mana yang
+ * ia lihat, bukan sekadar bahwa ia membuka halamannya. "Siapa melihat angka
+ * klien mana" adalah pertanyaan yang pemilik sebut sendiri, dan ia tidak
+ * terjawab oleh baris audit yang hanya berbunyi "Sales membuka Showcase".
  */
 export async function listShowcase(sql: Sql, actor: Actor): Promise<ShowcaseView> {
   if (!canReadShowcase(actor)) throw new ForbiddenError(MSG_FORBIDDEN);
@@ -504,8 +522,13 @@ export async function listShowcase(sql: Sql, actor: Actor): Promise<ShowcaseView
   const hasil = core.pilihKlienShowcase([...perKlien.values()]);
   const sebagaiSales = melihatSebagaiSales(actor);
 
-  const terlihat = sebagaiSales ? hasil.klien.filter((k) => k.berizin) : hasil.klien;
-  const disembunyikan = hasil.klien.length - terlihat.length;
+  // Pemilik 2026-12-19 (`t280u`): tampilkan data dulu di menu Showcase; izin
+  // pitch baru dibutuhkan saat datanya ditarik tim lain. Maka daftar klien
+  // terbaik TIDAK lagi disaring izin untuk siapa pun — Sales melihat klien
+  // lolos ambang yang berizin maupun belum, dan badge izin di tabel yang
+  // membedakannya. Gerbang izin tetap di `materiPitch`.
+  const terlihat = hasil.klien;
+  const disembunyikan = 0;
 
   if (sebagaiSales) {
     // Pagar (c). Ditulis SESUDAH daftarnya diketahui supaya barisnya memuat
@@ -558,9 +581,10 @@ export interface MateriPitch {
  * materiPitch — dokumen HTML mandiri berisi klien terbaik yang BER-IZIN.
  *
  * ⚠️ **Penyaringan izin di sini TIDAK bergantung pada siapa yang meng-export.**
- * `listShowcase` punya dua pandangan (Account melihat klien belum-berizin supaya
- * tahu izin mana yang perlu diminta; Sales tidak). Dokumen ini punya SATU:
- * hanya klien ber-izin, termasuk saat Director yang menekan tombolnya.
+ * Sejak pemilik 2026-12-19 halaman `/showcase` menampilkan semua klien lolos
+ * ambang ke semua pemirsa, Sales termasuk — tetapi dokumen ini tetap punya SATU
+ * aturan: hanya klien ber-izin, termasuk saat Sales atau Director yang menekan
+ * tombolnya. Izin pitch justru dibutuhkan di sini, saat data DITARIK.
  *
  * Alasannya bukan kerapian melainkan sifat berkasnya. Sebuah halaman bisa
  * ditutup; sebuah berkas yang sudah terkirim ke calon klien tidak bisa ditarik
@@ -578,12 +602,9 @@ export async function materiPitch(sql: Sql, actor: Actor): Promise<MateriPitch> 
     html,
     namaBerkas: `Showcase-Klien-Terbaik-MEA-${hariIniJakarta()}.html`,
     jumlahKlien: berizin.length,
-    // Untuk pemirsa Sales, `listShowcase` sudah menyaring, jadi selisihnya nol
-    // dan angka yang benar datang dari `view`. Untuk Account/Director, selisih
-    // itu dihitung di sini — dan keduanya menjawab pertanyaan yang sama:
+    // `listShowcase` tidak lagi menyaring izin untuk siapa pun (pemilik
+    // 2026-12-19), jadi selisih ini dihitung di sini untuk semua pemirsa:
     // berapa klien layak yang tidak boleh dikirim karena izinnya belum ada.
-    disembunyikanTanpaIzin: view.disaringIzin
-      ? view.disembunyikanTanpaIzin
-      : view.klien.length - berizin.length,
+    disembunyikanTanpaIzin: view.klien.length - berizin.length,
   };
 }

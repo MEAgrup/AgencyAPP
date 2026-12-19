@@ -14,12 +14,12 @@
  *     ambangnya DISEBUT di layar, jumlah laporan yang ada disebut, dan setiap
  *     klien yang belum lolos membawa kalimat sebabnya.
  *
- *  2. **Menampakkan bahwa pandangan Sales disaring izin.** Sales membuka
- *     halaman ini (C-1) tetapi hanya melihat klien ber-izin (C-3). Kalau
- *     penyaringan itu tak terlihat, "Showcase-nya kosong" jadi laporan bug yang
- *     salah alamat — sebabnya bukan performa klien, melainkan izin yang belum
- *     diminta. Penyaringnya server (`domain/showcase.listShowcase`); halaman ini
- *     hanya menyampaikannya.
+ *  2. **Menjelaskan peran izin pitch kepada Sales.** Pemilik 2026-12-19: data
+ *     ditampilkan dulu di menu Showcase; izin pitch baru dibutuhkan saat data
+ *     ditarik tim lain. Jadi Sales melihat SEMUA klien yang lolos ambang di
+ *     halaman ini, dengan badge Berizin / Belum berizin, sementara "Unduh
+ *     materi pitch" tetap hanya memuat klien ber-izin (server,
+ *     `domain/showcase.materiPitch`). Banner Sales di bawah menyampaikan itu.
  *
  * Angka-angkanya read-only sepenuhnya (aturan rumah #4). Satu-satunya aksi di
  * halaman ini adalah mencentang/mencabut izin, dan tombolnya hanya muncul untuk
@@ -110,7 +110,10 @@ function BarisKlien({
             Berizin
           </span>
         ) : (
-          <span className="badge badge-gray" title="Belum ada izin — klien ini TIDAK terlihat oleh divisi Sales">
+          <span
+            className="badge badge-gray"
+            title="Belum ada izin pitch — klien ini tetap tampil di halaman Showcase, tetapi TIDAK ikut saat materi pitch diunduh/ditarik. AM pemilik atau SPV Account perlu menekan Catat izin bila ingin klien ini masuk materi pitch."
+          >
             Belum berizin
           </span>
         )}
@@ -238,14 +241,12 @@ export default function ShowcasePage() {
 
           {sebagaiSales && (
             <div className="alert alertInfo" role="status">
-              Anda melihat versi <strong>divisi Sales</strong>: hanya klien yang sudah memberi izin
-              pemakaian angkanya di materi pitch yang ditampilkan.
-              {view.disembunyikan_tanpa_izin > 0 && (
-                <>
-                  {' '}Saat ini <strong>{view.disembunyikan_tanpa_izin}</strong> klien memenuhi ambang
-                  tetapi belum berizin — minta Account Manager mencatat izinnya supaya bisa dipakai.
-                </>
-              )}
+              Anda melihat versi <strong>divisi Sales</strong>: semua klien yang sudah lolos ambang
+              Showcase ditampilkan di halaman ini, termasuk yang statusnya <strong>Belum berizin</strong>.
+              {' '}Untuk <strong>menarik/mengunduh materi pitch</strong>, hanya klien yang sudah{' '}
+              <strong>Berizin</strong> yang disertakan. Jika ingin klien yang belum berizin masuk materi
+              pitch, minta Account Manager pemilik klien atau SPV Account mencatat izinnya lewat tombol{' '}
+              <strong>Catat izin</strong>.
             </div>
           )}
 
@@ -276,9 +277,6 @@ export default function ShowcasePage() {
                   Ini bukan kesalahan halaman: {view.ambang.kalimat} Saat ini sistem punya{' '}
                   <strong>{view.total_laporan}</strong> Laporan PDT terbit dari{' '}
                   <strong>{view.total_klien_ditimbang}</strong> klien.
-                  {sebagaiSales && view.disembunyikan_tanpa_izin > 0 && (
-                    <> Selain itu {view.disembunyikan_tanpa_izin} klien sudah memenuhi ambang tetapi belum berizin.</>
-                  )}
                   {!sebagaiSales && ' Halaman ini akan terisi sendiri begitu Laporan PDT berikutnya terbit ke klien.'}
                 </p>
               </div>
