@@ -62,8 +62,13 @@ export interface ShowcaseView {
   klien: ShowcaseKlien[];
   tersisih: ShowcaseTersisih[];
   ambang: ShowcaseAmbang;
-  /** true = pemirsa ini (Sales) hanya melihat klien ber-izin. */
+  /**
+   * true = pemirsa ini melihat versi Sales (tanpa daftar "Belum memenuhi
+   * ambang"). Sejak pemilik 2026-12-19 daftar klien terbaik TIDAK lagi disaring
+   * izin untuk Sales; izin baru menyaring saat materi pitch diunduh.
+   */
   disaring_izin: boolean;
+  /** Selalu 0 sejak pemilik 2026-12-19 (tidak ada klien lolos yang disembunyikan karena izin). */
   disembunyikan_tanpa_izin: number;
   total_laporan: number;
   total_klien_ditimbang: number;
@@ -116,7 +121,7 @@ export function canReadShowcaseUi(role: Role | null): boolean {
   return role.level === 'spv' && (role.spv_divisi_tambahan ?? []).some(cocok);
 }
 
-/** Apakah pemirsa ini melihat versi Sales (disaring izin, tanpa daftar tersisih). */
+/** Apakah pemirsa ini melihat versi Sales (tanpa daftar tersisih, banner khusus Sales). */
 export function melihatSebagaiSalesUi(role: Role | null): boolean {
   if (!role) return false;
   if (role.director || role.od) return false;

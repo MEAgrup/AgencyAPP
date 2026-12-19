@@ -32,6 +32,7 @@ import { showcase as coreShowcase } from '@cdps/core';
 import { GET as showcaseGet } from '../app/api/v1/showcase/route';
 import { GET as izinGet, POST as izinPost } from '../app/api/v1/clients/[id]/izin-pitch/route';
 import { POST as izinCabut } from '../app/api/v1/clients/[id]/izin-pitch/cabut/route';
+import { GET as pitchGet } from '../app/api/v1/showcase/pitch/route';
 import type { IzinPanelWire, IzinStatusWire, ShowcaseViewWire } from '../lib/wire';
 
 const SECRET = 'uat-gelombang-c-secret';
@@ -243,15 +244,29 @@ dDb('§C butir 2 — empat pagar C-1 berdiri di lapis rute', () => {
     expect(res.status).toBe(403);
   });
 
-  it('pagar (b): Sales membuka Showcase dan TIDAK melihat klien yang belum berizin', async () => {
+  it('pemilik 2026-12-19: Sales membuka Showcase dan MELIHAT klien lolos ambang yang belum berizin', async () => {
     const res = await showcaseGet(get('/showcase', salesToken));
     expect(res.status).toBe(200);
     const v = await body<ShowcaseViewWire>(res);
-    expect(v.disaring_izin).toBe(true);
-    expect(v.klien.map((k) => k.client_id)).not.toContain(CLIENT);
-    expect(v.disembunyikan_tanpa_izin).toBeGreaterThanOrEqual(1);
+    expect(v.disaring_izin).toBe(true); // versi Sales: tanpa daftar tersisih
+    const k = v.klien.find((x) => x.client_id === CLIENT);
+    expect(k).toBeDefined();
+    expect(k!.berizin).toBe(false);
+    expect(v.disembunyikan_tanpa_izin).toBe(0);
+    // Klien yang TIDAK lolos ambang tetap tidak tampil bagi Sales.
+    expect(v.klien.map((x) => x.client_id)).not.toContain(CLIENT_RENDAH);
+    expect(v.klien.map((x) => x.client_id)).not.toContain(CLIENT_KOSONG);
     // Sales juga tidak menerima daftar klien yang performanya belum cukup.
     expect(v.tersisih).toEqual([]);
+  });
+
+  it('pemilik 2026-12-19: unduh materi pitch oleh Sales TIDAK memuat klien yang belum berizin', async () => {
+    const res = await pitchGet(get('/showcase/pitch?download=1', salesToken));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toContain('attachment');
+    const html = await res.text();
+    expect(html).not.toContain(CLIENT);
+    expect(html).not.toContain('Toko ' + CLIENT);
   });
 
   it('pagar (a): Sales ditolak 403 di endpoint izin — aksesnya read-only', async () => {
@@ -286,7 +301,12 @@ dDb('§C butir 2 — empat pagar C-1 berdiri di lapis rute', () => {
     expect(audit[0].after_json.klien_terlihat).toContain(CLIENT);
   });
 
-  it('pagar (b): izin dicabut ⇒ klien hilang lagi dari pandangan Sales', async () => {
+  it('izin diberikan ⇒ materi pitch Sales memuat klien itu', async () => {
+    const html = await (await pitchGet(get('/showcase/pitch', salesToken))).text();
+    expect(html).toContain('Toko ' + CLIENT);
+  });
+
+  it('pagar (b) baru: izin dicabut ⇒ klien TETAP tampil di halaman Sales (Belum berizin), tetapi keluar dari materi pitch', async () => {
     const cabut = await izinCabut(
       post(`/clients/${CLIENT}/izin-pitch/cabut`, dirToken, { alasan: 'klien menarik izin' }),
       ctx(CLIENT),
@@ -295,7 +315,14 @@ dDb('§C butir 2 — empat pagar C-1 berdiri di lapis rute', () => {
     expect((await body<IzinStatusWire>(cabut)).berizin).toBe(false);
 
     const v = await body<ShowcaseViewWire>(await showcaseGet(get('/showcase', salesToken)));
-    expect(v.klien.map((k) => k.client_id)).not.toContain(CLIENT);
+    const k = v.klien.find((x) => x.client_id === CLIENT);
+    expect(k).toBeDefined();
+    expect(k!.berizin).toBe(false);
+
+    for (const tok of [salesToken, amToken, dirToken]) {
+      const html = await (await pitchGet(get('/showcase/pitch?download=1', tok))).text();
+      expect(html).not.toContain('Toko ' + CLIENT);
+    }
   });
 });
 

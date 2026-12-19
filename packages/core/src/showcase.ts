@@ -39,8 +39,10 @@
  * boleh masuk materi pitch untuk klien yang izinnya sudah ada, dan C-1 membuka
  * halaman ini ke divisi Sales. Modul ini karena itu memisahkan dua pertanyaan
  * yang mudah tertukar: **layak** (ambang performa) dan **boleh** (izin). Seorang
- * klien bisa layak tapi belum boleh — dan yang Sales lihat hanya irisan
- * keduanya. Pemisahan itu ada di TIPE (`lolosAmbang` vs `berizin`), supaya
+ * klien bisa layak tapi belum boleh. Sejak pemilik 2026-12-19 halaman Showcase
+ * menampilkan semua klien yang LAYAK (termasuk ke Sales), dan izin menentukan
+ * siapa yang BOLEH masuk materi pitch saat data ditarik. Pemisahan itu ada di
+ * TIPE (`lolosAmbang` vs `berizin`), supaya
  * penelepon yang lupa menyaring salah satunya ditolak kompiler, bukan ditemukan
  * belakangan sebagai angka klien di tangan divisi yang tidak memilikinya.
  */
@@ -210,11 +212,11 @@ function tren(awal: number, akhir: number): Tren {
  * setiap yang tidak.
  *
  * Ia TIDAK menyaring izin. Itu keputusan sengaja: izin (C-3) adalah gerbang
- * VISIBILITAS yang bergantung pada siapa yang melihat — Account melihat kliennya
- * sendiri berizin atau tidak (supaya ia tahu izin mana yang perlu diminta),
- * sementara Sales hanya melihat yang berizin. Menyaringnya di sini akan
- * menyembunyikan pekerjaan itu dari orang yang seharusnya melakukannya. Yang
- * menyaring adalah domain, dengan `berizin` yang setiap baris bawa.
+ * pemakaian saat data DITARIK ke materi pitch — bukan gerbang visibilitas di
+ * halaman (pemilik 2026-12-19: tampilkan data dulu di menu Showcase; izin pitch
+ * baru dibutuhkan kalau datanya ditarik tim lain). Setiap baris membawa
+ * `berizin` apa adanya supaya tabel bisa menampilkan badge-nya, dan domain
+ * (`materiPitch`) yang menyaring dokumen yang diunduh.
  *
  * Urutan hasil: skor terakhir turun, lalu GMV run-rate terakhir turun, lalu
  * `clientId` naik. Tiga tingkat supaya urutannya deterministik — dua klien

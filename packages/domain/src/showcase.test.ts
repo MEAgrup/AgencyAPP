@@ -466,27 +466,49 @@ describeDb('listShowcase — ambang, izin, dan kalimat jujur saat kosong', () =>
     expect(v.disaringIzin).toBe(false);
   });
 
-  it('pagar (b): Sales TIDAK melihat klien yang belum berizin, tapi diberi tahu berapa yang disembunyikan', async () => {
+  it('pemilik 2026-12-19: Sales MELIHAT klien lolos ambang yang BELUM berizin di halaman, dengan berizin=false', async () => {
     const c = await seedKlienLolos();
     const v = await listShowcase(sql, sales());
-    expect(v.klien.find((x) => x.clientId === c)).toBeUndefined();
-    expect(v.disaringIzin).toBe(true);
-    expect(v.disembunyikanTanpaIzin).toBeGreaterThanOrEqual(1);
+    const k = v.klien.find((x) => x.clientId === c);
+    expect(k).toBeDefined();
+    expect(k!.berizin).toBe(false);
+    expect(v.disaringIzin).toBe(true); // tetap "versi Sales" (tanpa daftar tersisih)
+    expect(v.disembunyikanTanpaIzin).toBe(0);
   });
 
-  it('pagar (b): begitu izin diberikan, klien yang sama muncul untuk Sales', async () => {
-    const c = await seedKlienLolos();
-    await beriIzinPitch(sql, am(), c);
-    const v = await listShowcase(sql, sales());
-    expect(v.klien.map((x) => x.clientId)).toContain(c);
+  it('pemilik 2026-12-19: Sales melihat klien berizin DAN belum berizin sekaligus — daftarnya sama dengan Account', async () => {
+    const tanpa = await seedKlienLolos();
+    const dengan = await seedKlienLolos();
+    await beriIzinPitch(sql, am(), dengan);
+    const vSales = await listShowcase(sql, sales());
+    const vAm = await listShowcase(sql, am());
+    expect(vSales.klien.find((x) => x.clientId === tanpa)?.berizin).toBe(false);
+    expect(vSales.klien.find((x) => x.clientId === dengan)?.berizin).toBe(true);
+    expect(vSales.klien.map((x) => x.clientId).sort()).toEqual(vAm.klien.map((x) => x.clientId).sort());
   });
 
-  it('pagar (b): izin yang dicabut menghilangkan klien dari pandangan Sales lagi', async () => {
+  it('pemilik 2026-12-19: izin dicabut ⇒ klien TETAP tampil untuk Sales, tetapi badge-nya jadi Belum berizin', async () => {
     const c = await seedKlienLolos();
     await beriIzinPitch(sql, am(), c);
-    expect((await listShowcase(sql, sales())).klien.map((x) => x.clientId)).toContain(c);
+    expect((await listShowcase(sql, sales())).klien.find((x) => x.clientId === c)?.berizin).toBe(true);
     await cabutIzinPitch(sql, director(), c, 'klien menarik izin');
-    expect((await listShowcase(sql, sales())).klien.map((x) => x.clientId)).not.toContain(c);
+    const k = (await listShowcase(sql, sales())).klien.find((x) => x.clientId === c);
+    expect(k).toBeDefined();
+    expect(k!.berizin).toBe(false);
+  });
+
+  it('pemilik 2026-12-19: seluruh peran Sales (Lead, SPV, Sales Admin) melihat klien lolos yang belum berizin', async () => {
+    const c = await seedKlienLolos();
+    const peran = [
+      { employeeId: aktorUnik('SL'), role: permission.makeRole({ division: 'Sales', level: 'lead' }) },
+      salesLead(),
+      { employeeId: aktorUnik('SA'), role: permission.makeRole({ division: 'Finance', level: 'staff', salesAdmin: true }) },
+    ];
+    for (const a of peran) {
+      const v = await listShowcase(sql, a);
+      expect(v.klien.find((x) => x.clientId === c)?.berizin).toBe(false);
+      expect(v.tersisih).toHaveLength(0);
+    }
   });
 
   it('Sales TIDAK menerima daftar klien yang tersisih — itu bukan bagian halaman yang C-1 buka', async () => {
@@ -723,7 +745,7 @@ describe('akses seluruh tim Sales (pemilik 2026-12-19)', () => {
     expect(canReadShowcase(salesAdminLuar())).toBe(true);
     expect(canReadShowcase(spvLainSalesTambahan())).toBe(true);
   });
-  it('semua peran Sales melihat versi Sales (hanya klien ber-izin)', () => {
+  it('semua peran Sales melihat versi Sales (tanpa daftar tersisih, akses diaudit)', () => {
     for (const a of [sales(), salesLeadTim(), salesLead(), salesAdmin(), salesAdminLuar(), spvLainSalesTambahan()]) {
       expect(melihatSebagaiSales(a)).toBe(true);
     }
@@ -789,6 +811,41 @@ describeDb('materiPitch — dokumen yang meninggalkan gedung', () => {
     expect(doc.html).toContain('Toko Sorot Utama');
     expect(doc.html).toContain('Rp. 240.000.000,00');
     expect(doc.namaBerkas).toMatch(/^Showcase-Klien-Terbaik-MEA-\d{4}-\d{2}-\d{2}\.html$/);
+  });
+
+  it('pemilik 2026-12-19: Sales melihat klien belum berizin di halaman, tetapi dokumen pitch Sales TIDAK memuatnya', async () => {
+    const tanpa = await seedClient({ toko: 'Toko Belum Berizin Sales' });
+    await seedLaporan(tanpa, 8.2, 1, 50_000_000);
+    await seedLaporan(tanpa, 8.6, 2, 70_000_000);
+    await seedLaporan(tanpa, 8.8, 3, 120_000_000);
+    const dengan = await seedClient({ toko: 'Toko Berizin Sales' });
+    await seedLaporan(dengan, 8.2, 1, 50_000_000);
+    await seedLaporan(dengan, 8.6, 2, 70_000_000);
+    await seedLaporan(dengan, 8.8, 3, 120_000_000);
+    await beriIzinPitch(sql, am(), dengan);
+
+    const v = await listShowcase(sql, sales(aktorUnik('SALES')));
+    expect(v.klien.map((k) => k.clientId)).toEqual(expect.arrayContaining([tanpa, dengan]));
+
+    const doc = await materiPitch(sql, sales(aktorUnik('SALES')));
+    expect(doc.html).toContain('Toko Berizin Sales');
+    expect(doc.html).not.toContain('Toko Belum Berizin Sales');
+    expect(doc.html).not.toContain(tanpa);
+    expect(doc.disembunyikanTanpaIzin).toBeGreaterThanOrEqual(1);
+    const olehAm = await materiPitch(sql, am());
+    expect(doc.jumlahKlien).toBe(olehAm.jumlahKlien);
+  });
+
+  it('pemilik 2026-12-19: izin dicabut ⇒ klien keluar dari materi pitch walau masih tampil di halaman Sales', async () => {
+    const c = await seedClient({ toko: 'Toko Izin Dicabut' });
+    await seedLaporan(c, 8.2, 1);
+    await seedLaporan(c, 8.6, 2);
+    await seedLaporan(c, 8.8, 3);
+    await beriIzinPitch(sql, am(), c);
+    expect((await materiPitch(sql, sales())).html).toContain('Toko Izin Dicabut');
+    await cabutIzinPitch(sql, director(), c, 'klien menarik izin');
+    expect((await listShowcase(sql, sales())).klien.map((k) => k.clientId)).toContain(c);
+    expect((await materiPitch(sql, sales())).html).not.toContain('Toko Izin Dicabut');
   });
 
   it('Sales boleh meng-export, dan dokumennya isinya sama — izin yang menentukan, bukan peran', async () => {
