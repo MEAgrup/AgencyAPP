@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, branddeck, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, milestone, msl, notification, paymenthistory, pdt, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, branddeck, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, masterdeck, milestone, msl, notification, paymenthistory, pdt, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -12417,5 +12417,95 @@ export function kontrakPaketKatalogToWire(p: kontrak.PaketKatalogView): KontrakP
   return {
     ...paketRingkasToWire(p), aktif: p.aktif, boleh_dipilih: p.bolehDipilih, isian: p.isian.map(isianDefToWire),
     nama_jasa: p.namaJasa,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// M23 Master Deck AM (PRD docs/prd/CDPS_Module23_Master_Deck_AM.md §6). Dokumen
+// deck (`cdps.masterdeck.v1`) TIDAK dikirim lewat JSON: layar menampilkannya
+// sebagai HTML dari `/master-deck/{id}/html`, dan menyunting lewat daftar
+// operasi. Yang dikirim di sini hanya identitas deck + hitungan status per slide.
+// ---------------------------------------------------------------------------
+
+export interface MasterDeckWire {
+  id: string;
+  client_id: string;
+  client_platform_id: number;
+  klien_nama: string;
+  platform: string;
+  mode: string;
+  periode_mulai: string;
+  periode_selesai: string;
+  revisi: number;
+  data_disegarkan_pada: string;
+  created_by: string;
+  created_at: string;
+  updated_by: string;
+  updated_at: string;
+  boleh_sunting: boolean;
+}
+
+/** Jumlah bidang teks per status asal-usul. */
+export interface MasterDeckHitungWire {
+  data: number;
+  usulan: number;
+  contoh: number;
+  perlu_data: number;
+  isian: number;
+}
+
+export interface MasterDeckSlideWire extends MasterDeckHitungWire {
+  kunci: string;
+  nomor: string;
+  judul: string;
+  tampil: boolean;
+  dalam_mode: boolean;
+  panduan: string;
+}
+
+export interface MasterDeckDetailWire extends MasterDeckWire {
+  slide: MasterDeckSlideWire[];
+  total: MasterDeckHitungWire;
+}
+
+export interface MasterDeckSlideHtmlWire {
+  kunci: string;
+  html: string;
+}
+
+export interface MasterDeckSuntingWire {
+  deck: MasterDeckDetailWire;
+  slide_html: MasterDeckSlideHtmlWire[];
+  muat_ulang: boolean;
+}
+
+export function masterDeckToWire(d: masterdeck.MasterDeckRingkas): MasterDeckWire {
+  return {
+    id: d.id, client_id: d.clientId, client_platform_id: d.clientPlatformId, klien_nama: d.klienNama, platform: d.platform,
+    mode: d.mode, periode_mulai: d.periodeMulai, periode_selesai: d.periodeSelesai, revisi: d.revisi,
+    data_disegarkan_pada: d.dataDisegarkanPada, created_by: d.createdBy, created_at: d.createdAt,
+    updated_by: d.updatedBy, updated_at: d.updatedAt, boleh_sunting: d.bolehSunting,
+  };
+}
+
+function masterDeckHitungToWire(h: { d: number; u: number; c: number; p: number; i: number }): MasterDeckHitungWire {
+  return { data: h.d, usulan: h.u, contoh: h.c, perlu_data: h.p, isian: h.i };
+}
+
+export function masterDeckDetailToWire(d: masterdeck.MasterDeckDetail): MasterDeckDetailWire {
+  return {
+    ...masterDeckToWire(d),
+    slide: d.slide.map((s): MasterDeckSlideWire => ({
+      ...masterDeckHitungToWire(s), kunci: s.kunci, nomor: s.nomor, judul: s.judul, tampil: s.tampil, dalam_mode: s.dalamMode, panduan: s.panduan,
+    })),
+    total: masterDeckHitungToWire(d.total),
+  };
+}
+
+export function masterDeckSuntingToWire(h: masterdeck.HasilSunting): MasterDeckSuntingWire {
+  return {
+    deck: masterDeckDetailToWire(h.deck),
+    slide_html: Object.entries(h.slideHtml).map(([kunci, html]): MasterDeckSlideHtmlWire => ({ kunci, html: html ?? '' })),
+    muat_ulang: h.muatUlang,
   };
 }

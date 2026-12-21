@@ -199,10 +199,16 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
     // `fakta.ts`), pola sama `shopee_live`/`Waktu Mulai`.
     tandaTanganKolom: { must: ['GMV dari LIVE (Rp)', 'Waktu Live'] },
     barisHeaderHint: 3, // Rule 7
-    kolomDipanen: ['ID Kreator', 'Waktu Live', 'Durasi', 'GMV dari LIVE (Rp)', 'Produk Terjual', 'Penonton', 'CTOR', 'Kreator'],
+    // PDT-PANEN-FUNNEL-JUDUL-JAM (2026-12-19): `Klik Produk` + `Pesanan Dibayar` adalah dua
+    // penyusun CTOR (berkas asli: 4 ÷ 104 = 3,85% = kolom `CTOR` baris yang sama) — disimpan
+    // penyusunnya supaya CTOR bisa dihitung lintas sesi, bukan dirata-rata per sesi.
+    kolomDipanen: [
+      'ID Kreator', 'Waktu Live', 'Durasi', 'GMV dari LIVE (Rp)', 'Produk Terjual', 'Penonton', 'CTOR', 'Kreator',
+      'Klik Produk', 'Pesanan Dibayar',
+    ],
     // G1-08-SEBAGIAN: Bucket 2 PDT_KOLOM_DIPANEN.md §1.6 — dibutuhkan report.dim_live(0.22)/
     // katalog L3/pemisah toko-vs-afiliasi, bukan gerbang PDT sendiri. Hilang ⇒ 'sebagian'.
-    kolomOpsional: ['Penonton', 'CTOR', 'Kreator'],
+    kolomOpsional: ['Penonton', 'CTOR', 'Kreator', 'Klik Produk', 'Pesanan Dibayar'],
     wajib: true,
   },
   {
@@ -658,6 +664,13 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
       // Dikirim 1.798 vs Produk Siap Dikirim 2.586 untuk produk yang sama).
       'Produk', 'Produk (Pesanan Dibuat)', 'Produk (Pesanan Siap Dikirim)',
       'Pesanan Dibuat', 'Pesanan Siap Dikirim',
+      // PDT-PANEN-FUNNEL-JUDUL-JAM (2026-12-19, arahan pemilik) — empat kolom funnel
+      // per produk yang sudah lama ada di ekspor yang sama tapi dibuang. Terverifikasi
+      // ke header ASLI `Produk dengan Performa Terbaik` Fim Motor Agu 2026: kolom unik
+      // (ORANG) terpisah dari `Jumlah Produk Dilihat`/`Produk Diklik` (TAYANGAN/KLIK),
+      // dan `Pengunjung … Keranjang` (ORANG) terpisah dari `Dimasukkan ke Keranjang` (UNIT).
+      'Produk Unik Dilihat', 'Produk Unik Diklik',
+      'Pengunjung Produk (Menambahkan Produk ke Keranjang)', 'Dimasukkan ke Keranjang (Produk)',
     ],
     // G1-08-SEBAGIAN: Bucket 2 PDT_KOLOM_DIPANEN.md §2.2 — dibutuhkan dim
     // product_performance(0.14)/sumbu X 4-kuadran Shopee, bukan gerbang PDT sendiri
@@ -673,6 +686,8 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
       'Pengunjung Produk (Kunjungan)',
       'Produk', 'Produk (Pesanan Dibuat)', 'Produk (Pesanan Siap Dikirim)',
       'Pesanan Dibuat', 'Pesanan Siap Dikirim',
+      'Produk Unik Dilihat', 'Produk Unik Diklik',
+      'Pengunjung Produk (Menambahkan Produk ke Keranjang)', 'Dimasukkan ke Keranjang (Produk)',
     ],
     wajib: true,
   },

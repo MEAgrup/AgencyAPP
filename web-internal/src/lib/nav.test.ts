@@ -328,6 +328,15 @@ describe('visibleNav — Account', () => {
     }
   });
 
+  it('Master Deck AM (M23) mirrors pembaca Laporan PDT: Account + Ads + Sales (+ OD/Director); others do not', () => {
+    for (const r of [role('Account', 'staff'), role('Account', 'spv'), role('Ads', 'staff'), role('Sales', 'staff'), role('Sales', 'spv')]) {
+      expect(hrefs(r)).toContain('/account/master-deck');
+    }
+    for (const division of ['Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
+      expect(hrefs(role(division, 'staff')), `${division} must not see /account/master-deck`).not.toContain('/account/master-deck');
+    }
+  });
+
   it('Kepatuhan Brand Analysis (M22 Fase 5) mirrors canLihatKepatuhan: Account only (+ OD/Director); Sales and others do not', () => {
     expect(hrefs(role('Account', 'staff'))).toContain('/account/brand-deck/kepatuhan');
     expect(hrefs(role('Account', 'spv'))).toContain('/account/brand-deck/kepatuhan');

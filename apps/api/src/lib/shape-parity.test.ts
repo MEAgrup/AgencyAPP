@@ -194,7 +194,7 @@ const FE_FILES = [
   // lahir yang kelima.
   'account.ts', 'adopsi.ts', 'ads.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'branddeck.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'creative-qc.ts', 'creative-tahap.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
   'finance.ts', 'health.ts', 'interview.ts', 'kol.ts', 'leads.ts', 'marketing.ts', 'milestone.ts',
-  'livestream.ts', 'payment-history.ts', 'refund.ts', 'kontrak.ts', 'penugasan.ts', 'grokbot.ts', 'permintaan.ts', 'plan.ts',
+  'livestream.ts', 'masterdeck.ts', 'payment-history.ts', 'refund.ts', 'kontrak.ts', 'penugasan.ts', 'grokbot.ts', 'permintaan.ts', 'plan.ts',
   'pdt.ts', 'performance.ts', 'portal.ts', 'px.ts', 'recap.ts', 'renewal.ts', 'riset-awal.ts', 'sales.ts', 'salesperf.ts', 'showcase.ts', 'skuscreener.ts', 'adsscanner.ts', 'stage.ts', 'storeops.ts', 'strategi.ts', 'tasks.ts', 'tutupbuku.ts', 'types.ts',
   // web-client-portal (M15-C2) — the external realm's own app, see FE_LIB_PORTAL.
   'klien/types.ts',
@@ -357,6 +357,13 @@ function walkPairs(): { pairs: Pair[]; unfollowed: Unfollowed[] } {
  * next endpoint cannot quietly ship an unchecked shape.
  */
 const WIRE_TO_FE: Record<string, string> = {
+  // M23 Master Deck AM — masterdeck.ts
+  MasterDeckWire: 'masterdeck.ts::MasterDeck',
+  MasterDeckHitungWire: 'masterdeck.ts::MasterDeckHitung',
+  MasterDeckSlideWire: 'masterdeck.ts::MasterDeckSlide',
+  MasterDeckDetailWire: 'masterdeck.ts::MasterDeckDetail',
+  MasterDeckSlideHtmlWire: 'masterdeck.ts::MasterDeckSlideHtml',
+  MasterDeckSuntingWire: 'masterdeck.ts::MasterDeckSunting',
   // M22 Brand Deck (Fase 3 — kontrak bentuk; layar menyusul di Fase 4).
   BrandDeckWire: 'branddeck.ts::BrandDeck',
   BrandDeckPublikasiWire: 'branddeck.ts::BrandDeckPublikasi',

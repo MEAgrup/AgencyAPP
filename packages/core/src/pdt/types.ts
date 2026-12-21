@@ -89,6 +89,14 @@ export type PdtPlatform = 'tiktok' | 'shopee' | 'meta';
  *       sebelum dedup antar-berkas. Batch versi 9 dengan berkas per hari
  *       butuh angka ini naik supaya `planPdtReparseTick` menulis ulang
  *       `pdt_fact_ads`-nya.
+ *  11 — PDT-PANEN-FUNNEL-JUDUL-JAM
+ *       (`docs/decisions/2026-12-19-pdt-panen-funnel-shopee-judul-video-jam-live.md`,
+ *       arahan pemilik): `shopee_parent_sku` memanen empat kolom funnel per
+ *       produk (`impresi_unik`/`klik_unik`/`pengunjung_atc`/`atc`), `tt_video`
+ *       dan `tt_affiliate_video` menulis `judul`, dan `tt_live` menulis
+ *       `waktu_posting` (jam ekspor dianggap WIB), `klik_produk` dan `pesanan`.
+ *       Berkas yang SAMA melahirkan baris fakta yang berbeda — batch lama butuh
+ *       angka ini naik supaya `planPdtReparseTick` mengisinya.
  *
  * Kenaikan ini BUKAN kosmetik: `planPdtReparseTick` memilih batch lewat
  * `parser_versi < PDT_PARSER_VERSI`, jadi selama angkanya tetap 1 predikat
@@ -97,7 +105,7 @@ export type PdtPlatform = 'tiktok' | 'shopee' | 'meta';
  * backlog begitu ia naik"). Menambah writer tanpa menaikkan angka ini =
  * fitur yang hanya berlaku untuk batch yang diunggah sesudahnya.
  */
-export const PDT_PARSER_VERSI = 10;
+export const PDT_PARSER_VERSI = 11;
 
 /**
  * Satu grup AND/NOT: seluruh `must` harus muncul (cocok substring, tanpa

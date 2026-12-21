@@ -107,6 +107,11 @@ export * as grokbot from './grokbot-tools';
 // payload `cdps.branddeck.v1` + rumus + QC-1..16 + narasi revisi 0 +
 // `proyeksiKlien`. PRD `docs/prd/CDPS_Module22_Brand_Deck.md`.
 export * as branddeck from './branddeck';
+
+// M23 Master Deck AM — deck 16:9 "3 in 1" (Onboarding/Weekly/Monthly) berbentuk
+// deck acuan tim Client Operation: dokumen `cdps.masterdeck.v1` yang seluruh
+// teksnya bisa disunting, pengisi dari Laporan PDT + Strategi, penyaji HTML.
+export * as masterdeck from './masterdeck';
 // Draft Kontrak (SPK) Otomatis (Yohan 2026-12-15): generator isi dari template
 // `docs/legal/templates/` (dibaca pemanggil saat runtime), terbilang, nomor SPK,
 // penulis .docx murni. Keputusan `docs/decisions/2026-12-15-draft-kontrak-otomatis.md`.

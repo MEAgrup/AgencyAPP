@@ -247,6 +247,10 @@ const KLIEN: NavNode[] = [
   // sesungguhnya disaring server + RLS; Ads TIDAK termasuk (beda dari dua menu
   // PDT di atas — keputusan `docs/decisions/2026-11-26-m22-k07-penerbit-lead-sales-baca.md`).
   { href: '/account/brand-deck', label: 'Brand Deck', access: ownedBy(ACCOUNT, SALES) },
+  // M23 Master Deck AM — deck Onboarding / Weekly / Monthly per toko. Cermin
+  // `masterdeck.canBacaMasterDeck` = pembaca Laporan PDT (Account, Ads, Sales
+  // PIC read-only) ∪ OD/Director; baris sesungguhnya disaring server + RLS.
+  { href: '/account/master-deck', label: 'Master Deck AM', access: ownedBy(ACCOUNT, ADS, SALES) },
   // M22 Fase 5 — kepatuhan Brand Analysis (keputusan 2026-11-26
   // m22-kepatuhan-brand-analysis). Cermin `branddeck.canLihatKepatuhan`:
   // divisi Account (AM melihat klien sendiri, Lead semua) + OD/Director. Sales
