@@ -1444,8 +1444,13 @@ describe('ekstrakBarisShopeeAmsProduk (modul KEDELAPAN, sesi 23)', () => {
       ['22571212550', 'Cover Body Vario 125', '54587884', '120', '95', '2729394', '7.5'],
     ];
     expect(ekstrakBarisShopeeAmsProduk(aoa, 1)).toEqual([
-      { platformProductId: '22571212550', gmv: 54587884, produkTerjual: 120, pesanan: 95 },
+      { platformProductId: '22571212550', hargaSatuan: null, gmv: 54587884, produkTerjual: 120, pesanan: 95 },
     ]);
+  });
+
+  it('Harga(Rp) → hargaSatuan; nol/kosong ⇒ null (nol bukan harga)', () => {
+    const aoa = [['Kode Item', 'Harga(Rp)'], ['PRD-1', '149,000'], ['PRD-2', '0'], ['PRD-3', '']];
+    expect(ekstrakBarisShopeeAmsProduk(aoa, 1).map((b) => b.hargaSatuan)).toEqual([149000, null, null]);
   });
 
   it('konvensi Ads Manager (titik desimal, koma ribuan) — bukan Seller Center', () => {
@@ -1471,7 +1476,7 @@ describe('ekstrakBarisShopeeAmsProduk (modul KEDELAPAN, sesi 23)', () => {
     const headerMinimal = ['Kode Item'];
     const aoa = [headerMinimal, ['PRD-1']];
     expect(ekstrakBarisShopeeAmsProduk(aoa, 1)).toEqual([
-      { platformProductId: 'PRD-1', gmv: null, produkTerjual: null, pesanan: null },
+      { platformProductId: 'PRD-1', hargaSatuan: null, gmv: null, produkTerjual: null, pesanan: null },
     ]);
   });
 });

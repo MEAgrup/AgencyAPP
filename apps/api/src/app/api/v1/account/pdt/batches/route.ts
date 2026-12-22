@@ -31,7 +31,7 @@
  * (`G1-07-TIKTOK-REKONSILIASI`, Open) BELUM ada — sub-langkah 2b-ii.
  */
 import { pdt } from '@cdps/core';
-import { pdt as pdtDomain } from '@cdps/domain';
+import { pdt as pdtDomain, productexchange } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { BadRequestError, handle, json } from '@/lib/http';
@@ -123,6 +123,13 @@ export async function POST(request: Request): Promise<Response> {
 
       await unggahPdtRawObjek(persiapan.rawPath, buf);
       await pdtDomain.markRawStored(db(), persiapan.batchId, persiapan.rawPath, hitungPdtCommitRawMeta(zipHasil, buf));
+
+      // Product Exchange membaca batch ini begitu `verified`. Kegagalannya tidak boleh
+      // membatalkan unggahan yang sudah tersimpan — domain mencatatnya di audit_log dan
+      // tick harian mencobanya lagi.
+      if (persiapan.status === 'verified') {
+        await productexchange.recomputeDanEvaluasi(db(), clientPlatformId).catch(() => undefined);
+      }
 
       return json(pdtCommitBatchToWire(persiapan));
     } finally {

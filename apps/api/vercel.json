@@ -7,6 +7,7 @@
     { "path": "/api/v1/internal/performance/tick", "schedule": "15 1 1 * *" },
     { "path": "/api/v1/internal/pdt/purge/tick", "schedule": "45 17 * * *" },
     { "path": "/api/v1/internal/pdt/reparse/tick", "schedule": "0 18-22 * * *" },
+    { "path": "/api/v1/internal/px/evaluate/tick", "schedule": "15 23 * * *" },
     { "path": "/api/v1/internal/grok-bot/tick", "schedule": "0 1-11 * * 1-5" },
     { "path": "/api/v1/internal/hris-sync/tick", "schedule": "15 1-10 * * 1-5" }
   ]

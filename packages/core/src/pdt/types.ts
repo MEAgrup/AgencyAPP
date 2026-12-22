@@ -97,6 +97,9 @@ export type PdtPlatform = 'tiktok' | 'shopee' | 'meta';
  *       `waktu_posting` (jam ekspor dianggap WIB), `klik_produk` dan `pesanan`.
  *       Berkas yang SAMA melahirkan baris fakta yang berbeda — batch lama butuh
  *       angka ini naik supaya `planPdtReparseTick` mengisinya.
+ *  12 — PX-BASIS-TOTAL (`docs/decisions/2026-12-22-px-basis-gmv-total-dan-aktivasi.md`):
+ *       `shopee_ams_produk` memanen `Harga(Rp)` → `pdt_fact_sku_period.harga_satuan`
+ *       (konsumen: `price_segment` Product Exchange).
  *
  * Kenaikan ini BUKAN kosmetik: `planPdtReparseTick` memilih batch lewat
  * `parser_versi < PDT_PARSER_VERSI`, jadi selama angkanya tetap 1 predikat
@@ -105,7 +108,7 @@ export type PdtPlatform = 'tiktok' | 'shopee' | 'meta';
  * backlog begitu ia naik"). Menambah writer tanpa menaikkan angka ini =
  * fitur yang hanya berlaku untuk batch yang diunggah sesudahnya.
  */
-export const PDT_PARSER_VERSI = 11;
+export const PDT_PARSER_VERSI = 12;
 
 /**
  * Satu grup AND/NOT: seluruh `must` harus muncul (cocok substring, tanpa

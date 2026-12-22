@@ -989,7 +989,9 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
     // diverifikasi ke sample asli).
     tandaTanganKolom: { must: ['Kode Item', 'Omzet'], mustNot: ['ID Affiliates'] },
     barisHeaderHint: 1,
-    kolomDipanen: ['Kode Item', 'Nama Item', 'Omzet Penjualan(Rp)', 'Produk Terjual', 'Pesanan', 'Estimasi Komisi(Rp)', 'ROI'],
+    kolomDipanen: ['Kode Item', 'Nama Item', 'Omzet Penjualan(Rp)', 'Produk Terjual', 'Pesanan', 'Estimasi Komisi(Rp)', 'ROI', 'Harga(Rp)'],
+    // PX-BASIS-TOTAL: ekspor tanpa kolom harga tetap sah (`sebagian`, bukan `gagal`).
+    kolomOpsional: ['Harga(Rp)'],
     wajib: false,
   },
   {

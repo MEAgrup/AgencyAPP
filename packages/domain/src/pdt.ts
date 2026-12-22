@@ -2116,7 +2116,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
         barisShopeeAmsProduk.push({
           sku_id: null, client_platform_id: clientPlatformId, platform_product_id: baris.platformProductId,
           periode: periodeAwalBulan, basis: 'dibayar', batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI,
-          gmv: baris.gmv, produk_terjual: baris.produkTerjual, pesanan: baris.pesanan,
+          gmv: baris.gmv, produk_terjual: baris.produkTerjual, pesanan: baris.pesanan, harga_satuan: baris.hargaSatuan,
         });
       }
     }
