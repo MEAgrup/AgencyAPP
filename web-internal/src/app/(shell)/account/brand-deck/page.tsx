@@ -14,12 +14,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import StatusBadge from '@/components/StatusBadge';
 import { errorMessage, MAX_PAGE_LIMIT } from '@/lib/api';
 import { buatBrandDeck, daftarBrandDeck, type BrandDeckDaftarBaris } from '@/lib/branddeck';
+import KlienPicker from '@/components/KlienPicker';
 import { listClients, type Client } from '@/lib/clients';
 import { listContracts, type Contract } from '@/lib/contract';
 
 export default function BrandDeckDaftarPage() {
   const router = useRouter();
   const [clients, setClients] = useState<Client[]>([]);
+  const [clientsLoading, setClientsLoading] = useState(true);
   const [clientsErr, setClientsErr] = useState<string | null>(null);
   const [clientId, setClientId] = useState('');
 
@@ -35,7 +37,8 @@ export default function BrandDeckDaftarPage() {
   useEffect(() => {
     listClients({ limit: MAX_PAGE_LIMIT })
       .then((r) => setClients(r.data))
-      .catch((e) => setClientsErr(errorMessage(e)));
+      .catch((e) => setClientsErr(errorMessage(e)))
+      .finally(() => setClientsLoading(false));
     const q = new URLSearchParams(window.location.search).get('client_id');
     if (q) setClientId(q);
   }, []);
@@ -99,17 +102,7 @@ export default function BrandDeckDaftarPage() {
           Brand Analysis &amp; Roadmap 90 Hari untuk klien premium. Angka dirakit dari Laporan PDT, Strategi, dan
           Plan lalu dibekukan per kiriman; deck klien hanya tampil di portal setelah [Terbit].
         </p>
-        <div className="field">
-          <label htmlFor="bd-klien">Klien</label>
-          <select id="bd-klien" value={clientId} onChange={(e) => setClientId(e.target.value)}>
-            <option value="">— pilih klien —</option>
-            {clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.toko} ({c.id})
-              </option>
-            ))}
-          </select>
-        </div>
+        <KlienPicker id="bd-klien" clients={clients} loading={clientsLoading} value={clientId} onChange={setClientId} />
         {clientsErr && <div className="alert alertError">{clientsErr}</div>}
       </div>
 
