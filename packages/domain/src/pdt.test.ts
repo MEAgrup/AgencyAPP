@@ -5105,6 +5105,31 @@ describeDb('reparsePdtBatch / planPdtReparseTick (G1-11 — Flow D)', () => {
     expect(rencana.perluUploadUlang.map((s) => s.batchId)).not.toContain(kandidatBatch);
   });
 
+  // PDT-REPARSE-ANGGARAN (`docs/decisions/2026-12-22-pdt-reparse-anggaran-waktu.md`) — tick
+  // ber-anggaran waktu, jadi URUTAN menentukan batch mana yang selesai malam itu. Produksi
+  // 2026-12-21: urut `id` naik membuat batch `ditolak`/`digantikan` yang selalu gagal dicoba
+  // PALING DULU, dan 108 dari 129 batch tidak terjangkau sebelum function dibunuh di 300 detik.
+  it('planPdtReparseTick: batch yang dipakai laporan lebih dulu (periode terbaru dulu); ditolak/digantikan paling belakang', async () => {
+    const { cpId } = await fixture();
+    const buat = async (nama: string, periode: string): Promise<number> => {
+      const id = (await commitUploadBatch(sql, ownerActor(), cpId, [
+        shopeeAdsCpcBerkasLengkap(nama, '938284780', periode, [['Iklan A', 'PRD-1', '100', '10', '2', '2000000', '150000']]),
+      ], [])).batchId;
+      await sql`update pdt_upload_batch set parser_versi = 0, raw_path = ${`CLI-1/1/${nama}.zip`} where id = ${id}`;
+      return id;
+    };
+    const juli = await buat('a.csv', '01/07/2026 - 31/07/2026');
+    const agustus = await buat('b.csv', '01/08/2026 - 31/08/2026');
+    const september = await buat('c.csv', '01/09/2026 - 30/09/2026');
+    const oktober = await buat('d.csv', '01/10/2026 - 31/10/2026');
+    // Batch TERBARU ditolak dan batch Agustus digantikan: keduanya harus turun ke belakang.
+    await sql`update pdt_upload_batch set status = 'ditolak', alasan_ditolak = 'uji urutan' where id = ${oktober}`;
+    await sql`update pdt_upload_batch set status = 'digantikan' where id = ${agustus}`;
+
+    const urutan = (await planPdtReparseTick(sql)).kandidat.map((k) => k.batchId).filter((id) => [juli, agustus, september, oktober].includes(id));
+    expect(urutan).toEqual([september, juli, oktober, agustus]);
+  });
+
   // B33-PARENT-SKU (`docs/DECISIONS.md` 2026-09-20) — PR #476 menambah writer
   // `shopee_parent_sku` → `pdt_fact_sku_period` TANPA menaikkan
   // `PDT_PARSER_VERSI`. Akibatnya predikat `parser_versi < PDT_PARSER_VERSI`

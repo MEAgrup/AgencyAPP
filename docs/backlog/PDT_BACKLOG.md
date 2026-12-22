@@ -939,7 +939,7 @@ ber-paket-terpurge muncul di daftar laporan, bukan hilang.
 > (`pdt_reparse`). AM override commit asli (`pdt_file.deteksi_oleh='override_am'`) dipertahankan
 > otomatis. **Cakupan SENGAJA dipersempit ke bacaan literal Flow D** (dicatat `docs/DECISIONS.md`
 > Open baru `G1-11-REPARSE-RECOMPUTE-STATUS`): status/identitas/periode/reconcile batch TIDAK
-> disentuh — hanya baris fakta + `parser_versi`. Cron `apps/api/vercel.json` (`0 18 * * *`).
+> disentuh — hanya baris fakta + `parser_versi`. Cron `apps/api/vercel.json` (`0 18 * * *`; sejak 2026-12-22 `0 18-22 * * *` dengan anggaran waktu per tick — `docs/decisions/2026-12-22-pdt-reparse-anggaran-waktu.md`).
 > `perlu_upload_ulang` (Flow D langkah 4) TIDAK butuh kolom/migrasi baru — status ini derived
 > sejak migrasi G1-01 (dicatat di sana: "dihitung job G1-10/pembaca G1-11"), tick ini melaporkannya
 > di respons JSON, bukan menulis kolom.

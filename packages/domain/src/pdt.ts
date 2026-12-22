@@ -3259,13 +3259,21 @@ export interface PdtReparseTickPlan {
  * dilaporkan sebagai daftar, bukan digagalkan diam-diam". Murni baca — nol
  * tulis, nol keputusan (beda dari `planPdtPurgeTick` yang punya pagar 5%;
  * Flow D tidak menyebut pagar volume untuk reparse).
+ *
+ * URUTAN (PDT-REPARSE-ANGGARAN, `docs/decisions/2026-12-22-*.md`): tick punya
+ * anggaran waktu, jadi yang di depan antrean yang selesai malam itu. Batch
+ * yang angkanya DIPAKAI laporan lebih dulu, periode terbaru dulu; batch
+ * `ditolak`/`digantikan` (tidak dibaca laporan mana pun, dan sering gagal
+ * direparse karena terbentur `uq_pdt_upload_batch_verified`) paling belakang.
+ * Urut `id` naik — bentuk aslinya — membuat batch gagal yang sama dicoba ulang
+ * PALING DULU tiap malam dan menghabiskan jatah batch yang sehat.
  */
 export async function planPdtReparseTick(sql: Sql): Promise<PdtReparseTickPlan> {
   const rows = await sql<{ id: number; client_platform_id: number; raw_path: string; raw_dihapus_pada: Date | string | null }[]>`
     select id, client_platform_id, raw_path, raw_dihapus_pada
       from pdt_upload_batch
      where parser_versi < ${pdt.PDT_PARSER_VERSI} and raw_path is not null
-     order by id`;
+     order by (status in ('ditolak', 'digantikan')), periode_mulai desc, id desc`;
 
   const kandidat: PdtReparseCandidate[] = [];
   const perluUploadUlang: PdtReparseSkipped[] = [];
