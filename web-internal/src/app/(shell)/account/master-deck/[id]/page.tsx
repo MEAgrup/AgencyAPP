@@ -17,6 +17,11 @@
  * "Isi narasi dengan AI" (PRD M23 §4.4): model mengusulkan teks HANYA untuk
  * bidang analisa & rekomendasi yang masih contoh. Hasilnya berstatus usulan AI
  * — pita DRAF tetap ada sampai AM menyunting atau menandainya benar.
+ *
+ * Deck Lite (PRD §2A) punya slot gambar dan catatan pembicara internal. Gambar
+ * yang dipilih/ditarik/ditempel di bingkai datang ke sini sebagai berkas,
+ * diperkecil di peramban, lalu diunggah lewat antrean yang sama dengan operasi
+ * teks supaya revisinya tetap berurutan.
  */
 import Link from 'next/link';
 import { use, useCallback, useEffect, useRef, useState } from 'react';
@@ -27,9 +32,12 @@ import {
   LABEL_MODE_MASTER_DECK,
   masterDeckHtmlUrl,
   segarkanMasterDeck,
+  siapkanGambarMasterDeck,
   suntingMasterDeck,
+  unggahGambarMasterDeck,
   type MasterDeckDetail,
   type MasterDeckAiRingkas,
+  type MasterDeckSunting,
   type ModeMasterDeck,
   type OpMasterDeck,
 } from '@/lib/masterdeck';
@@ -38,6 +46,11 @@ const SUMBER_BINGKAI = 'cdps-master-deck';
 const SUMBER_INDUK = 'cdps-master-deck-induk';
 /** Sama dengan `BATAS_OP_PER_SIMPAN` mesin. */
 const MAKS_OP = 200;
+
+/** Gambar dari bingkai — satu-satunya pekerjaan antrean yang bukan operasi sunting biasa. */
+interface UnggahGambar { slot: string; berkas: Blob }
+type Pekerjaan = OpMasterDeck | UnggahGambar;
+const gambarkah = (p: Pekerjaan): p is UnggahGambar => 'berkas' in p && p.berkas instanceof Blob;
 
 type StatusSimpan = 'tersimpan' | 'menyimpan' | 'gagal';
 
@@ -62,7 +75,7 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
 
   const bingkai = useRef<HTMLIFrameElement>(null);
   const revisi = useRef(0);
-  const antre = useRef<OpMasterDeck[]>([]);
+  const antre = useRef<Pekerjaan[]>([]);
   const berjalan = useRef(false);
 
   const muat = useCallback(async () => {
@@ -85,8 +98,16 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
     setStatus('menyimpan');
     try {
       while (antre.current.length > 0) {
-        const ops = antre.current.splice(0, MAKS_OP);
-        const h = await suntingMasterDeck(id, revisi.current, ops);
+        const depan = antre.current[0];
+        let h: MasterDeckSunting;
+        if (gambarkah(depan)) {
+          antre.current.shift();
+          h = await unggahGambarMasterDeck(id, revisi.current, depan.slot, await siapkanGambarMasterDeck(depan.berkas));
+        } else {
+          const batas = antre.current.findIndex(gambarkah);
+          const ops = antre.current.splice(0, Math.min(MAKS_OP, batas === -1 ? MAKS_OP : batas)) as OpMasterDeck[];
+          h = await suntingMasterDeck(id, revisi.current, ops);
+        }
         revisi.current = h.deck.revisi;
         setDeck(h.deck);
         if (h.muat_ulang) {
@@ -121,7 +142,12 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
       if (!d || d.sumber !== SUMBER_BINGKAI || d.op === null || typeof d.op !== 'object') return;
       const op = d.op as OpMasterDeck;
       if (typeof op.op !== 'string' || op.op === 'siap') return;
-      antre.current.push(op);
+      if (op.op === 'unggah') {
+        if (typeof op.path !== 'string' || !(op.berkas instanceof Blob)) return;
+        antre.current.push({ slot: op.path, berkas: op.berkas });
+      } else {
+        antre.current.push(op);
+      }
       void kuras();
     }
     window.addEventListener('message', terima);
@@ -193,6 +219,7 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
 
   const t = deck.total;
   const belum = t.contoh + t.perlu_data + t.usulan_ai;
+  const lite = deck.mode === 'lite';
   const slideTampil = deck.slide.filter((s) => s.tampil);
 
   return (
@@ -236,16 +263,23 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
 
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <a className="btn btnPrimary" href={masterDeckHtmlUrl(deck.id)} target="_blank" rel="noreferrer">
-            Tampilan cetak / Simpan PDF
+            {lite ? 'PDF untuk klien' : 'Tampilan cetak / Simpan PDF'}
           </a>
+          {lite && (
+            <a className="btn btnSecondary" href={masterDeckHtmlUrl(deck.id, { catatan: true })} target="_blank" rel="noreferrer">
+              Cetak catatan internal
+            </a>
+          )}
           {bolehSunting && (
             <>
               <button className="btn btnSecondary" disabled={sibuk || mengisiAi || status === 'menyimpan'} onClick={() => void segarkan()}>
                 {sibuk ? 'Menarik data…' : 'Segarkan data dari PDT'}
               </button>
-              <button className="btn btnSecondary" disabled={sibuk || mengisiAi || status === 'menyimpan'} onClick={() => void isiAi()}>
-                {mengisiAi ? 'AI sedang menyusun narasi…' : 'Isi narasi dengan AI'}
-              </button>
+              {!lite && (
+                <button className="btn btnSecondary" disabled={sibuk || mengisiAi || status === 'menyimpan'} onClick={() => void isiAi()}>
+                  {mengisiAi ? 'AI sedang menyusun narasi…' : 'Isi narasi dengan AI'}
+                </button>
+              )}
               <button className="btn btnSecondary" disabled={sibuk || mengisiAi || t.contoh + t.usulan_ai === 0} onClick={konfirmasiSemua}>
                 Tandai semua contoh sudah benar
               </button>
@@ -263,6 +297,14 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
           </p>
         ) : (
           <p className="muted">Anda membuka deck ini sebagai pembaca — tampilan di bawah sama dengan versi cetak.</p>
+        )}
+
+        {lite && bolehSunting && (
+          <p className="muted">
+            Gambar: klik slot gambar untuk memilih berkas, tarik berkasnya ke slot, atau klik slot lalu Ctrl+V untuk
+            menempel screenshot. Angka penanda di screenshot toko bisa digeser. Panel kuning di samping slide adalah catatan
+            internal: bisa disunting, dicetak lewat &quot;Cetak catatan internal&quot;, dan tidak pernah ikut di PDF klien.
+          </p>
         )}
 
         {hasilAi && (

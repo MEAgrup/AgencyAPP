@@ -229,9 +229,6 @@ export * as pdtVerdict from './pdt-verdict';
 // harian karyawan (keluaran kerja, bukan absensi), nyambung M14 Team
 // Performance. Lihat docs/DECISIONS.md 2026-09-14 (F-6).
 export * as dailyactivity from './dailyactivity';
-// M22 Brand Deck (docs/prd/CDPS_Module22_Brand_Deck.md) — pemuat input deck dari
-// PDT/Strategi/Plan, kiriman beku, narasi, isian, dan publikasi bermesin `brand_deck`.
-export * as branddeck from './branddeck';
 // Draft Kontrak (SPK) Otomatis (Yohan 2026-12-15) — Data Kontrak per attempt →
 // draft SPK dari template `docs/legal/templates/`, mesin #42 `kontrak_draft`.
 export * as kontrak from './kontrak';

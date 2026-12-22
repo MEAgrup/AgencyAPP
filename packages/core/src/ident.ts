@@ -193,7 +193,8 @@ export const PREFIXES = {
   CTT: { entity: 'Tugas tahap produksi Creative (per output/Brief)', module: 'M7' },
   // M22 Brand Deck (docs/prd/CDPS_Module22_Brand_Deck.md, keputusan 2026-11-26
   // K12): satu deck per kontrak per siklus 90 hari; machine #39 `brand_deck`,
-  // registered by 20261231010000_m22_brand_deck.sql.
+  // registered by 20261231010000_m22_brand_deck.sql. PENSIUN 2026-12-22 (diganti
+  // MDK): tidak dicetak lagi, tetap terdaftar supaya tidak pernah dipakai ulang.
   BDK: { entity: 'Brand Deck — Brand Analysis & Roadmap 90 Hari (per kontrak per siklus)', module: 'M22' },
   // Payment History (Yulianti 2026-11-25): penyesuaian pembayaran refund /
   // alih jasa per klien; machine #40 `payment_adjustment`, registered by

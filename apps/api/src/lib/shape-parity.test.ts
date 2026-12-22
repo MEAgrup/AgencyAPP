@@ -192,7 +192,7 @@ const FE_FILES = [
   // itu hidup empat kali (account/tasks/creative/kol) dengan hanya SATU yang
   // di-anchor di sini; lihat `ONE_BRIEF` di bawah, yang menjaga agar tidak
   // lahir yang kelima.
-  'account.ts', 'adopsi.ts', 'ads.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'branddeck.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'creative-qc.ts', 'creative-tahap.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
+  'account.ts', 'adopsi.ts', 'ads.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'creative-qc.ts', 'creative-tahap.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
   'finance.ts', 'health.ts', 'interview.ts', 'kol.ts', 'leads.ts', 'marketing.ts', 'milestone.ts',
   'livestream.ts', 'masterdeck.ts', 'payment-history.ts', 'refund.ts', 'kontrak.ts', 'penugasan.ts', 'grokbot.ts', 'permintaan.ts', 'plan.ts',
   'pdt.ts', 'performance.ts', 'portal.ts', 'px.ts', 'recap.ts', 'renewal.ts', 'riset-awal.ts', 'sales.ts', 'salesperf.ts', 'showcase.ts', 'skuscreener.ts', 'adsscanner.ts', 'stage.ts', 'storeops.ts', 'strategi.ts', 'tasks.ts', 'tutupbuku.ts', 'types.ts',
@@ -364,26 +364,11 @@ const WIRE_TO_FE: Record<string, string> = {
   MasterDeckDetailWire: 'masterdeck.ts::MasterDeckDetail',
   MasterDeckSlideHtmlWire: 'masterdeck.ts::MasterDeckSlideHtml',
   MasterDeckSuntingWire: 'masterdeck.ts::MasterDeckSunting',
+  MasterDeckSaranWire: 'masterdeck.ts::MasterDeckSaran',
   MasterDeckIsiAiWire: 'masterdeck.ts::MasterDeckIsiAi',
   MasterDeckAiRingkasWire: 'masterdeck.ts::MasterDeckAiRingkas',
   MasterDeckAiTolakWire: 'masterdeck.ts::MasterDeckAiTolak',
   MasterDeckAiUsulanWire: 'masterdeck.ts::MasterDeckAiUsulan',
-  // M22 Brand Deck (Fase 3 — kontrak bentuk; layar menyusul di Fase 4).
-  BrandDeckWire: 'branddeck.ts::BrandDeck',
-  BrandDeckPublikasiWire: 'branddeck.ts::BrandDeckPublikasi',
-  BrandDeckKirimanWire: 'branddeck.ts::BrandDeckKiriman',
-  BrandDeckIsianWire: 'branddeck.ts::BrandDeckIsian',
-  BrandDeckDetailWire: 'branddeck.ts::BrandDeckDetail',
-  BrandDeckKewajibanTanggalWire: 'branddeck.ts::BrandDeckKewajibanTanggal',
-  BrandDeckKataKunciWire: 'branddeck.ts::BrandDeckKataKunci',
-  BrandDeckSkuPilihanWire: 'branddeck.ts::BrandDeckSkuPilihan',
-  BrandDeckDaftarBarisWire: 'branddeck.ts::BrandDeckDaftarBaris',
-  BrandDeckQcWire: 'branddeck.ts::BrandDeckQc',
-  BrandDeckNarasiWire: 'branddeck.ts::BrandDeckNarasi',
-  BrandDeckKirimanDetailWire: 'branddeck.ts::BrandDeckKirimanDetail',
-  BrandDeckPratinjauWire: 'branddeck.ts::BrandDeckPratinjau',
-  BrandDeckDibukaKlienWire: 'branddeck.ts::BrandDeckDibukaKlien',
-  BrandDeckKewajibanWire: 'branddeck.ts::BrandDeckKewajiban',
   // M21 Tugas Grok Bot — grokbot.ts
   GrokTaskWire: 'grokbot.ts::GrokTask',
   GrokMessageWire: 'grokbot.ts::GrokMessage',
@@ -724,7 +709,6 @@ const WIRE_TO_FE: Record<string, string> = {
   // Client Portal (M15-C2) — paired against `web-client-portal`'s own lib, the
   // second FE app this guard now covers (see FE_LIB_PORTAL).
   PortalReportRowWire: 'klien/types.ts::PortalReportRow',
-  PortalBrandDeckRowWire: 'klien/types.ts::PortalBrandDeckRow',
   PortalServiceProgressWire: 'klien/types.ts::PortalServiceProgress',
   PortalHealthWire: 'klien/types.ts::PortalHealthSummary',
   PortalComplaintAckWire: 'klien/types.ts::PortalComplaintAck',

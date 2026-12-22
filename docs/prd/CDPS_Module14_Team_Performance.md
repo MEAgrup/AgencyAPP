@@ -169,7 +169,9 @@ M6D supplies the raw signal (recap close status + `pernah_ditutup_otomatis` flag
 M14 computes the grade. Live-stream is a vendor, not an M14-scored staff role — its note obligation is tracked
 in M6D but carries no M14 weight. Tracked as **D-14** in `docs/backlog/M6D_BACKLOG.md`.
 
-## 10. Amendment note — Brand Deck Discipline component (M22 Fase 5, owner 2026-11-26, **✅ signed off**)
+## 10. Amendment note — Brand Deck Discipline component (M22 Fase 5, owner 2026-11-26) — ⛔ **withdrawn 2026-12-22**
+
+> Brand Deck is retired (`docs/decisions/2026-12-22-pensiun-brand-deck.md`). `brand_deck_discipline` is no longer scored; its 10% returns **proportionally** to the other AM components (÷0.90), i.e. back to the post-X-12 profile 36.45 / 18.225 / 18.225 / 8.1 / 9 / 10 when the weights were never tuned (up to 0.002 rounding). Existing snapshots are not recomputed. The text below is history.
 
 `docs/decisions/2026-11-26-m22-skor-am-brand-deck-discipline.md`.
 

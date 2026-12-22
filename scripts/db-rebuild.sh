@@ -183,7 +183,7 @@ check() { # nama · sql · harapan
   if [[ "$got" == "$3" ]]; then printf '   ✓ %-28s %s\n' "$1" "$got"
   else printf '   ✗ %-28s %s (harusnya %s)\n' "$1" "$got" "$3"; fail=1; fi
 }
-check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "224"
+check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "225"
 check "entity_prefix"    "select count(*) from entity_prefix"    "52"
 check "sm_machines"      "select count(*) from sm_machines"      "42"
 # --- BRIEF-KEMBALI-SIKLUS (20261213010000): +1 tabel brief_kirim_ulang (186→187),
@@ -229,6 +229,9 @@ check "sm_machines"      "select count(*) from sm_machines"      "42"
 #     +1 mesin #42 kontrak_draft (41→42), +4 event katalog v33 m0.kontrak.* (110→114).
 # M23 MASTER DECK AM (20270101170000): +2 tabel master_deck, master_deck_revisi (222→224), +1 prefix MDK (51→52).
 #     Nol mesin (deck tanpa status), nol event baru.
+# PENSIUN BRAND DECK (20270101200000): nol perubahan hitungan — tabel/prefix/mesin/event
+#     brand_deck* tetap terdaftar sebagai arsip; hanya job, fungsi, dan bobot skor yang dicabut.
+# M23 MASTER DECK LITE (20270101210000): +1 tabel master_deck_gambar (224→225). Nol prefix, mesin, event baru.
 check "notif_events"     "select count(*) from notif_events"     "114"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------
 # notif_events 79→82: +3 event katalog v20 (service_void_requested/

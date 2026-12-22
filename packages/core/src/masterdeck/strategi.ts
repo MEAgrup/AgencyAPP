@@ -1,13 +1,12 @@
 /**
- * M23 — ringkasan Strategi untuk Master Deck. Masukannya bentuk yang sama yang
- * dipakai Brand Deck (`branddeck.InputStrategi`, dibangun domain dari Strategi
- * versi Aktif/terbaru), jadi kedua deck membaca Strategi lewat satu pemeta.
+ * M23 — ringkasan Strategi untuk Master Deck. Masukannya `InputStrategi`,
+ * dibangun domain dari Strategi versi Aktif/terbaru.
  *
  * Yang diambil hanya bidang yang punya tempat di Master Deck; bidang per channel
  * (rating toko, kompetitor, kata kunci) dibaca dari channel yang sama dengan toko
  * deck — tidak dipinjam dari channel lain.
  */
-import type { ChannelStrategi, InputStrategi } from '../branddeck/types';
+import type { ChannelStrategi, InputStrategi } from './strategi-input';
 import type { StrategiRingkas } from './sumber';
 
 const CHANNEL_TOKO: Record<'tiktok' | 'shopee', ChannelStrategi> = { tiktok: 'TikTok Shop', shopee: 'Shopee' };

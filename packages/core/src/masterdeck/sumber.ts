@@ -101,6 +101,47 @@ export interface SlotLive {
   sesi: number;
 }
 
+/** Satu bulan untuk tabel Lite, urut lama → baru. Angka toko/iklan dari Laporan PDT bulan itu. */
+export interface BulanLite {
+  /** `YYYY-MM-01`. */
+  awal: string;
+  /** `null` = tidak ada data terverifikasi bulan itu. */
+  laporan: LaporanPdt | null;
+  refund: number | null;
+  /** Σ pesanan dibatalkan dan penyebutnya (`pdt_fact_shop_daily`). */
+  batal: number | null;
+  penyebutBatal: number | null;
+  /** Σ seluruh kampanye (tanpa Meta CPAS), dan jumlah produk berbeda yang diiklankan. */
+  klikIklan: number | null;
+  tayanganIklan: number | null;
+  produkIklan: number | null;
+}
+
+/** Satu produk toko, GMV tiga bulan terbesar dulu. */
+export interface ProdukLite {
+  nama: string;
+  /** Unit terjual tiga bulan terakhir, lama → baru; `null` = tidak ada baris bulan itu. */
+  unit: (number | null)[];
+  gmv: number | null;
+  gmvLalu: number | null;
+  /** Bulan data acuan: pengunjung halaman produk (Shopee) / klik produk (TikTok). */
+  pengunjung: number | null;
+  pesanan: number | null;
+}
+
+/** Fakta SPK/layanan yang boleh dilihat tim Account: tanpa harga, tanpa identitas penanda tangan. */
+export interface SpkLite {
+  layanan: string[];
+  /** Nomor SPK draft kontrak berstatus `[Final]`. */
+  nomorSpk: string | null;
+}
+
+export interface SumberLite {
+  bulan: BulanLite[];
+  produk: ProdukLite[];
+  spk: SpkLite;
+}
+
 export interface SumberDeck {
   mode: ModeDeck;
   platform: 'tiktok' | 'shopee';
@@ -124,4 +165,6 @@ export interface SumberDeck {
   kontrakBulan: number | null;
   /** Fakta di luar payload Laporan PDT. Tidak diisi = diperlakukan kosong. */
   tambahan?: FaktaTambahan | null;
+  /** Hanya mode `lite`. */
+  lite?: SumberLite | null;
 }

@@ -319,12 +319,11 @@ describe('visibleNav — Account', () => {
     }
   });
 
-  it('Brand Deck (M22) mirrors canBacaDeck: Account + Sales (PIC, read-only) + OD/Director; Ads and others do not', () => {
-    for (const r of [role('Account', 'staff'), role('Account', 'spv'), role('Sales', 'staff'), role('Sales', 'spv')]) {
-      expect(hrefs(r)).toContain('/account/brand-deck');
-    }
-    for (const division of ['Ads', 'Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
-      expect(hrefs(role(division, 'staff')), `${division} must not see /account/brand-deck`).not.toContain('/account/brand-deck');
+  it('Brand Deck (M22) sudah pensiun: tidak ada peran yang melihat menunya', () => {
+    for (const division of ['Account', 'Sales', 'Ads', 'Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
+      for (const level of ['staff', 'spv'] as const) {
+        expect(hrefs(role(division, level)).filter((h) => h.includes('brand-deck'))).toEqual([]);
+      }
     }
   });
 
@@ -334,14 +333,6 @@ describe('visibleNav — Account', () => {
     }
     for (const division of ['Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
       expect(hrefs(role(division, 'staff')), `${division} must not see /account/master-deck`).not.toContain('/account/master-deck');
-    }
-  });
-
-  it('Kepatuhan Brand Analysis (M22 Fase 5) mirrors canLihatKepatuhan: Account only (+ OD/Director); Sales and others do not', () => {
-    expect(hrefs(role('Account', 'staff'))).toContain('/account/brand-deck/kepatuhan');
-    expect(hrefs(role('Account', 'spv'))).toContain('/account/brand-deck/kepatuhan');
-    for (const division of ['Sales', 'Ads', 'Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
-      expect(hrefs(role(division, 'staff')), `${division} must not see kepatuhan`).not.toContain('/account/brand-deck/kepatuhan');
     }
   });
 

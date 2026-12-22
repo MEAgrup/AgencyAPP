@@ -616,6 +616,8 @@ Jenis: `Top-up Saldo` (Ads → **Finance**, LT-11), `Contract Creator` (KOL → 
 - **LSEB-28 — Content Guideline Brief `creative_need_type = 'script'` lolos QC (#5)** membuat output (Asset) sampai Quantity/Target secara idempoten (`creative.ensureBriefOutputs`, audit `after_json.via`). Bukan transisi mesin ini; aset lahir `[To Do]` (mesin `brief_task`).
 
 ## 28. Publikasi Brand Deck `brand_deck_publikasi` (`BDK-`, M22) — mesin #39 (`sm_machines` 38→39)
+> ⛔ **PENSIUN 2026-12-22** (`docs/decisions/2026-12-22-pensiun-brand-deck.md`): tidak ada kode yang menjalankan mesin ini lagi. Mesin dan data tetap terdaftar sebagai arsip.
+
 `[Draf]` → `[Diajukan]` → `[Terbit]` → `[Dicabut]` → `[Draf]`; `[Diajukan]` → `[Draf]`. **Nol terminal state** (deck tercabut bisa dikoreksi lalu diajukan lagi). Satu baris publikasi per kiriman (`kiriman_id`); status ditulis eksklusif `sm_transition`. PRD `docs/prd/CDPS_Module22_Brand_Deck.md` §2.10. Migrasi `20261231010000_m22_brand_deck.sql`.
 
 | # | From | To | Aksi | Syarat | Who (`require_lead`) |
