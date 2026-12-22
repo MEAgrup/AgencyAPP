@@ -98,7 +98,6 @@ const TEMPLAT: IsiDeck = {
   s05: {
     indikator: [
       { nama: 'Rating toko', kini: '~4,7★', benchmark: '≥4,5', status: '~Baik' },
-      { nama: 'Skor pengalaman toko', kini: '~[cek]', benchmark: '≥4,2', status: '~Perlu data' },
       { nama: 'Respons chat 24 jam', kini: '~92%', benchmark: '≥90%', status: '~Baik' },
       { nama: 'Kirim ≤48 jam', kini: '~87%', benchmark: '≥95%', status: '~Perhatian' },
       { nama: 'Pengembalian dana', kini: '~Rp2,8 jt (+112%)', benchmark: 'Turun', status: '~Perhatian' },

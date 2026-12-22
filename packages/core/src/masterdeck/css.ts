@@ -46,6 +46,8 @@ table.tb{width:100%;border-collapse:collapse;table-layout:fixed}
 .tb th{background:#C2410C;color:#fff;font-weight:700;text-align:left;padding:6px 10px;line-height:19px}
 .tb td{padding:6px 10px;border-bottom:1px solid #F2DFD2;vertical-align:middle;line-height:19px;position:relative}
 .tb td:first-child{font-weight:700;color:#C2410C}
+.tb.rapat td{padding:3px 10px;font-size:13px;line-height:16px}
+.tb.rapat2 td{padding:2px 10px;font-size:11.5px;line-height:13px}
 .tb td.polos{font-weight:400;color:#333}
 .donut{position:relative;flex:none}
 .donut-tengah{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 38px}
@@ -303,6 +305,8 @@ const SUNTING = `
 .tb-tambah{font:700 11px Arial,sans-serif;color:#2563EB;background:#EFF6FF;border:1px dashed #93C5FD;border-radius:5px;padding:1px 8px;margin:4px 4px 0 0;cursor:pointer;position:relative;z-index:3}
 .tb-hapus{position:absolute;right:-7px;top:-7px;width:17px;height:17px;line-height:15px;padding:0;border-radius:50%;border:1px solid #FCA5A5;background:#FEF2F2;color:#B91C1C;font:700 12px Arial,sans-serif;cursor:pointer;display:none;z-index:4}
 .brs:hover>.tb-hapus,td:hover>.tb-hapus,.atur>.tb-hapus{display:block}
+.tb .tb-hapus{display:block;right:2px;top:2px;opacity:.6}
+.tb .tb-hapus:hover,.tb .tb-hapus:focus{opacity:1}
 .atur>.tb-hapus{position:static;display:inline-block;margin-left:3px}
 .rm-atur{position:absolute;right:2px;top:-11px;margin:0}
 .rm-palang{overflow:visible}

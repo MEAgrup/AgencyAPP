@@ -300,8 +300,8 @@ dDb('buat deck', () => {
     // Afiliator baru: kreator.b & kreator.c belum pernah muncul sebelum November.
     expect(md.daun(dok.isi, 'l4.kanal.2.m.3.nilai')).toMatchObject({ nilai: '2', status: 'u' });
     // Pengembalian dana November Rp400 rb vs Oktober Rp310 rb → naik → Perhatian.
-    expect(md.daun(dok.isi, 's05.indikator.4.kini')).toMatchObject({ nilai: `Rp400 rb (${md.deltaTeks(400_000, 310_000)})`, status: 'd' });
-    expect(nilai(dok, 's05.indikator.4.status')).toBe('Perhatian');
+    expect(md.daun(dok.isi, 's05.indikator.3.kini')).toMatchObject({ nilai: `Rp400 rb (${md.deltaTeks(400_000, 310_000)})`, status: 'd' });
+    expect(nilai(dok, 's05.indikator.3.status')).toBe('Perhatian');
     // Tanpa Strategi: bidang Strategi tidak dikarang.
     expect(md.daun(dok.isi, 's05.indikator.0.kini')).toMatchObject({ nilai: md.TEKS_PERLU_DATA, status: 'p' });
     expect(d.total.p).toBeGreaterThan(0);
