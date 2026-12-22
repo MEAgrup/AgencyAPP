@@ -19,6 +19,7 @@ import { createClient, type Sql } from '@cdps/db';
 import type { Actor } from './account';
 import { canKelolaPolicy, canKonfirmasiKategoriSku, canLihatKatalogPx, ContractError, createEligibilityPolicy, ForbiddenError, NotFoundError, ValidationError } from './productexchange';
 import {
+  basisGmvTotal,
   buildCatalogSnapshot,
   evaluateTick,
   intakeCoverage,
@@ -103,7 +104,7 @@ if (URL) sql = createClient(URL);
 const RUN = Date.now().toString(36).slice(-6);
 let seq = 0;
 
-async function seedClient(): Promise<{ clientId: string; platformId: number }> {
+async function seedClient(platform: 'TikTok Shop' | 'Shopee' = 'TikTok Shop'): Promise<{ clientId: string; platformId: number }> {
   seq += 1;
   const id = `ZPXM3-CLI-${RUN}-${seq}`;
   await sql`
@@ -114,7 +115,7 @@ async function seedClient(): Promise<{ clientId: string; platformId: number }> {
             'Fashion', 0, 0, 'EMP-0001', 'EMP-0001', ${AM_OWNER}, 'EMP-0001')`;
   const rows = await sql<{ id: string }[]>`
     insert into client_platforms (client_id, platform, active, shop_id, created_by)
-    values (${id}, 'TikTok Shop', true, ${'shop-' + id}, 'EMP-0001') returning id`;
+    values (${id}, ${platform}, true, ${'shop-' + id}, 'EMP-0001') returning id`;
   return { clientId: id, platformId: Number(rows[0].id) };
 }
 
@@ -142,12 +143,15 @@ async function seedFact(
   periode: string,
   gmv: number,
   pesanan: number,
-  basis: 'dibayar' | 'net' = 'dibayar',
+  basis: 'dibayar' | 'siap_dikirim' | 'net' = 'net',
+  ekstra: { hargaSatuan?: number; produkTerjual?: number; namaProduk?: string } = {},
 ): Promise<void> {
   await sql`
     insert into pdt_fact_sku_period
-      (sku_id, client_platform_id, platform_product_id, periode, basis, batch_id, parser_versi, gmv, pesanan)
-    values (null, ${platformId}, ${platformProductId}, ${periode}::date, ${basis}, ${batchId}, 1, ${gmv}, ${pesanan})`;
+      (sku_id, client_platform_id, platform_product_id, periode, basis, batch_id, parser_versi, gmv, pesanan,
+       harga_satuan, produk_terjual, nama_produk)
+    values (null, ${platformId}, ${platformProductId}, ${periode}::date, ${basis}, ${batchId}, 1, ${gmv}, ${pesanan},
+            ${ekstra.hargaSatuan ?? null}, ${ekstra.produkTerjual ?? null}, ${ekstra.namaProduk ?? null})`;
 }
 
 async function seedHarga(platformId: number, platformProductId: string, harga: number): Promise<void> {
@@ -220,7 +224,7 @@ afterEach(async () => {
 afterAll(async () => { if (sql) await sql.end(); });
 
 describeDb('recomputeDanEvaluasi — Flow A (volume) + Flow B (verdict)', () => {
-  it('mengagregasi hanya batch verified + basis dibayar; batch ditolak diabaikan', async () => {
+  it('mengagregasi hanya batch verified + basis GMV total (TikTok = net); batch ditolak diabaikan', async () => {
     const { clientId, platformId } = await seedClient();
     const batchVerified = await seedVerifiedBatch(clientId, platformId, '2026-07-01', '2026-07-31', 'verified');
     // Batch DITOLAK — kandidat lain SATU periode yang sama, tapi produk BEDA
@@ -230,9 +234,9 @@ describeDb('recomputeDanEvaluasi — Flow A (volume) + Flow B (verdict)', () => 
     // periode, bukan dua batch hidup berdampingan untuk produk yang sama).
     const { clientId: clientId2, platformId: platformId2 } = await seedClient();
     const batchDitolak = await seedVerifiedBatch(clientId2, platformId2, '2026-07-01', '2026-07-31', 'ditolak');
-    await seedFact(platformId, batchVerified, 'ZPXM3-PRODUK-01', '2026-07-01', 10_000_000, 5, 'dibayar');
-    await seedFact(platformId, batchVerified, 'ZPXM3-PRODUK-01', '2026-07-01', 500_000_000, 1, 'net'); // basis lain, diabaikan L2
-    await seedFact(platformId2, batchDitolak, 'ZPXM3-PRODUK-01', '2026-07-01', 999_000_000, 999, 'dibayar');
+    await seedFact(platformId, batchVerified, 'ZPXM3-PRODUK-01', '2026-07-01', 10_000_000, 5, 'net');
+    await seedFact(platformId, batchVerified, 'ZPXM3-PRODUK-01', '2026-07-01', 500_000_000, 1, 'dibayar'); // basis lain, diabaikan L2
+    await seedFact(platformId2, batchDitolak, 'ZPXM3-PRODUK-01', '2026-07-01', 999_000_000, 999, 'net');
 
     await recomputeDanEvaluasi(sql, platformId);
     await recomputeDanEvaluasi(sql, platformId2);
@@ -241,7 +245,7 @@ describeDb('recomputeDanEvaluasi — Flow A (volume) + Flow B (verdict)', () => 
       select gmv_30d::text, pesanan_30d, batch_ids, cakupan_hari from px_sku_volume
        where client_platform_id = ${platformId} and platform_product_id = 'ZPXM3-PRODUK-01'`;
     expect(rows).toHaveLength(1);
-    expect(Number(rows[0].gmv_30d)).toBe(10_000_000); // hanya basis dibayar (baris 'net' diabaikan)
+    expect(Number(rows[0].gmv_30d)).toBe(10_000_000); // hanya basis net (baris 'dibayar' diabaikan)
     expect(rows[0].pesanan_30d).toBe(5);
     expect(rows[0].batch_ids).toEqual([batchVerified]); // provenans wajib (Rule 7b)
     expect(rows[0].cakupan_hari).toBe(31);
@@ -326,6 +330,108 @@ describeDb('recomputeDanEvaluasi — Flow A (volume) + Flow B (verdict)', () => 
     expect(days2).toBeLessThan(95);
     const [alasan] = await sql<{ retensi_alasan: string | null }[]>`select retensi_alasan from pdt_upload_batch where id = ${batch2}`;
     expect(alasan.retensi_alasan).toBe('katalog_px');
+  });
+});
+
+describe('basisGmvTotal — PX-BASIS-TOTAL', () => {
+  it('Shopee siap_dikirim, TikTok net, platform lain null', () => {
+    expect(basisGmvTotal('Shopee')).toBe('siap_dikirim');
+    expect(basisGmvTotal('TikTok Shop')).toBe('net');
+    expect(basisGmvTotal('Tokopedia')).toBeNull();
+  });
+});
+
+describeDb('PX-BASIS-TOTAL — sumber GMV, jendela, harga, toko uji', () => {
+  const volume = (platformId: number) => sql<
+    { platform_product_id: string; gmv: string; harga: string | null; nama_produk: string | null; basis: string; selesai: string }[]
+  >`
+    select platform_product_id, gmv_30d::text as gmv, harga_satuan::text as harga, nama_produk, basis,
+           jendela_selesai::text as selesai
+      from px_sku_volume where client_platform_id = ${platformId} order by platform_product_id, jendela_selesai desc`;
+  const verdictTerakhir = async (platformId: number, pid: string) => (await sql<{ verdict: string }[]>`
+    select verdict from px_sku_eligibility where client_platform_id = ${platformId} and platform_product_id = ${pid}
+     order by dihitung_pada desc limit 1`)[0]?.verdict;
+
+  it('Shopee memakai siap_dikirim, bukan irisan afiliasi dibayar; harga listing AMS dipakai', async () => {
+    const { clientId, platformId } = await seedClient('Shopee');
+    const batch = await seedVerifiedBatch(clientId, platformId, '2026-07-01', '2026-07-31');
+    await seedFact(platformId, batch, 'ZPXM3-A', '2026-07-01', 300_000_000, 10, 'siap_dikirim', { produkTerjual: 1000, namaProduk: 'Kalea' });
+    await seedFact(platformId, batch, 'ZPXM3-A', '2026-07-01', 90_000_000, 3, 'dibayar', { hargaSatuan: 350_000 });
+    await recomputeDanEvaluasi(sql, platformId);
+
+    const [v] = await volume(platformId);
+    expect(v).toMatchObject({ basis: 'siap_dikirim', nama_produk: 'Kalea' });
+    expect(Number(v.gmv)).toBe(300_000_000);
+    expect(Number(v.harga)).toBe(350_000);
+    const k = (await listKandidat(sql, am())).find((x) => x.platformProductId === 'ZPXM3-A');
+    expect(k).toMatchObject({ namaProduk: 'Kalea', hargaSatuan: 350_000, gmv30d: 300_000_000 });
+  });
+
+  it('tanpa harga listing ⇒ harga jual rata-rata GMV ÷ terjual; terjual 0 ⇒ null, bukan error', async () => {
+    const { clientId, platformId } = await seedClient();
+    const batch = await seedVerifiedBatch(clientId, platformId, '2026-07-01', '2026-07-31');
+    await seedFact(platformId, batch, 'ZPXM3-A', '2026-07-01', 300_000_000, 10, 'net', { produkTerjual: 1500 });
+    await seedFact(platformId, batch, 'ZPXM3-B', '2026-07-01', 0, 0, 'net', { produkTerjual: 0 });
+    await recomputeDanEvaluasi(sql, platformId);
+    const [a, b] = await volume(platformId);
+    expect(Number(a.harga)).toBe(200_000);
+    expect(b.harga).toBeNull();
+  });
+
+  it('laporan mingguan yang lebih baru tidak menggeser bulan penuh', async () => {
+    const { clientId, platformId } = await seedClient();
+    const mingguan = await seedVerifiedBatch(clientId, platformId, '2026-08-03', '2026-08-09');
+    await seedFact(platformId, mingguan, 'ZPXM3-A', '2026-08-01', 1_000_000, 1);
+    await recomputeDanEvaluasi(sql, platformId);
+    expect(await verdictTerakhir(platformId, 'ZPXM3-A')).toBe('data_tidak_lengkap');
+
+    // Bulan penuh datang BELAKANGAN tapi berakhir LEBIH AWAL — jendela parsial lama harus tersingkir.
+    const bulanan = await seedVerifiedBatch(clientId, platformId, '2026-07-01', '2026-07-31');
+    await seedFact(platformId, bulanan, 'ZPXM3-A', '2026-07-01', 300_000_000, 10);
+    await recomputeDanEvaluasi(sql, platformId);
+    expect((await volume(platformId)).map((v) => v.selesai)).toEqual(['2026-07-31']);
+    expect(await verdictTerakhir(platformId, 'ZPXM3-A')).toBe('kategori_belum_dikonfirmasi');
+  });
+
+  it('kandidat yang hilang dari bulan terbaru turun, tidak menempel dengan verdict lama', async () => {
+    const { clientId, platformId } = await seedClient();
+    const juli = await seedVerifiedBatch(clientId, platformId, '2026-07-01', '2026-07-31');
+    await seedFact(platformId, juli, 'ZPXM3-LAMA', '2026-07-01', 300_000_000, 10);
+    await seedHarga(platformId, 'ZPXM3-LAMA', 300_000);
+    await sql`insert into px_sku_kategori (client_platform_id, platform_product_id, level2_category, dikonfirmasi_oleh)
+               values (${platformId}, 'ZPXM3-LAMA', 'Kat Hilang', ${AM_OWNER})`;
+    await pushCoverage('zpxm3-hilang', 'Kat Hilang', 'entry', 'covered');
+    await recomputeDanEvaluasi(sql, platformId);
+    const diKatalog = async () => (await listKatalog(sql, director())).data.some((r) => r.platformProductId === 'ZPXM3-LAMA');
+    expect(await diKatalog()).toBe(true);
+
+    const agustus = await seedVerifiedBatch(clientId, platformId, '2026-08-01', '2026-08-31');
+    await seedFact(platformId, agustus, 'ZPXM3-BARU', '2026-08-01', 300_000_000, 10);
+    await recomputeDanEvaluasi(sql, platformId);
+    expect(await verdictTerakhir(platformId, 'ZPXM3-LAMA')).toBe('data_tidak_lengkap');
+    expect(await diKatalog()).toBe(false);
+
+    const jumlah = async () => (await sql<{ n: number }[]>`
+      select count(*)::int as n from px_sku_eligibility where client_platform_id = ${platformId}`)[0].n;
+    const sebelum = await jumlah();
+    await recomputeDanEvaluasi(sql, platformId); // tick berikutnya tanpa perubahan ⇒ nol baris baru
+    expect(await jumlah()).toBe(sebelum);
+  });
+
+  it('toko uji (px_dikecualikan) tidak dievaluasi, dan yang sudah dievaluasi hilang dari Kandidat', async () => {
+    const { clientId, platformId } = await seedClient();
+    const batch = await seedVerifiedBatch(clientId, platformId, '2026-07-01', '2026-07-31');
+    await seedFact(platformId, batch, 'ZPXM3-UJI', '2026-07-01', 300_000_000, 10);
+    await sql`update clients set px_dikecualikan = true where id = ${clientId}`;
+    expect((await recomputeDanEvaluasi(sql, platformId)).produkDievaluasi).toBe(0);
+    expect(await volume(platformId)).toHaveLength(0);
+
+    await sql`update clients set px_dikecualikan = false where id = ${clientId}`;
+    await recomputeDanEvaluasi(sql, platformId);
+    const tampil = async () => (await listKandidat(sql, director())).some((k) => k.platformProductId === 'ZPXM3-UJI');
+    expect(await tampil()).toBe(true);
+    await sql`update clients set px_dikecualikan = true where id = ${clientId}`;
+    expect(await tampil()).toBe(false);
   });
 });
 

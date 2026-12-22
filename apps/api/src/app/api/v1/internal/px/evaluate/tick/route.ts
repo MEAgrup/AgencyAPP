@@ -7,17 +7,13 @@
  * (`@/lib/px-catalog-push`, kontrak `docs/BRIDGE_PX_CATALOG_CONTRACT.md`) —
  * arah balik Flow C, frekuensi "sesudah tiap evaluate/tick" per kontrak.
  *
- * AKTIVASI DITUNDA (ketokan pemilik 2026-09-15, lihat catatan penerapan
- * `docs/prd/CDPS_ProductExchange_M3.md`): route ini ADA dan bekerja, tapi
- * TIDAK dipanggil cron/hook otomatis manapun sampai PDT G1 `verified` di
- * ≥10 klien — hanya dipicu manual (curl/GitHub Actions) sampai saat itu.
- * Push katalog mengikuti jadwal yang sama (hanya jalan saat tick manual
- * dipicu) sampai cron dipasang.
+ * Dijalankan cron harian 23:15 UTC / 06.15 WIB (`apps/api/vercel.json`),
+ * sesudah tick reparse PDT terakhir malam itu; juga bisa dipicu manual.
  *
  * Sama pola tick lain (`@/lib/tick-auth`): bukan pengguna yang login, jadi
  * TIDAK memverifikasi JWT — gerbangnya secret bersama, tertutup bila tidak
  * dikonfigurasi. Kedua verb menjalankan sweep yang sama (POST membawa body
- * opsional untuk cron/curl; GET untuk Vercel Cron kelak, yang tidak bisa
+ * opsional untuk cron/curl; GET untuk Vercel Cron, yang tidak bisa
  * membawa body).
  *
  * Kegagalan push katalog TIDAK menggagalkan tick: hasil evaluate/verdict
@@ -34,6 +30,9 @@ import { db } from '@/lib/db';
 import { handle, json, readJson } from '@/lib/http';
 import { pushCatalogSnapshot, type CatalogPushOutcome } from '@/lib/px-catalog-push';
 import { tickSecretOk } from '@/lib/tick-auth';
+
+/** Seluruh toko dievaluasi berurutan dalam satu invocation. */
+export const maxDuration = 300;
 
 interface Body {
   client_platform_id?: unknown;

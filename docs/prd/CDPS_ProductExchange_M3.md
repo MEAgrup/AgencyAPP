@@ -42,6 +42,10 @@
 >     (`kategori_belum_dikonfirmasi`) sampai pemetaan `kategori_platform`→`level2_category` Shopee ada
 >     (M3-03, Open) — konsisten dengan alasan D-23 sendiri, hanya gerbangnya pindah dari L1 ke L3.
 >
+> 12. **PX-BASIS-TOTAL (2026-12-22)** — menggantikan basis `dibayar` di D-19/§3.2/Flow A dan poin 10
+>     di atas: Shopee `siap_dikirim`, TikTok `net`; jendela = bulan penuh terbaru; mesin aktif lewat
+>     cron harian + commit PDT. Lihat `docs/decisions/2026-12-22-px-basis-gmv-total-dan-aktivasi.md`.
+>
 > M3-A (eksporter coverage sisi `mcnapp`) dikerjakan di sesi terpisah; bagian §6.2/§7 PRD di bawah
 > menjadi rujukan kontrak bersama, bukan pekerjaan sesi ini. Lihat `docs/BRIDGE_PRODUCT_EXCHANGE_CONTRACT.md`
 > untuk bentuk final endpoint (mengunci deviasi 5/6 di atas) dan `docs/handoff/HANDOFF_PX_M3B_SESI1.md`

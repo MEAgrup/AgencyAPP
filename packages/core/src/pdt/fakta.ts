@@ -1840,6 +1840,8 @@ export function ekstrakBarisKreatorShopeeAmsAfiliasi(
  */
 export interface PdtBarisSkuPeriodShopeeAmsProduk {
   platformProductId: string;
+  /** `Harga(Rp)` — harga listing produk induk; `null` bila kosong/nol/tak terbaca (nol bukan harga). */
+  hargaSatuan: number | null;
   gmv: number | null;
   produkTerjual: number | null;
   pesanan: number | null;
@@ -1878,6 +1880,7 @@ export function ekstrakBarisShopeeAmsProduk(
   const header = aoa[barisHeader - 1] ?? [];
   const idx = (nama: string): number => header.findIndex((c) => norm(c) === norm(nama));
   const iKodeItem = idx('Kode Item');
+  const iHarga = idx('Harga(Rp)');
   const iOmzet = idx('Omzet Penjualan(Rp)');
   const iProdukTerjual = idx('Produk Terjual');
   const iPesanan = idx('Pesanan');
@@ -1886,8 +1889,10 @@ export function ekstrakBarisShopeeAmsProduk(
   for (const row of aoa.slice(barisHeader)) {
     const platformProductId = iKodeItem === -1 ? '' : String(row?.[iKodeItem] ?? '').trim();
     if (platformProductId === '') continue;
+    const harga = iHarga === -1 ? 0 : parsePdtAngka(row?.[iHarga], true);
     hasil.push({
       platformProductId,
+      hargaSatuan: harga > 0 ? harga : null,
       gmv: iOmzet === -1 ? null : parsePdtAngka(row?.[iOmzet], true),
       produkTerjual: iProdukTerjual === -1 ? null : parsePdtAngka(row?.[iProdukTerjual], true),
       pesanan: iPesanan === -1 ? null : parsePdtAngka(row?.[iPesanan], true),
