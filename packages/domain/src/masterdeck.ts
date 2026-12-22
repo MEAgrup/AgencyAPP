@@ -9,7 +9,7 @@
  *     (`tulisKuadran: false` — deck hanya membaca), jadi angka deck = angka
  *     Laporan PDT. Strategi versi Aktif/terbaru klien itu ikut bila penyusun
  *     berhak membacanya (`getStrategi`); bila tidak, bagian Strategi dibiarkan
- *     templat — pola Brand Deck `strategiUntukDeck`.
+ *     templat.
  *   - **Verba** `buatDeck`, `daftarDeck`, `bacaDeck`, `suntingDeck`,
  *     `segarkanData`, `renderDeck`, `isiDenganLlm` (M23 §4.4 — narasi usulan
  *     AI; pemanggil model disuntikkan lapisan API).
@@ -28,13 +28,13 @@
 import { masterdeck as md, permission, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql, type TransactionSql } from '@cdps/db';
 import { ForbiddenError as AksesStrategiDitolak } from './account';
-import { inputStrategiDari } from './branddeck';
 import { withLeadTeam } from './leadteam';
 import {
   canBacaLaporanPdt, canKirimLaporan, platformKeVokabPdt, rakitLaporanShopee, rakitLaporanShopeeMingguan,
   rakitLaporanTiktok, rakitLaporanTiktokMingguan, rentangMinggu, type PdtLingkupKlien,
 } from './pdt';
 import { getStrategi } from './strategi';
+import { inputStrategiDari } from './strategi-deck';
 
 type Actor = permission.Actor;
 

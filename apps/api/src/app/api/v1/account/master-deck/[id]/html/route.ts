@@ -6,14 +6,14 @@
  * dan INDUK-lah yang memanggil API (`connect-src 'none'` — dokumen ini tidak bisa memanggil apa pun).
  * Hanya untuk `canTulisMasterDeck`.
  *
- * CSP sama dengan Brand Deck (nol host eksternal; logo, gaya, dan skrip tertanam).
+ * CSP di `@/lib/master-deck-csp` (nol host eksternal; logo, gaya, dan skrip tertanam).
  * `cache-control: private, no-store` karena isi deck berubah setiap disunting.
  */
 import { masterdeck } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { BRAND_DECK_HTML_CSP as MASTER_DECK_HTML_CSP } from '@/lib/brand-deck-csp';
 import { handle } from '@/lib/http';
+import { MASTER_DECK_HTML_CSP } from '@/lib/master-deck-csp';
 
 /** Diekspor ulang supaya tes memeriksa kebijakan yang benar-benar dikirim. */
 export { MASTER_DECK_HTML_CSP };

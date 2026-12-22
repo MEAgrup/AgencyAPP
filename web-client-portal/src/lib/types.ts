@@ -26,14 +26,6 @@ export interface ClientContactMeResponse {
 // ---------------------------------------------------------------------------
 
 /** One published report in the client's list. Navigation only — no score, no GMV. */
-/** M22 — satu Brand Analysis & Roadmap terbit (deck penuh). Pasangan `PortalBrandDeckRowWire`. */
-export interface PortalBrandDeckRow {
-  kiriman_id: number;
-  periode_mulai: string;
-  periode_akhir: string;
-  diterbitkan_pada: string | null;
-}
-
 export interface PortalReportRow {
   report_id: number;
   platform: string;

@@ -613,6 +613,7 @@ jobs:
       #       kontrak_paket_peta_jasa, kontrak_paket_pilihan, kontrak_draft, kontrak_draft_versi,
       #       kontrak_penyimpangan, kontrak_pengaturan.
       # M23 MASTER DECK AM (20270101170000): 224 = 222 + master_deck, master_deck_revisi.
+      # PENSIUN BRAND DECK (20270101200000): TETAP 224 — enam tabel brand_deck* jadi arsip.
       - name: Verify table count (expect 224)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc \

@@ -116,7 +116,7 @@ export interface Contract {
   contractSebelumnyaId: string | null;
   /**
    * Amandemen O57 (2026-12-11) — kontrak payung (akar) klien yang sama, atau
-   * null bila kontrak ini sendiri payung. Strategi/Plan/Brand Deck selalu
+   * null bila kontrak ini sendiri payung. Strategi/Plan selalu
    * menggantung di payung. Diisi trigger `trg_contracts_payung` saat lahir.
    */
   payungContractId: string | null;

@@ -11,9 +11,6 @@ export type NavItem = { href: string; label: string };
 const NAV: NavItem[] = [
   { href: '/', label: 'Ringkasan' },
   { href: '/laporan', label: 'Laporan' },
-  // M22 — permukaan sendiri, BUKAN bagian "Laporan" (M20 R11 tetap satu
-  // permukaan laporan; keputusan 2026-11-26 M22-PORTAL).
-  { href: '/brand-deck', label: 'Brand Analysis & Roadmap' },
   { href: '/progres', label: 'Progres Layanan' },
   { href: '/komplain', label: 'Ajukan Komplain' },
 ];

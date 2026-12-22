@@ -99,7 +99,7 @@ let cpShopee = 0;
 let cpTokopedia = 0;
 
 async function bersihkan(): Promise<void> {
-  // master_deck_revisi append-only: TRUNCATE melewati trigger baris (preseden brand_deck*).
+  // master_deck_revisi append-only: TRUNCATE melewati trigger baris.
   await sql`truncate master_deck_revisi, master_deck`;
   await sql`delete from lead_team_members where lead_employee_id like 'ZMD-%'`;
   await sql`delete from pdt_fact_ads where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;

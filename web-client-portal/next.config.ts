@@ -59,6 +59,13 @@ const CSP = [
 const nextConfig: NextConfig = {
   basePath: '/klien',
   allowedDevOrigins: ['127.0.0.1'],
+  // Halaman "Brand Analysis & Roadmap" (M22) pensiun 2026-12-22; bookmark klien
+  // diarahkan ke Laporan (basePath `/klien` ditambahkan otomatis).
+  async redirects() {
+    return [
+      { source: '/brand-deck/:path*', destination: '/laporan', permanent: false },
+    ];
+  },
   async headers() {
     return [
       {

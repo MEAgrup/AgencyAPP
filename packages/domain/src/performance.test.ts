@@ -30,7 +30,6 @@ import {
   COMP_NOTE_COMPLIANCE,
   COMP_OPTIMIZATION_ACTIVITY,
   COMP_PLAN_PERIODE_DISCIPLINE,
-  COMP_BRAND_DECK_DISCIPLINE,
   COMP_RECAP_DISCIPLINE,
   COMP_ROAS_ATTAINMENT,
   COMP_SOURCING_TURNAROUND,
@@ -368,46 +367,24 @@ describe('pure scoring core', () => {
     expect(pd.effectiveWeight).toBeCloseTo(10, 6);
   });
 
-  // M22 Fase 5 (pemilik 2026-11-26, migrasi 20261231020000): `brand_deck_discipline`
-  // 10% dipotong PROPORSIONAL ×0,90 dari profil pasca-X-12. Invariant yang sama:
-  // AM tanpa kewajiban Brand Analysis jatuh tempo menskor PERSIS seperti sebelum M22.
-  const AM_WEIGHTS_M22 = {
-    chr_average: 32.805,
-    complaint_resolution_speed: 16.4025,
-    revision_escalation_rate: 16.4025,
-    recap_discipline: 7.29,
-    kecepatan_review_am: 8.1,
-    plan_periode_discipline: 9,
-    brand_deck_discipline: 10,
-  };
-  const kandidatM22 = (bd: { included: boolean; raw: number }) => [
-    { name: COMP_CHR_AVERAGE, included: true, raw: 80, reason: '', diagnostic: false },
-    { name: 'complaint_resolution_speed', included: true, raw: 100, reason: '', diagnostic: false },
-    { name: 'revision_escalation_rate', included: true, raw: 100, reason: '', diagnostic: false },
-    { name: COMP_RECAP_DISCIPLINE, included: true, raw: 50, reason: '', diagnostic: false },
-    { name: COMP_KECEPATAN_REVIEW_AM, included: true, raw: 0, reason: '', diagnostic: false },
-    { name: COMP_PLAN_PERIODE_DISCIPLINE, included: true, raw: 0, reason: '', diagnostic: false },
-    { name: COMP_BRAND_DECK_DISCIPLINE, included: bd.included, raw: bd.raw, reason: '', diagnostic: false },
-  ];
-
-  it('M22: profil AM tetap berjumlah 100 sesudah carve', () => {
-    expect(Object.values(AM_WEIGHTS_M22).reduce((a, b) => a + b, 0)).toBeCloseTo(100, 9);
-  });
-
-  it('M22: tanpa kewajiban jatuh tempo → brand_deck_discipline dikecualikan, skor = profil X-12 (69.66)', () => {
-    const { comps, profile } = scoreProfile(AM_WEIGHTS_M22, kandidatM22({ included: false, raw: 0 }));
-    expect(compByName(comps, COMP_BRAND_DECK_DISCIPLINE)!.effectiveWeight).toBe(0);
-    expect(compByName(comps, COMP_PLAN_PERIODE_DISCIPLINE)!.effectiveWeight).toBeCloseTo(10, 6);
+  // Pensiun Brand Deck (pemilik 2026-12-22, migrasi 20270101200000): kode berjalan
+  // lebih dulu dari migrasinya. Selama baris bobot lama masih ada, komponen tanpa
+  // kandidat diabaikan (Rule 6) — skor PERSIS profil X-12.
+  it('bobot brand_deck_discipline yang tersisa tidak mengubah skor (kode baru di atas skema lama)', () => {
+    const kandidat = [
+      { name: COMP_CHR_AVERAGE, included: true, raw: 80, reason: '', diagnostic: false },
+      { name: 'complaint_resolution_speed', included: true, raw: 100, reason: '', diagnostic: false },
+      { name: 'revision_escalation_rate', included: true, raw: 100, reason: '', diagnostic: false },
+      { name: COMP_RECAP_DISCIPLINE, included: true, raw: 50, reason: '', diagnostic: false },
+      { name: COMP_KECEPATAN_REVIEW_AM, included: true, raw: 0, reason: '', diagnostic: false },
+      { name: COMP_PLAN_PERIODE_DISCIPLINE, included: true, raw: 0, reason: '', diagnostic: false },
+    ];
+    const { comps, profile } = scoreProfile({
+      chr_average: 32.805, complaint_resolution_speed: 16.4025, revision_escalation_rate: 16.4025,
+      recap_discipline: 7.29, kecepatan_review_am: 8.1, plan_periode_discipline: 9, brand_deck_discipline: 10,
+    }, kandidat);
+    expect(comps.map((c) => c.name)).not.toContain('brand_deck_discipline');
     expect(profile).toBeCloseTo(69.66, 3);
-  });
-
-  it('M22: brand_deck_discipline membawa 10% saat ada kewajiban (0% tepat waktu menurunkan skor)', () => {
-    const nol = scoreProfile(AM_WEIGHTS_M22, kandidatM22({ included: true, raw: 0 }));
-    const penuh = scoreProfile(AM_WEIGHTS_M22, kandidatM22({ included: true, raw: 100 }));
-    // 0.9 × 69.66 = 62.694; + 10 bila semua tepat waktu.
-    expect(nol.profile).toBeCloseTo(62.694, 3);
-    expect(penuh.profile).toBeCloseTo(72.694, 3);
-    expect(compByName(nol.comps, COMP_BRAND_DECK_DISCIPLINE)!.baseWeight).toBe(10);
   });
 });
 
@@ -1137,12 +1114,16 @@ describeDb('LT-32: kecepatan_review_am wiring (AM)', () => {
     // without that target row the component would still be silently excluded
     // and the whole decision would be a no-op. X-12 (migrasi 20261212010000)
     // later carved `plan_periode_discipline` out of the WHOLE post-LT-1 profile
-    // (×0.90), so this component's live weight became 9, and M22 Fase 5
-    // (migrasi 20261231020000, `brand_deck_discipline` 10%) carved ×0.90
-    // again → 8.1 — the number itself moved, LT-1's decision (a real,
-    // non-zero weight) did not.
-    expect(kra!.baseWeight).toBe(8.1);
+    // (×0.90), so this component's live weight became 9. M22 Fase 5 carved it
+    // again to 8.1; the Brand Deck retirement (migrasi 20270101200000) gave
+    // that share back proportionally → 9. The number moved, LT-1's decision
+    // (a real, non-zero weight) did not.
+    expect(kra!.baseWeight).toBe(9);
     expect(kra!.included).toBe(true);
+    const bobotAm = await sql<{ component: string; weight: string }[]>`
+      select component, weight from perf_kpi_weights where role_type = 'AM'`;
+    expect(bobotAm.map((b) => b.component)).not.toContain('brand_deck_discipline');
+    expect(bobotAm.reduce((t, b) => t + Number(b.weight), 0)).toBeCloseTo(100, 9);
     // 48h actual against a 24h target = 200% ⇒ OA-1 transform 200−200 = 0.
     // This is exactly the PRD §6.1 scenario the module was built for: the AM
     // who opens the brief two days late now carries that themselves.

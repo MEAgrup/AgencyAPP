@@ -80,7 +80,6 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   AuthPasswordPolicyError: 400, // auth.PasswordPolicyError
   BadCommissionRuleError: 400, // sales.BadCommissionRuleError
   BoardValidationError: 400, // board.ValidationError
-  BrandDeckValidationError: 400, // branddeck.ValidationError (M22)
   CampaignValidationError: 400, // campaign.ValidationError
   ClientIncompleteError: 400, // client.IncompleteError
   ClientPlatformInvalidError: 400, // client.PlatformInvalidError (G1-00 kosakata platform)
@@ -136,7 +135,6 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   AdsForbiddenError: 403, // ads.ForbiddenError
   AuthForbiddenError: 403, // auth.ForbiddenError
   BoardForbiddenError: 403, // board.ForbiddenError
-  BrandDeckForbiddenError: 403, // branddeck.ForbiddenError (M22)
   CampaignForbiddenError: 403, // campaign.ForbiddenError
   ClientForbiddenError: 403, // client.ForbiddenError
   ClientPortalForbiddenError: 403, // clientPortal.PortalForbiddenError
@@ -178,7 +176,6 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   AdsNotFoundError: 404, // ads.NotFoundError
   AuthEmployeeNotFoundError: 404, // auth.EmployeeNotFoundError
   BoardNotFoundError: 404, // board.NotFoundError
-  BrandDeckNotFoundError: 404, // branddeck.NotFoundError (M22)
   CampaignNotFoundError: 404, // campaign.NotFoundError
   ClientNotFoundError: 404, // client.NotFoundError
   ClientPortalNotFoundError: 404, // clientPortal.PortalNotFoundError
@@ -220,7 +217,6 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   AdminConflictError: 409, // admin.ConflictError
   AdsConflictError: 409, // ads.ConflictError
   BoardConflictError: 409, // board.ConflictError
-  BrandDeckConflictError: 409, // branddeck.ConflictError (M22)
   ChangeDecidedError: 409, // finance.ChangeDecidedError
   ChangePendingError: 409, // finance.ChangePendingError
   ClientPlatformDuplicateError: 409, // client.PlatformDuplicateError (PX-M2a §4b)

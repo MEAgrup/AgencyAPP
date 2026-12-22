@@ -47,7 +47,7 @@ import {
   validasiOp,
   type MasterDeckDok,
 } from './index';
-import type { InputStrategi } from '../branddeck/types';
+import type { InputStrategi } from './strategi-input';
 import { sumberContoh, sumberKosong } from './klien-contoh.fixture';
 
 const nomor = (dok: Pick<MasterDeckDok, 'mode' | 'sembunyi'>) => slideTampil(dok).map((s) => s.nomor || 'sampul');

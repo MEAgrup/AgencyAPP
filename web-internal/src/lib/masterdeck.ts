@@ -150,7 +150,7 @@ export function isiAiMasterDeck(id: string, revisi: number): Promise<MasterDeckI
   return api.post<MasterDeckIsiAi>(`/account/master-deck/${encodeURIComponent(id)}/isi-ai`, { revisi });
 }
 
-/** `<iframe src>`/`<a href>` langsung (cookie sesi), pola `brandDeckHtmlUrl`. `versi` memaksa muat ulang bingkai. */
+/** `<iframe src>`/`<a href>` langsung (cookie sesi). `versi` memaksa muat ulang bingkai. */
 export function masterDeckHtmlUrl(id: string, opsi: { sunting?: boolean; versi?: number } = {}): string {
   const q = new URLSearchParams();
   if (opsi.sunting) q.set('sunting', '1');

@@ -7,7 +7,7 @@
 - M6A Strategi (kategori, USP, kompetitor, kata kunci, quick win, pilar, fase, risiko, resource)
 - Phase 0 (ID, audit, Role Matrix)
 
-**Bukan pengganti:** Laporan PDT (M20) tetap laporan angka berkala ke klien; Brand Deck (M22) tetap deck Brand Analysis & Roadmap 90 Hari klien premium dengan snapshot beku dan publikasi bermesin. Master Deck AM adalah **deck presentasi kerja AM** dengan bentuk yang diminta tim — berdampingan dengan keduanya.
+**Hubungan dengan modul lain:** Laporan PDT (M20) tetap laporan angka berkala ke klien. **Brand Deck (M22) sudah pensiun dan digantikan modul ini** (keputusan pemilik 2026-12-22, `docs/decisions/2026-12-22-pensiun-brand-deck.md`). Master Deck AM adalah satu-satunya deck presentasi klien di CDPS.
 
 ---
 

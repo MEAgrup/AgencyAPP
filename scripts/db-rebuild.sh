@@ -229,6 +229,8 @@ check "sm_machines"      "select count(*) from sm_machines"      "42"
 #     +1 mesin #42 kontrak_draft (41→42), +4 event katalog v33 m0.kontrak.* (110→114).
 # M23 MASTER DECK AM (20270101170000): +2 tabel master_deck, master_deck_revisi (222→224), +1 prefix MDK (51→52).
 #     Nol mesin (deck tanpa status), nol event baru.
+# PENSIUN BRAND DECK (20270101200000): nol perubahan hitungan — tabel/prefix/mesin/event
+#     brand_deck* tetap terdaftar sebagai arsip; hanya job, fungsi, dan bobot skor yang dicabut.
 check "notif_events"     "select count(*) from notif_events"     "114"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------
 # notif_events 79→82: +3 event katalog v20 (service_void_requested/

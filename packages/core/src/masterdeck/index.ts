@@ -14,6 +14,7 @@ export * from './dok';
 export * from './sumber';
 export { AMBANG_MARGIN_BAWAAN, isiDariSumber, KENAIKAN_TARGET, titikTrenDari } from './isi-data';
 export { strategiRingkasDari } from './strategi';
+export type { ChannelStrategi, InputStrategi, InputStrategiChannel, MetrikTarget } from './strategi-input';
 export { JAM_PER_SLOT, MIN_SESI_SLOT, jamWib, slotLiveTerbaik, type SesiLiveRingkas } from './live';
 export { bangunIsiTemplat } from './templat';
 export { renderMasterDeckHtml, renderSlideHtml, namaBerkasMasterDeck, PITA_CONTOH, teksPita, type OpsiRenderMasterDeck } from './render';
