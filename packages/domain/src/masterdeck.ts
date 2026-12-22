@@ -11,7 +11,8 @@
  *     berhak membacanya (`getStrategi`); bila tidak, bagian Strategi dibiarkan
  *     templat — pola Brand Deck `strategiUntukDeck`.
  *   - **Verba** `buatDeck`, `daftarDeck`, `bacaDeck`, `suntingDeck`,
- *     `segarkanData`, `renderDeck`.
+ *     `segarkanData`, `renderDeck`, `isiDenganLlm` (M23 §4.4 — narasi usulan
+ *     AI; pemanggil model disuntikkan lapisan API).
  *
  * Deck TIDAK punya status (nol mesin): ia alat kerja AM. Setiap perubahan
  * menambah satu baris `master_deck_revisi` (append-only) + satu baris
@@ -218,11 +219,11 @@ function ringkasDari(r: DeckRow, actor: Actor): MasterDeckRingkas {
 
 function detailDari(r: DeckRow, actor: Actor, dok: md.MasterDeckDok = dokDari(r)): MasterDeckDetail {
   const tampil = new Set(md.slideTampil(dok).map((s) => s.kunci));
-  const total: md.HitungStatus = { d: 0, u: 0, c: 0, p: 0, i: 0 };
+  const total: md.HitungStatus = { d: 0, u: 0, c: 0, p: 0, i: 0, a: 0 };
   const slide = md.ringkasStatus(dok).map((s): SlideStatus => {
     const def = md.defSlide(s.kunci);
     const t = tampil.has(s.kunci);
-    if (t) for (const k of ['d', 'u', 'c', 'p', 'i'] as const) total[k] += s[k];
+    if (t) for (const k of ['d', 'u', 'c', 'p', 'i', 'a'] as const) total[k] += s[k];
     return { ...s, tampil: t, dalamMode: def.mode.includes(dok.mode), panduan: def.panduan };
   });
   return { ...ringkasDari(r, actor), slide, total };
@@ -592,7 +593,11 @@ function validasiOps(mentah: unknown): md.OpDeck[] {
   if (!Array.isArray(mentah) || mentah.length === 0) throw new ValidationError(md.MSG_MD.tidakLengkap);
   if (mentah.length > md.BATAS_OP_PER_SIMPAN) throw new ValidationError(md.MSG_MD.opTerlaluBanyak);
   try {
-    return mentah.map((o) => md.validasiOp(o));
+    const ops = mentah.map((o) => md.validasiOp(o));
+    // `usul` (status usulan AI) hanya ditulis `isiDenganLlm`: klien yang mengirimnya sendiri
+    // akan memalsukan asal-usul teks.
+    if (ops.some((o) => o.op === 'usul')) throw new md.GalatSunting(md.MSG_MD.opTidakSah);
+    return ops;
   } catch (e) {
     if (e instanceof md.GalatSunting) throw new ValidationError(e.message);
     throw e;
@@ -675,6 +680,139 @@ export async function segarkanData(sql: Sql, actor: Actor, id: string, body: { r
     return { r: { ...r, revisi: baru, updated_by: actor.employeeId, updated_at: u.updated_at, data_disegarkan_pada: u.data_disegarkan_pada }, dok };
   });
   return { deck: detailDari(hasil.r, actor, hasil.dok), slideHtml: {}, muatUlang: true };
+}
+
+// ---------------------------------------------------------------------------
+// Isian narasi oleh model bahasa (M23 §4.4)
+// ---------------------------------------------------------------------------
+
+/** Pemakaian token satu panggilan model — dicatat di audit supaya biaya bisa dihitung ulang. */
+export interface PemakaianLlm {
+  model: string;
+  tokenMasuk: number;
+  tokenKeluar: number;
+  tokenCacheBaca: number;
+  tokenCacheTulis: number;
+}
+
+/**
+ * Pemanggil model yang disuntikkan lapisan API. Mengembalikan teks JSON keluaran
+ * (belum dipercaya) + pemakaian token. Melempar `GalatLlm` bila model tidak
+ * menghasilkan keluaran yang bisa dipakai (ditolak, terpotong, galat penyedia).
+ */
+export type PemanggilLlm = (masuk: { system: string; user: string; skema: unknown }) => Promise<{ teks: string; pemakaian: PemakaianLlm }>;
+
+/** Model tidak menghasilkan keluaran yang bisa dipakai. Rute menjawab 502 dengan pesan BI. */
+export class GalatLlm extends Error {
+  constructor(message: string = md.MSG_MD.aiGagal, readonly sebab: string = 'tidak_diketahui') {
+    super(message);
+    this.name = 'MasterDeckGalatLlm';
+  }
+}
+
+export interface HasilIsiLlm extends HasilSunting {
+  ai: {
+    /** Bidang yang ditawarkan ke model. */
+    ditawarkan: number;
+    /** Bidang yang lolos saringan dan ditulis sebagai usulan AI. */
+    diisi: number;
+    /** Bidang yang dikembalikan model tapi ditolak saringan, per alasan. */
+    ditolak: Partial<Record<md.AlasanTolak, number>>;
+    /** Usulan yang ditulis, lengkap dengan dasarnya — supaya AM bisa meninjau satu per satu. */
+    usulan: { path: string; nilai: string; dasar: string }[];
+    pemakaian: PemakaianLlm;
+  };
+}
+
+/**
+ * Minta model mengusulkan narasi untuk bidang daftar putih (`md.bidangLlm`) yang
+ * masih berstatus contoh. Tiga tahap, supaya TIDAK ada transaksi DB yang terbuka
+ * selama panggilan model (puluhan detik):
+ *
+ *   1. baca (transaksi singkat): izin tulis, revisi cocok, muat sumber, rakit prompt;
+ *   2. panggil model — di luar transaksi;
+ *   3. tulis (transaksi + kunci baris): revisi masih sama ⇒ saring keluaran,
+ *      terapkan operasi `usul`, satu baris `master_deck_revisi` (`sunting`) +
+ *      satu `audit_log` (`master_deck.diisi_ai`, memuat model dan token).
+ *
+ * Deck yang disunting orang lain selama model bekerja ⇒ 409, usulan dibuang
+ * (tidak ada yang ditimpa). Nol bidang lolos ⇒ tidak ada revisi yang ditulis.
+ */
+export async function isiDenganLlm(
+  sql: Sql, actor: Actor, id: string, body: { revisi?: unknown },
+  deps: { panggil: PemanggilLlm; kb: readonly md.PotonganKb[] }, now: Date = new Date(),
+): Promise<HasilIsiLlm> {
+  const revisi = revisiMasuk(body.revisi);
+  const prompt = await withTransaction(sql, async (tx) => {
+    const r = await muatDeckRow(tx, id);
+    if (!canTulisMasterDeck(actor, lingkupDari(r))) throw new ForbiddenError(MSG_FORBIDDEN);
+    if (r.revisi !== revisi) throw new ConflictError(md.MSG_MD.bentrok);
+    const dok = dokDari(r);
+    if (md.bidangLlm(dok).length === 0) throw new ValidationError(md.MSG_MD.aiTanpaBidang);
+    const toko = await muatToko(tx, r.client_platform_id);
+    const sumber = await muatSumber(tx, actor, toko, r.mode, r.periode_mulai, r.periode_selesai, now);
+    // Tanpa data toko, model hanya bisa mengarang — pengisian ditolak di sini, bukan diserahkan ke prompt.
+    if (!sumber.laporan) throw new ValidationError(md.MSG_MD.aiTanpaData);
+    return md.rakitPromptLlm({ dok, sumber, kb: deps.kb });
+  });
+
+  const jawab = await deps.panggil({ system: prompt.system, user: prompt.user, skema: md.SKEMA_KELUARAN_LLM });
+  let mentah: unknown;
+  try {
+    mentah = JSON.parse(jawab.teks);
+  } catch {
+    throw new GalatLlm(md.MSG_MD.aiGagal, 'json_rusak');
+  }
+
+  const hasil = await withTransaction(sql, async (tx) => {
+    const r = await muatDeckRow(tx, id, true);
+    if (!canTulisMasterDeck(actor, lingkupDari(r))) throw new ForbiddenError(MSG_FORBIDDEN);
+    if (r.revisi !== revisi) throw new ConflictError(md.MSG_MD.bentrok);
+    const awal = dokDari(r);
+    const saring = md.saringIsianLlm(awal, mentah, deps.kb);
+    const ditolak: Partial<Record<md.AlasanTolak, number>> = {};
+    for (const t of saring.ditolak) ditolak[t.alasan] = (ditolak[t.alasan] ?? 0) + 1;
+    const ai: HasilIsiLlm['ai'] = {
+      ditawarkan: prompt.bidang.length, diisi: saring.ops.length, ditolak,
+      usulan: saring.ops.map((o) => ({ path: o.path, nilai: o.nilai, dasar: o.dasar })), pemakaian: jawab.pemakaian,
+    };
+    const jejak = {
+      model: jawab.pemakaian.model, token_masuk: jawab.pemakaian.tokenMasuk, token_keluar: jawab.pemakaian.tokenKeluar,
+      token_cache_baca: jawab.pemakaian.tokenCacheBaca, token_cache_tulis: jawab.pemakaian.tokenCacheTulis,
+      ditawarkan: ai.ditawarkan, diisi: ai.diisi, ditolak, jumlah_kb: deps.kb.length,
+    };
+    if (saring.ops.length === 0) {
+      // Token tetap terpakai: dicatat walau tidak ada revisi baru.
+      await executors(tx).audit.insertAudit({
+        entityType: 'master_deck', entityId: id, actorEmployeeId: actor.employeeId, action: 'master_deck.diisi_ai',
+        beforeJson: { revisi }, afterJson: { revisi, ...jejak },
+        createdBy: actor.employeeId,
+      });
+      return { r, dok: awal, slide: [] as md.KunciSlide[], ai };
+    }
+    let dok = awal;
+    for (const op of saring.ops) dok = md.terapkanOp(dok, op);
+    const baru = revisi + 1;
+    const [u] = await tx<{ updated_at: string }[]>`
+      update master_deck set isi = ${tx.json(dok as unknown as JsonParam)}, revisi = ${baru},
+             updated_by = ${actor.employeeId}, updated_at = now()
+       where id = ${id} returning updated_at::text as updated_at`;
+    await tx`
+      insert into master_deck_revisi (deck_id, revisi, jenis, ops, ditulis_oleh)
+      values (${id}, ${baru}, 'sunting', ${tx.json(saring.ops as unknown as JsonParam)}, ${actor.employeeId})`;
+    const slide = [...new Set(saring.ops.map((o) => o.path.split('.')[0] as md.KunciSlide))];
+    await executors(tx).audit.insertAudit({
+      entityType: 'master_deck', entityId: id, actorEmployeeId: actor.employeeId, action: 'master_deck.diisi_ai',
+      beforeJson: { revisi }, afterJson: { revisi: baru, slide, ...jejak },
+      createdBy: actor.employeeId,
+    });
+    return { r: { ...r, revisi: baru, updated_by: actor.employeeId, updated_at: u.updated_at }, dok, slide, ai };
+  });
+
+  const slideHtml: Partial<Record<md.KunciSlide, string>> = {};
+  const ringkas = md.ringkasStatus(hasil.dok);
+  for (const k of hasil.slide) slideHtml[k] = md.renderSlideHtml(hasil.dok, k, { sunting: true, semua: true }, ringkas);
+  return { deck: detailDari(hasil.r, actor, hasil.dok), slideHtml, muatUlang: false, ai: hasil.ai };
 }
 
 /**

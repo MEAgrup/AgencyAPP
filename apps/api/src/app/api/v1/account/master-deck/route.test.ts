@@ -12,6 +12,8 @@ import { GET as DETAIL } from './[id]/route';
 import { POST as SUNTING } from './[id]/sunting/route';
 import { POST as SEGARKAN } from './[id]/segarkan/route';
 import { GET as HTML, MASTER_DECK_HTML_CSP } from './[id]/html/route';
+import { POST as ISI_AI, maxDuration as ISI_AI_MAX_DURASI } from './[id]/isi-ai/route';
+import { MASTERDECK_LLM_MAX_DURASI_DETIK, masterDeckLlmAktif, modelMasterDeckLlm, MODEL_MASTERDECK_LLM } from '@/lib/masterdeck-llm';
 
 const SECRET = 'test-jwt-secret-master-deck';
 const prevSecret = process.env.SUPABASE_JWT_SECRET;
@@ -49,6 +51,41 @@ describe('master-deck routes — tanpa DB', () => {
     expect((await SUNTING(req('/X/sunting', null, 'POST', {}), p('X'))).status).toBe(401);
     expect((await SEGARKAN(req('/X/segarkan', null, 'POST', {}), p('X'))).status).toBe(401);
     expect((await HTML(req('/X/html', null), p('X'))).status).toBe(401);
+    expect((await ISI_AI(req('/X/isi-ai', null, 'POST', {}), p('X'))).status).toBe(401);
+  });
+
+  describe('isi-ai (M23 §4.4) — mati secara bawaan', () => {
+    const simpan = { flag: process.env.MASTERDECK_LLM_ENABLED, key: process.env.ANTHROPIC_API_KEY, model: process.env.MASTERDECK_LLM_MODEL };
+    const pulih = (k: string, v: string | undefined): void => { if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+    afterAll(() => {
+      pulih('MASTERDECK_LLM_ENABLED', simpan.flag);
+      pulih('ANTHROPIC_API_KEY', simpan.key);
+      pulih('MASTERDECK_LLM_MODEL', simpan.model);
+    });
+
+    it('butuh flag DAN kunci; salah satu saja → 503 berpesan BI, model tidak dipanggil', async () => {
+      const kombinasi: [string | undefined, string | undefined][] = [[undefined, undefined], ['1', undefined], [undefined, 'kunci-uji'], ['true', 'kunci-uji'], ['1', '  ']];
+      for (const [flag, key] of kombinasi) {
+        pulih('MASTERDECK_LLM_ENABLED', flag);
+        pulih('ANTHROPIC_API_KEY', key);
+        expect(masterDeckLlmAktif()).toBe(false);
+        const r = await ISI_AI(req('/X/isi-ai', OWNER, 'POST', { revisi: 0 }), p('X'));
+        expect(r.status).toBe(503);
+        expect(await r.json()).toEqual({ error: '[pengisian narasi dengan AI belum diaktifkan]' });
+      }
+      pulih('MASTERDECK_LLM_ENABLED', '1');
+      pulih('ANTHROPIC_API_KEY', 'kunci-uji');
+      expect(masterDeckLlmAktif()).toBe(true);
+    });
+
+    it('model bawaan Sonnet; bisa diganti lewat env; maxDuration rute = konstanta pustaka', () => {
+      pulih('MASTERDECK_LLM_MODEL', undefined);
+      expect(modelMasterDeckLlm()).toBe(MODEL_MASTERDECK_LLM);
+      expect(MODEL_MASTERDECK_LLM).toBe('claude-sonnet-5-6');
+      pulih('MASTERDECK_LLM_MODEL', ' model-lain ');
+      expect(modelMasterDeckLlm()).toBe('model-lain');
+      expect(ISI_AI_MAX_DURASI).toBe(MASTERDECK_LLM_MAX_DURASI_DETIK);
+    });
   });
   it('client_platform_id bukan bilangan bulat positif → 400', async () => {
     expect((await DAFTAR(req('?client_platform_id=abc', OWNER))).status).toBe(400);
@@ -117,8 +154,8 @@ describe.skipIf(!URL)('master-deck routes — DB', () => {
     expect(d).toMatchObject({ client_id: CLIENT, client_platform_id: cp, klien_nama: 'Toko MDR', platform: 'TikTok Shop', mode: 'onboarding',
       periode_mulai: '2026-11-01', periode_selesai: '2026-11-30', revisi: 0, boleh_sunting: true });
     expect(d.slide).toHaveLength(22);
-    expect(Object.keys(d.slide[1]).sort()).toEqual(['contoh', 'dalam_mode', 'data', 'isian', 'judul', 'kunci', 'nomor', 'panduan', 'perlu_data', 'tampil', 'usulan']);
-    expect(Object.keys(d.total).sort()).toEqual(['contoh', 'data', 'isian', 'perlu_data', 'usulan']);
+    expect(Object.keys(d.slide[1]).sort()).toEqual(['contoh', 'dalam_mode', 'data', 'isian', 'judul', 'kunci', 'nomor', 'panduan', 'perlu_data', 'tampil', 'usulan', 'usulan_ai']);
+    expect(Object.keys(d.total).sort()).toEqual(['contoh', 'data', 'isian', 'perlu_data', 'usulan', 'usulan_ai']);
     expect(d.total.perlu_data).toBeGreaterThan(20);
 
     const dupe = await BUAT(req('', OWNER, 'POST', { client_platform_id: cp, mode: 'onboarding', periode_mulai: '2026-11-01' }));
@@ -187,5 +224,26 @@ describe.skipIf(!URL)('master-deck routes — DB', () => {
     const unduh = await HTML(req(`/${id}/html?download=1`, OWNER), p(id));
     expect(unduh.headers.get('content-disposition')).toBe('attachment; filename="MasterDeck-Onboarding-Toko-MDR-20261101.html"');
     expect((await HTML(req('/MDK-000000-0000/html', OWNER), p('MDK-000000-0000'))).status).toBe(404);
+  });
+
+  it('isi-ai (fitur aktif): 404/403/409/400 dijawab SEBELUM model dipanggil — deck tanpa data toko tidak dikirim ke model', async () => {
+    const simpan = { flag: process.env.MASTERDECK_LLM_ENABLED, key: process.env.ANTHROPIC_API_KEY };
+    process.env.MASTERDECK_LLM_ENABLED = '1';
+    process.env.ANTHROPIC_API_KEY = 'kunci-uji-tidak-pernah-dipakai';
+    try {
+      const [{ revisi }] = await sql<{ revisi: number }[]>`select revisi from master_deck where id = ${id}`;
+      expect((await ISI_AI(req('/MDK-000000-0000/isi-ai', OWNER, 'POST', { revisi: 0 }), p('MDK-000000-0000'))).status).toBe(404);
+      expect((await ISI_AI(req(`/${id}/isi-ai`, LAIN, 'POST', { revisi }), p(id))).status).toBe(403);
+      expect((await ISI_AI(req(`/${id}/isi-ai`, SALES, 'POST', { revisi }), p(id))).status).toBe(403);
+      expect((await ISI_AI(req(`/${id}/isi-ai`, OWNER, 'POST', { revisi: revisi + 7 }), p(id))).status).toBe(409);
+      const r = await ISI_AI(req(`/${id}/isi-ai`, OWNER, 'POST', { revisi }), p(id));
+      expect(r.status).toBe(400);
+      expect(await r.json()).toEqual({ error: '[deck ini belum punya data toko — AI tidak mengisi narasi tanpa data]' });
+      const [sesudah] = await sql<{ revisi: number }[]>`select revisi from master_deck where id = ${id}`;
+      expect(sesudah.revisi).toBe(revisi);
+    } finally {
+      if (simpan.flag === undefined) delete process.env.MASTERDECK_LLM_ENABLED; else process.env.MASTERDECK_LLM_ENABLED = simpan.flag;
+      if (simpan.key === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = simpan.key;
+    }
   });
 });

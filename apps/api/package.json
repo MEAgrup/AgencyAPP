@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
     "@cdps/core": "*",
     "@cdps/db": "*",
     "@cdps/domain": "*",

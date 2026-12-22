@@ -12,18 +12,24 @@
  * supaya yang terlihat selalu yang tersimpan.
  *
  * Warna garis bawah teks = asal-usulnya: hijau data sistem, ungu usulan mesin,
- * kuning masih contoh, merah `[perlu data]`.
+ * kuning masih contoh, merah `[perlu data]`, toska usulan AI yang belum ditinjau.
+ *
+ * "Isi narasi dengan AI" (PRD M23 §4.4): model mengusulkan teks HANYA untuk
+ * bidang analisa & rekomendasi yang masih contoh. Hasilnya berstatus usulan AI
+ * — pita DRAF tetap ada sampai AM menyunting atau menandainya benar.
  */
 import Link from 'next/link';
 import { use, useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage } from '@/lib/api';
 import {
   bacaMasterDeck,
+  isiAiMasterDeck,
   LABEL_MODE_MASTER_DECK,
   masterDeckHtmlUrl,
   segarkanMasterDeck,
   suntingMasterDeck,
   type MasterDeckDetail,
+  type MasterDeckAiRingkas,
   type ModeMasterDeck,
   type OpMasterDeck,
 } from '@/lib/masterdeck';
@@ -51,6 +57,8 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
   const [aksiErr, setAksiErr] = useState<string | null>(null);
   const [sibuk, setSibuk] = useState(false);
   const [rincian, setRincian] = useState(false);
+  const [mengisiAi, setMengisiAi] = useState(false);
+  const [hasilAi, setHasilAi] = useState<MasterDeckAiRingkas | null>(null);
 
   const bingkai = useRef<HTMLIFrameElement>(null);
   const revisi = useRef(0);
@@ -130,7 +138,7 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
   }, []);
 
   function konfirmasiSemua() {
-    if (!window.confirm('Tandai SEMUA teks contoh di deck ini sebagai sudah benar? Lakukan hanya bila setiap slide sudah Anda periksa.')) return;
+    if (!window.confirm('Tandai SEMUA teks contoh dan usulan AI di deck ini sebagai sudah benar? Lakukan hanya bila setiap slide sudah Anda periksa.')) return;
     antre.current.push({ op: 'konfirmasi', slide: null });
     void kuras();
   }
@@ -153,6 +161,27 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
     }
   }
 
+  async function isiAi() {
+    if (antre.current.length > 0 || berjalan.current) return;
+    if (!window.confirm('Minta AI mengusulkan narasi untuk bidang analisa & rekomendasi yang masih contoh? Prosesnya bisa sekitar 1 menit. Hasilnya berstatus "usulan AI" dan WAJIB Anda tinjau sebelum deck dipakai ke klien.')) return;
+    setMengisiAi(true);
+    setAksiErr(null);
+    setHasilAi(null);
+    try {
+      const h = await isiAiMasterDeck(id, revisi.current);
+      revisi.current = h.deck.revisi;
+      setDeck(h.deck);
+      setHasilAi(h.ai);
+      setVersi((v) => v + 1);
+      setStatus('tersimpan');
+    } catch (e) {
+      setAksiErr(errorMessage(e));
+      await muat().catch(() => undefined);
+    } finally {
+      setMengisiAi(false);
+    }
+  }
+
   /** Bingkai se-origin: gulir langsung ke slide yang dipilih di tabel. */
   function keSlide(kunci: string) {
     bingkai.current?.contentDocument?.querySelector(`.blok[data-kunci="${kunci}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -163,7 +192,7 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
   if (!deck) return null;
 
   const t = deck.total;
-  const belum = t.contoh + t.perlu_data;
+  const belum = t.contoh + t.perlu_data + t.usulan_ai;
   const slideTampil = deck.slide.filter((s) => s.tampil);
 
   return (
@@ -191,12 +220,14 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
           Data sistem <strong>{t.data}</strong> &nbsp;·&nbsp; <span style={titik('#7C3AED')} />
           Usulan mesin <strong>{t.usulan}</strong> &nbsp;·&nbsp; <span style={titik('#D97706')} />
           Masih contoh <strong>{t.contoh}</strong> &nbsp;·&nbsp; <span style={titik('#DC2626')} />
-          Perlu data <strong>{t.perlu_data}</strong> &nbsp;·&nbsp; Diisi AM <strong>{t.isian}</strong>
+          Perlu data <strong>{t.perlu_data}</strong> &nbsp;·&nbsp; <span style={titik('#0D9488')} />
+          Usulan AI <strong>{t.usulan_ai}</strong> &nbsp;·&nbsp; Diisi AM <strong>{t.isian}</strong>
         </p>
         {belum > 0 ? (
           <div className="alert alertError">
-            {belum} teks di {slideTampil.filter((s) => s.contoh + s.perlu_data > 0).length} slide masih contoh atau{' '}
-            <strong>[perlu data]</strong>. Selama masih ada teks contoh, tampilan cetak membawa pita &quot;DRAF&quot;.
+            {belum} teks di {slideTampil.filter((s) => s.contoh + s.perlu_data + s.usulan_ai > 0).length} slide masih contoh,{' '}
+            <strong>[perlu data]</strong>, atau usulan AI yang belum ditinjau. Selama masih ada teks contoh atau usulan AI,
+            tampilan cetak membawa pita &quot;DRAF&quot;.
           </div>
         ) : (
           <div className="alert alertSuccess">Semua teks sudah berasal dari data sistem atau isian AM.</div>
@@ -209,10 +240,13 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
           </a>
           {bolehSunting && (
             <>
-              <button className="btn btnSecondary" disabled={sibuk || status === 'menyimpan'} onClick={() => void segarkan()}>
+              <button className="btn btnSecondary" disabled={sibuk || mengisiAi || status === 'menyimpan'} onClick={() => void segarkan()}>
                 {sibuk ? 'Menarik data…' : 'Segarkan data dari PDT'}
               </button>
-              <button className="btn btnSecondary" disabled={sibuk || t.contoh === 0} onClick={konfirmasiSemua}>
+              <button className="btn btnSecondary" disabled={sibuk || mengisiAi || status === 'menyimpan'} onClick={() => void isiAi()}>
+                {mengisiAi ? 'AI sedang menyusun narasi…' : 'Isi narasi dengan AI'}
+              </button>
+              <button className="btn btnSecondary" disabled={sibuk || mengisiAi || t.contoh + t.usulan_ai === 0} onClick={konfirmasiSemua}>
                 Tandai semua contoh sudah benar
               </button>
             </>
@@ -231,6 +265,44 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
           <p className="muted">Anda membuka deck ini sebagai pembaca — tampilan di bawah sama dengan versi cetak.</p>
         )}
 
+        {hasilAi && (
+          <div className="alert alertSuccess">
+            <p>
+              AI mengusulkan <strong>{hasilAi.diisi}</strong> dari {hasilAi.ditawarkan} bidang
+              {hasilAi.ditolak > 0 ? ` · ${hasilAi.ditolak} usulan dibuang saringan (mis. angka tanpa sumber atau kepanjangan)` : ''}. Teks
+              bergaris toska di slide adalah usulan AI — sunting atau tandai benar setelah Anda periksa.
+            </p>
+            {hasilAi.usulan.length > 0 && (
+              <details>
+                <summary>Lihat usulan beserta dasarnya</summary>
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Slide</th>
+                        <th>Usulan AI</th>
+                        <th>Dasar (data yang dipakai)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {hasilAi.usulan.map((u) => (
+                        <tr key={u.path}>
+                          <td>{deck.slide.find((s) => s.kunci === u.slide)?.nomor || u.slide}</td>
+                          <td>{u.teks}</td>
+                          <td>{u.dasar || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            )}
+            <p className="muted">
+              {hasilAi.model} · {hasilAi.token_masuk + hasilAi.token_cache_baca + hasilAi.token_cache_tulis} token masuk · {hasilAi.token_keluar} token keluar
+            </p>
+          </div>
+        )}
+
         {rincian && (
           <div className="table-wrap">
             <table className="table">
@@ -242,6 +314,7 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
                   <th>Usulan</th>
                   <th>Contoh</th>
                   <th>Perlu data</th>
+                  <th>Usulan AI</th>
                   <th>Diisi AM</th>
                   <th>Dicetak</th>
                 </tr>
@@ -263,6 +336,7 @@ export default function MasterDeckPenyuntingPage({ params }: { params: Promise<{
                     <td>{s.usulan}</td>
                     <td>{s.contoh > 0 ? <strong>{s.contoh}</strong> : 0}</td>
                     <td>{s.perlu_data > 0 ? <strong>{s.perlu_data}</strong> : 0}</td>
+                    <td>{s.usulan_ai > 0 ? <strong>{s.usulan_ai}</strong> : 0}</td>
                     <td>{s.isian}</td>
                     <td>{s.tampil ? 'Ya' : s.dalam_mode ? 'Disembunyikan' : 'Di luar mode'}</td>
                   </tr>

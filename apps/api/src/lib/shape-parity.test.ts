@@ -364,6 +364,10 @@ const WIRE_TO_FE: Record<string, string> = {
   MasterDeckDetailWire: 'masterdeck.ts::MasterDeckDetail',
   MasterDeckSlideHtmlWire: 'masterdeck.ts::MasterDeckSlideHtml',
   MasterDeckSuntingWire: 'masterdeck.ts::MasterDeckSunting',
+  MasterDeckIsiAiWire: 'masterdeck.ts::MasterDeckIsiAi',
+  MasterDeckAiRingkasWire: 'masterdeck.ts::MasterDeckAiRingkas',
+  MasterDeckAiTolakWire: 'masterdeck.ts::MasterDeckAiTolak',
+  MasterDeckAiUsulanWire: 'masterdeck.ts::MasterDeckAiUsulan',
   // M22 Brand Deck (Fase 3 — kontrak bentuk; layar menyusul di Fase 4).
   BrandDeckWire: 'branddeck.ts::BrandDeck',
   BrandDeckPublikasiWire: 'branddeck.ts::BrandDeckPublikasi',

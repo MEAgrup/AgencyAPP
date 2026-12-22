@@ -49,6 +49,8 @@ export interface MasterDeckHitung {
   perlu_data: number;
   /** Sudah diisi/dikonfirmasi AM. */
   isian: number;
+  /** Usulan AI (M23 §4.4) yang belum ditinjau AM — tampilan cetak masih membawa pita DRAF. */
+  usulan_ai: number;
 }
 
 export interface MasterDeckSlide extends MasterDeckHitung {
@@ -74,6 +76,40 @@ export interface MasterDeckSunting {
   deck: MasterDeckDetail;
   slide_html: MasterDeckSlideHtml[];
   muat_ulang: boolean;
+}
+
+export interface MasterDeckAiTolak {
+  alasan: string;
+  jumlah: number;
+}
+
+/** Satu usulan AI yang ditulis + dasarnya (data yang dipakai model). */
+export interface MasterDeckAiUsulan {
+  path: string;
+  slide: string;
+  teks: string;
+  dasar: string;
+}
+
+export interface MasterDeckAiRingkas {
+  /** Bidang yang ditawarkan ke model. */
+  ditawarkan: number;
+  /** Bidang yang lolos saringan dan ditulis sebagai usulan AI. */
+  diisi: number;
+  /** Bidang yang dikembalikan model tapi ditolak saringan (bukan bidang, kepanjangan, angka tanpa sumber, …). */
+  ditolak: number;
+  ditolak_per_alasan: MasterDeckAiTolak[];
+  usulan: MasterDeckAiUsulan[];
+  model: string;
+  token_masuk: number;
+  token_keluar: number;
+  token_cache_baca: number;
+  token_cache_tulis: number;
+}
+
+/** Hasil `isiAiMasterDeck` — bentuk sunting + ringkasan kerja model. */
+export interface MasterDeckIsiAi extends MasterDeckSunting {
+  ai: MasterDeckAiRingkas;
 }
 
 /**
@@ -107,6 +143,11 @@ export function suntingMasterDeck(id: string, revisi: number, ops: OpMasterDeck[
 
 export function segarkanMasterDeck(id: string, revisi: number): Promise<MasterDeckSunting> {
   return api.post<MasterDeckSunting>(`/account/master-deck/${encodeURIComponent(id)}/segarkan`, { revisi });
+}
+
+/** Minta model bahasa mengusulkan narasi untuk bidang analisa & rekomendasi yang masih contoh (bisa ±1 menit). */
+export function isiAiMasterDeck(id: string, revisi: number): Promise<MasterDeckIsiAi> {
+  return api.post<MasterDeckIsiAi>(`/account/master-deck/${encodeURIComponent(id)}/isi-ai`, { revisi });
 }
 
 /** `<iframe src>`/`<a href>` langsung (cookie sesi), pola `brandDeckHtmlUrl`. `versi` memaksa muat ulang bingkai. */

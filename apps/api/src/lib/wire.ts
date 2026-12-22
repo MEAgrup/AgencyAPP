@@ -12452,6 +12452,8 @@ export interface MasterDeckHitungWire {
   contoh: number;
   perlu_data: number;
   isian: number;
+  /** Usulan AI yang belum ditinjau AM (M23 §4.4). */
+  usulan_ai: number;
 }
 
 export interface MasterDeckSlideWire extends MasterDeckHitungWire {
@@ -12488,8 +12490,8 @@ export function masterDeckToWire(d: masterdeck.MasterDeckRingkas): MasterDeckWir
   };
 }
 
-function masterDeckHitungToWire(h: { d: number; u: number; c: number; p: number; i: number }): MasterDeckHitungWire {
-  return { data: h.d, usulan: h.u, contoh: h.c, perlu_data: h.p, isian: h.i };
+function masterDeckHitungToWire(h: { d: number; u: number; c: number; p: number; i: number; a: number }): MasterDeckHitungWire {
+  return { data: h.d, usulan: h.u, contoh: h.c, perlu_data: h.p, isian: h.i, usulan_ai: h.a };
 }
 
 export function masterDeckDetailToWire(d: masterdeck.MasterDeckDetail): MasterDeckDetailWire {
@@ -12507,5 +12509,56 @@ export function masterDeckSuntingToWire(h: masterdeck.HasilSunting): MasterDeckS
     deck: masterDeckDetailToWire(h.deck),
     slide_html: Object.entries(h.slideHtml).map(([kunci, html]): MasterDeckSlideHtmlWire => ({ kunci, html: html ?? '' })),
     muat_ulang: h.muatUlang,
+  };
+}
+
+export interface MasterDeckAiTolakWire {
+  alasan: string;
+  jumlah: number;
+}
+
+/** Satu usulan AI yang ditulis + dasarnya (data/KB yang dipakai model), untuk ditinjau AM. */
+export interface MasterDeckAiUsulanWire {
+  path: string;
+  slide: string;
+  teks: string;
+  dasar: string;
+}
+
+export interface MasterDeckAiRingkasWire {
+  ditawarkan: number;
+  diisi: number;
+  /** Jumlah bidang yang ditolak saringan (lintas alasan). */
+  ditolak: number;
+  ditolak_per_alasan: MasterDeckAiTolakWire[];
+  usulan: MasterDeckAiUsulanWire[];
+  model: string;
+  token_masuk: number;
+  token_keluar: number;
+  token_cache_baca: number;
+  token_cache_tulis: number;
+}
+
+/** Hasil `POST /master-deck/{id}/isi-ai` — bentuk sunting + ringkasan kerja model. */
+export interface MasterDeckIsiAiWire extends MasterDeckSuntingWire {
+  ai: MasterDeckAiRingkasWire;
+}
+
+export function masterDeckIsiAiToWire(h: masterdeck.HasilIsiLlm): MasterDeckIsiAiWire {
+  const per = Object.entries(h.ai.ditolak).map(([alasan, jumlah]): MasterDeckAiTolakWire => ({ alasan, jumlah: jumlah ?? 0 }));
+  return {
+    ...masterDeckSuntingToWire(h),
+    ai: {
+      ditawarkan: h.ai.ditawarkan,
+      diisi: h.ai.diisi,
+      ditolak: per.reduce((a, x) => a + x.jumlah, 0),
+      ditolak_per_alasan: per,
+      usulan: h.ai.usulan.map((u): MasterDeckAiUsulanWire => ({ path: u.path, slide: u.path.split('.')[0], teks: u.nilai, dasar: u.dasar })),
+      model: h.ai.pemakaian.model,
+      token_masuk: h.ai.pemakaian.tokenMasuk,
+      token_keluar: h.ai.pemakaian.tokenKeluar,
+      token_cache_baca: h.ai.pemakaian.tokenCacheBaca,
+      token_cache_tulis: h.ai.pemakaian.tokenCacheTulis,
+    },
   };
 }

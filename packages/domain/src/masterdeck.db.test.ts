@@ -9,8 +9,8 @@ import { masterdeck as md, permission } from '@cdps/core';
 import { createClient, withClaims, type Sql } from '@cdps/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  awalPeriodeTren, bacaDeck, buatDeck, canBacaMasterDeck, canTulisMasterDeck, daftarDeck, hitungUlangDariRiwayat,
-  MSG_FORBIDDEN, renderDeck, segarkanData, suntingDeck, validasiPeriode,
+  awalPeriodeTren, bacaDeck, buatDeck, canBacaMasterDeck, canTulisMasterDeck, daftarDeck, GalatLlm, hitungUlangDariRiwayat,
+  isiDenganLlm, MSG_FORBIDDEN, renderDeck, segarkanData, suntingDeck, validasiPeriode, type PemanggilLlm,
 } from './masterdeck';
 import { bacaLaporanPdt } from './pdt';
 
@@ -452,6 +452,127 @@ dDb('sunting, riwayat, segarkan', () => {
     expect(await hitungUlangDariRiwayat(sql, id)).toEqual(await isi(id));
   });
 
+  // ---- M23 §4.4 — isian narasi oleh model bahasa (pemanggil palsu; tidak ada panggilan jaringan) ----
+  const PAKAI = { model: 'model-uji', tokenMasuk: 1200, tokenKeluar: 340, tokenCacheBaca: 0, tokenCacheTulis: 900 };
+  const jawab = (isian: unknown): PemanggilLlm => async () => ({ teks: JSON.stringify({ isian }), pemakaian: PAKAI });
+  const tanpaKb = (panggil: PemanggilLlm) => ({ panggil, kb: [] });
+
+  it('isi AI: klien tidak bisa mengirim operasi usul sendiri (asal-usul tidak bisa dipalsukan)', async () => {
+    const r = (await bacaDeck(sql, AM, id)).revisi;
+    await expect(suntingDeck(sql, AM, id, { revisi: r, ops: [{ op: 'usul', path: 's02.peluang.0.t', nilai: 'x', dasar: 'y' }] }))
+      .rejects.toThrow(md.MSG_MD.opTidakSah);
+    expect((await bacaDeck(sql, AM, id)).revisi).toBe(r);
+  });
+
+  it('isi AI: izin & revisi diperiksa SEBELUM model dipanggil', async () => {
+    const r = (await bacaDeck(sql, AM, id)).revisi;
+    let dipanggil = 0;
+    const hitung: PemanggilLlm = async () => { dipanggil += 1; return { teks: '{"isian":[]}', pemakaian: PAKAI }; };
+    for (const a of [SALES, OD, SPV_SALES, AM2, CREATIVE]) {
+      await expect(isiDenganLlm(sql, a, id, { revisi: r }, tanpaKb(hitung))).rejects.toThrow(MSG_FORBIDDEN);
+    }
+    await expect(isiDenganLlm(sql, AM, id, { revisi: r - 1 }, tanpaKb(hitung))).rejects.toThrow(md.MSG_MD.bentrok);
+    await expect(isiDenganLlm(sql, AM, id, {}, tanpaKb(hitung))).rejects.toThrow(md.MSG_MD.tidakLengkap);
+    expect(dipanggil).toBe(0);
+  });
+
+  it('isi AI: prompt memuat data toko; yang lolos saringan ditulis sebagai usulan AI — satu revisi, audit memuat model & token', async () => {
+    const r = (await bacaDeck(sql, AM, id)).revisi;
+    const sebelum = await isi(id);
+    const gmv = nilai(sebelum, 's02.kpi.0.nilai') as string;
+    let masuk: { system: string; user: string } | null = null;
+    const panggil: PemanggilLlm = async (m) => {
+      masuk = m;
+      return { teks: JSON.stringify({ isian: [
+        { path: 's02.peluang.0.t', teks: `GMV ${gmv} bisa didorong lewat LIVE`, dasar: 'GMV periode ini' },
+        { path: 's11.major.0.t', teks: 'Bangun jadwal LIVE harian', dasar: 'Jam LIVE masih rendah' },
+        { path: 's02.peluang.1.t', teks: 'Konversi naik ke 99% bulan depan', dasar: 'karangan' },
+        { path: 's03.profil.0.nilai', teks: 'Karangan profil klien', dasar: 'karangan' },
+        { path: 's05.total', teks: 'Rp999 jt', dasar: 'karangan' },
+        { path: 's10.s.0.t', teks: 'Menimpa isian AM', dasar: 'karangan' },
+      ] }), pemakaian: PAKAI };
+    };
+    const h = await isiDenganLlm(sql, AM, id, { revisi: r }, tanpaKb(panggil));
+    expect(masuk!.user).toContain('Toko ZMD');
+    expect(masuk!.user).toContain('"path":"s02.peluang.0.t"');
+    expect(masuk!.user).not.toContain('"path":"s10.s.0.t"'); // sudah diisi AM → tidak ditawarkan
+    expect(masuk!.system).not.toContain('Toko ZMD');
+    expect(h.deck.revisi).toBe(r + 1);
+    expect(h.muatUlang).toBe(false);
+    expect(h.ai).toMatchObject({ diisi: 2, ditolak: { angka_tanpa_sumber: 1, bukan_bidang: 3 }, pemakaian: PAKAI });
+    expect(h.ai.usulan.map((u) => u.path)).toEqual(['s02.peluang.0.t', 's11.major.0.t']);
+    expect(Object.keys(h.slideHtml).sort()).toEqual(['s02', 's11']);
+    expect(h.slideHtml.s02).toContain('data-s="a"');
+    const dok = await isi(id);
+    expect(md.daun(dok.isi, 's02.peluang.0.t')).toMatchObject({ nilai: `GMV ${gmv} bisa didorong lewat LIVE`, status: 'a' });
+    expect(md.daun(dok.isi, 's11.major.0.t')?.status).toBe('a');
+    // Yang ditolak tidak berubah sedikit pun.
+    for (const p of ['s02.peluang.1.t', 's03.profil.0.nilai', 's05.total', 's10.s.0.t']) expect(md.daun(dok.isi, p)).toEqual(md.daun(sebelum.isi, p));
+    expect(h.deck.total.a).toBe(2);
+    const [rev] = await sql<{ jenis: string; ops: md.OpDeck[] }[]>`select jenis, ops from master_deck_revisi where deck_id = ${id} and revisi = ${r + 1}`;
+    expect(rev.jenis).toBe('sunting');
+    expect(rev.ops.map((o) => o.op)).toEqual(['usul', 'usul']);
+    expect(rev.ops[0]).toMatchObject({ dasar: 'GMV periode ini' });
+    expect(await hitungUlangDariRiwayat(sql, id)).toEqual(dok);
+    const [audit] = await sql<{ action: string; actor_employee_id: string; after_json: Record<string, unknown> }[]>`
+      select action, actor_employee_id, after_json from audit_log where entity_type = 'master_deck' and entity_id = ${id} order by id desc limit 1`;
+    expect(audit).toMatchObject({ action: 'master_deck.diisi_ai', actor_employee_id: 'ZMD-AM' });
+    expect(audit.after_json).toMatchObject({ revisi: r + 1, model: 'model-uji', token_masuk: 1200, token_keluar: 340, token_cache_tulis: 900, diisi: 2, jumlah_kb: 0 });
+    // Tampilan cetak membawa pita usulan AI sampai AM meninjau.
+    expect((await renderDeck(sql, AM, id)).html).toContain('usulan AI belum ditinjau');
+  });
+
+  it('isi AI: deck disunting orang lain selama model bekerja → 409, usulan dibuang', async () => {
+    const r = (await bacaDeck(sql, AM, id)).revisi;
+    const panggil: PemanggilLlm = async () => {
+      await suntingDeck(sql, SPV, id, { revisi: r, ops: [{ op: 'set', path: 's17.aksi.0.pic', nilai: 'Brand' }] });
+      return { teks: JSON.stringify({ isian: [{ path: 's02.peluang.2.t', teks: 'Usulan yang terlambat', dasar: 'd' }] }), pemakaian: PAKAI };
+    };
+    await expect(isiDenganLlm(sql, AM, id, { revisi: r }, tanpaKb(panggil))).rejects.toThrow(md.MSG_MD.bentrok);
+    const dok = await isi(id);
+    expect(md.daun(dok.isi, 's02.peluang.2.t')?.status).toBe('c');
+    expect((await bacaDeck(sql, AM, id)).revisi).toBe(r + 1);
+  });
+
+  it('isi AI: keluaran rusak → galat BI tanpa revisi; nol usulan lolos → tanpa revisi tapi token tetap diaudit', async () => {
+    const r = (await bacaDeck(sql, AM, id)).revisi;
+    const rusak: PemanggilLlm = async () => ({ teks: 'maaf, saya tidak bisa', pemakaian: PAKAI });
+    await expect(isiDenganLlm(sql, AM, id, { revisi: r }, tanpaKb(rusak))).rejects.toThrow(md.MSG_MD.aiGagal);
+    const gagal: PemanggilLlm = async () => { throw new GalatLlm(md.MSG_MD.aiGagal, 'refusal'); };
+    await expect(isiDenganLlm(sql, AM, id, { revisi: r }, tanpaKb(gagal))).rejects.toThrow(GalatLlm);
+    const h = await isiDenganLlm(sql, AM, id, { revisi: r }, tanpaKb(jawab([{ path: 's05.total', teks: 'Rp1 M', dasar: 'karangan' }])));
+    expect(h.deck.revisi).toBe(r);
+    expect(h.ai).toMatchObject({ diisi: 0, ditolak: { bukan_bidang: 1 } });
+    expect(h.slideHtml).toEqual({});
+    const [audit] = await sql<{ action: string; after_json: Record<string, unknown> }[]>`
+      select action, after_json from audit_log where entity_type = 'master_deck' and entity_id = ${id} order by id desc limit 1`;
+    expect(audit.action).toBe('master_deck.diisi_ai');
+    expect(audit.after_json).toMatchObject({ revisi: r, diisi: 0, token_masuk: 1200 });
+    expect(await hitungUlangDariRiwayat(sql, id)).toEqual(await isi(id));
+  });
+
+  it('isi AI: AM menandai benar → usulan AI menjadi isian AM dan bertahan saat data disegarkan', async () => {
+    const r = (await bacaDeck(sql, AM, id)).revisi;
+    const h = await suntingDeck(sql, AM, id, { revisi: r, ops: [{ op: 'konfirmasi', slide: 's11' }] });
+    const dok = await isi(id);
+    expect(md.daun(dok.isi, 's11.major.0.t')).toMatchObject({ nilai: 'Bangun jadwal LIVE harian', status: 'i' });
+    const s = await segarkanData(sql, AM, id, { revisi: h.deck.revisi });
+    const baru = await isi(id);
+    expect(md.daun(baru.isi, 's11.major.0.t')).toMatchObject({ nilai: 'Bangun jadwal LIVE harian', status: 'i' });
+    // Usulan AI yang BELUM ditinjau juga tidak ditimpa — tetap berstatus a.
+    expect(md.daun(baru.isi, 's02.peluang.0.t')?.status).toBe('a');
+    expect(s.deck.total.a).toBe(1);
+    expect(await hitungUlangDariRiwayat(sql, id)).toEqual(baru);
+  });
+
+  it('isi AI: deck tanpa data toko ditolak sebelum model dipanggil', async () => {
+    const kosong = await buatDeck(sql, AM, { clientPlatformId: cpShopee, mode: 'weekly', periodeMulai: '2026-08-03' });
+    let dipanggil = 0;
+    const hitung: PemanggilLlm = async () => { dipanggil += 1; return { teks: '{"isian":[]}', pemakaian: PAKAI }; };
+    await expect(isiDenganLlm(sql, AM, kosong.id, { revisi: 0 }, tanpaKb(hitung))).rejects.toThrow(md.MSG_MD.aiTanpaData);
+    expect(dipanggil).toBe(0);
+  });
+
   it('render: baca untuk pembaca, sunting hanya untuk penulis', async () => {
     const baca = await renderDeck(sql, SALES, id);
     expect(baca.html).not.toContain('contenteditable');
@@ -480,7 +601,7 @@ dDb('RLS (§5) — cermin canBacaLaporanPdt; tulis tertutup', () => {
   it('per peran', async () => {
     const [{ n: deck }] = await sql<{ n: number }[]>`select count(*)::int as n from master_deck where client_id = ${CLIENT}`;
     const [{ n: rev }] = await sql<{ n: number }[]>`select count(*)::int as n from master_deck_revisi`;
-    expect(deck).toBe(3);
+    expect(deck).toBe(4); // monthly, onboarding, weekly, + weekly tanpa data (tes isi AI)
     const semua: [number, number] = [deck, rev];
     expect(await terlihat(claims({ employeeId: 'ZMD-AM', division: 'Account', level: 'staff' }))).toEqual(semua);
     expect(await terlihat(claims({ employeeId: 'ZMD-SPV', division: 'Account', level: 'spv' }))).toEqual(semua);

@@ -44,11 +44,17 @@ const PENYAJI: Readonly<Record<KunciSlide, (c: Ctx) => string>> = {
 const LATAR_KREM: ReadonlySet<KunciSlide> = new Set(['s03', 's05', 's07', 's09', 's11', 's13', 's15', 's17', 'l1', 'l3', 'l5']);
 
 export const PITA_CONTOH = (n: number): string => `DRAF · ${n} teks masih contoh`;
+/** Pita slide: teks contoh templat dan/atau usulan AI yang belum ditinjau AM. */
+export function teksPita(c: number, a: number): string {
+  if (a === 0) return PITA_CONTOH(c);
+  const ai = `${a} usulan AI belum ditinjau`;
+  return c === 0 ? `DRAF · ${ai}` : `${PITA_CONTOH(c)} · ${ai}`;
+}
 
 function slide(c: Ctx, def: DefSlide, r: RingkasSlide): string {
   const isi = PENYAJI[def.kunci](c);
   // Pita hanya di tampilan baca/cetak: mencegah teks ilustrasi templat terbawa ke klien tanpa disadari.
-  const pita = !c.sunting && r.c > 0 ? `<div class="pita">${esc(PITA_CONTOH(r.c))}</div>` : '';
+  const pita = !c.sunting && r.c + r.a > 0 ? `<div class="pita">${esc(teksPita(r.c, r.a))}</div>` : '';
   if (def.kunci === 's01') {
     return `<section class="slide sampul" data-kunci="s01">${pita}<div class="isi">${isi}</div></section>`;
   }
@@ -68,9 +74,10 @@ function bilah(c: Ctx, def: DefSlide, r: RingkasSlide, tampil: boolean): string 
   const luarMode = !def.mode.includes(c.dok.mode);
   const ket = luarMode ? `<span class="tag t-x">di luar mode ${LABEL_MODE[c.dok.mode]} — tidak dicetak</span>` : tersembunyi ? '<span class="tag t-x">disembunyikan — tidak dicetak</span>' : '';
   const tombolSembunyi = luarMode ? '' : `<button type="button" data-sembunyi="${def.kunci}" data-nilai="${tersembunyi ? '0' : '1'}">${tersembunyi ? 'Tampilkan lagi' : 'Sembunyikan slide'}</button>`;
-  const tombolKonf = r.c > 0 ? `<button type="button" data-konf="${def.kunci}" title="Semua teks contoh di slide ini dianggap sudah benar">Tandai ${r.c} contoh sudah benar</button>` : '';
+  const belum = r.c + r.a;
+  const tombolKonf = belum > 0 ? `<button type="button" data-konf="${def.kunci}" title="Semua teks contoh dan usulan AI di slide ini dianggap sudah benar">Tandai ${belum} ${r.a > 0 ? 'teks' : 'contoh'} sudah benar</button>` : '';
   return `<div class="bilah" data-tampil="${tampil ? '1' : '0'}"><b>${esc(def.nomor || '01')} · ${esc(c.dok.label[`${def.kunci}.judul`] ?? def.judul)}</b>
-${tag('d', r.d, 'data sistem')}${tag('u', r.u, 'usulan mesin')}${tag('c', r.c, 'contoh')}${tag('p', r.p, 'perlu data')}${ket}${tombolKonf}${tombolSembunyi}
+${tag('d', r.d, 'data sistem')}${tag('u', r.u, 'usulan mesin')}${tag('c', r.c, 'contoh')}${tag('a', r.a, 'usulan AI')}${tag('p', r.p, 'perlu data')}${ket}${tombolKonf}${tombolSembunyi}
 <details><summary>Panduan slide</summary>${esc(def.panduan)}</details></div>`;
 }
 
