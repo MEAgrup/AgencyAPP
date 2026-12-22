@@ -29,15 +29,19 @@ export const LABEL_MODE: Readonly<Record<ModeDeck, string>> = { onboarding: 'Onb
  * - `c` contoh — teks ilustrasi templat, BELUM diganti AM.
  * - `p` perlu data — bidang angka yang sumbernya tidak ada di sistem; tampil `[perlu data]`.
  * - `i` isian — ditulis atau dikonfirmasi AM.
+ * - `a` usulan AI — narasi yang ditulis model bahasa dari data toko + basis pengetahuan
+ *   (M23 §4.4), BELUM ditinjau AM. Diperlakukan seperti `c` di tampilan cetak (pita DRAF)
+ *   dan seperti `i` saat data disegarkan (tidak ditimpa).
  * Daun tanpa entri = teks tetap templat (metodologi baku), bukan contoh.
  */
-export type StatusIsi = 'd' | 'u' | 'c' | 'p' | 'i';
+export type StatusIsi = 'd' | 'u' | 'c' | 'p' | 'i' | 'a';
 export const LABEL_STATUS: Readonly<Record<StatusIsi, string>> = {
   d: 'Data sistem',
   u: 'Usulan mesin',
   c: 'Contoh — belum diganti',
   p: 'Perlu data',
   i: 'Diisi AM',
+  a: 'Usulan AI — belum ditinjau',
 };
 
 export const TEKS_PERLU_DATA = '[perlu data]';
@@ -243,6 +247,8 @@ export type OpDeck =
   | { op: 'tambah'; path: string }
   | { op: 'hapus'; path: string; index: number }
   | { op: 'konfirmasi'; slide: KunciSlide | null }
+  /** Usulan AI (M23 §4.4): HANYA ditulis domain `isiDenganLlm` — rute sunting menolaknya dari klien. */
+  | { op: 'usul'; path: string; nilai: string; dasar: string }
   | { op: 'sembunyi'; slide: KunciSlide; nilai: boolean };
 
 export const MSG_MD = {
@@ -260,6 +266,10 @@ export const MSG_MD = {
   sudahAda: '[master deck untuk toko, mode, dan periode ini sudah ada]',
   opTerlaluBanyak: '[terlalu banyak perubahan dalam satu kali simpan]',
   platformTidakDidukung: '[master deck hanya tersedia untuk toko TikTok Shop dan Shopee]',
+  aiMati: '[pengisian narasi dengan AI belum diaktifkan]',
+  aiTanpaBidang: '[tidak ada teks contoh yang bisa diisi AI di deck ini]',
+  aiGagal: '[AI tidak berhasil menyusun narasi — coba lagi beberapa saat]',
+  aiTanpaData: '[deck ini belum punya data toko — AI tidak mengisi narasi tanpa data]',
 } as const;
 
 export const BATAS_TEKS = 600;

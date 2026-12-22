@@ -165,7 +165,8 @@ function konfirmasiSimpul(x: unknown): void {
   if (x === null || typeof x !== 'object') return;
   const simpul = x as Simpul;
   if (simpul._s) {
-    for (const k of Object.keys(simpul._s)) if (simpul._s[k] === 'c') simpul._s[k] = 'i';
+    // Contoh templat DAN usulan AI: keduanya "belum ditinjau AM" sampai dikonfirmasi.
+    for (const k of Object.keys(simpul._s)) if (simpul._s[k] === 'c' || simpul._s[k] === 'a') simpul._s[k] = 'i';
   }
   for (const [k, v] of Object.entries(simpul)) if (k !== '_s') konfirmasiSimpul(v);
 }
@@ -200,6 +201,9 @@ export function validasiOp(mentah: unknown): OpDeck {
     case 'sembunyi':
       if (!slideSah(o.slide) || typeof o.nilai !== 'boolean') throw new GalatSunting(MSG_MD.opTidakSah);
       return { op: 'sembunyi', slide: o.slide, nilai: o.nilai };
+    case 'usul':
+      if (typeof o.path !== 'string') throw new GalatSunting(MSG_MD.opTidakSah);
+      return { op: 'usul', path: o.path, nilai: bersihTeks(o.nilai), dasar: bersihTeks(o.dasar ?? '') };
     default:
       throw new GalatSunting(MSG_MD.opTidakSah);
   }
@@ -209,6 +213,7 @@ export function validasiOp(mentah: unknown): OpDeck {
 export function slideTerkena(op: OpDeck): KunciSlide | null {
   switch (op.op) {
     case 'set':
+    case 'usul':
     case 'tambah':
     case 'hapus':
       return op.path.split('.')[0] as KunciSlide;
@@ -230,6 +235,13 @@ export function terapkanOp(dok: MasterDeckDok, op: OpDeck): MasterDeckDok {
       if (!x) throw new GalatSunting(MSG_MD.pathTidakAda);
       x.induk[x.kunci] = op.nilai;
       setStatus(x.induk, x.kunci, 'i');
+      return d;
+    }
+    case 'usul': {
+      const x = daun(d.isi, op.path);
+      if (!x) throw new GalatSunting(MSG_MD.pathTidakAda);
+      x.induk[x.kunci] = op.nilai;
+      setStatus(x.induk, x.kunci, 'a');
       return d;
     }
     case 'label': {
@@ -276,7 +288,7 @@ export function terapkanOp(dok: MasterDeckDok, op: OpDeck): MasterDeckDok {
 // Ringkasan status
 // ---------------------------------------------------------------------------
 
-export interface HitungStatus { d: number; u: number; c: number; p: number; i: number }
+export interface HitungStatus { d: number; u: number; c: number; p: number; i: number; a: number }
 export interface RingkasSlide extends HitungStatus {
   kunci: KunciSlide;
   nomor: string;
@@ -307,7 +319,7 @@ export function tiapDaun(isi: IsiDeck, kunjung: (path: string, nilai: string, st
 
 export function ringkasStatus(dok: MasterDeckDok): RingkasSlide[] {
   return DAFTAR_SLIDE.map((def) => {
-    const r: RingkasSlide = { kunci: def.kunci, nomor: def.nomor, judul: dok.label[`${def.kunci}.judul`] ?? def.judul, d: 0, u: 0, c: 0, p: 0, i: 0, perluData: [], contoh: [] };
+    const r: RingkasSlide = { kunci: def.kunci, nomor: def.nomor, judul: dok.label[`${def.kunci}.judul`] ?? def.judul, d: 0, u: 0, c: 0, p: 0, i: 0, a: 0, perluData: [], contoh: [] };
     jalan(dok.isi[def.kunci], def.kunci, (path, _nilai, st) => {
       if (!st) return;
       r[st] += 1;
@@ -326,7 +338,7 @@ function adaIsian(x: unknown): boolean {
   if (Array.isArray(x)) return x.some(adaIsian);
   if (x === null || typeof x !== 'object') return false;
   const s = x as Simpul;
-  if (s._s && Object.values(s._s).includes('i')) return true;
+  if (s._s && Object.values(s._s).some((v) => v === 'i' || v === 'a')) return true;
   return Object.entries(s).some(([k, v]) => k !== '_s' && typeof v !== 'string' && adaIsian(v));
 }
 
@@ -344,9 +356,11 @@ function gabung(lama: unknown, baru: unknown): unknown {
     for (const [k, v] of Object.entries(b)) {
       if (k === '_s') continue;
       if (typeof v === 'string') {
-        if (l._s?.[k] === 'i' && typeof l[k] === 'string') {
+        const stLama = l._s?.[k];
+        if ((stLama === 'i' || stLama === 'a') && typeof l[k] === 'string') {
+          // Isian AM dan usulan AI sama-sama tidak ditimpa data baru (usulan AI tetap `a`).
           keluar[k] = l[k] as string;
-          s[k] = 'i';
+          s[k] = stLama;
         } else {
           keluar[k] = v;
           const st = b._s?.[k];
@@ -364,7 +378,7 @@ function gabung(lama: unknown, baru: unknown): unknown {
 
 /**
  * Gabungkan dokumen yang baru dirakit dari sumber (`baru`) dengan dokumen
- * berjalan (`lama`): daun dan larik yang sudah diisi AM (`i`) tetap, sisanya
+ * berjalan (`lama`): daun dan larik yang sudah diisi AM (`i`) atau AI (`a`) tetap, sisanya
  * mengikuti data terbaru. Label, slide tersembunyi, dan mode milik `lama`.
  */
 export function segarkanDok(lama: MasterDeckDok, baru: MasterDeckDok): MasterDeckDok {

@@ -274,6 +274,10 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   // 503 — penyimpanan dokumen kontrak (bucket `kontrak-draft`) belum dikonfigurasi
   // di environment ini; pesan BI dari `lib/kontrak-storage.ts`.
   KontrakPenyimpananError: 503,
+  // M23 §4.4 — isian narasi AI. 502: model tidak menghasilkan keluaran yang bisa dipakai
+  // (ditolak, terpotong, galat penyedia); 503: fitur belum diaktifkan di environment ini.
+  MasterDeckGalatLlm: 502, // masterdeck.GalatLlm
+  MasterDeckAiMatiError: 503, // lib/masterdeck-llm.ts
 };
 
 /**

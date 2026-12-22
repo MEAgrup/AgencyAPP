@@ -22,9 +22,10 @@ Modul ini membuat deck itu di CDPS dengan tampilan yang sama dengan berkas tim, 
 1. **Bentuk = berkas tim.** 22 slide, kanvas 16:9 (1280×720), palet oranye MEA, tabel dan grafik yang sama. Grafik digambar ulang sebagai SVG/HTML dari angka yang tertulis di slide, bukan gambar tempel — jadi ikut berubah saat angkanya disunting.
 2. **Semua teks bisa disunting.** Isi maupun teks baku (judul slide, kepala kolom, label kartu). Tidak ada teks yang terkunci.
 3. **Tidak ada angka karangan.** Bidang angka yang sumbernya tidak ada di sistem tampil `[perlu data]` (status `p`) — tidak pernah nol, perkiraan, atau angka ilustrasi dari berkas tim.
-4. **Asal-usul setiap teks terlihat.** Tiap bidang membawa status: `d` data sistem · `u` usulan mesin (turunan beraturan tertulis dari angka sistem) · `c` contoh (teks ilustrasi berkas tim, belum diganti) · `p` perlu data · `i` isian/konfirmasi AM. Teks baku templat tidak berstatus.
+4. **Asal-usul setiap teks terlihat.** Tiap bidang membawa status: `d` data sistem · `u` usulan mesin (turunan beraturan tertulis dari angka sistem) · `c` contoh (teks ilustrasi berkas tim, belum diganti) · `p` perlu data · `a` usulan AI yang belum ditinjau (§4.4) · `i` isian/konfirmasi AM. Teks baku templat tidak berstatus.
 5. **Angka identik dengan Laporan PDT** untuk toko dan periode yang sama. Deck memakai perakit Laporan PDT, bukan agregasi tandingan.
-6. **Deck yang masih berisi teks contoh tidak bisa menyamar sebagai final:** tampilan baca/cetak membawa pita "DRAF · n teks masih contoh" di slide yang bersangkutan.
+6. **Deck yang masih berisi teks contoh tidak bisa menyamar sebagai final:** tampilan baca/cetak membawa pita "DRAF · n teks masih contoh" di slide yang bersangkutan. Usulan AI yang belum ditinjau diperlakukan sama: pita menyebut "n usulan AI belum ditinjau".
+7. **Model bahasa tidak menulis fakta.** Model hanya boleh mengusulkan narasi analisa & rekomendasi (§4.4) — tidak pernah angka, fakta klien, riset pasar/kompetitor, suara konsumen, tanggal, PIC, atau komitmen. Tanpa data toko, model tidak dipanggil.
 
 ---
 
@@ -84,13 +85,14 @@ Satu simpan = daftar operasi = **satu revisi**:
 | `set` | Ubah satu bidang isi. Status menjadi `i`. Maksimal 600 karakter (`[teks terlalu panjang — maksimal 600 karakter per bidang]`). |
 | `label` | Ubah teks baku (judul slide, kepala kolom, label). `null` = kembali ke bawaan. |
 | `tambah` / `hapus` | Tambah/hapus baris tabel, poin, palang roadmap, titik peta. Maksimal 24 baris per larik (`[jumlah baris sudah mencapai batas maksimal]`). |
-| `konfirmasi` | Tandai teks contoh sebagai sudah benar (`c` → `i`), satu slide atau seluruh deck. |
+| `konfirmasi` | Tandai teks contoh dan usulan AI sebagai sudah benar (`c`/`a` → `i`), satu slide atau seluruh deck. |
+| `usul` | Tulis satu bidang sebagai usulan AI (status `a`) beserta `dasar`-nya. **Hanya ditulis server** lewat §4.4; dikirim klien lewat `/sunting` → `[perubahan deck tidak dikenali]`. |
 | `sembunyi` | Sembunyikan/tampilkan satu slide dari tampilan cetak. |
 
 Operasi hanya boleh menunjuk bidang yang ada di dokumen; selain itu `[bagian deck yang disunting tidak ditemukan]`. Bentuk operasi yang tidak dikenal: `[perubahan deck tidak dikenali]`. Setiap simpan membawa nomor revisi yang dilihat penyunting; bila deck sudah diubah orang lain, simpan ditolak `[deck sudah diubah orang lain — muat ulang lalu ulangi perubahan Anda]` dan tidak ada yang tertimpa.
 
 ### 3.4 Segarkan data
-Menarik ulang Laporan PDT + Strategi. Bidang (dan larik) yang sudah disentuh AM (`i`) dipertahankan; sisanya mengikuti data terbaru. Tercatat sebagai satu revisi `segarkan`.
+Menarik ulang Laporan PDT + Strategi. Bidang (dan larik) yang sudah disentuh AM (`i`) atau berisi usulan AI (`a`) dipertahankan; sisanya mengikuti data terbaru. Tercatat sebagai satu revisi `segarkan`.
 
 ### 3.5 Cetak / PDF
 Tampilan baca membuka dokumen HTML mandiri (nol permintaan jaringan; logo, gaya, skrip tertanam) dengan tombol **Unduh PDF** — satu slide per halaman 16:9.
@@ -105,7 +107,7 @@ Tampilan baca membuka dokumen HTML mandiri (nol permintaan jaringan; logo, gaya,
 ### 4.2 Tabel
 - **`master_deck`** — `id` (`MDK-`), `client_id`, `client_platform_id`, `mode`, `periode_mulai`, `periode_selesai`, `isi` (dokumen terkini), `revisi`, `data_disegarkan_pada`, pembuat/pengubah. UNIQUE (`client_platform_id`, `mode`, `periode_mulai`). **Tanpa kolom status** — deck ini alat kerja, tidak punya siklus hidup, jadi tidak ada mesin status.
 - **`master_deck_revisi`** — append-only (UPDATE/DELETE ditolak `forbid_mutation`). Revisi 0 `buat` menyimpan dokumen awal; `sunting` menyimpan daftar operasi; `segarkan` menyimpan dokumen sesudah data ditarik ulang. `master_deck.isi` selalu sama dengan dokumen `buat`/`segarkan` terakhir + operasi `sunting` sesudahnya (diuji).
-- Setiap perubahan juga menulis satu baris `audit_log` (`master_deck.dibuat`, `master_deck.disunting`, `master_deck.data_disegarkan`).
+- Setiap perubahan juga menulis satu baris `audit_log` (`master_deck.dibuat`, `master_deck.disunting`, `master_deck.data_disegarkan`, `master_deck.diisi_ai`).
 
 Migrasi: `supabase/migrations/20270101170000_m23_master_deck.sql`. Tidak ada jalur hapus deck di v1. Kolom fakta PDT yang dibaca deck sejak parser versi 11: `supabase/migrations/20270101180000_pdt_panen_funnel_shopee_judul_video_jam_live.sql`.
 
@@ -117,6 +119,37 @@ Migrasi: `supabase/migrations/20270101170000_m23_master_deck.sql`. Tidak ada jal
 - **Slot LIVE terbaik** (slide 16, L4): sesi dikelompokkan ke blok 3 jam menurut jam MULAI dalam WIB (00–03 … 21–24); GMV per jam blok = Σ GMV ÷ Σ durasi; hanya blok dengan ≥ 2 sesi dan total ≥ 1 jam yang dinilai; pemenang = GMV per jam tertinggi (seri → sesi terbanyak → blok paling pagi). Sesi toko dan afiliasi digabung, cakupan yang sama dengan GMV LIVE Laporan PDT.
 - **Video perlu dievaluasi** (L4): video AKUN TOKO periode deck dengan tayangan terbanyak yang GMV-nya nol (satu video).
 - **Afiliator baru** (L4): kreator di data afiliasi periode deck yang tidak muncul di periode mana pun sebelumnya; kosong bila toko belum punya data afiliasi periode sebelumnya.
+
+### 4.4 Isian narasi oleh model bahasa (usulan AI, status `a`)
+
+Keputusan `docs/decisions/2026-12-22-m23-isian-narasi-ai.md`. Tombol **"Isi narasi dengan AI"** di penyunting meminta model bahasa mengusulkan teks untuk bidang yang masih berstatus contoh (`c`). Mesin murni: `packages/core/src/masterdeck/llm.ts`.
+
+**Mati secara bawaan.** Butuh `MASTERDECK_LLM_ENABLED=1` DAN `ANTHROPIC_API_KEY` di environment API; selain itu rute menjawab 503 `[pengisian narasi dengan AI belum diaktifkan]`. Model bawaan `claude-sonnet-5-6` (`MASTERDECK_LLM_MODEL` untuk menggantinya).
+
+**Daftar putih bidang** — hanya ini yang boleh diisi model, dan hanya bila statusnya `c` di slide yang tampil:
+
+| Slide | Bidang |
+|---|---|
+| 02 | Peluang pertumbuhan |
+| 07 | Arah konten per tahap AIDA |
+| 10 | SWOT (S/W/O/T); hipotesis akar masalah + aksi per temuan |
+| 11 | Major projects, Fill-ins, Low priority (Quick wins berasal dari Strategi) |
+| 13 | Standar eksekusi per kanal |
+| 15 | Teks palang roadmap baris kanal (bukan baris Momen promo / Review) |
+| 17 | Aksi langkah berikutnya (bukan PIC / tanggal) |
+| L4 | Aksi per kanal |
+
+**Tidak pernah diisi model** (harus dari AM / data lain yang tidak ada di ekspor): profil & harapan klien (03), pasar & kompetitor (04), suara konsumen (08), margin/stok/usulan per SKU (09), positioning–hook–klaim–pilar (12), KPI/status/jadwal LIVE (13), unit economics & titik impas (14), tanggal momen promo (15), PIC & tanggal (17), risiko (17), L1–L3, L5, semua bidang angka, dan semua bidang `[perlu data]`.
+
+**Yang dikirim ke model:** aturan + basis pengetahuan (bagian `system`, sama untuk semua klien), lalu isi deck yang berstatus data/usulan mesin/isian AM, ringkasan Laporan PDT periode itu + pembanding + tren, Strategi klien, dan daftar bidang. Nama AM tidak dikirim. Teks contoh templat dan usulan AI terdahulu tidak dikirim sebagai fakta.
+
+**Keluaran model tidak dipercaya.** Tiap bidang disaring server; yang gagal dibuang (bidang lain tetap jalan): path di luar daftar putih, ganda, kosong, melebihi batas karakter bidang (batas diuji tidak meluap dari kotak slide), berisi `[`/baris baru, atau memuat angka rupiah/persen/kelipatan (×) yang **tidak tertulis** di deck (status `d`/`u`/`i`) maupun basis pengetahuan.
+
+**Aturan tulis.** Izin = izin sunting (§5). Izin dan revisi diperiksa sebelum model dipanggil; deck tanpa Laporan PDT → `[deck ini belum punya data toko — AI tidak mengisi narasi tanpa data]`; tidak ada bidang contoh tersisa → `[tidak ada teks contoh yang bisa diisi AI di deck ini]`. Tidak ada transaksi DB terbuka selama model bekerja; saat menulis, revisi diperiksa lagi — bila deck berubah selama itu → `[deck sudah diubah orang lain — muat ulang lalu ulangi perubahan Anda]` dan usulan dibuang. Model gagal/menolak/terpotong → 502 `[AI tidak berhasil menyusun narasi — coba lagi beberapa saat]`. Hasil = satu revisi `sunting` berisi operasi `usul` (tiap operasi menyimpan `dasar`), jadi dokumen tetap bisa dihitung ulang dari riwayat. `audit_log` `master_deck.diisi_ai` mencatat model yang melayani, token masuk/keluar/cache, jumlah bidang ditawarkan/diisi/ditolak per alasan — juga bila nol bidang lolos (token tetap terpakai).
+
+**Sesudahnya.** Usulan AI bergaris toska di penyunting; layar menampilkan tabel usulan + dasarnya. AM menyunting (→ `i`) atau menandai benar (→ `i`). Selama masih ada `a`, tampilan cetak membawa pita DRAF.
+
+**Basis pengetahuan:** belum disambungkan (sumbernya menunggu keputusan pemilik). Selama kosong, model menurunkan rekomendasi dari data toko + Strategi saja, dan angka rekomendasi yang tidak ada di deck ditolak saringan.
 
 ---
 
@@ -149,6 +182,7 @@ Klien tidak mengakses modul ini (tidak ada jalur portal di v1); deck sampai ke k
 | `GET /api/v1/account/master-deck/{id}` | Identitas + hitungan status per slide |
 | `POST /api/v1/account/master-deck/{id}/sunting` `{revisi, ops[]}` | Terapkan operasi (satu revisi); balasan memuat HTML slide yang terkena |
 | `POST /api/v1/account/master-deck/{id}/segarkan` `{revisi}` | Tarik ulang data |
+| `POST /api/v1/account/master-deck/{id}/isi-ai` `{revisi}` | Usulan narasi dari model bahasa (§4.4); balasan = bentuk sunting + ringkasan `ai` (bidang ditawarkan/diisi/ditolak, usulan + dasar, model, token). 503 bila belum diaktifkan |
 | `GET /api/v1/account/master-deck/{id}/html[?sunting=1][&download=1]` | Dokumen HTML deck (baca/cetak, atau sunting untuk penulis) |
 
 Layar: `web-internal` `/account/master-deck` (daftar + buat) dan `/account/master-deck/{id}` (penyunting).
@@ -202,4 +236,6 @@ Layar: `web-internal` `/account/master-deck` (daftar + buat) dan `/account/maste
 
 - `packages/core/src/masterdeck/masterdeck.test.ts` — struktur 22 slide & slide per mode; format/parse angka; setiap bidang bisa disunting dan tidak ada jalan menulis di luar bidang; pengisi data (bulanan, mingguan, onboarding, tanpa data) tidak membawa angka ilustrasi ke bidang data; penyaji mandiri, aman dari HTML titipan, tampilan baca tanpa perangkat sunting.
 - `packages/domain/src/masterdeck.db.test.ts` — izin per peran, validasi sebelum ID, angka deck = payload Laporan PDT, satu deck per (toko, mode, periode), kunci optimistik, riwayat append-only + hitung ulang dari riwayat, CHECK skema, segarkan data, RLS per peran.
-- `apps/api/src/app/api/v1/account/master-deck/route.test.ts` — auth, status galat + pesan BI, bentuk snake_case, header dokumen HTML.
+- `apps/api/src/app/api/v1/account/master-deck/route.test.ts` — auth, status galat + pesan BI, bentuk snake_case, header dokumen HTML; `isi-ai` mati secara bawaan (503) dan menolak 404/403/409/400 sebelum model dipanggil.
+- `packages/core/src/masterdeck/llm.test.ts` — daftar putih bidang & yang dilarang, pagar angka, saringan keluaran, status `a` (pita, konfirmasi, segarkan), prompt deterministik dan tanpa nama AM.
+- `masterdeck.db.test.ts` (bagian isi AI, pemanggil model palsu) — operasi `usul` dari klien ditolak, izin/revisi sebelum model, satu revisi + audit token, bentrok selama model bekerja, keluaran rusak, deck tanpa data.

@@ -297,6 +297,7 @@ const SUNTING = `
 .ed[data-s="p"]{box-shadow:inset 0 -2px 0 #DC2626}
 .ed[data-s="d"]{box-shadow:inset 0 -2px 0 #16A34A}
 .ed[data-s="u"]{box-shadow:inset 0 -2px 0 #7C3AED}
+.ed[data-s="a"]{box-shadow:inset 0 -2px 0 #0D9488;background:rgba(153,246,228,.28)}
 .atur{display:inline-flex;gap:3px;align-items:center;font:400 11px Arial,sans-serif;color:#475569;background:#E2E8F0;border-radius:4px;padding:1px 5px;margin:2px 0 2px 4px;white-space:nowrap;vertical-align:middle;position:relative;z-index:3}
 .atur .ed{box-shadow:none;font-weight:700;color:#0F172A;background:#fff;padding:0 3px;border-radius:2px}
 .tb-tambah{font:700 11px Arial,sans-serif;color:#2563EB;background:#EFF6FF;border:1px dashed #93C5FD;border-radius:5px;padding:1px 8px;margin:4px 4px 0 0;cursor:pointer;position:relative;z-index:3}
@@ -309,7 +310,7 @@ const SUNTING = `
 .bilah{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:400 12.5px Arial,sans-serif;color:#475569;padding:6px 2px}
 .bilah b{color:#0F172A}
 .bilah .tag{padding:1px 8px;border-radius:999px;font-weight:700;font-size:11.5px}
-.bilah .t-c{background:#FEF3C7;color:#92400E}.bilah .t-p{background:#FEE2E2;color:#991B1B}.bilah .t-d{background:#DCFCE7;color:#166534}.bilah .t-u{background:#EDE9FE;color:#5B21B6}.bilah .t-x{background:#E2E8F0;color:#334155}
+.bilah .t-c{background:#FEF3C7;color:#92400E}.bilah .t-p{background:#FEE2E2;color:#991B1B}.bilah .t-d{background:#DCFCE7;color:#166534}.bilah .t-u{background:#EDE9FE;color:#5B21B6}.bilah .t-a{background:#CCFBF1;color:#115E59}.bilah .t-x{background:#E2E8F0;color:#334155}
 .bilah button{font:700 11.5px Arial,sans-serif;padding:3px 10px;border-radius:999px;border:1px solid #CBD5E1;background:#fff;color:#0F172A;cursor:pointer}
 .bilah details{flex-basis:100%;font-size:12px;color:#475569}
 .bilah summary{cursor:pointer;color:#2563EB}
