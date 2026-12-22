@@ -24,7 +24,7 @@ describe('gambarStore', () => {
   });
 
   it('simpan: POST ke bucket dengan content-type gambar, tidak menimpa', async () => {
-    const f = vi.fn(async (_u: string, _i?: RequestInit) => new Response('{}'));
+    const f = vi.fn<(u: string, i?: RequestInit) => Promise<Response>>(async () => new Response('{}'));
     await gambarStore(f).simpan('MDK-1/a b.png', new Uint8Array([1]), 'image/png');
     expect(f.mock.calls[0][0]).toBe('https://contoh.supabase.co/storage/v1/object/master-deck-gambar/MDK-1/a%20b.png');
     expect(f.mock.calls[0][1]).toMatchObject({ method: 'POST', headers: { 'Content-Type': 'image/png', 'x-upsert': 'false', Authorization: 'Bearer kunci-uji' } });
