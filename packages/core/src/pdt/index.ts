@@ -35,6 +35,7 @@ export * from './identitas';
 export * from './rekonsiliasi';
 export * from './parsestatus';
 export * from './header';
+export * from './shop-analytics-inggris';
 export * from './fakta';
 export * from './skor';
 export * from './laporan';

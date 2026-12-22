@@ -10186,6 +10186,9 @@ export interface PdtBatchRingkasWire {
   menggantikan_batch_id: number | null;
   /** Batch TikTok ditolak karena identitas: usulan ID Kreator + `akun_konten_toko` tersimpan sekarang (koreksi Lead Account/Director). `null` selain itu. */
   koreksi_identitas: { usulan: string; akun_konten_toko: string[] } | null;
+  /** Rentang fakta harian yang MASIH milik batch ini; `null` = nol fakta harian. */
+  fakta_harian_mulai: string | null;
+  fakta_harian_selesai: string | null;
 }
 
 export function pdtBatchRingkasToWire(b: pdt.PdtBatchRingkas): PdtBatchRingkasWire {
@@ -10206,6 +10209,8 @@ export function pdtBatchRingkasToWire(b: pdt.PdtBatchRingkas): PdtBatchRingkasWi
     koreksi_identitas: b.koreksiIdentitas
       ? { usulan: b.koreksiIdentitas.usulan, akun_konten_toko: b.koreksiIdentitas.akunKontenToko }
       : null,
+    fakta_harian_mulai: b.faktaHarianMulai,
+    fakta_harian_selesai: b.faktaHarianSelesai,
   };
 }
 

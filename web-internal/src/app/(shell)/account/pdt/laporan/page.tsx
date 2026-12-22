@@ -184,6 +184,7 @@ import Link from 'next/link';
 import { errorMessage, MAX_PAGE_LIMIT } from '@/lib/api';
 import { listClients, type Client, type Platform } from '@/lib/clients';
 import {
+  angkaBatchIkutLaporan,
   batchPenentuKirim,
   getPdtLaporan,
   kirimLaporanPdt,
@@ -697,7 +698,7 @@ export default function LaporanPdtPage() {
   // Jenis periode ikut dicocokkan: mingguan 1 Juni ≠ bulanan Juni.
   const kirimanTerakhirUntukPeriodeIni =
     riwayat.find((k) => k.periode_mulai === periodeIni && k.jenis_periode === jenis) ?? null;
-  const batchPenentu = batchPenentuKirim(batches, rentangIni.mulai, rentangIni.selesai);
+  const batchPenentu = batchPenentuKirim(batches, rentangIni.mulai, rentangIni.selesai, jenis);
   const batchBelumSiap = batchPenentu !== null && batchPenentu.status !== 'verified';
 
   async function handleKirim() {
@@ -886,12 +887,14 @@ export default function LaporanPdtPage() {
             )}
             {!hanyaBaca && batchBelumSiap && batchPenentu && (
               <div className="alert alertError" role="alert" style={{ marginBottom: 16 }}>
-                Laporan belum bisa dikirim: batch #{batchPenentu.id} periode ini berstatus{' '}
+                Laporan belum bisa dikirim: batch #{batchPenentu.id} (data {batchPenentu.periode_mulai} s.d. {batchPenentu.periode_selesai}) berstatus{' '}
                 <b>{PDT_BATCH_STATUS_LABEL[batchPenentu.status] ?? batchPenentu.status}</b>
                 {batchPenentu.alasan_ditolak ? ` — ${batchPenentu.alasan_ditolak}` : ''}. Perbaiki berkas dan unggah ulang
                 sampai Terverifikasi di{' '}
                 <Link href={pdtUploadHref(clientId, platformId, '/account/pdt/laporan')}>Upload Data Toko</Link>.
-                Angka di bawah ikut memuat data batch ini, jadi jangan dipakai ke klien dulu.
+                {angkaBatchIkutLaporan(batchPenentu)
+                  ? ' Angka di bawah ikut memuat data batch ini, jadi jangan dipakai ke klien dulu.'
+                  : ' Data batch ini belum masuk ke angka di bawah.'}
               </div>
             )}
             {kirimErr && (

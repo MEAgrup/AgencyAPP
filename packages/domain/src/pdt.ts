@@ -385,6 +385,9 @@ interface BerkasTerparse {
   barisHeader: number;
 }
 
+/** Modul yang ekspornya bisa datang berbahasa Inggris (`terjemahkanShopAnalyticsInggris`). */
+const MODUL_ANALITIK_TOKO_TIKTOK: ReadonlySet<string> = new Set(['tt_shop_analytics', 'tt_shop_analytics_tokopedia']);
+
 function bangunSatuPreviewBerkas(input: PdtPreviewBerkasInput): { hasil: PdtPreviewBerkasHasil; terparse: BerkasTerparse | null } {
   const dasar = { nama: input.nama, sha256: input.sha256, bytes: input.bytes };
 
@@ -422,7 +425,10 @@ function bangunSatuPreviewBerkas(input: PdtPreviewBerkasInput): { hasil: PdtPrev
   // supaya validasi, rekonsiliasi DAN ekstraktor fakta yang memakai ejaan kanonik persis
   // melihat berkas ekspor versi baru sama seperti versi lama (docblock `kanonkanHeaderAoa`).
   const namaKanonik = [...modul.kolomDipanen, ...(modul.tandaTanganKolom.must ?? [])];
-  const aoa = pdt.kanonkanHeaderAoa(input.aoa, namaKanonik, aliasPerKolom);
+  // Ekspor Analitik toko berbahasa Inggris: blok harian, tanggal dan pemisah ribuannya
+  // diterjemahkan DULU, baru nama kolomnya lewat alias seperti modul lain.
+  const inggris = MODUL_ANALITIK_TOKO_TIKTOK.has(modul.kode) ? pdt.terjemahkanShopAnalyticsInggris(input.aoa) : null;
+  const aoa = pdt.kanonkanHeaderAoa(inggris?.aoa ?? input.aoa, namaKanonik, aliasPerKolom);
   const sheets = input.sheets == null
     ? null
     : new Map([...input.sheets].map(([nama, isi]) => [nama, pdt.kanonkanHeaderAoa(isi, namaKanonik, aliasPerKolom)] as const));
@@ -434,6 +440,10 @@ function bangunSatuPreviewBerkas(input: PdtPreviewBerkasInput): { hasil: PdtPrev
   const kolomOpsional = modul.kolomOpsional ?? [];
   const kolomWajib = modul.kolomDipanen.filter((k) => !kolomOpsional.includes(k));
   const kolomWajibGagal = pdt.validasiKolomWajib(header, kolomWajib, aliasPerKolom);
+  if (inggris?.inggris && inggris.hariTerbaca === 0) {
+    // Tanpa ini berkas lolos rekonsiliasi (memakai baris ringkasan) lalu Terverifikasi dengan NOL fakta harian.
+    kolomWajibGagal.push({ kolom: 'Tanggal', pesan: pdt.PESAN_HARIAN_INGGRIS_TIDAK_TERBACA });
+  }
   const kolomOpsionalGagal = pdt.validasiKolomOpsional(header, kolomOpsional, aliasPerKolom);
   const parseStatus = pdt.turunkanParseStatus({ decodeGagal: null, kolomWajibGagal, kolomOpsionalGagal });
 
@@ -2768,6 +2778,9 @@ export interface PdtBatchRingkas {
   menggantikanBatchId: number | null;
   /** Usulan koreksi `akun_konten_toko` (batch TikTok ditolak karena identitas) + nilai tersimpan sekarang; `null` bila batch ini tidak bisa dikoreksi. */
   koreksiIdentitas: { usulan: string; akunKontenToko: string[] } | null;
+  /** Tanggal pertama/terakhir `pdt_fact_shop_daily` yang MASIH milik batch ini; `null` = nol fakta harian (gagal diparse, atau sudah ditimpa batch lain). */
+  faktaHarianMulai: string | null;
+  faktaHarianSelesai: string | null;
 }
 
 /**
@@ -2810,13 +2823,23 @@ export async function listRiwayatBatchPdt(sql: Sql, actor: Actor, clientPlatform
     retensi_sampai: string | null;
     menggantikan_batch_id: string | null;
     identitas_sumber: Record<string, unknown> | null;
+    fakta_harian_mulai: string | null;
+    fakta_harian_selesai: string | null;
   }[]>`
     select id, client_platform_id, platform, status, alasan_ditolak, reconcile_delta_pct, identitas_sumber,
            to_char(periode_mulai, 'YYYY-MM-DD') as periode_mulai,
            to_char(periode_selesai, 'YYYY-MM-DD') as periode_selesai,
            dibuat_pada::text as dibuat_pada, dibuat_oleh, legal_hold, raw_dihapus_pada,
-           to_char(retensi_sampai, 'YYYY-MM-DD') as retensi_sampai, menggantikan_batch_id
+           to_char(retensi_sampai, 'YYYY-MM-DD') as retensi_sampai, menggantikan_batch_id,
+           h.fakta_harian_mulai, h.fakta_harian_selesai
       from pdt_upload_batch
+      left join (
+        select batch_id, to_char(min(tanggal), 'YYYY-MM-DD') as fakta_harian_mulai,
+               to_char(max(tanggal), 'YYYY-MM-DD') as fakta_harian_selesai
+          from pdt_fact_shop_daily
+         where client_platform_id = ${clientPlatformId}
+         group by batch_id
+      ) h on h.batch_id = pdt_upload_batch.id
      where client_platform_id = ${clientPlatformId}
      order by id desc`;
 
@@ -2837,6 +2860,8 @@ export async function listRiwayatBatchPdt(sql: Sql, actor: Actor, clientPlatform
       retensiSampai: r.raw_dihapus_pada != null ? null : r.retensi_sampai,
       menggantikanBatchId: r.menggantikan_batch_id == null ? null : Number(r.menggantikan_batch_id),
       koreksiIdentitas: usulan == null ? null : { usulan, akunKontenToko: row.akun_konten_toko ?? [] },
+      faktaHarianMulai: r.fakta_harian_mulai,
+      faktaHarianSelesai: r.fakta_harian_selesai,
     };
   });
 }
@@ -5393,18 +5418,36 @@ export const msgKirimBatchBelumTerverifikasi = (status: string): string =>
  *
  * Nol batch sama sekali TIDAK diblokir di sini — perilaku lama dipertahankan
  * (laporan kosong + bagian "Kelengkapan Data" internal yang menyebutnya).
+ *
+ * Laporan BULANAN mengabaikan batch mingguan yang tidak menyumbang satu pun
+ * fakta harian ke bulan itu (2026-12-22): batch 30 Nov–6 Des yang gagal diparse
+ * dulu mengunci laporan November yang batch bulanannya sudah Terverifikasi,
+ * padahal nol angkanya ada di sana. Batch mingguan yang fakta hariannya MEMANG
+ * masuk bulan itu tetap menentukan. Bila hanya batch mingguan semacam itu yang
+ * ada, yang terbaru tetap dipakai — bulan tanpa data sah tidak jadi terbuka.
+ * Cermin FE: `batchPenentuKirim` (`web-internal/src/lib/pdt.ts`).
  */
-async function requireBatchTerverifikasiUntukKirim(sql: Queryable, clientPlatformId: number, rentang: PdtRentangTanggal): Promise<void> {
-  const [terbaru] = await sql<{ status: string }[]>`
-    select status from pdt_upload_batch
-     where client_platform_id = ${clientPlatformId}
-       and status <> 'digantikan'
-       and periode_mulai <= ${rentang.selesai}::date
-       and periode_selesai >= ${rentang.mulai}::date
-     order by dibuat_pada desc, id desc
-     limit 1`;
-  if (terbaru && terbaru.status !== 'verified') {
-    throw new ValidationError(msgKirimBatchBelumTerverifikasi(terbaru.status));
+async function requireBatchTerverifikasiUntukKirim(
+  sql: Queryable, clientPlatformId: number, rentang: PdtRentangTanggal, jenis: PdtJenisPeriode,
+): Promise<void> {
+  const kandidat = await sql<{ status: string; periode_mulai: string; periode_selesai: string; punya_fakta_harian: boolean }[]>`
+    select b.status,
+           to_char(b.periode_mulai, 'YYYY-MM-DD') as periode_mulai,
+           to_char(b.periode_selesai, 'YYYY-MM-DD') as periode_selesai,
+           exists (select 1 from pdt_fact_shop_daily f
+                    where f.client_platform_id = b.client_platform_id and f.batch_id = b.id
+                      and f.tanggal between ${rentang.mulai}::date and ${rentang.selesai}::date) as punya_fakta_harian
+      from pdt_upload_batch b
+     where b.client_platform_id = ${clientPlatformId}
+       and b.status <> 'digantikan'
+       and b.periode_mulai <= ${rentang.selesai}::date
+       and b.periode_selesai >= ${rentang.mulai}::date
+     order by b.dibuat_pada desc, b.id desc`;
+  const penentu = kandidat.find(
+    (b) => jenis !== 'bulanan' || b.punya_fakta_harian || !batchHanyaFaktaHarian(b.periode_mulai, b.periode_selesai),
+  ) ?? kandidat[0];
+  if (penentu && penentu.status !== 'verified') {
+    throw new ValidationError(msgKirimBatchBelumTerverifikasi(penentu.status));
   }
 }
 
@@ -5498,7 +5541,7 @@ export async function kirimLaporanPdt(
   if (!canKirimLaporan(actor, lingkupDari(cpGerbang))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
   const laporan = await bacaLaporanPdt(sql, actor, clientPlatformId, periodeAwalBulan, now, jenis);
   const rentang = rentangLaporan(jenis, periodeAwalBulan);
-  await requireBatchTerverifikasiUntukKirim(sql, clientPlatformId, rentang);
+  await requireBatchTerverifikasiUntukKirim(sql, clientPlatformId, rentang, jenis);
   if (insightDraft !== undefined) {
     try {
       laporan.insight = pdt.normalizePdtInsightDraft(insightDraft);

@@ -1562,6 +1562,53 @@ function ttShopAnalyticsBerkasDenganHarian(
   };
 }
 
+describeDb('2026-12-22 — Analitik toko berbahasa Inggris (batch mingguan TikTok tidak lagi macet di parsing)', () => {
+  // Header dari `pdt_file.kolom_baru` batch produksi #153 (tanpa kolom yang tidak dibaca).
+  const HEADER = [
+    'GMV', 'Orders', 'Customers', 'Items sold', 'Refunds', 'SKU orders', 'Gross revenue', 'Visitors', 'Conversion rate',
+    'Product clicks', 'Creator LIVE-attributed GMV', 'Linked account LIVE-attributed GMV',
+    'Creator video-attributed GMV', 'Linked account video-attributed GMV',
+  ];
+  function shopInggris(tanggal: readonly [string, string]): PdtPreviewBerkasInput {
+    const baris = (label: string, gmv: string, n: string): string[] => [label, gmv, n, n, n, '-', n, gmv, '1,200', '1.5%', '30', '0', '0', '0', '0'];
+    return {
+      nama: 'shop.xlsx', sha256: 'sha-inggris', bytes: 100, ditolakPagar: null, decodeGagal: null, sheets: null,
+      modulTerdeteksi: 'tt_shop_analytics', ambiguous: false, matches: ['tt_shop_analytics'],
+      aoa: [
+        ['', ...HEADER], baris('Total', '1,600,000', '15'), [], ['Daily data'], ['Date', ...HEADER],
+        baris(tanggal[0], '1,000,000', '10'), baris(tanggal[1], '600,000', '5'),
+      ],
+    };
+  }
+  async function toko(): Promise<number> {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    return insertClientPlatform(clientId, 'TikTok Shop', null, ['kreator-a']);
+  }
+  const lainnya = (): PdtPreviewBerkasInput[] => [
+    ttVideoBerkasDenganPeriode('video.xlsx', 'kreator-a', '30/11/2026 - 06/12/2026'),
+    ttProductAnalyticsBerkas('produk.xlsx', 1_600_000, 15),
+  ];
+
+  it('rekonsiliasi lolos ⇒ verified, fakta harian tertulis di tanggal dan nominal yang benar', async () => {
+    const cpId = await toko();
+    const p = await commitUploadBatch(sql, ownerActor(), cpId, [...lainnya(), shopInggris(['11/30/2026', '12/01/2026'])], []);
+    expect(p.status).toBe('verified');
+    const rows = await loadFactShopDaily(cpId);
+    expect(rows.map((r) => [ymd(r.tanggal), Number(r.gmv), r.pesanan, r.pengunjung, r.produk_terjual, r.produk_diklik])).toEqual([
+      ['2026-11-30', 1000000, 10, 1200, 10, 30], ['2026-12-01', 600000, 5, 1200, 5, 30],
+    ]);
+  });
+
+  it('tanggal harian tidak terbaca ⇒ berkas gagal dengan pesan bernama, TIDAK verified tanpa data harian', async () => {
+    const cpId = await toko();
+    const p = await commitUploadBatch(sql, ownerActor(), cpId, [...lainnya(), shopInggris(['Monday', 'Tuesday'])], []);
+    expect(p.status).toBe('parsing');
+    expect(p.berkas.find((b) => b.nama === 'shop.xlsx')).toMatchObject({ status: 'gagal', pesan: pdtCore.PESAN_HARIAN_INGGRIS_TIDAK_TERBACA });
+    expect(await loadFactShopDaily(cpId)).toEqual([]);
+  });
+});
+
 describeDb('commitUploadBatch (sesi 34) — tt_shop_analytics → pdt_fact_shop_daily', () => {
   async function fixture(): Promise<number> {
     const clientId = nextClientId();
@@ -8134,6 +8181,8 @@ describeDb('listRiwayatBatchPdt (G1-09 sub-langkah 3) — riwayat batch + status
       retensiSampai: '2030-06-15',
       menggantikanBatchId: null,
       koreksiIdentitas: null,
+      faktaHarianMulai: null,
+      faktaHarianSelesai: null,
     }]);
   });
 
@@ -8759,16 +8808,55 @@ describeDb('PDT-KIRIM-BATCH-VERIFIED — Kirim ke Klien ditolak bila batch terba
   async function batch(
     clientId: string, cpId: number, status: string,
     periode: { mulai: string; selesai: string } = { mulai: '2026-07-01', selesai: '2026-07-31' },
-  ): Promise<void> {
-    await sql`
+  ): Promise<number> {
+    const [b] = await sql<{ id: number }[]>`
       insert into pdt_upload_batch
         (client_id, client_platform_id, platform, periode_mulai, periode_selesai, status, alasan_ditolak,
          parser_versi, retensi_sampai, retensi_alasan, dibuat_oleh)
       values
         (${clientId}, ${cpId}, 'tiktok', ${periode.mulai}::date, ${periode.selesai}::date, ${status},
          ${status === 'ditolak' ? '[selisih rekonsiliasi GMV 3.2% melebihi ambang 0.5%]' : null},
-         1, '2027-12-31'::date, 'default', ${OWNER_AM})`;
+         1, '2027-12-31'::date, 'default', ${OWNER_AM})
+      returning id`;
+    return Number(b.id);
   }
+
+  // 2026-12-22 — kasus Cottonella: batch mingguan lintas bulan yang gagal diparse mengunci bulan sebelumnya.
+  const MINGGU_LINTAS = { mulai: '2026-07-27', selesai: '2026-08-02' };
+
+  it('batch MINGGUAN tanpa fakta harian tidak mengunci laporan bulanan yang batch bulanannya Terverifikasi', async () => {
+    const { clientId, cpId } = await fixture();
+    await batch(clientId, cpId, 'verified');
+    await batch(clientId, cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-01')).resolves.toBeTruthy();
+    // Laporan minggu itu sendiri tetap tertahan.
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-27', new Date(), undefined, 'mingguan'))
+      .rejects.toThrow(msgKirimBatchBelumTerverifikasi('parsing'));
+  });
+
+  it('batch mingguan yang fakta hariannya MEMANG masuk bulan itu tetap mengunci; bulan sebelahnya tidak', async () => {
+    const { clientId, cpId } = await fixture();
+    await batch(clientId, cpId, 'verified');
+    await batch(clientId, cpId, 'verified', { mulai: '2026-08-01', selesai: '2026-08-31' });
+    const id = await batch(clientId, cpId, 'parsing', MINGGU_LINTAS);
+    await sql`
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, pesanan)
+      values (${cpId}, '2026-07-30'::date, 'net', 'tiktok', ${id}, 1, 1000, 1)`;
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-01')).rejects.toBeInstanceOf(ValidationError);
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-08-01')).resolves.toBeTruthy();
+    const [r] = (await listRiwayatBatchPdt(sql, ownerActor(), cpId)).filter((b) => b.id === id);
+    expect([r.faktaHarianMulai, r.faktaHarianSelesai]).toEqual(['2026-07-30', '2026-07-30']);
+  });
+
+  it('batch bulanan yang ditolak TETAP mengunci walau ada batch mingguan gagal sesudahnya; hanya batch mingguan gagal ⇒ tetap terkunci', async () => {
+    const a = await fixture();
+    await batch(a.clientId, a.cpId, 'ditolak');
+    await batch(a.clientId, a.cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), a.cpId, '2026-07-01')).rejects.toThrow(msgKirimBatchBelumTerverifikasi('ditolak'));
+    const b = await fixture();
+    await batch(b.clientId, b.cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), b.cpId, '2026-07-01')).rejects.toBeInstanceOf(ValidationError);
+  });
 
   it('batch terbaru Ditolak ⇒ ValidationError dengan label status, nol kiriman tertulis', async () => {
     const { clientId, cpId } = await fixture();
