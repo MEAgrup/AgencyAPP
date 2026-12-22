@@ -164,7 +164,7 @@ const SLIDE = `
 .s11-kanan{position:relative}
 .s11-y{position:absolute;right:0;top:-3px;font-size:12.5px;z-index:1;padding-right:5px}
 .s11-mx{display:grid;grid-template-columns:repeat(2,249px);gap:8px}
-.mx{height:189px;padding:12px 15px;line-height:19px}
+.mx{min-height:189px;padding:12px 15px;line-height:19px}
 .mx-ket{font-style:italic;line-height:23px;margin-bottom:2px}
 .mx .btr{margin-top:3px}
 .s11-x{text-align:right;margin-top:6px}

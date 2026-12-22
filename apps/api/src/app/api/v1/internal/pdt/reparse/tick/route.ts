@@ -36,7 +36,11 @@
  *      menghentikan batch lain dalam tick yang sama (Rule 46 error path,
  *      pola sama purge); batch gagal tetap kandidat tick besok
  *      (`parser_versi`-nya belum bertambah).
- *   3. Respons merekap jumlah berhasil/gagal + daftar `perlu_upload_ulang`
+ *      Antrean ber-ANGGARAN WAKTU (`@/lib/pdt-reparse-antrean`, PDT-REPARSE-
+ *      ANGGARAN 2026-12-22): tick berhenti memulai kandidat baru sebelum
+ *      `maxDuration`, melaporkan `sisa`, dan cron menjalankannya beberapa kali
+ *      semalam sampai antrean habis (tick tanpa kandidat = satu SELECT).
+ *   3. Respons merekap jumlah berhasil/gagal/sisa + daftar `perlu_upload_ulang`
  *      (batch_id + tanggal purge — Flow D langkah 4: "UI wajib menyebut
  *      tanggal purge-nya, bukan hanya 'tidak tersedia'"; UI konsumen daftar
  *      ini BELUM dibangun sesi ini, hanya endpoint tick-nya).
@@ -53,8 +57,13 @@ import { unduhPdtRawObjek } from '@/lib/pdt-storage';
 import { bacaDanEkstrakPdtZip, bersihkanDirektoriSementaraPdt } from '@/lib/pdt-zip';
 import { parsePdtZipEntries } from '@/lib/pdt-parse';
 import { tickSecretOk } from '@/lib/tick-auth';
+import { jalankanAntreanBeranggaran } from '@/lib/pdt-reparse-antrean';
 
 const { PDT_MODULES } = pdt;
+
+// Harus literal: Next membaca `maxDuration` secara statis. Nilainya dijaga sama dengan
+// `PDT_REPARSE_MAX_DURASI_DETIK` oleh `pdt-reparse-antrean.test.ts` + tes route ini.
+export const maxDuration = 300;
 
 async function reparseSatuKandidat(sql: ReturnType<typeof db>, kandidat: pdtDomain.PdtReparseCandidate): Promise<boolean> {
   let direktoriSementara: string | null = null;
@@ -82,16 +91,14 @@ async function runTick(): Promise<Response> {
   const sql = db();
   const rencana = await pdtDomain.planPdtReparseTick(sql);
 
-  let direparse = 0;
-  let gagal = 0;
-  for (const kandidat of rencana.kandidat) {
-    if (await reparseSatuKandidat(sql, kandidat)) direparse += 1;
-    else gagal += 1;
-  }
+  // Ber-anggaran waktu: antrean panjang (kenaikan `PDT_PARSER_VERSI` membuat SEMUA batch
+  // jadi kandidat sekaligus) tidak lagi membuat function dibunuh di `maxDuration`.
+  const hasil = await jalankanAntreanBeranggaran(rencana.kandidat, (k) => reparseSatuKandidat(sql, k));
 
   return json({
-    direparse,
-    gagal,
+    direparse: hasil.berhasil,
+    gagal: hasil.gagal,
+    sisa: hasil.sisa,
     perlu_upload_ulang: rencana.perluUploadUlang.map((s) => ({ batch_id: s.batchId, raw_dihapus_pada: s.rawDihapusPada })),
   });
 }
