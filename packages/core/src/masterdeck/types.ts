@@ -16,11 +16,16 @@
  */
 
 export const SKEMA_MASTER_DECK = 'cdps.masterdeck.v1';
+/** Dokumen Master Deck Lite (24 slide, pertemuan pertama klien paket Basic) — PRD M23 §2A. */
+export const SKEMA_MASTER_DECK_LITE = 'cdps.masterdeck.lite.v1';
 
-/** Tiga pemakaian deck ("3 in 1" di sampul). Menentukan slide yang tampil dan periode data. */
-export type ModeDeck = 'onboarding' | 'weekly' | 'monthly';
-export const MODE_DECK: readonly ModeDeck[] = ['onboarding', 'weekly', 'monthly'];
-export const LABEL_MODE: Readonly<Record<ModeDeck, string>> = { onboarding: 'Onboarding', weekly: 'Weekly', monthly: 'Monthly' };
+/** Tiga pemakaian deck lengkap ("3 in 1" di sampul). Menentukan slide yang tampil dan periode data. */
+export type ModeLengkap = 'onboarding' | 'weekly' | 'monthly';
+/** Semua mode deck: tiga mode deck lengkap + `lite` (bentuk 24 slide tersendiri). */
+export type ModeDeck = ModeLengkap | 'lite';
+export const MODE_LENGKAP: readonly ModeLengkap[] = ['onboarding', 'weekly', 'monthly'];
+export const MODE_DECK: readonly ModeDeck[] = [...MODE_LENGKAP, 'lite'];
+export const LABEL_MODE: Readonly<Record<ModeDeck, string>> = { onboarding: 'Onboarding', weekly: 'Weekly', monthly: 'Monthly', lite: 'Lite' };
 
 /**
  * Asal satu daun isi.
@@ -225,16 +230,49 @@ export interface IsiDeck {
   s09: IsiS09; s10: IsiS10; s11: IsiS11; s12: IsiS12; s13: IsiS13; s14: IsiS14; s15: IsiS15; s16: IsiS16;
   s17: IsiS17; l1: IsiL1; l2: IsiL2; l3: IsiL3; l4: IsiL4; l5: IsiL5;
 }
-export type KunciSlide = keyof IsiDeck;
+export type KunciSlideLengkap = keyof IsiDeck;
+
+/** 24 slide Master Deck Lite, urutan berkas contoh tim ("Riset Awal CRO"). */
+export const KUNCI_SLIDE_LITE = [
+  't01', 't02', 't03', 't04', 't05', 't06', 't07', 't08', 't09', 't10', 't11', 't12',
+  't13', 't14', 't15', 't16', 't17', 't18', 't19', 't20', 't21', 't22', 't23', 't24',
+] as const;
+export type KunciSlideLite = (typeof KUNCI_SLIDE_LITE)[number];
+/** Isi deck Lite. Bentuk tiap slide ditetapkan `lite/templat.ts`; penyaji dan pengisi menunjuknya lewat path. */
+export type IsiLite = Record<KunciSlideLite, Simpul> & { t01: Simpul & { klien: string } };
+
+export type KunciSlide = KunciSlideLengkap | KunciSlideLite;
 
 export interface MasterDeckDok {
   schema: typeof SKEMA_MASTER_DECK;
-  mode: ModeDeck;
+  mode: ModeLengkap;
   isi: IsiDeck;
   /** Timpaan label tetap: kunci label → teks. */
   label: Record<string, string>;
   /** Kunci slide yang disembunyikan AM (di luar aturan mode). */
   sembunyi: KunciSlide[];
+}
+
+/**
+ * Dokumen Master Deck Lite. Selain teks slide, tiap slide memuat `catatan`
+ * (panduan bicara, pertanyaan pendalaman, sumber & URL, detail tambahan) yang
+ * HANYA untuk internal: tampil di penyunting dan cetakan catatan, tidak pernah
+ * di tampilan baca/cetak klien. Simpul ber-kunci `gid` adalah slot gambar:
+ * `gid` = id baris `master_deck_gambar` (kosong = belum ada gambar).
+ */
+export interface MasterDeckLiteDok {
+  schema: typeof SKEMA_MASTER_DECK_LITE;
+  mode: 'lite';
+  isi: IsiLite;
+  label: Record<string, string>;
+  sembunyi: KunciSlide[];
+}
+
+export type DokDeck = MasterDeckDok | MasterDeckLiteDok;
+export type IsiDok = IsiDeck | IsiLite;
+
+export function dokLite(dok: DokDeck): dok is MasterDeckLiteDok {
+  return dok.mode === 'lite';
 }
 
 // ---------------------------------------------------------------------------
@@ -249,7 +287,9 @@ export type OpDeck =
   | { op: 'konfirmasi'; slide: KunciSlide | null }
   /** Usulan AI (M23 §4.4): HANYA ditulis domain `isiDenganLlm` — rute sunting menolaknya dari klien. */
   | { op: 'usul'; path: string; nilai: string; dasar: string }
-  | { op: 'sembunyi'; slide: KunciSlide; nilai: boolean };
+  | { op: 'sembunyi'; slide: KunciSlide; nilai: boolean }
+  /** Isi/kosongkan slot gambar (deck Lite). `gid` terisi HANYA ditulis domain `unggahGambar`; klien hanya boleh mengosongkan. */
+  | { op: 'gambar'; path: string; gid: string | null };
 
 export const MSG_MD = {
   tidakLengkap: '[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]',
@@ -258,7 +298,7 @@ export const MSG_MD = {
   teksTerlaluPanjang: '[teks terlalu panjang — maksimal 600 karakter per bidang]',
   barisMaks: '[jumlah baris sudah mencapai batas maksimal]',
   barisMin: '[minimal harus ada satu baris]',
-  modeTidakSah: "[mode deck harus 'onboarding', 'weekly', atau 'monthly']",
+  modeTidakSah: "[mode deck harus 'onboarding', 'weekly', 'monthly', atau 'lite']",
   periodeMingguan: '[periode weekly harus berupa tanggal hari Senin (YYYY-MM-DD)]',
   periodeBulanan: '[periode harus berupa tanggal awal bulan (YYYY-MM-01)]',
   tidakDitemukan: '[master deck tidak ditemukan]',
@@ -266,6 +306,12 @@ export const MSG_MD = {
   sudahAda: '[master deck untuk toko, mode, dan periode ini sudah ada]',
   opTerlaluBanyak: '[terlalu banyak perubahan dalam satu kali simpan]',
   platformTidakDidukung: '[master deck hanya tersedia untuk toko TikTok Shop dan Shopee]',
+  slotTidakAda: '[tempat gambar tidak ditemukan di deck ini]',
+  gambarTidakSah: '[berkas harus berupa gambar PNG, JPG, atau WEBP]',
+  gambarTerlaluBesar: '[ukuran gambar maksimal 3 MB]',
+  gambarTidakAda: '[gambar tidak ditemukan]',
+  catatanHanyaLite: '[catatan internal hanya tersedia di Master Deck Lite]',
+  aiTidakUntukLite: '[pengisian narasi dengan AI belum tersedia untuk Master Deck Lite]',
   aiMati: '[pengisian narasi dengan AI belum diaktifkan]',
   aiTanpaBidang: '[tidak ada teks contoh yang bisa diisi AI di deck ini]',
   aiGagal: '[AI tidak berhasil menyusun narasi — coba lagi beberapa saat]',
@@ -275,3 +321,5 @@ export const MSG_MD = {
 export const BATAS_TEKS = 600;
 export const BATAS_BARIS = 24;
 export const BATAS_OP_PER_SIMPAN = 200;
+/** Ukuran satu gambar deck sesudah diperkecil layar (bita). */
+export const BATAS_GAMBAR_BYTE = 3 * 1024 * 1024;

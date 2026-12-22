@@ -69,6 +69,52 @@ Slide di luar mode tetap ada di dokumen dan terlihat di layar sunting (ditandai 
 
 ---
 
+## 2A. Master Deck Lite (klien kecil, pertemuan pertama)
+
+Permintaan pemilik 2026-12-22: versi yang lebih ringkas dari Master Deck untuk klien yang lebih kecil, mengikuti berkas contoh tim "Contoh Riset Awal CRO" (24 slide) termasuk gambarnya. Keputusan: `docs/decisions/2026-12-22-m23-master-deck-lite.md`.
+
+### 2A.1 Bentuk
+Mode kelima `lite`, skema dokumen sendiri `cdps.masterdeck.lite.v1`. 24 slide 16:9 (`t01`–`t24`), semuanya dicetak kecuali disembunyikan AM:
+
+| Bagian | Slide |
+|---|---|
+| Pembuka | 01 sampul · 02 daftar isi · 03 ringkasan CRO · 04 profil toko dan SPK |
+| Kondisi toko | 05 audit toko · 06 performa toko · 07 performa iklan · 08 AOV dan pesanan · 09 sumber traffic |
+| Produk | 10 performa penjualan produk · 11 produk dominan · 12 produk potensial |
+| Pasar dan kompetitor | 13 kata kunci · 14 produk terlaris kategori · 15 harga pasar · 16 analisis kompetitor |
+| Rekomendasi CRO | 17 temuan dan kesenjangan · 18 rekomendasi SKU · 19 rekomendasi PDP · 20 hipotesis uji iklan · 21 rencana 30 hari · 22 risiko dan kesiapan KPI · 23 kesimpulan · 24 wawancara dan tindak lanjut |
+
+Dipakai **satu kali, di pertemuan pertama**. Review mingguan/bulanan klien Lite cukup dengan Laporan PDT. Periode = satu bulan data acuan (tanggal 1); tren memakai bulan itu dan tiga bulan sebelumnya. Berlaku untuk Shopee dan TikTok Shop: susunannya sama, istilahnya mengikuti platform.
+
+### 2A.2 Saran bentuk
+Saat toko dipilih, layar menyarankan Lite atau Lengkap dari layanan klien yang tidak dibatalkan: **Lite** bila ada paket Basic dan tidak ada paket Premium / Pro / Growth; selain itu Lengkap. Tingkat dibaca dari `kontrak_paket_peta_jasa` dan nama layanan. Hanya saran — penyusun bebas memilih, dan server menerima bentuk mana pun.
+
+### 2A.3 Aturan pengisi
+Status asal-usul sama dengan §1.1. Fakta tambahan di luar payload Laporan PDT: pengembalian dana, pesanan dibatalkan (Shopee: basis `dibuat`; TikTok: penyebut `pesanan_penyebut_batal`), klik dan tayangan iklan (tanpa `meta_ads`), jumlah produk beriklan, dan penjualan per produk tiga bulan.
+
+| Usulan mesin | Aturan |
+|---|---|
+| Pola produk | Tiga bulan: naik/turun konsisten; lonjakan bila bulan terakhir ≥ 3× bulan sebelumnya; naik lalu stabil bila penurunan terakhir ≤ 5%; selain itu fluktuatif. Satu bulan kosong → `[perlu data]` |
+| Produk dominan | Omzet terbesar tiga bulan terakhir |
+| Produk potensial | Dua konversi tertinggi di luar produk dominan, minimal 100 pengunjung |
+| Peran SKU (18) | Dominan = Jaga; potensial = Dorong; sisanya = Uji |
+| Status audit toko | Performa chat ≥ 70%, rating ≥ 4,5 → Baik; di bawahnya → Kurang |
+
+**Datanya tidak ada di sistem** (tampil `[perlu data]` atau teks contoh, diisi AM/CRO): KPI dan pasal SPK, jumlah produk, pengikut, NIB, voucher, banner, performa chat TikTok, volume kata kunci, produk terlaris kategori, harga pasar setara, detail kartu pesaing, rating per produk, judul usulan.
+
+### 2A.4 Gambar
+Slide 05 (dua), 11, 12 (dua), 14, 15, dan 19 (satu per SKU) punya slot gambar. Sistem tidak mengambil screenshot sendiri: AM/CRO memilih berkas, menariknya ke slot, atau menempelnya (Ctrl+V). PNG/JPEG/WebP maks 3 MB; jenis dibaca dari isi berkas; layar memperkecil ke 1600 px. Angka penanda di screenshot toko (05) bisa digeser. Slot kosong tampil `[gambar belum diunggah]`.
+
+Berkas di bucket privat `master-deck-gambar`, barisnya di `master_deck_gambar` (append-only: mengganti gambar menyimpan yang lama). Dokumen hanya menyimpan id gambar. Mengisi slot hanya lewat rute unggah; operasi `gambar` dari klien hanya boleh mengosongkan. Gambar keluar lewat rute yang memeriksa izin baca deck, tanpa signed URL.
+
+### 2A.5 Catatan internal
+Tiap slide punya catatan pembicara: Panduan bicara, Pertanyaan pendalaman, Sumber & URL, Detail tambahan. Tampil dan disunting di samping slide, dicetak sebagai dokumen A4 terpisah (`html?catatan=1`, nama berkas `INTERNAL-…`). **Tidak pernah ikut di tampilan klien atau PDF-nya**, dan tidak ikut hitungan status slide.
+
+### 2A.6 Beda perilaku
+Isian narasi AI (§4.4) tidak tersedia untuk Lite. Saat data disegarkan, daftar yang tidak memuat data sistem (risiko, pertanyaan, langkah, catatan) sepenuhnya milik AM: baris yang dihapus tidak muncul lagi.
+
+---
+
 ## 3. Flow
 
 ### 3.1 Buat deck
@@ -183,7 +229,10 @@ Klien tidak mengakses modul ini (tidak ada jalur portal di v1); deck sampai ke k
 | `POST /api/v1/account/master-deck/{id}/sunting` `{revisi, ops[]}` | Terapkan operasi (satu revisi); balasan memuat HTML slide yang terkena |
 | `POST /api/v1/account/master-deck/{id}/segarkan` `{revisi}` | Tarik ulang data |
 | `POST /api/v1/account/master-deck/{id}/isi-ai` `{revisi}` | Usulan narasi dari model bahasa (§4.4); balasan = bentuk sunting + ringkasan `ai` (bidang ditawarkan/diisi/ditolak, usulan + dasar, model, token). 503 bila belum diaktifkan |
-| `GET /api/v1/account/master-deck/{id}/html[?sunting=1][&download=1]` | Dokumen HTML deck (baca/cetak, atau sunting untuk penulis) |
+| `GET /api/v1/account/master-deck/{id}/html[?sunting=1][&download=1]` | Dokumen HTML deck (baca/cetak, atau sunting untuk penulis). `?catatan=1` = catatan internal deck Lite |
+| `GET /api/v1/account/master-deck/saran?client_platform_id=` | Bentuk deck yang disarankan dari paket klien (§2A.2) |
+| `POST /api/v1/account/master-deck/{id}/gambar` `{revisi, slot, data_base64}` | Isi satu slot gambar deck Lite (§2A.4); balasan = bentuk sunting. 503 bila penyimpanan belum siap |
+| `GET /api/v1/account/master-deck/{id}/gambar/{gid}` | Byte satu gambar, untuk pembaca deck |
 
 Layar: `web-internal` `/account/master-deck` (daftar + buat) dan `/account/master-deck/{id}` (penyunting).
 
@@ -239,3 +288,4 @@ Layar: `web-internal` `/account/master-deck` (daftar + buat) dan `/account/maste
 - `apps/api/src/app/api/v1/account/master-deck/route.test.ts` — auth, status galat + pesan BI, bentuk snake_case, header dokumen HTML; `isi-ai` mati secara bawaan (503) dan menolak 404/403/409/400 sebelum model dipanggil.
 - `packages/core/src/masterdeck/llm.test.ts` — daftar putih bidang & yang dilarang, pagar angka, saringan keluaran, status `a` (pita, konfirmasi, segarkan), prompt deterministik dan tanpa nama AM.
 - `masterdeck.db.test.ts` (bagian isi AI, pemanggil model palsu) — operasi `usul` dari klien ditolak, izin/revisi sebelum model, satu revisi + audit token, bentrok selama model bekerja, keluaran rusak, deck tanpa data.
+- `packages/core/src/masterdeck/lite.test.ts` — deck Lite: 24 slide, isi dari sumber, catatan internal tidak pernah di dokumen klien, slot gambar, segarkan data. Bagian DB-nya di `masterdeck.db.test.ts`, rutenya di `route.test.ts`, penyimpanannya di `apps/api/src/lib/masterdeck-storage.test.ts`.

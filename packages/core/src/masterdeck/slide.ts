@@ -6,7 +6,8 @@
  * mode di kepala slide masing-masing. `panduan` = catatan pembicara deck acuan
  * (tampil hanya di editor, tidak pernah dicetak).
  */
-import type { KunciSlide, MasterDeckDok, ModeDeck } from './types';
+import { DAFTAR_SLIDE_LITE } from './lite/slide';
+import { KUNCI_SLIDE_LITE, type DokDeck, type KunciSlide, type ModeDeck } from './types';
 
 export interface DefSlide {
   kunci: KunciSlide;
@@ -136,16 +137,25 @@ export const DAFTAR_SLIDE: readonly DefSlide[] = [
   },
 ];
 
+/** Kunci slide deck lengkap (22). */
 export const KUNCI_SLIDE: readonly KunciSlide[] = DAFTAR_SLIDE.map((s) => s.kunci);
+/** Semua kunci slide yang dikenal, lintas bentuk deck — pagar path operasi sunting. */
+export const KUNCI_SLIDE_SEMUA: readonly KunciSlide[] = [...KUNCI_SLIDE, ...KUNCI_SLIDE_LITE];
+
+/** Daftar slide bentuk deck ini: 22 slide deck lengkap, atau 24 slide Lite. */
+export function daftarSlide(mode: ModeDeck): readonly DefSlide[] {
+  return mode === 'lite' ? DAFTAR_SLIDE_LITE : DAFTAR_SLIDE;
+}
 
 export function defSlide(kunci: KunciSlide): DefSlide {
-  const d = DAFTAR_SLIDE.find((s) => s.kunci === kunci);
+  const d = DAFTAR_SLIDE.find((s) => s.kunci === kunci) ?? DAFTAR_SLIDE_LITE.find((s) => s.kunci === kunci);
   if (!d) throw new Error(`slide tidak dikenal: ${kunci}`);
   return d;
 }
 
 /** Slide yang tampil untuk dokumen ini: aturan mode, dikurangi yang disembunyikan AM. `semua` = abaikan keduanya (editor). */
-export function slideTampil(dok: Pick<MasterDeckDok, 'mode' | 'sembunyi'>, semua = false): DefSlide[] {
-  if (semua) return [...DAFTAR_SLIDE];
-  return DAFTAR_SLIDE.filter((s) => s.mode.includes(dok.mode) && !dok.sembunyi.includes(s.kunci));
+export function slideTampil(dok: Pick<DokDeck, 'mode' | 'sembunyi'>, semua = false): DefSlide[] {
+  const daftar = daftarSlide(dok.mode);
+  if (semua) return [...daftar];
+  return daftar.filter((s) => s.mode.includes(dok.mode) && !dok.sembunyi.includes(s.kunci));
 }

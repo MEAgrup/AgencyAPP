@@ -9,11 +9,13 @@
 import { esc } from '../baseline/angka';
 import { ambil, daun } from './dok';
 import { angkaDariTeks, nadaStatus } from './teks';
-import type { MasterDeckDok, Simpul } from './types';
+import type { DokDeck, Simpul } from './types';
 
 export interface Ctx {
-  dok: MasterDeckDok;
+  dok: DokDeck;
   sunting: boolean;
+  /** URL gambar slot (deck Lite). Tidak diisi = slot tampil kosong. */
+  urlGambar?: (gid: string) => string;
 }
 
 export { esc };

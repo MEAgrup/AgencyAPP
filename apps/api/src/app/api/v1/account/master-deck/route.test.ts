@@ -5,7 +5,7 @@
  * auth, parsing body, pemetaan status galat, `*ToWire`, dan header dokumen HTML.
  */
 import { createHmac } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createClient, type Sql } from '@cdps/db';
 import { GET as DAFTAR, POST as BUAT } from './route';
 import { GET as DETAIL } from './[id]/route';
@@ -13,6 +13,10 @@ import { POST as SUNTING } from './[id]/sunting/route';
 import { POST as SEGARKAN } from './[id]/segarkan/route';
 import { GET as HTML, MASTER_DECK_HTML_CSP } from './[id]/html/route';
 import { POST as ISI_AI, maxDuration as ISI_AI_MAX_DURASI } from './[id]/isi-ai/route';
+import { POST as UNGGAH } from './[id]/gambar/route';
+import { GET as GAMBAR } from './[id]/gambar/[gid]/route';
+import { GET as SARAN } from './saran/route';
+import { MSG_PENYIMPANAN_GAMBAR_BELUM_SIAP } from '@/lib/masterdeck-storage';
 import { MASTERDECK_LLM_MAX_DURASI_DETIK, masterDeckLlmAktif, modelMasterDeckLlm, MODEL_MASTERDECK_LLM } from '@/lib/masterdeck-llm';
 
 const SECRET = 'test-jwt-secret-master-deck';
@@ -30,6 +34,7 @@ const req = (path: string, token: string | null, method = 'GET', body?: unknown)
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 const p = (id: string): { params: Promise<{ id: string }> } => ({ params: Promise.resolve({ id }) });
+const pg = (id: string, gid: string): { params: Promise<{ id: string; gid: string }> } => ({ params: Promise.resolve({ id, gid }) });
 
 const OWNER = sign('ZMDR-AM', 'Account', 'staff');
 const LAIN = sign('ZMDR-AM2', 'Account', 'staff');
@@ -52,6 +57,9 @@ describe('master-deck routes — tanpa DB', () => {
     expect((await SEGARKAN(req('/X/segarkan', null, 'POST', {}), p('X'))).status).toBe(401);
     expect((await HTML(req('/X/html', null), p('X'))).status).toBe(401);
     expect((await ISI_AI(req('/X/isi-ai', null, 'POST', {}), p('X'))).status).toBe(401);
+    expect((await UNGGAH(req('/X/gambar', null, 'POST', {}), p('X'))).status).toBe(401);
+    expect((await GAMBAR(req('/X/gambar/1', null), pg('X', '1'))).status).toBe(401);
+    expect((await SARAN(req('/saran?client_platform_id=1', null))).status).toBe(401);
   });
 
   describe('isi-ai (M23 §4.4) — mati secara bawaan', () => {
@@ -91,6 +99,9 @@ describe('master-deck routes — tanpa DB', () => {
     expect((await DAFTAR(req('?client_platform_id=abc', OWNER))).status).toBe(400);
     expect((await DAFTAR(req('?client_platform_id=0', OWNER))).status).toBe(400);
   });
+  it('saran: client_platform_id wajib bilangan bulat positif → 400', async () => {
+    for (const q of ['', '?client_platform_id=abc', '?client_platform_id=0']) expect((await SARAN(req(`/saran${q}`, OWNER))).status).toBe(400);
+  });
   it('html: CSP nol host eksternal dan tidak bisa memanggil jaringan', () => {
     expect(MASTER_DECK_HTML_CSP).toContain("default-src 'none'");
     expect(MASTER_DECK_HTML_CSP).toContain("connect-src 'none'");
@@ -105,7 +116,7 @@ describe.skipIf(!URL)('master-deck routes — DB', () => {
   let cp = 0;
   let id = '';
   const bersihkan = async (): Promise<void> => {
-    await sql`truncate master_deck_revisi, master_deck`;
+    await sql`truncate master_deck_gambar, master_deck_revisi, master_deck`;
     await sql`delete from client_platforms where client_id = ${CLIENT}`;
     await sql`delete from clients where id = ${CLIENT}`;
   };
@@ -138,7 +149,7 @@ describe.skipIf(!URL)('master-deck routes — DB', () => {
     expect(r.status).toBe(400);
     expect(await r.json()).toEqual({ error: '[periode weekly harus berupa tanggal hari Senin (YYYY-MM-DD)]' });
     r = await BUAT(req('', OWNER, 'POST', { client_platform_id: cp, mode: 'tahunan', periode_mulai: '2026-11-01' }));
-    expect(await r.json()).toEqual({ error: "[mode deck harus 'onboarding', 'weekly', atau 'monthly']" });
+    expect(await r.json()).toEqual({ error: "[mode deck harus 'onboarding', 'weekly', 'monthly', atau 'lite']" });
     expect((await BUAT(req('', LAIN, 'POST', { client_platform_id: cp, mode: 'onboarding', periode_mulai: '2026-11-01' }))).status).toBe(403);
     expect((await BUAT(req('', SALES, 'POST', { client_platform_id: cp, mode: 'onboarding', periode_mulai: '2026-11-01' }))).status).toBe(403);
   });
@@ -245,5 +256,87 @@ describe.skipIf(!URL)('master-deck routes — DB', () => {
       if (simpan.flag === undefined) delete process.env.MASTERDECK_LLM_ENABLED; else process.env.MASTERDECK_LLM_ENABLED = simpan.flag;
       if (simpan.key === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = simpan.key;
     }
+  });
+
+  describe('Master Deck Lite (PRD §2A)', () => {
+    const awal = { url: process.env.NEXT_PUBLIC_SUPABASE_URL, key: process.env.SUPABASE_SERVICE_ROLE_KEY };
+    const pulih = (k: string, v: string | undefined): void => { if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+    const gudang = new Map<string, Uint8Array>();
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 3)]);
+    let lite = '';
+    beforeAll(() => {
+      process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://penyimpanan.uji';
+      process.env.SUPABASE_SERVICE_ROLE_KEY = 'kunci-uji';
+      vi.stubGlobal('fetch', async (u: string, i?: RequestInit) => {
+        if (i?.method === 'POST') { gudang.set(u, new Uint8Array(i.body as unknown as Uint8Array)); return new Response('{}'); }
+        const b = gudang.get(u);
+        return b ? new Response(b as unknown as BodyInit) : new Response('', { status: 404 });
+      });
+    });
+    afterAll(() => {
+      vi.unstubAllGlobals();
+      pulih('NEXT_PUBLIC_SUPABASE_URL', awal.url);
+      pulih('SUPABASE_SERVICE_ROLE_KEY', awal.key);
+    });
+
+    it('saran → bentuk snake_case; AM lain → 403', async () => {
+      const r = await SARAN(req(`/saran?client_platform_id=${cp}`, OWNER));
+      expect(r.status).toBe(200);
+      expect(await r.json()).toEqual({ lite: false, layanan: [], alasan: 'Klien ini belum punya layanan aktif, jadi bentuk deck belum bisa disarankan dari paketnya.' });
+      expect((await SARAN(req(`/saran?client_platform_id=${cp}`, LAIN))).status).toBe(403);
+    });
+
+    it('buat mode lite → 201, 24 slide', async () => {
+      const r = await BUAT(req('', OWNER, 'POST', { client_platform_id: cp, mode: 'lite', periode_mulai: '2026-11-01' }));
+      expect(r.status).toBe(201);
+      const d = (await r.json()) as { id: string; mode: string; slide: unknown[] };
+      expect(d.mode).toBe('lite');
+      expect(d.slide).toHaveLength(24);
+      lite = d.id;
+    });
+
+    it('unggah: isi kosong/bukan gambar/kebesaran → 400; pembaca → 403; basi → 409; tanpa penyimpanan → 503', async () => {
+      const kirim = (tok: string, body: unknown) => UNGGAH(req(`/${lite}/gambar`, tok, 'POST', body), p(lite));
+      const data = png.toString('base64');
+      expect(await (await kirim(OWNER, {})).json()).toEqual({ error: '[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]' });
+      expect((await kirim(OWNER, { revisi: 0, slot: 't05.gambar.0', data_base64: Buffer.from('<svg></svg>'.repeat(9)).toString('base64') })).status).toBe(400);
+      const besar = await kirim(OWNER, { revisi: 0, slot: 't05.gambar.0', data_base64: 'A'.repeat(4_194_308) });
+      expect(besar.status).toBe(400);
+      expect(((await besar.json()) as { error: string }).error).toContain('3 MB');
+      expect((await kirim(SALES, { revisi: 0, slot: 't05.gambar.0', data_base64: data })).status).toBe(403);
+      expect((await kirim(OWNER, { revisi: 9, slot: 't05.gambar.0', data_base64: data })).status).toBe(409);
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      const r = await kirim(OWNER, { revisi: 0, slot: 't05.gambar.0', data_base64: data });
+      process.env.SUPABASE_SERVICE_ROLE_KEY = 'kunci-uji';
+      expect(r.status).toBe(503);
+      expect(await r.json()).toEqual({ error: MSG_PENYIMPANAN_GAMBAR_BELUM_SIAP });
+      expect(gudang.size).toBe(0);
+    });
+
+    it('unggah → slide memuat alamat gambar; GET gambar = byte yang sama, privat, nosniff; AM lain → 403', async () => {
+      const r = await UNGGAH(req(`/${lite}/gambar`, OWNER, 'POST', { revisi: 0, slot: 't05.gambar.0', data_base64: png.toString('base64') }), p(lite));
+      expect(r.status).toBe(200);
+      const h = (await r.json()) as { deck: { revisi: number }; slide_html: { kunci: string; html: string }[]; muat_ulang: boolean };
+      expect(h.deck.revisi).toBe(1);
+      expect(h.slide_html.map((x) => x.kunci)).toEqual(['t05']);
+      const gid = /\/gambar\/(\d+)"/.exec(h.slide_html[0].html)?.[1] ?? '';
+      const g = await GAMBAR(req(`/${lite}/gambar/${gid}`, SALES), pg(lite, gid));
+      expect(g.status).toBe(200);
+      expect(g.headers.get('content-type')).toBe('image/png');
+      expect(g.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(g.headers.get('cache-control')).toMatch(/^private,/);
+      expect(Buffer.from(await g.arrayBuffer()).equals(png)).toBe(true);
+      expect((await GAMBAR(req(`/${lite}/gambar/${gid}`, LAIN), pg(lite, gid))).status).toBe(403);
+      expect((await GAMBAR(req(`/${id}/gambar/${gid}`, OWNER), pg(id, gid))).status).toBe(404);
+    });
+
+    it('catatan=1: dokumen internal untuk Lite; deck Lengkap → 400; tampilan cetak tanpa catatan', async () => {
+      const c = await HTML(req(`/${lite}/html?catatan=1`, OWNER), p(lite));
+      expect(c.status).toBe(200);
+      expect(c.headers.get('content-security-policy')).toBe(MASTER_DECK_HTML_CSP);
+      expect(await c.text()).toContain('CATATAN INTERNAL');
+      expect(await (await HTML(req(`/${lite}/html`, OWNER), p(lite))).text()).not.toMatch(/PANDUAN BICARA|CATATAN INTERNAL/i);
+      expect((await HTML(req(`/${id}/html?catatan=1`, OWNER), p(id))).status).toBe(400);
+    });
   });
 });

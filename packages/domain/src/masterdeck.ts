@@ -12,7 +12,12 @@
  *     templat.
  *   - **Verba** `buatDeck`, `daftarDeck`, `bacaDeck`, `suntingDeck`,
  *     `segarkanData`, `renderDeck`, `isiDenganLlm` (M23 §4.4 — narasi usulan
- *     AI; pemanggil model disuntikkan lapisan API).
+ *     AI; pemanggil model disuntikkan lapisan API), `unggahGambar` /
+ *     `bacaGambar` (slot gambar deck Lite) dan `saranDeck`.
+ *
+ * Mode `lite` (PRD §2A) memakai tabel, riwayat, izin, dan operasi yang sama;
+ * yang berbeda hanya bentuk dokumennya (24 slide, catatan internal, slot
+ * gambar) dan tambahan sumbernya (`masterdeck-lite.ts`).
  *
  * Deck TIDAK punya status (nol mesin): ia alat kerja AM. Setiap perubahan
  * menambah satu baris `master_deck_revisi` (append-only) + satu baris
@@ -25,6 +30,7 @@
  * `master_deck_sel` mencerminkan predikat baca (migrasi
  * `20270101170000_m23_master_deck.sql`). Tulis hanya lewat service role.
  */
+import { createHash, randomUUID } from 'node:crypto';
 import { masterdeck as md, permission, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql, type TransactionSql } from '@cdps/db';
 import { ForbiddenError as AksesStrategiDitolak } from './account';
@@ -33,8 +39,11 @@ import {
   canBacaLaporanPdt, canKirimLaporan, platformKeVokabPdt, rakitLaporanShopee, rakitLaporanShopeeMingguan,
   rakitLaporanTiktok, rakitLaporanTiktokMingguan, rentangMinggu, type PdtLingkupKlien,
 } from './pdt';
+import { durasiKontrakBulan, muatLayanan, muatSumberLite, saranDariLayanan, type SaranDeck } from './masterdeck-lite';
 import { getStrategi } from './strategi';
 import { inputStrategiDari } from './strategi-deck';
+
+export { saranDariLayanan, type LayananKlien, type SaranDeck } from './masterdeck-lite';
 
 type Actor = permission.Actor;
 
@@ -203,8 +212,8 @@ async function muatDeckRow(sql: Queryable, id: string, kunci = false): Promise<D
   return r;
 }
 
-function dokDari(r: DeckRow): md.MasterDeckDok {
-  if (!md.dokSah(r.isi)) throw new Error(`master_deck ${r.id}: isi bukan dokumen ${md.SKEMA_MASTER_DECK}`);
+function dokDari(r: DeckRow): md.DokDeck {
+  if (!md.dokSah(r.isi)) throw new Error(`master_deck ${r.id}: isi bukan dokumen Master Deck yang dikenal`);
   return r.isi;
 }
 
@@ -217,7 +226,7 @@ function ringkasDari(r: DeckRow, actor: Actor): MasterDeckRingkas {
   };
 }
 
-function detailDari(r: DeckRow, actor: Actor, dok: md.MasterDeckDok = dokDari(r)): MasterDeckDetail {
+function detailDari(r: DeckRow, actor: Actor, dok: md.DokDeck = dokDari(r)): MasterDeckDetail {
   const tampil = new Set(md.slideTampil(dok).map((s) => s.kunci));
   const total: md.HitungStatus = { d: 0, u: 0, c: 0, p: 0, i: 0, a: 0 };
   const slide = md.ringkasStatus(dok).map((s): SlideStatus => {
@@ -241,7 +250,7 @@ function tanggalSah(s: string): boolean {
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s;
 }
 
-/** Mode + awal periode. Weekly = hari Senin; onboarding & monthly = tanggal 1. */
+/** Mode + awal periode. Weekly = hari Senin; onboarding, monthly, dan lite = tanggal 1. */
 export function validasiPeriode(modeMasuk: unknown, mulaiMasuk: unknown): { mode: md.ModeDeck; mulai: string; selesai: string } {
   if (modeMasuk === undefined || modeMasuk === null || modeMasuk === '' || mulaiMasuk === undefined || mulaiMasuk === null || mulaiMasuk === '') {
     throw new ValidationError(md.MSG_MD.tidakLengkap);
@@ -349,6 +358,7 @@ export async function muatSumber(
   const kanal = await tx<{ platform: string }[]>`
     select platform from client_platforms where client_id = ${toko.client_id} and active order by id`;
   const st = await muatStrategi(tx, actor, toko.client_id, platform);
+  const lite = mode === 'lite' ? await muatSumberLite(tx, toko, platform, awal, laporan.map((l) => (adaAngka(l) ? l : null))) : null;
   const tambahan = await muatFaktaTambahan(tx, toko.id, platform, mingguan, mulai, selesai, awal[awal.length - 2] ?? null);
 
   return {
@@ -360,8 +370,9 @@ export async function muatSumber(
     pembanding: lalu && adaAngka(lalu) ? lalu : null,
     tren,
     strategi: st?.ringkas ?? null,
-    kontrakBulan: st?.kontrakBulan ?? null,
+    kontrakBulan: st?.kontrakBulan ?? (mode === 'lite' ? await durasiKontrakBulan(tx, toko.client_id) : null),
     tambahan,
+    lite,
   };
 }
 
@@ -535,9 +546,11 @@ export async function bacaDeck(sql: Queryable, actor0: Actor, id: string): Promi
 
 /**
  * HTML deck. `sunting` (teks bisa diklik, semua slide) hanya untuk yang boleh
- * menulis; pembaca mendapat tampilan baca/cetak.
+ * menulis; pembaca mendapat tampilan baca/cetak. `catatan` (deck Lite) =
+ * dokumen catatan internal yang terpisah; tampilan cetak biasa tidak pernah
+ * memuat catatan itu.
  */
-export async function renderDeck(sql: Queryable, actor0: Actor, id: string, opsi: { sunting?: boolean } = {}): Promise<RenderDeck> {
+export async function renderDeck(sql: Queryable, actor0: Actor, id: string, opsi: { sunting?: boolean; catatan?: boolean } = {}): Promise<RenderDeck> {
   const actor = await withLeadTeam(sql, actor0);
   const r = await muatDeckRow(sql, id);
   const l = lingkupDari(r);
@@ -545,7 +558,26 @@ export async function renderDeck(sql: Queryable, actor0: Actor, id: string, opsi
   if (opsi.sunting && !canTulisMasterDeck(actor, l)) throw new ForbiddenError(MSG_FORBIDDEN);
   const dok = dokDari(r);
   const namaBerkas = md.namaBerkasMasterDeck(dok, r.periode_mulai);
-  return { html: md.renderMasterDeckHtml(dok, { sunting: opsi.sunting === true, semua: opsi.sunting === true, namaBerkas }), namaBerkas };
+  const urlGambar = urlGambarDeck(r.id);
+  if (opsi.catatan) {
+    if (!md.dokLite(dok)) throw new ValidationError(md.MSG_MD.catatanHanyaLite);
+    return { html: md.renderCatatanDeckHtml(dok, { namaBerkas, urlGambar }), namaBerkas: `INTERNAL-${namaBerkas}` };
+  }
+  return { html: md.renderMasterDeckHtml(dok, { sunting: opsi.sunting === true, semua: opsi.sunting === true, namaBerkas, urlGambar }), namaBerkas };
+}
+
+/** Rute gambar deck — asal yang sama dengan dokumen, izin diperiksa ulang di sana. */
+const urlGambarDeck = (deckId: string) => (gid: string): string => `/api/v1/account/master-deck/${encodeURIComponent(deckId)}/gambar/${encodeURIComponent(gid)}`;
+
+/**
+ * Bentuk deck yang disarankan untuk satu toko, dibaca dari paket layanan klien.
+ * Hanya saran: `buatDeck` menerima mode mana pun.
+ */
+export async function saranDeck(sql: Queryable, actor0: Actor, clientPlatformId: unknown): Promise<SaranDeck> {
+  const actor = await withLeadTeam(sql, actor0);
+  const toko = await muatToko(sql, idToko(clientPlatformId));
+  if (!canBacaMasterDeck(actor, lingkupDari(toko))) throw new ForbiddenError(MSG_FORBIDDEN);
+  return saranDariLayanan(await muatLayanan(sql, toko.client_id));
 }
 
 // ---------------------------------------------------------------------------
@@ -567,7 +599,7 @@ export async function buatDeck(
       select id from master_deck where client_platform_id = ${cpId} and mode = ${mode} and periode_mulai = ${mulai}::date`;
     if (dupe) throw new ConflictError(md.MSG_MD.sudahAda);
     const sumber = await muatSumber(tx, actor, toko, mode, mulai, selesai, now);
-    const dok = md.isiDariSumber(md.dokTemplat(mode), sumber);
+    const dok = md.rakitDok(mode, sumber);
 
     const ex = executors(tx);
     const newId = await ex.ident.identNext('MDK', now);
@@ -595,8 +627,9 @@ function validasiOps(mentah: unknown): md.OpDeck[] {
   try {
     const ops = mentah.map((o) => md.validasiOp(o));
     // `usul` (status usulan AI) hanya ditulis `isiDenganLlm`: klien yang mengirimnya sendiri
-    // akan memalsukan asal-usul teks.
-    if (ops.some((o) => o.op === 'usul')) throw new md.GalatSunting(md.MSG_MD.opTidakSah);
+    // akan memalsukan asal-usul teks. Slot gambar hanya boleh DIKOSONGKAN lewat sini; mengisinya
+    // hanya lewat `unggahGambar`, supaya id gambar deck lain tidak bisa ditempelkan.
+    if (ops.some((o) => o.op === 'usul' || (o.op === 'gambar' && o.gid !== null))) throw new md.GalatSunting(md.MSG_MD.opTidakSah);
     return ops;
   } catch (e) {
     if (e instanceof md.GalatSunting) throw new ValidationError(e.message);
@@ -644,7 +677,7 @@ export async function suntingDeck(sql: Sql, actor: Actor, id: string, body: { re
   const slideHtml: Partial<Record<md.KunciSlide, string>> = {};
   if (!hasil.muatUlang) {
     const ringkas = md.ringkasStatus(hasil.dok);
-    for (const k of hasil.slide) slideHtml[k] = md.renderSlideHtml(hasil.dok, k, { sunting: true, semua: true }, ringkas);
+    for (const k of hasil.slide) slideHtml[k] = md.renderSlideHtml(hasil.dok, k, { sunting: true, semua: true, urlGambar: urlGambarDeck(id) }, ringkas);
   }
   return { deck: detailDari(hasil.r, actor, hasil.dok), slideHtml, muatUlang: hasil.muatUlang };
 }
@@ -662,7 +695,7 @@ export async function segarkanData(sql: Sql, actor: Actor, id: string, body: { r
     const lama = dokDari(r);
     const toko = await muatToko(tx, r.client_platform_id);
     const sumber = await muatSumber(tx, actor, toko, r.mode, r.periode_mulai, r.periode_selesai, now);
-    const dok = md.segarkanDok(lama, md.isiDariSumber(md.dokTemplat(r.mode), sumber));
+    const dok = md.segarkanDok(lama, md.rakitDok(r.mode, sumber));
     const baru = revisi + 1;
     const [u] = await tx<{ updated_at: string; data_disegarkan_pada: string }[]>`
       update master_deck set isi = ${tx.json(dok as unknown as JsonParam)}, revisi = ${baru},
@@ -680,6 +713,100 @@ export async function segarkanData(sql: Sql, actor: Actor, id: string, body: { r
     return { r: { ...r, revisi: baru, updated_by: actor.employeeId, updated_at: u.updated_at, data_disegarkan_pada: u.data_disegarkan_pada }, dok };
   });
   return { deck: detailDari(hasil.r, actor, hasil.dok), slideHtml: {}, muatUlang: true };
+}
+
+// ---------------------------------------------------------------------------
+// Gambar (deck Lite, PRD §2A.4)
+// ---------------------------------------------------------------------------
+
+/** Penyimpanan gambar (bucket privat). Disuntikkan lapisan API. */
+export interface GambarStore {
+  simpan(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  baca(path: string): Promise<Uint8Array>;
+}
+
+type MimeGambar = 'image/png' | 'image/jpeg' | 'image/webp';
+const EKSTENSI: Record<MimeGambar, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+
+/** Jenis gambar dari byte awalnya — nama berkas dan content-type kiriman tidak dipercaya. SVG tidak diterima. */
+export function mimeGambar(b: Uint8Array): MimeGambar | null {
+  const teks = (dari: number, sampai: number): string => String.fromCharCode(...b.subarray(dari, sampai));
+  if (b.length > 24 && b[0] === 0x89 && teks(1, 4) === 'PNG' && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return 'image/png';
+  if (b.length > 24 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length > 24 && teks(0, 4) === 'RIFF' && teks(8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+/**
+ * Isi satu slot gambar. Berkas disimpan dulu (di luar transaksi — jaringan
+ * tidak boleh menahan kunci baris), lalu satu transaksi: baris
+ * `master_deck_gambar`, operasi `gambar` di dokumen, revisi, dan audit. Revisi
+ * basi sesudah unggah ⇒ 409; berkasnya tertinggal tanpa baris (tidak terlihat
+ * siapa pun). Gambar lama tetap tersimpan sebagai riwayat.
+ */
+export async function unggahGambar(
+  sql: Sql, actor: Actor, id: string, body: { revisi?: unknown; slot?: unknown; bytes?: Uint8Array | null }, store: GambarStore,
+): Promise<HasilSunting> {
+  const revisi = revisiMasuk(body.revisi);
+  const { slot, bytes } = body;
+  if (typeof slot !== 'string' || slot === '' || !bytes || bytes.length === 0) throw new ValidationError(md.MSG_MD.tidakLengkap);
+  if (bytes.length > md.BATAS_GAMBAR_BYTE) throw new ValidationError(md.MSG_MD.gambarTerlaluBesar);
+  const mime = mimeGambar(bytes);
+  if (mime === null) throw new ValidationError(md.MSG_MD.gambarTidakSah);
+
+  const periksa = (r: DeckRow): md.DokDeck => {
+    if (!canTulisMasterDeck(actor, lingkupDari(r))) throw new ForbiddenError(MSG_FORBIDDEN);
+    if (r.revisi !== revisi) throw new ConflictError(md.MSG_MD.bentrok);
+    const dok = dokDari(r);
+    if (!md.slotGambarSah(dok, slot)) throw new ValidationError(md.MSG_MD.slotTidakAda);
+    return dok;
+  };
+  periksa(await muatDeckRow(sql, id));
+  const path = `${id}/${randomUUID()}.${EKSTENSI[mime]}`;
+  await store.simpan(path, bytes, mime);
+
+  const hasil = await withTransaction(sql, async (tx) => {
+    const r = await muatDeckRow(tx, id, true);
+    const awal = periksa(r);
+    const baru = revisi + 1;
+    const [g] = await tx<{ id: string }[]>`
+      insert into master_deck_gambar (deck_id, slot, storage_path, mime, ukuran_byte, sha256, diunggah_oleh)
+      values (${id}, ${slot}, ${path}, ${mime}, ${bytes.length}, ${createHash('sha256').update(bytes).digest('hex')}, ${actor.employeeId})
+      returning id::text as id`;
+    const op: md.OpDeck = { op: 'gambar', path: slot, gid: g.id };
+    const dok = md.terapkanOp(awal, op);
+    const [u] = await tx<{ updated_at: string }[]>`
+      update master_deck set isi = ${tx.json(dok as unknown as JsonParam)}, revisi = ${baru},
+             updated_by = ${actor.employeeId}, updated_at = now()
+       where id = ${id} returning updated_at::text as updated_at`;
+    await tx`
+      insert into master_deck_revisi (deck_id, revisi, jenis, ops, ditulis_oleh)
+      values (${id}, ${baru}, 'sunting', ${tx.json([op] as unknown as JsonParam)}, ${actor.employeeId})`;
+    await executors(tx).audit.insertAudit({
+      entityType: 'master_deck', entityId: id, actorEmployeeId: actor.employeeId, action: 'master_deck.gambar_diunggah',
+      beforeJson: { revisi }, afterJson: { revisi: baru, slot, gambar_id: g.id, mime, ukuran_byte: bytes.length },
+      createdBy: actor.employeeId,
+    });
+    return { r: { ...r, revisi: baru, updated_by: actor.employeeId, updated_at: u.updated_at }, dok };
+  });
+  const kunci = slot.split('.')[0] as md.KunciSlide;
+  return {
+    deck: detailDari(hasil.r, actor, hasil.dok),
+    slideHtml: { [kunci]: md.renderSlideHtml(hasil.dok, kunci, { sunting: true, semua: true, urlGambar: urlGambarDeck(id) }) },
+    muatUlang: false,
+  };
+}
+
+/** Byte satu gambar. Izin = izin baca deck pemiliknya; id gambar deck lain ⇒ 404. */
+export async function bacaGambar(sql: Queryable, actor0: Actor, id: string, gid: string, store: GambarStore): Promise<{ bytes: Uint8Array; mime: string }> {
+  const actor = await withLeadTeam(sql, actor0);
+  const r = await muatDeckRow(sql, id);
+  if (!canBacaMasterDeck(actor, lingkupDari(r))) throw new ForbiddenError(MSG_FORBIDDEN);
+  if (!/^[1-9]\d{0,17}$/.test(gid)) throw new NotFoundError(md.MSG_MD.gambarTidakAda);
+  const [g] = await sql<{ storage_path: string; mime: string }[]>`
+    select storage_path, mime from master_deck_gambar where id = ${gid}::bigint and deck_id = ${id}`;
+  if (!g) throw new NotFoundError(md.MSG_MD.gambarTidakAda);
+  return { bytes: await store.baca(g.storage_path), mime: g.mime };
 }
 
 // ---------------------------------------------------------------------------
@@ -748,6 +875,7 @@ export async function isiDenganLlm(
     if (!canTulisMasterDeck(actor, lingkupDari(r))) throw new ForbiddenError(MSG_FORBIDDEN);
     if (r.revisi !== revisi) throw new ConflictError(md.MSG_MD.bentrok);
     const dok = dokDari(r);
+    if (md.dokLite(dok)) throw new ValidationError(md.MSG_MD.aiTidakUntukLite);
     if (md.bidangLlm(dok).length === 0) throw new ValidationError(md.MSG_MD.aiTanpaBidang);
     const toko = await muatToko(tx, r.client_platform_id);
     const sumber = await muatSumber(tx, actor, toko, r.mode, r.periode_mulai, r.periode_selesai, now);
@@ -769,6 +897,7 @@ export async function isiDenganLlm(
     if (!canTulisMasterDeck(actor, lingkupDari(r))) throw new ForbiddenError(MSG_FORBIDDEN);
     if (r.revisi !== revisi) throw new ConflictError(md.MSG_MD.bentrok);
     const awal = dokDari(r);
+    if (md.dokLite(awal)) throw new ValidationError(md.MSG_MD.aiTidakUntukLite);
     const saring = md.saringIsianLlm(awal, mentah, deps.kb);
     const ditolak: Partial<Record<md.AlasanTolak, number>> = {};
     for (const t of saring.ditolak) ditolak[t.alasan] = (ditolak[t.alasan] ?? 0) + 1;
@@ -811,7 +940,7 @@ export async function isiDenganLlm(
 
   const slideHtml: Partial<Record<md.KunciSlide, string>> = {};
   const ringkas = md.ringkasStatus(hasil.dok);
-  for (const k of hasil.slide) slideHtml[k] = md.renderSlideHtml(hasil.dok, k, { sunting: true, semua: true }, ringkas);
+  for (const k of hasil.slide) slideHtml[k] = md.renderSlideHtml(hasil.dok, k, { sunting: true, semua: true, urlGambar: urlGambarDeck(id) }, ringkas);
   return { deck: detailDari(hasil.r, actor, hasil.dok), slideHtml, muatUlang: false, ai: hasil.ai };
 }
 
@@ -820,10 +949,10 @@ export async function isiDenganLlm(
  * `buat`/`segarkan` terakhir + seluruh operasi `sunting` sesudahnya. Dipakai tes
  * untuk membuktikan `master_deck.isi` tidak pernah menyimpang dari riwayatnya.
  */
-export async function hitungUlangDariRiwayat(sql: Queryable, id: string): Promise<md.MasterDeckDok> {
+export async function hitungUlangDariRiwayat(sql: Queryable, id: string): Promise<md.DokDeck> {
   const rows = await sql<{ revisi: number; jenis: string; ops: unknown; isi: unknown }[]>`
     select revisi, jenis, ops, isi from master_deck_revisi where deck_id = ${id} order by revisi`;
-  let dok: md.MasterDeckDok | null = null;
+  let dok: md.DokDeck | null = null;
   for (const r of rows) {
     if (r.jenis === 'sunting') {
       if (!dok) throw new Error(`master_deck ${id}: riwayat diawali sunting`);

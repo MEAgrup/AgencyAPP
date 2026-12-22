@@ -186,3 +186,47 @@ export function sumberKosong(mode: ModeDeck = 'onboarding'): SumberDeck {
     kontrakBulan: null,
   };
 }
+
+/**
+ * Sumber deck Lite: toko Shopee kecil yang disamarkan ("Toko Contoh"), empat
+ * bulan Agu–Nov 2026. Angkanya karangan; bentuknya meniru berkas contoh tim
+ * (omzet naik tajam lewat iklan) supaya hasil rakit bisa dibandingkan.
+ */
+export function sumberLiteContoh(platform: 'shopee' | 'tiktok' = 'shopee'): SumberDeck {
+  const bln = (gmv: number, pesanan: number, pengunjung: number, biaya: number, gmvIklan: number): Ringkas => ({
+    gmv, pesanan, pengunjung, cvr: pesanan / pengunjung, biaya, gmvIklan, gmvLive: null, jamLive: null, kreator: null, video: null,
+  });
+  // awal, KPI, refund, batal, klik iklan, tayangan iklan, produk iklan
+  const angka: [string, Ringkas, number, number, number, number, number][] = [
+    ['2026-08-01', bln(2_000_000, 40, 500, 700_000, 1_800_000), 100_000, 4, 450, 30_000, 8],
+    ['2026-09-01', bln(5_000_000, 100, 1_600, 2_100_000, 4_900_000), 250_000, 8, 1_800, 90_000, 8],
+    ['2026-10-01', bln(8_000_000, 160, 2_500, 3_000_000, 7_800_000), 400_000, 13, 2_900, 150_000, 8],
+    ['2026-11-01', bln(16_000_000, 320, 6_400, 6_400_000, 15_400_000), 800_000, 26, 6_000, 300_000, 8],
+  ];
+  const lap = (a: string, r: Ringkas): LaporanPdt => ({ ...laporan(a, r), platform } as unknown as LaporanPdt);
+  const bulan = angka.map(([awal, r, refund, batal, klikIklan, tayanganIklan, produkIklan]) => ({
+    awal, laporan: lap(awal, r), refund, batal, penyebutBatal: r.pesanan, klikIklan, tayanganIklan, produkIklan,
+  }));
+  return {
+    mode: 'lite',
+    platform,
+    klien: { nama: 'Toko Contoh', am: 'Sari Dewi', platformLabel: platform === 'shopee' ? 'Shopee' : 'TikTok Shop', kanalAktif: ['Shopee'] },
+    periode: { mulai: '2026-11-01', selesai: '2026-11-30' },
+    laporan: bulan[3].laporan,
+    pembanding: bulan[2].laporan,
+    tren: [],
+    strategi: { ...STRATEGI_CONTOH, kategori: 'Perlengkapan rumah', kataKunci: ['rak dapur susun', 'gantungan baju lipat'] },
+    kontrakBulan: 3,
+    lite: {
+      bulan,
+      produk: [
+        { nama: 'Rak Dapur Susun 3 Tingkat', unit: [5, 34, 35], gmv: 3_200_000, gmvLalu: 3_000_000, pengunjung: 1_400, pesanan: 33 },
+        { nama: 'Gantungan Baju Lipat', unit: [7, 14, 23], gmv: 1_800_000, gmvLalu: 1_100_000, pengunjung: 900, pesanan: 21 },
+        { nama: 'Botol Minum 1 Liter', unit: [3, 14, 24], gmv: 1_700_000, gmvLalu: 1_000_000, pengunjung: 640, pesanan: 23 },
+        { nama: 'Kotak Bekal Sekat', unit: [2, 1, 35], gmv: 1_600_000, gmvLalu: 60_000, pengunjung: 700, pesanan: 34 },
+        { nama: 'Sapu Lipat', unit: [12, 5, 14], gmv: 700_000, gmvLalu: 250_000, pengunjung: 60, pesanan: 13 },
+      ],
+      spk: { layanan: ['Traffic Marketplace Basic'], nomorSpk: null },
+    },
+  };
+}

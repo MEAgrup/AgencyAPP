@@ -11,12 +11,13 @@ import { api } from './api';
  * operasi (`suntingMasterDeck`).
  */
 
-export type ModeMasterDeck = 'onboarding' | 'weekly' | 'monthly';
+export type ModeMasterDeck = 'onboarding' | 'weekly' | 'monthly' | 'lite';
 
 export const LABEL_MODE_MASTER_DECK: Record<ModeMasterDeck, string> = {
   onboarding: 'Onboarding',
   weekly: 'Weekly',
   monthly: 'Monthly',
+  lite: 'Lite · Pertemuan pertama',
 };
 
 export interface MasterDeck {
@@ -145,15 +146,70 @@ export function segarkanMasterDeck(id: string, revisi: number): Promise<MasterDe
   return api.post<MasterDeckSunting>(`/account/master-deck/${encodeURIComponent(id)}/segarkan`, { revisi });
 }
 
+/** Bentuk deck yang disarankan server dari paket layanan klien. Hanya saran. */
+export interface MasterDeckSaran {
+  lite: boolean;
+  layanan: string[];
+  alasan: string;
+}
+
+export function saranMasterDeck(clientPlatformId: number): Promise<MasterDeckSaran> {
+  return api.get<MasterDeckSaran>(`/account/master-deck/saran?client_platform_id=${clientPlatformId}`);
+}
+
+/** Isi satu slot gambar deck Lite. `dataBase64` = isi berkas tanpa awalan `data:`. */
+export function unggahGambarMasterDeck(id: string, revisi: number, slot: string, dataBase64: string): Promise<MasterDeckSunting> {
+  return api.post<MasterDeckSunting>(`/account/master-deck/${encodeURIComponent(id)}/gambar`, { revisi, slot, data_base64: dataBase64 });
+}
+
+/** Sisi terpanjang gambar sesudah diperkecil di peramban — cukup tajam untuk slide 1280 px saat dicetak. */
+export const SISI_GAMBAR_MASTER_DECK = 1600;
+/** Sama dengan `BATAS_GAMBAR_BYTE` mesin. */
+const BATAS_GAMBAR = 3 * 1024 * 1024;
+
+/** Ukuran sesudah diperkecil; tidak pernah memperbesar. */
+export function ukuranGambarMasterDeck(lebar: number, tinggi: number): { lebar: number; tinggi: number } {
+  const skala = Math.min(1, SISI_GAMBAR_MASTER_DECK / Math.max(lebar, tinggi));
+  return { lebar: Math.max(1, Math.round(lebar * skala)), tinggi: Math.max(1, Math.round(tinggi * skala)) };
+}
+
+/** Perkecil screenshot di peramban, lalu kembalikan base64-nya: PNG bila muat, JPEG bila PNG-nya kebesaran. */
+export async function siapkanGambarMasterDeck(berkas: Blob): Promise<string> {
+  const gambar = await createImageBitmap(berkas).catch(() => null);
+  if (!gambar) throw new Error('[berkas harus berupa gambar PNG, JPEG, atau WebP]');
+  const { lebar, tinggi } = ukuranGambarMasterDeck(gambar.width, gambar.height);
+  const kanvas = document.createElement('canvas');
+  kanvas.width = lebar;
+  kanvas.height = tinggi;
+  const ctx = kanvas.getContext('2d');
+  if (!ctx) throw new Error('[gambar tidak bisa diolah di peramban ini]');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, lebar, tinggi);
+  ctx.drawImage(gambar, 0, 0, lebar, tinggi);
+  gambar.close();
+  const jadi = (jenis: string, mutu?: number): Promise<Blob | null> => new Promise((r) => { kanvas.toBlob(r, jenis, mutu); });
+  let hasil = await jadi('image/png');
+  if (!hasil || hasil.size > BATAS_GAMBAR) hasil = await jadi('image/jpeg', 0.88);
+  if (!hasil || hasil.size > BATAS_GAMBAR) throw new Error('[ukuran gambar maksimal 3 MB]');
+  const isi = hasil;
+  return new Promise((selesai, gagal) => {
+    const r = new FileReader();
+    r.onload = () => selesai(String(r.result).split(',')[1] ?? '');
+    r.onerror = () => gagal(new Error('[gambar tidak bisa dibaca]'));
+    r.readAsDataURL(isi);
+  });
+}
+
 /** Minta model bahasa mengusulkan narasi untuk bidang analisa & rekomendasi yang masih contoh (bisa ±1 menit). */
 export function isiAiMasterDeck(id: string, revisi: number): Promise<MasterDeckIsiAi> {
   return api.post<MasterDeckIsiAi>(`/account/master-deck/${encodeURIComponent(id)}/isi-ai`, { revisi });
 }
 
 /** `<iframe src>`/`<a href>` langsung (cookie sesi). `versi` memaksa muat ulang bingkai. */
-export function masterDeckHtmlUrl(id: string, opsi: { sunting?: boolean; versi?: number } = {}): string {
+export function masterDeckHtmlUrl(id: string, opsi: { sunting?: boolean; catatan?: boolean; versi?: number } = {}): string {
   const q = new URLSearchParams();
   if (opsi.sunting) q.set('sunting', '1');
+  if (opsi.catatan) q.set('catatan', '1');
   if (opsi.versi !== undefined) q.set('v', String(opsi.versi));
   const s = q.toString();
   return `/api/v1/account/master-deck/${encodeURIComponent(id)}/html${s ? `?${s}` : ''}`;

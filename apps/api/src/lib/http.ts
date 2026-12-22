@@ -274,6 +274,8 @@ const STATUS_BY_ERROR_NAME: Record<string, number> = {
   // (ditolak, terpotong, galat penyedia); 503: fitur belum diaktifkan di environment ini.
   MasterDeckGalatLlm: 502, // masterdeck.GalatLlm
   MasterDeckAiMatiError: 503, // lib/masterdeck-llm.ts
+  // M23 §2A.4 — bucket `master-deck-gambar` belum dikonfigurasi atau tidak menjawab.
+  MasterDeckPenyimpananError: 503, // lib/masterdeck-storage.ts
 };
 
 /**

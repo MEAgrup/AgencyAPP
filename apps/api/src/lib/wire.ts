@@ -12243,6 +12243,16 @@ export function masterDeckSuntingToWire(h: masterdeck.HasilSunting): MasterDeckS
   };
 }
 
+export interface MasterDeckSaranWire {
+  lite: boolean;
+  layanan: string[];
+  alasan: string;
+}
+
+export function masterDeckSaranToWire(s: masterdeck.SaranDeck): MasterDeckSaranWire {
+  return { lite: s.lite, layanan: s.layanan, alasan: s.alasan };
+}
+
 export interface MasterDeckAiTolakWire {
   alasan: string;
   jumlah: number;

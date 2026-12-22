@@ -333,5 +333,8 @@ const CETAK = `
  .slide{transform:none}
 }`;
 
+/** Dasar bersama (kanvas, bingkai, logo) + cetak, dipakai juga deck Lite. */
+export const CSS_DASAR_DECK = DASAR;
+export const CSS_CETAK_DECK = CETAK;
 export const MASTER_DECK_CSS = DASAR + SLIDE + CETAK;
 export const MASTER_DECK_CSS_SUNTING = SUNTING;

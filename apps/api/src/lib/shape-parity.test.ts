@@ -364,6 +364,7 @@ const WIRE_TO_FE: Record<string, string> = {
   MasterDeckDetailWire: 'masterdeck.ts::MasterDeckDetail',
   MasterDeckSlideHtmlWire: 'masterdeck.ts::MasterDeckSlideHtml',
   MasterDeckSuntingWire: 'masterdeck.ts::MasterDeckSunting',
+  MasterDeckSaranWire: 'masterdeck.ts::MasterDeckSaran',
   MasterDeckIsiAiWire: 'masterdeck.ts::MasterDeckIsiAi',
   MasterDeckAiRingkasWire: 'masterdeck.ts::MasterDeckAiRingkas',
   MasterDeckAiTolakWire: 'masterdeck.ts::MasterDeckAiTolak',

@@ -16,14 +16,16 @@
  */
 import { PRINT_BOOT } from '../docassets';
 import { jsonForScript } from '../report/render';
-import { MASTER_DECK_CSS, MASTER_DECK_CSS_SUNTING } from './css';
+import { CSS_CETAK_DECK, CSS_DASAR_DECK, MASTER_DECK_CSS, MASTER_DECK_CSS_SUNTING } from './css';
 import { ringkasStatus, type RingkasSlide } from './dok';
+import { LITE_CSS, LITE_CSS_CATATAN, LITE_CSS_SUNTING } from './lite/css';
+import { catatanCetak, panelCatatan, PENYAJI_LITE } from './lite/penyaji';
 import { esc, lb, tx, type Ctx } from './saji';
-import { DAFTAR_SLIDE, slideTampil, type DefSlide } from './slide';
+import { daftarSlide, slideTampil, type DefSlide } from './slide';
 import { slideS01, slideS02, slideS03, slideS04, slideS05, slideS06, slideS07, slideS08, slideS09 } from './slide-a';
 import { slideS10, slideS11, slideS12, slideS13, slideS14, slideS15, slideS16, slideS17 } from './slide-b';
 import { slideL1, slideL2, slideL3, slideL4, slideL5 } from './slide-c';
-import { LABEL_MODE, type KunciSlide, type MasterDeckDok } from './types';
+import { dokLite, LABEL_MODE, type DokDeck, type KunciSlide, type KunciSlideLengkap, type KunciSlideLite, type MasterDeckLiteDok } from './types';
 
 export interface OpsiRenderMasterDeck {
   /** Mode sunting: teks bisa diklik, tombol baris, bilah status per slide. */
@@ -32,9 +34,11 @@ export interface OpsiRenderMasterDeck {
   semua?: boolean;
   /** Nama berkas PDF usulan. */
   namaBerkas?: string;
+  /** Deck Lite: URL gambar untuk satu id. Tidak diisi = slot tampil kosong. */
+  urlGambar?: (gid: string) => string;
 }
 
-const PENYAJI: Readonly<Record<KunciSlide, (c: Ctx) => string>> = {
+const PENYAJI: Readonly<Record<KunciSlideLengkap, (c: Ctx) => string>> = {
   s01: slideS01, s02: slideS02, s03: slideS03, s04: slideS04, s05: slideS05, s06: slideS06, s07: slideS07, s08: slideS08, s09: slideS09,
   s10: slideS10, s11: slideS11, s12: slideS12, s13: slideS13, s14: slideS14, s15: slideS15, s16: slideS16, s17: slideS17,
   l1: slideL1, l2: slideL2, l3: slideL3, l4: slideL4, l5: slideL5,
@@ -51,8 +55,20 @@ export function teksPita(c: number, a: number): string {
   return c === 0 ? `DRAF · ${ai}` : `${PITA_CONTOH(c)} · ${ai}`;
 }
 
+/** Slide deck Lite: kepala, judul, isi, sumber, nomor, logo. */
+function slideLite(c: Ctx, def: DefSlide, r: RingkasSlide): string {
+  const k = def.kunci as KunciSlideLite;
+  const isi = PENYAJI_LITE[k](c);
+  const pita = !c.sunting && r.c + r.a > 0 ? `<div class="pita">${esc(teksPita(r.c, r.a))}</div>` : '';
+  if (k === 't01') return `<section class="slide lt lt-sampul" data-kunci="${k}">${pita}${isi}</section>`;
+  return `<section class="slide lt" data-kunci="${k}">${pita}<div class="lt-kep">${lb(c, `${k}.kepala`, def.kepala)}</div><div class="lt-jud"><span>${tx(c, `${k}.judul`)}</span></div>
+${isi}
+<div class="lt-sbr"><span>${tx(c, `${k}.sumber`)}</span></div><div class="lt-no">${Number(def.nomor)}</div><div class="logo" role="img" aria-label="MEA Digital Marketing"></div></section>`;
+}
+
 function slide(c: Ctx, def: DefSlide, r: RingkasSlide): string {
-  const isi = PENYAJI[def.kunci](c);
+  if (dokLite(c.dok)) return slideLite(c, def, r);
+  const isi = PENYAJI[def.kunci as KunciSlideLengkap](c);
   // Pita hanya di tampilan baca/cetak: mencegah teks ilustrasi templat terbawa ke klien tanpa disadari.
   const pita = !c.sunting && r.c + r.a > 0 ? `<div class="pita">${esc(teksPita(r.c, r.a))}</div>` : '';
   if (def.kunci === 's01') {
@@ -82,13 +98,14 @@ ${tag('d', r.d, 'data sistem')}${tag('u', r.u, 'usulan mesin')}${tag('c', r.c, '
 }
 
 /** Blok satu slide (bilah + bingkai). `ringkas` opsional supaya pemanggil massal tidak menghitung ulang. */
-export function renderSlideHtml(dok: MasterDeckDok, kunci: KunciSlide, opsi: OpsiRenderMasterDeck = {}, ringkas?: RingkasSlide[]): string {
-  const def = DAFTAR_SLIDE.find((s) => s.kunci === kunci);
+export function renderSlideHtml(dok: DokDeck, kunci: KunciSlide, opsi: OpsiRenderMasterDeck = {}, ringkas?: RingkasSlide[]): string {
+  const def = daftarSlide(dok.mode).find((s) => s.kunci === kunci);
   if (!def) throw new Error(`slide tidak dikenal: ${kunci}`);
-  const c: Ctx = { dok, sunting: opsi.sunting === true };
+  const c: Ctx = { dok, sunting: opsi.sunting === true, urlGambar: opsi.urlGambar };
   const r = (ringkas ?? ringkasStatus(dok)).find((x) => x.kunci === kunci) as RingkasSlide;
   const tampil = def.mode.includes(dok.mode) && !dok.sembunyi.includes(kunci);
-  return `<div class="blok${tampil ? '' : ' luar'}" data-kunci="${kunci}">${bilah(c, def, r, tampil)}<div class="bingkai">${slide(c, def, r)}</div></div>`;
+  const catatan = dokLite(dok) ? panelCatatan(c, kunci as KunciSlideLite) : '';
+  return `<div class="blok${tampil ? '' : ' luar'}${catatan ? ' lt-blok' : ''}" data-kunci="${kunci}">${bilah(c, def, r, tampil)}<div class="bingkai">${slide(c, def, r)}</div>${catatan}</div>`;
 }
 
 const SKALA_BOOT = `
@@ -125,6 +142,23 @@ const SUNTING_BOOT = `
   if(ed(a)&&b&&b.getAttribute('data-kunci')===kunci) return;
   var h=tunda[kunci]; delete tunda[kunci]; pasang(kunci,h);
  }
+ /* Slot gambar (deck Lite): pilih berkas, tarik-lepas, atau Ctrl+V. Berkas dikirim ke induk; induk yang mengunggah. */
+ var incar=null;
+ function slotDari(el){ return el&&el.closest?el.closest('[data-slot]'):null; }
+ function berkasGambar(dt){ if(!dt||!dt.files) return null; for(var i=0;i<dt.files.length;i++) if(dt.files[i].type.indexOf('image/')===0) return dt.files[i]; return null; }
+ function unggah(s,f){ s.classList.add('muat'); kirim({op:'unggah',path:s.getAttribute('data-slot'),berkas:f}); }
+ function pilih(s){ var i=document.createElement('input'); i.type='file'; i.accept='image/png,image/jpeg,image/webp'; i.onchange=function(){ if(i.files&&i.files[0]) unggah(s,i.files[0]); }; i.click(); }
+ document.addEventListener('mouseover', function(e){ incar=slotDari(e.target); });
+ document.addEventListener('focusin', function(e){ var s=slotDari(e.target); if(s) incar=s; });
+ document.addEventListener('dragover', function(e){ var s=slotDari(e.target); e.preventDefault(); var a=document.querySelector('.incar'); if(a&&a!==s) a.classList.remove('incar'); if(s) s.classList.add('incar'); });
+ document.addEventListener('drop', function(e){ e.preventDefault(); var s=slotDari(e.target), a=document.querySelector('.incar'); if(a) a.classList.remove('incar'); var f=berkasGambar(e.dataTransfer); if(s&&f) unggah(s,f); });
+ document.addEventListener('pointerdown', function(e){
+  var t=e.target.closest&&e.target.closest('[data-tanda]'); if(!t) return; e.preventDefault();
+  var r=t.parentNode.getBoundingClientRect(), x=null, y=null; t.setPointerCapture(e.pointerId);
+  function gerak(v){ x=Math.max(0,Math.min(100,(v.clientX-r.left)/r.width*100)); y=Math.max(0,Math.min(100,(v.clientY-r.top)/r.height*100)); t.style.left=x+'%'; t.style.top=y+'%'; }
+  function selesai(){ t.removeEventListener('pointermove',gerak); t.removeEventListener('pointerup',selesai); if(x===null) return; var p=t.getAttribute('data-tanda'); kirim({op:'set',path:p+'.x',nilai:String(Math.round(x))}); kirim({op:'set',path:p+'.y',nilai:String(Math.round(y))}); }
+  t.addEventListener('pointermove',gerak); t.addEventListener('pointerup',selesai);
+ });
  document.addEventListener('focusin', function(e){ if(ed(e.target)) e.target.setAttribute('data-awal', e.target.textContent); });
  document.addEventListener('keydown', function(e){
   if(!ed(e.target)) return;
@@ -132,7 +166,7 @@ const SUNTING_BOOT = `
   if(e.key==='Escape'){ e.target.textContent=e.target.getAttribute('data-awal')||''; e.target.blur(); }
  });
  document.addEventListener('paste', function(e){
-  if(!ed(e.target)&&!(e.target.closest&&e.target.closest('.ed'))) return;
+  if(!ed(e.target)&&!(e.target.closest&&e.target.closest('.ed'))){ var g=berkasGambar(e.clipboardData); if(g&&incar){ e.preventDefault(); unggah(incar,g); } return; }
   e.preventDefault();
   var s=((e.clipboardData||window.clipboardData).getData('text/plain')||'').replace(/\\s+/g,' ');
   document.execCommand('insertText', false, s);
@@ -147,6 +181,9 @@ const SUNTING_BOOT = `
   var b=blokDari(t); if(b){ var k=b.getAttribute('data-kunci'); setTimeout(function(){ cobaPasang(k); }, 0); }
  });
  document.addEventListener('click', function(e){
+  var gs=slotDari(e.target);
+  if(gs){ var ks=e.target.closest('[data-kosongkan]'); if(ks){ e.preventDefault(); kirim({op:'gambar',path:ks.getAttribute('data-kosongkan'),gid:null}); return; }
+   if(e.target.closest('[data-pilih]')||(e.target.closest('.lt-ks')&&!e.target.closest('[data-tanda]'))){ e.preventDefault(); pilih(gs); return; } }
   var b=e.target.closest&&e.target.closest('[data-tambah],[data-rm],[data-konf],[data-sembunyi]'); if(!b) return;
   e.preventDefault();
   if(b.hasAttribute('data-tambah')) kirim({op:'tambah',path:b.getAttribute('data-tambah')});
@@ -162,20 +199,25 @@ const SUNTING_BOOT = `
  kirim({op:'siap'});
 })();`;
 
+/** Nama klien di sampul — kunci slide sampulnya beda antara deck lengkap dan Lite. */
+export function klienDeck(dok: DokDeck): string {
+  return dokLite(dok) ? dok.isi.t01.klien : dok.isi.s01.klien;
+}
+
 /** Dokumen HTML lengkap satu deck. */
-export function renderMasterDeckHtml(dok: MasterDeckDok, opsi: OpsiRenderMasterDeck = {}): string {
+export function renderMasterDeckHtml(dok: DokDeck, opsi: OpsiRenderMasterDeck = {}): string {
   const sunting = opsi.sunting === true;
   const ringkas = ringkasStatus(dok);
   const daftar = slideTampil(dok, sunting && opsi.semua === true);
   const blok = daftar.map((d) => renderSlideHtml(dok, d.kunci, opsi, ringkas)).join('\n');
-  const klien = dok.isi.s01.klien;
+  const klien = klienDeck(dok);
   const judul = `Master Deck ${LABEL_MODE[dok.mode]} — ${klien}`;
   const alat = sunting
     ? ''
     : `<div class="alat"><span>${esc(judul)} · ${daftar.length} slide</span><button id="btnPdf" type="button">Unduh PDF (Ctrl+P)</button></div>`;
   return `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>${esc(judul)}</title>
-<style>${MASTER_DECK_CSS}${sunting ? MASTER_DECK_CSS_SUNTING : ''}</style></head>
+<style>${dokLite(dok) ? CSS_DASAR_DECK + LITE_CSS + CSS_CETAK_DECK : MASTER_DECK_CSS}${sunting ? MASTER_DECK_CSS_SUNTING + (dokLite(dok) ? LITE_CSS_SUNTING : '') : ''}</style></head>
 <body data-mode="${dok.mode}"${sunting ? ' data-sunting="1"' : ''}>
 ${alat}<main class="deck">
 ${blok}
@@ -191,6 +233,29 @@ function namaBersih(s: string): string {
 }
 
 /** `MasterDeck-<Mode>-<Klien>-<YYYYMMDD>.pdf` (tanggal = awal periode). */
-export function namaBerkasMasterDeck(dok: MasterDeckDok, periodeMulai: string): string {
-  return `MasterDeck-${LABEL_MODE[dok.mode]}-${namaBersih(dok.isi.s01.klien)}-${periodeMulai.replace(/-/g, '')}.pdf`;
+export function namaBerkasMasterDeck(dok: DokDeck, periodeMulai: string): string {
+  return `MasterDeck-${LABEL_MODE[dok.mode]}-${namaBersih(klienDeck(dok))}-${periodeMulai.replace(/-/g, '')}.pdf`;
+}
+
+/**
+ * Cetakan catatan internal deck Lite: A4, satu halaman per slide (gambar kecil
+ * slide + panduan bicara, pertanyaan, sumber, detail). Dokumen TERPISAH dari
+ * tampilan cetak klien, dan namanya selalu berawalan `INTERNAL-`.
+ */
+export function renderCatatanDeckHtml(dok: MasterDeckLiteDok, opsi: OpsiRenderMasterDeck = {}): string {
+  const c: Ctx = { dok, sunting: false, urlGambar: opsi.urlGambar };
+  const ringkas = ringkasStatus(dok);
+  const daftar = slideTampil(dok);
+  const klien = klienDeck(dok);
+  const judul = `Catatan internal — Master Deck Lite — ${klien}`;
+  const halaman = daftar.map((d) => `<article class="cp"><div class="cp-kep"><span>CATATAN INTERNAL · JANGAN DIKIRIM KE KLIEN</span><span>${esc(klien)} · slide ${esc(d.nomor || '01')}</span></div>
+<div class="bingkai">${slide(c, d, ringkas.find((r) => r.kunci === d.kunci) as RingkasSlide)}</div>${catatanCetak(c, d.kunci as KunciSlideLite)}</article>`).join('\n');
+  return `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>${esc(judul)}</title>
+<style>${CSS_DASAR_DECK}${LITE_CSS}${LITE_CSS_CATATAN}</style></head>
+<body><div class="alat"><span>${esc(judul)} · ${daftar.length} slide</span><button id="btnPdf" type="button">Cetak / Unduh PDF (Ctrl+P)</button></div>
+${halaman}
+<script>window.REPORT_PDF_NAME=${jsonForScript(`INTERNAL-${opsi.namaBerkas ?? judul}`)};</script>
+<script>${PRINT_BOOT}</script>
+</body></html>`;
 }
