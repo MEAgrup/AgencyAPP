@@ -377,15 +377,24 @@ function gabung(lama: unknown, baru: unknown): unknown {
 }
 
 /**
+ * Tabel yang susunan barisnya sepenuhnya milik AM (nol sumber data): area lingkup
+ * kerja dan kesiapan klien, slide 04. Selalu dipertahankan utuh — tanpa ini baris
+ * yang DIHAPUS AM muncul lagi, karena penghapusan tidak meninggalkan daun `i`.
+ */
+function pertahankanLarikAm(isi: IsiDeck, lama: IsiDeck): IsiDeck {
+  return { ...isi, s04: { ...isi.s04, scope: salin(lama.s04.scope), kesiapan: salin(lama.s04.kesiapan) } };
+}
+
+/**
  * Gabungkan dokumen yang baru dirakit dari sumber (`baru`) dengan dokumen
  * berjalan (`lama`): daun dan larik yang sudah diisi AM (`i`) atau AI (`a`) tetap, sisanya
- * mengikuti data terbaru. Label, slide tersembunyi, dan mode milik `lama`.
+ * mengikuti data terbaru. Tabel slide 04 selalu milik `lama`. Label, slide tersembunyi, dan mode milik `lama`.
  */
 export function segarkanDok(lama: MasterDeckDok, baru: MasterDeckDok): MasterDeckDok {
   return {
     schema: SKEMA_MASTER_DECK,
     mode: lama.mode,
-    isi: gabung(lama.isi, baru.isi) as IsiDeck,
+    isi: pertahankanLarikAm(gabung(lama.isi, baru.isi) as IsiDeck, lama.isi),
     label: { ...lama.label },
     sembunyi: [...lama.sembunyi],
   };

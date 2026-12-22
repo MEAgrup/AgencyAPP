@@ -42,7 +42,7 @@ export const DAFTAR_SLIDE: readonly DefSlide[] = [
   {
     kunci: 's04', nomor: '04', kepala: '04 · SCOPE OF WORK', judul: 'Business Objective', mode: ['onboarding'],
     panduan:
-      'SCOPE, PERAN & KESIAPAN (onboarding). Angka pada lima kotak atas diambil dari SPK/lampiran paket klien. Tabel: satu baris per area kerja; status In scope, Rekomendasi (MEA memberi usulan, brand mengeksekusi) atau Di luar scope (butuh persetujuan & biaya terpisah). Checklist kesiapan diperbarui tiap minggu sampai kick-off; aktivasi iklan terkunci sampai akses, sampel, saldo iklan dan KPI siap.',
+      'SCOPE, PERAN & KESIAPAN (onboarding). Angka pada lima kotak atas diambil dari SPK/lampiran paket klien. Tabel: satu baris per area kerja; status In scope, Rekomendasi (MEA memberi usulan, brand mengeksekusi) atau Di luar scope (butuh persetujuan & biaya terpisah). Area lain (mis. iklan Awareness & Consideration, event offline, event KOL) ditambah lewat tombol "+ tambah area"; area yang tidak dipakai dihapus lewat tanda × di ujung baris. Checklist kesiapan diperbarui tiap minggu sampai kick-off; aktivasi iklan terkunci sampai akses, sampel, saldo iklan dan KPI siap.',
   },
   {
     kunci: 's05', nomor: '05', kepala: '05 · STORE & CHANNEL AUDIT', judul: 'Kesehatan toko & kontribusi tiap kanal', mode: OM,

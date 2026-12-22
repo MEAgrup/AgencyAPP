@@ -226,21 +226,21 @@ export function isiDariSumber(dokMasuk: MasterDeckDok, s: SumberDeck): MasterDec
   };
   const rating = st?.ratingToko ?? null;
   indikator(0, rating === null ? null : `${rating.toFixed(1).replace('.', ',')}★`, rating === null ? null : rating >= 4.5 ? 'Baik' : rating >= 4.2 ? 'Perhatian' : 'Kurang');
-  indikator(1, null, null);
+  // Skor pengalaman toko = Rating toko (keputusan pemilik 2026-12-22) — hanya Rating toko yang dipakai.
   const chat = L && 'layanan' in L ? L.layanan?.chat?.responseRate ?? null : null;
-  indikator(2, chat === null ? null : persenBulat(chat), chat === null ? null : chat >= 0.9 ? 'Baik' : chat >= 0.8 ? 'Perhatian' : 'Kurang');
-  indikator(3, null, null);
+  indikator(1, chat === null ? null : persenBulat(chat), chat === null ? null : chat >= 0.9 ? 'Baik' : chat >= 0.8 ? 'Perhatian' : 'Kurang');
+  indikator(2, null, null);
   const refund = s.tambahan?.refund ?? null;
   const refundKini = refund?.kini ?? null;
   const deltaRefund = deltaTeks(refundKini, refund?.lalu ?? null);
   indikator(
-    4,
+    3,
     refundKini === null ? null : `${fRp(refundKini)}${deltaRefund === null ? '' : ` (${deltaRefund})`}`,
     refundKini === null || refund?.lalu == null ? null : refundKini <= refund.lalu ? 'Baik' : 'Perhatian',
   );
   const penalti = L && 'layanan' in L ? L.layanan?.poinPenaltiTotal ?? null : null;
-  indikator(5, penalti === null ? null : `${fBil(penalti)} poin penalti`, penalti === null ? null : penalti === 0 ? 'Baik' : 'Perhatian');
-  indikator(6, null, null);
+  indikator(4, penalti === null ? null : `${fBil(penalti)} poin penalti`, penalti === null ? null : penalti === 0 ? 'Baik' : 'Perhatian');
+  indikator(5, null, null);
   set('s05.total', kini.gmv === null ? null : fRp(kini.gmv));
   const kanal = (L?.kanal.items ?? []).filter((k) => k.persen !== null && (k.gmv ?? 0) > 0);
   if (kanal.length > 0) {

@@ -347,14 +347,14 @@ describe('isi dari sumber (Laporan PDT + Strategi)', () => {
   });
 
   it('slide 05 & L4: pengembalian dana, afiliator baru, biaya per pesanan', () => {
-    expect(v('s05.indikator.4.kini')).toMatchObject({ nilai: 'Rp3,3 jt (+50%)', status: 'd' });
-    expect(v('s05.indikator.4.status')).toMatchObject({ nilai: 'Perhatian', status: 'u' });
+    expect(v('s05.indikator.3.kini')).toMatchObject({ nilai: 'Rp3,3 jt (+50%)', status: 'd' });
+    expect(v('s05.indikator.3.status')).toMatchObject({ nilai: 'Perhatian', status: 'u' });
     expect(v('l4.kanal.2.m.3.nilai')).toMatchObject({ nilai: '37', status: 'u' });
     const s = sumberContoh('monthly');
     // Tanpa periode pembanding: angkanya tetap tampil, statusnya tidak ditebak.
     const d = isiDariSumber(dokTemplat('monthly'), { ...s, tambahan: { ...s.tambahan!, refund: { kini: 900_000, lalu: null }, afiliatorBaru: null } });
-    expect(daun(d.isi, 's05.indikator.4.kini')).toMatchObject({ nilai: 'Rp900 rb', status: 'd' });
-    expect(daun(d.isi, 's05.indikator.4.status')).toMatchObject({ nilai: 'Perlu data' });
+    expect(daun(d.isi, 's05.indikator.3.kini')).toMatchObject({ nilai: 'Rp900 rb', status: 'd' });
+    expect(daun(d.isi, 's05.indikator.3.status')).toMatchObject({ nilai: 'Perlu data' });
     expect(daun(d.isi, 'l4.kanal.2.m.3.nilai')).toMatchObject({ nilai: TEKS_PERLU_DATA, status: 'p' });
   });
 
@@ -391,7 +391,7 @@ describe('isi dari sumber (Laporan PDT + Strategi)', () => {
   });
 
   it('bidang tanpa sumber menjadi [perlu data] — angka ilustrasi templat tidak ikut', () => {
-    for (const p of ['s05.indikator.1.kini', 's05.indikator.3.kini', 's05.indikator.6.kini', 's07.funnel.0.nilai', 's07.funnel.3.nilai', 'l4.kanal.4.m.3.nilai']) {
+    for (const p of ['s05.indikator.2.kini', 's05.indikator.5.kini', 's07.funnel.0.nilai', 's07.funnel.3.nilai', 'l4.kanal.4.m.3.nilai']) {
       expect(v(p), p).toMatchObject({ nilai: TEKS_PERLU_DATA, status: 'p' });
     }
     // Margin Puller tidak punya sumber (daftar Strategi hanya memuat SKU terlaris) → ajakan menulis perkiraan.
@@ -449,6 +449,21 @@ describe('isi dari sumber (Laporan PDT + Strategi)', () => {
     expect(baru.isi.s16.kpi[0].aktual).toBe('Rp120,0 jt');
     expect(baru.label['s02.judul']).toBe('Posisi bisnis Alpha');
   });
+
+  it('slide 05: hanya Rating toko — tidak ada baris Skor pengalaman toko', () => {
+    expect(dok.isi.s05.indikator.map((x) => x.nama)).toEqual(['Rating toko', 'Respons chat 24 jam', 'Kirim ≤48 jam', 'Pengembalian dana', 'Pelanggaran akun', 'Pengikut toko']);
+  });
+
+  it('segarkan: area scope of work yang ditambah atau dihapus AM tetap begitu', () => {
+    const o = isiDariSumber(dokTemplat('onboarding'), sumberContoh('onboarding'));
+    const area = (d: typeof o) => d.isi.s04.scope.map((x) => x.area);
+    // Hapus saja (tanpa menyentuh baris lain): barisnya tidak boleh muncul lagi.
+    const hapus = terapkanOp(o, { op: 'hapus', path: 's04.scope', index: 5 });
+    const h = segarkanDok(hapus, isiDariSumber(dokTemplat('onboarding'), sumberContoh('onboarding')));
+    expect(area(h)).toEqual(['PDP & toko', 'Konten brand', 'Afiliasi', 'Iklan GMV Max', 'LIVE']);
+    const tambahArea = terapkanOp(terapkanOp(hapus, { op: 'tambah', path: 's04.scope' }), { op: 'set', path: 's04.scope.5.area', nilai: 'Event KOL' });
+    expect(area(segarkanDok(tambahArea, o))).toEqual([...area(h), 'Event KOL']);
+  });
 });
 
 describe('penyaji HTML', () => {
@@ -470,6 +485,19 @@ describe('penyaji HTML', () => {
     expect(baca).not.toContain('data-p=');
     expect(baca).not.toContain('tb-tambah"');
     expect(baca).toContain('id="btnPdf"');
+  });
+
+  it('slide 04: tabel merapat saat area bertambah; tombol tambah hilang di batas muat', () => {
+    let d = dokTemplat('onboarding');
+    const html = () => renderSlideHtml(d, 's04', { sunting: true });
+    expect(html()).toContain('<table class="tb">');
+    expect(html()).toContain('data-tambah="s04.scope"');
+    while (d.isi.s04.scope.length < 9) d = terapkanOp(d, { op: 'tambah', path: 's04.scope' });
+    expect(html()).toContain('<table class="tb rapat">');
+    while (d.isi.s04.scope.length < 12) d = terapkanOp(d, { op: 'tambah', path: 's04.scope' });
+    expect(html()).toContain('<table class="tb rapat2">');
+    expect(html()).not.toContain('data-tambah="s04.scope"');
+    expect((html().match(/data-rm="s04\.scope"/g) ?? []).length).toBe(12);
   });
 
   it('tampilan sunting: semua slide, setiap daun isi punya bidang sunting ber-path', () => {

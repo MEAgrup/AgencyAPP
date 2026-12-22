@@ -96,7 +96,18 @@ export function slideS03(c: Ctx): string {
 
 // ---- 04 · Scope of work -------------------------------------------------------
 
+/** Baris area terbanyak yang masih muat di kotak slide 04; tombol tambah hilang sesudahnya. */
+export const MAKS_BARIS_SCOPE = 12;
+
+/** Kerapatan tabel lingkup kerja menurut jumlah area, supaya baris tambahan tidak keluar dari slide. */
+function rapatScope(n: number): string {
+  if (n <= 7) return '';
+  if (n <= 10) return ' rapat';
+  return ' rapat2';
+}
+
 export function slideS04(c: Ctx): string {
+  const nScope = larik(c, 's04.scope').length;
   const angkaKartu = larik(c, 's04.angka')
     .map((_, i) => `<div class="k ang brs"><div class="kpi-v">${tx(c, `s04.angka.${i}.nilai`)}</div><div>${tx(c, `s04.angka.${i}.ket`)}</div>${hapus(c, 's04.angka', i)}</div>`)
     .join('');
@@ -110,7 +121,7 @@ export function slideS04(c: Ctx): string {
     .map((_, i) => `<div class="siap brs"><span>${tx(c, `s04.kesiapan.${i}.item`)}</span>${lencana(c, `s04.kesiapan.${i}.status`)}${hapus(c, 's04.kesiapan', i)}</div>`)
     .join('');
   return `<div class="g-ang" style="--n:${Math.max(1, larik(c, 's04.angka').length)}">${angkaKartu}</div>
-<div class="s04-bawah"><div><table class="tb"><thead><tr><th style="width:19%">${lb(c, 's04.thArea', 'Area')}</th><th style="width:31%">${lb(c, 's04.thAgency', 'Agency MEA')}</th><th style="width:31%">${lb(c, 's04.thBrand', 'Brand')}</th><th>${lb(c, 's04.thStatus', 'Status')}</th></tr></thead><tbody>${scope}</tbody></table>${tambah(c, 's04.scope')}</div>
+<div class="s04-bawah"><div><table class="tb${rapatScope(nScope)}"><thead><tr><th style="width:19%">${lb(c, 's04.thArea', 'Area')}</th><th style="width:31%">${lb(c, 's04.thAgency', 'Agency MEA')}</th><th style="width:31%">${lb(c, 's04.thBrand', 'Brand')}</th><th>${lb(c, 's04.thStatus', 'Status')}</th></tr></thead><tbody>${scope}</tbody></table>${nScope < MAKS_BARIS_SCOPE ? tambah(c, 's04.scope', '+ tambah area') : ''}</div>
 <div><div class="jk">${lb(c, 's04.hTimeline', 'Timeline scope of work')}</div><div class="siap-daftar">${siap}</div>${tambah(c, 's04.kesiapan')}</div></div>`;
 }
 
@@ -130,7 +141,7 @@ export function slideS05(c: Ctx): string {
     .map((_, i) => `<div class="leg brs"><i style="background:${WARNA_DONUT[i % WARNA_DONUT.length]}"></i><span><b>${tx(c, `s05.kanal.${i}.persen`)}</b> ${tx(c, `s05.kanal.${i}.nama`)}</span>${hapus(c, 's05.kanal', i)}</div>`)
     .join('');
   return `<div class="s05"><div><table class="tb"><thead><tr><th style="width:33%">${lb(c, 's05.thIndikator', 'Indikator')}</th><th style="width:26%">${lb(c, 's05.thKini', 'Saat ini')}</th><th style="width:20%">${lb(c, 's05.thBenchmark', 'Benchmark')}</th><th>${lb(c, 's05.thStatus', 'Status')}</th></tr></thead><tbody>${baris}</tbody></table>${tambah(c, 's05.indikator')}
-<div class="cat">${lb(c, 's05.catatanTabel', 'Campaign affiliate berjalan, bila skor toko memenuhi benchmark/standard')}</div></div>
+<div class="cat">${lb(c, 's05.catatanTabel', 'Campaign affiliate berjalan, bila rating toko memenuhi benchmark/standard')}</div></div>
 <div class="k s05-kanan"><div class="jk">${lb(c, 's05.hKanal', 'Dari mana penjualan datang')}</div>
 <div class="s05-donut">${donut(seg, 178, tengah)}<div class="leg-daftar">${legenda}${tambah(c, 's05.kanal', '+ kanal')}</div></div>
 <div class="cat">${lb(c, 's05.catatanKanal', 'Catatan: GMV iklan dihitung terpisah, jadi tidak ikut dijumlahkan di sini.')}</div></div></div>`;
