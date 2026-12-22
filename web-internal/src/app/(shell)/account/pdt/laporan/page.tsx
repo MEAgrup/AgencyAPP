@@ -210,6 +210,7 @@ import { formatIDR } from '@/lib/money';
 import { pdtUploadHref } from '@/lib/pdt-deeplink';
 import { GrafikBatang, GrafikDonat, GrafikGaris, GrafikGelembung,
   GrafikPeringkat, GrafikSkor } from '@/components/PdtChart';
+import KlienPicker from '@/components/KlienPicker';
 import PdtInsightEditor from '@/components/PdtInsightEditor';
 
 
@@ -738,28 +739,18 @@ export default function LaporanPdtPage() {
 
       <section className="card">
         <div className="row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <div className="field" style={{ minWidth: 280 }}>
-            <label htmlFor="pdtLaporanClient">Klien</label>
-            <select
-              id="pdtLaporanClient"
-              className="input"
-              value={clientId}
-              disabled={clientsLoading}
-              onChange={(e) => {
-                setClientId(e.target.value);
-                setPlatformId('');
-                setLaporan(null);
-                setErr(null);
-              }}
-            >
-              <option value="">— pilih klien —</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.toko} ({c.id})
-                </option>
-              ))}
-            </select>
-          </div>
+          <KlienPicker
+            id="pdtLaporanClient"
+            clients={clients}
+            loading={clientsLoading}
+            value={clientId}
+            onChange={(id) => {
+              setClientId(id);
+              setPlatformId('');
+              setLaporan(null);
+              setErr(null);
+            }}
+          />
 
           <div className="field" style={{ minWidth: 220 }}>
             <label htmlFor="pdtLaporanPlatform">Toko / Platform</label>
