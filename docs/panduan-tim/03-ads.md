@@ -8,9 +8,9 @@
 
 | Kapan | Kerjakan | Menu | Kalau dilewati |
 |---|---|---|---|
-| Tiap minggu | Upload PDT minggu yang baru selesai | Klien → Upload Data Toko (PDT) | AM tidak bisa mengirim laporan mingguan |
-| Awal bulan | Upload PDT satu bulan penuh, tanggal 1 sampai akhir bulan | Klien → Upload Data Toko (PDT) | AM tidak bisa menerbitkan laporan wajib sebelum tanggal 5. Showcase, PX, dan ROAS klien tidak bergerak |
-| Brief baru masuk | Klik Mulai, buat kampanye, Submit | Delivery → Papan Divisi → Ads | Skor Anda kosong walau iklannya jalan |
+| Tiap minggu | Upload PDT minggu yang baru selesai | Laporan Klien → Upload Data Toko (PDT) | AM tidak bisa mengirim laporan mingguan |
+| Awal bulan | Upload PDT satu bulan penuh, tanggal 1 sampai akhir bulan | Laporan Klien → Upload Data Toko (PDT) | AM tidak bisa menerbitkan laporan wajib sebelum tanggal 5. Showcase, PX, dan ROAS klien tidak bergerak |
+| Brief baru masuk | Klik Mulai, buat kampanye, Submit | Delivery → Ads | Skor Anda kosong walau iklannya jalan |
 | Setiap mengubah iklan | Catat Optimasi | Halaman kampanye | Optimasi dihitung nol |
 
 ## 1. Upload PDT
@@ -56,7 +56,7 @@ Satu upload yang terlewat menghentikan semua baris di atas.
 
 ## 3. Kerjakan Brief dan buat kampanye
 
-Di **Papan Divisi → Ads**, cari Brief di **Antrean Brief Ads**. Brief klien baru ada di tab **Semua klien**. Klik **Mulai**.
+Di **Delivery → Ads**, cari Brief di **Antrean Brief Ads**. Brief klien baru ada di tab **Semua klien**. Klik **Mulai**.
 
 ![Buat kampanye](https://app.meagency.co.id/panduan/ads/01-ads.png)
 

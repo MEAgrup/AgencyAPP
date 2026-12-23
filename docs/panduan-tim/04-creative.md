@@ -14,7 +14,7 @@
 | 4. Editing | Content Creator | Social Media Officer, lalu AM |
 | 5. Posting | Social Media Officer | Langsung selesai |
 
-Semua menu ada di **Delivery → Papan Divisi**.
+Semua menu ada di **Delivery**: papan **Creative**, dan di bawahnya lipatan **Produksi Creative** (Jadwal Produksi, tiga menu peran, Antrean SMO & Content Strategist).
 
 ## Content Strategist
 

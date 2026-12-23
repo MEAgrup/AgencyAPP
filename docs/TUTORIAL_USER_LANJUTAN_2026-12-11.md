@@ -21,7 +21,7 @@
 **Tujuan:** Menemukan klien yang mau ditugaskan ke AM/CRO tanpa menelusuri daftar satu per satu.
 
 **Langkah:**
-1. Buka menu **Delivery → Papan Divisi → Account & Service**.
+1. Buka menu **Delivery → Account & Service**.
 2. Gulir ke bagian **Antrean Intake (Belum Ditugaskan)**.
 3. Ketik di kotak **Cari nama klien / toko / PIC...**. Daftar tersaring otomatis sesaat setelah Anda berhenti mengetik (atau tekan **Enter**).
    - Yang dicari: **nama toko/klien** dan **nama PIC**. Huruf besar/kecil tidak berpengaruh, sebagian kata pun cukup (mis. `kerbau` menemukan *Kerbau Gold & Jewelry*).
@@ -44,7 +44,7 @@
 **Tujuan:** Langsung menemukan klien tertentu untuk dikelola atau dipantau, tanpa scroll manual.
 
 **Langkah:**
-1. Buka **Delivery → Papan Divisi → Account & Service**. Kartu **Antrean Layanan Klien** ada paling atas.
+1. Buka **Delivery → Account & Service**. Kartu **Antrean Layanan Klien** ada paling atas.
 2. Pilih dulu **Perlu Dikelola** atau **Semua** seperti biasa.
 3. Ketik di kotak **Cari nama klien / toko / PIC...** (bisa juga Client ID, Service ID, atau nama layanan seperti `GMV Max`).
 4. Atur **Tampilkan 10 / 50 / 100** dan pindah halaman di bawah tabel.

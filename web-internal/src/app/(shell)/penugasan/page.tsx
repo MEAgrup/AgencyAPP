@@ -188,7 +188,7 @@ export default function PenugasanPage() {
                   emptyHint="Belum ada karyawan aktif yang jabatan HRIS-nya dipetakan untuk divisi ini. Petakan di Admin › Role Mapping."
                   note={
                     isTeamLead
-                      ? 'Daftar = anggota tim aktif Anda (lintas divisi), diatur Direktur/SPV di Admin › Tim Lead.'
+                      ? 'Daftar = anggota tim aktif Anda (lintas divisi), diatur Direktur/SPV di Tim & Kinerja › Tim Lead.'
                       : isDirector
                       ? 'Sebagai Direktur Anda bisa menugaskan lintas divisi, termasuk ke Head/SPV.'
                       : 'Daftar = staff aktif di divisi Anda. Rekan selevel (Lead/SPV) tidak bisa ditugaskan dari sini.'
