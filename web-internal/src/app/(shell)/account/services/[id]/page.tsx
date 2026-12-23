@@ -7,6 +7,7 @@ import { errorMessage } from '@/lib/api';
 import { createInterview } from '@/lib/interview';
 import { useAuth } from '@/lib/auth-context';
 import PlanGatePanel from '@/components/PlanGatePanel';
+import { KewajibanLaporanPdt } from '@/components/PdtWajib';
 import {
   BRIEF_DIVISIONS,
   briefDivisionLabel,
@@ -594,6 +595,14 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
             </p>
           )}
         </section>
+      )}
+
+      {/* PDT-WAJIB-STRG — `key` memuat ulang kartu begitu jalur STRG layanan berubah. */}
+      {service && (
+        <KewajibanLaporanPdt
+          key={`${service.requires_strategy_plan}-${service.plan_determination_pending}`}
+          serviceId={id}
+        />
       )}
 
       {/* "Riset & Interview Klien" launch. The interview qualifies the client and

@@ -668,6 +668,7 @@ const WIRE_TO_FE: Record<string, string> = {
   HariLiburWire: 'types.ts::HariLibur',
   EligibilityPolicyWire: 'px.ts::PxEligibilityPolicy',
   EligibilityPolicyValueWire: 'px.ts::PxEligibilityPolicyValue',
+  PriceSegmentBandWire: 'px.ts::PxPriceSegmentBand',
   // Product Exchange M3-B — Kandidat/Katalog/laporan kreator_kosong.
   PxKandidatWire: 'px.ts::PxKandidat',
   PxKandidatVerdictWire: 'px.ts::PxKandidatVerdict',
@@ -887,6 +888,10 @@ const WIRE_TO_FE: Record<string, string> = {
   PdtBatchRingkasWire: 'pdt.ts::PdtBatchRingkas',
   // PDT G2-01 lanjutan — payload "laporan" v1 (GET /account/pdt/laporan).
   PdtLaporanWire: 'pdt.ts::PdtLaporan',
+  // PDT-WAJIB-STRG — GET /services/{id}/laporan-pdt & GET /account/pdt/laporan/wajib.
+  PdtLaporanWajibWire: 'pdt.ts::PdtLaporanWajib',
+  PdtKewajibanLayananWire: 'pdt.ts::PdtKewajibanLayanan',
+  PdtTagihanLaporanWire: 'pdt.ts::PdtTagihanLaporan',
   PdtLaporanKpiWire: 'pdt.ts::PdtLaporanKpi',
   PdtLaporanSkorWire: 'pdt.ts::PdtLaporanSkor',
   PdtLaporanDimensiWire: 'pdt.ts::PdtLaporanDimensi',

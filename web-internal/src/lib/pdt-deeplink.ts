@@ -58,6 +58,12 @@ export function pdtUploadHref(
   return `${PDT_UPLOAD_PATH}?${q.toString()}`;
 }
 
+/** Tautan ke Laporan PDT bulanan satu toko — parameter yang dibaca `/account/pdt/laporan`. */
+export function pdtLaporanHref(clientId: string, clientPlatformId: number, periode: string): string {
+  const q = new URLSearchParams({ klien: clientId, platform: String(clientPlatformId), jenis: 'bulanan', periode });
+  return `/account/pdt/laporan?${q.toString()}`;
+}
+
 /**
  * Jalur kembali yang boleh dipakai, atau `null`.
  *

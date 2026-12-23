@@ -442,6 +442,8 @@ export default function MasterServicesPage() {
                 Menentukan jalur Kelola Klien layanan ini. <strong>Plan Wajib</strong> selalu menuntut
                 Strategi &amp; Plan sebelum Brief; <strong>Plan Ditentukan AM</strong> menampilkan form
                 penentuan dan mencatat keputusan AM; <strong>Tanpa Plan</strong> langsung ke Brief.
+                Layanan yang memakai Strategi juga <strong>wajib Laporan PDT</strong> bulanan; layanan
+                Tanpa Plan tidak perlu.
                 Perubahan hanya berlaku untuk layanan yang di-closing SETELAH versi ini — engagement
                 yang sedang jalan memakai versi yang sudah dipin.
               </span>

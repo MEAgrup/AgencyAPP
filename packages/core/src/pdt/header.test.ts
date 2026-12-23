@@ -3,6 +3,8 @@ import { hitungKolomDipanenBaru, kanonkanHeaderAoa, temukanBarisHeader } from '.
 import { detectPdtModule } from './detect';
 import { PDT_KOLOM_ALIAS, PDT_MODULES } from './modules';
 import { validasiKolomWajib } from './parsestatus';
+import { ekstrakBarisShopDailyTiktok, ekstrakBarisShopDailyTokopedia } from './fakta';
+import { parseTiktokShopAnalytics } from './rekonsiliasi';
 
 describe('temukanBarisHeader (Rule 7 — dicari, bukan diasumsikan)', () => {
   it('hint yang sudah benar tetap dipakai', () => {
@@ -126,6 +128,37 @@ describe('kanonkanHeaderAoa + deteksi sadar-alias (2026-12-11, header ekspor ver
     ]);
     expect(aoa[0]).toEqual(['GMV', 'Pesanan', 'Pembeli']);
     expect(aoa[3]).toEqual(['Tanggal', 'GMV', 'Pesanan', 'Pembeli']);
+  });
+
+  // Header dari `pdt_file.kolom_baru` batch produksi 102 (Desember 2026) — TikTok menulis dua
+  // berkas ini dalam bahasa Inggris walau berkas lain di ZIP yang sama tetap Indonesia.
+  const TOKO_EN = ['', 'GMV', 'Orders', 'Customers', 'Items sold', 'Refunds', 'SKU orders', 'Gross revenue', 'Page views',
+    'Visitors', 'Conversion rate', 'Product impressions', 'Unique product impressions', 'Product clicks', 'Unique clicks',
+    'AOV', 'Creator LIVE-attributed GMV', 'Creator LIVE GMV', 'Creator LIVE indirect GMV',
+    'Linked account LIVE-attributed GMV', 'Seller LIVE GMV', 'Seller LIVE indirect GMV', 'Product card GMV',
+    'Creator video-attributed GMV', 'Creator video GMV', 'Creator video indirect GMV',
+    'Linked account video-attributed GMV', 'Seller video GMV', 'Seller video indirect GMV'];
+  const TOKOPEDIA_EN = ['', 'GMV', 'Orders', 'Customers', 'Items sold', 'Refunds', 'SKU orders', 'Page views', 'Visitors',
+    'Conversion rate', 'Gross revenue'];
+  const isi = (header: readonly string[], awal: string): string[] => header.map((_, i) => (i === 0 ? awal : String(i * 10)));
+
+  it.each([
+    ['tt_shop_analytics', TOKO_EN, true],
+    ['tt_shop_analytics_tokopedia', TOKOPEDIA_EN, false],
+  ] as const)('%s berjudul Inggris: terdeteksi TEPAT satu modul, semua kolom lengkap, data harian terbaca', (kode, header, klik) => {
+    for (const marker of ['Data harian', 'Daily data']) for (const tgl of ['Tanggal', 'Date']) {
+      const rows = [
+        ['Tanggal analisis: 30/11/2026–06/12/2026'], ['Ringkasan data'], [...header], isi(header, 'Total nilai'),
+        [marker], [tgl, ...header.slice(1)], isi(header, '30/11/2026'), isi(header, '01/12/2026'),
+      ];
+      expect(detectPdtModule(rows, PDT_MODULES.filter((m) => m.platform === 'tiktok')).matches).toEqual([kode]);
+      const aoa = kanonkan(kode, rows);
+      expect(validasiKolomWajib(aoa[2], modul(kode).kolomDipanen, aliasModul(kode))).toEqual([]);
+      if (kode === 'tt_shop_analytics') expect(parseTiktokShopAnalytics(aoa, 3)).toEqual({ gmv: 10, pesanan: 60 });
+      const harian = kode === 'tt_shop_analytics' ? ekstrakBarisShopDailyTiktok(aoa) : ekstrakBarisShopDailyTokopedia(aoa);
+      expect(harian.map((h) => h.tanggal)).toEqual(['2026-11-30', '2026-12-01']);
+      expect(harian[0]).toMatchObject({ gmv: 10, pesanan: 20, pembeli: 30, produkTerjual: 40, refund: 50, pengunjung: klik ? 90 : 80, produkDiklik: klik ? 130 : null });
+    }
   });
 
   it('alias TIDAK menimpa bila kolom kanonik sudah ada di baris yang sama', () => {

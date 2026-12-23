@@ -219,7 +219,11 @@ Kalau muncul banner kuning, data slot dari MCN sudah lebih dari 10 hari. Minta t
 
 Halaman ini menampilkan aturan yang sedang berlaku, termasuk batas Rp200 juta.
 
-**PENTING: untuk sementara, jangan klik "Buat Versi Baru".** Form ini belum menyertakan segmen harga, dan kolom Platform bawaannya hanya TikTok. Kalau versi baru disimpan dalam keadaan aktif, tidak ada produk yang bisa masuk katalog. Kalau aturan perlu diubah, hubungi tim pengembang CDPS.
+Form "Buat versi baru" sudah terisi dari versi yang sedang aktif, termasuk platform dan batas segmen harga. Ubah bagian yang perlu saja, tulis alasannya di Catatan, lalu klik **Buat Versi Baru**.
+
+Kalau "Aktifkan versi ini" dicentang, aturan baru langsung berlaku dan semua produk dinilai ulang saat itu juga. Versi lama tidak bisa diedit atau dihapus. Untuk kembali ke aturan lama, buat versi baru dengan isian yang sama seperti versi lama itu.
+
+Nama segmen harga (low, entry, sweet, high, premium) harus sama dengan aplikasi MCN, jadi tidak bisa diubah di sini. Kalau batas harganya diubah, minta tim MCN menyamakan batas di aplikasinya.
 
 ---
 

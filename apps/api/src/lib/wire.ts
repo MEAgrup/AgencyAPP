@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, masterdeck, milestone, msl, notification, paymenthistory, pdt, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, masterdeck, milestone, msl, notification, paymenthistory, pdt, pdtWajib, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -7178,6 +7178,12 @@ export function hariLiburToWire(h: admin.HariLibur): HariLiburWire {
   };
 }
 
+/** Satu band `price_segment_bands`; `max_idr` null = tak terbatas (band terakhir). */
+export interface PriceSegmentBandWire {
+  segment: string;
+  max_idr: number | null;
+}
+
 /** PX-M2a — the calibration value shape, apa adanya (PRD §4.5). */
 export interface EligibilityPolicyValueWire {
   sales_threshold_idr: number;
@@ -7186,6 +7192,8 @@ export interface EligibilityPolicyValueWire {
   commission_floor_pct: number | null;
   require_stock_in: boolean;
   platforms: string[];
+  /** `null` = versi tanpa band (hanya versi 1, riwayat). */
+  price_segment_bands: PriceSegmentBandWire[] | null;
 }
 
 /** One versioned Product Exchange eligibility-policy row (Director-only, PX-M2a). */
@@ -7208,6 +7216,8 @@ export function eligibilityPolicyToWire(p: productexchange.EligibilityPolicy): E
       commission_floor_pct: p.nilai.commissionFloorPct,
       require_stock_in: p.nilai.requireStockIn,
       platforms: p.nilai.platforms,
+      price_segment_bands:
+        p.nilai.priceSegmentBands?.map((b) => ({ segment: b.segment, max_idr: b.maxIdr })) ?? null,
     },
     aktif: p.aktif,
     catatan: p.catatan,
@@ -11137,6 +11147,79 @@ export function pdtKirimanRingkasToWire(k: pdt.PdtKirimanRingkas): PdtKirimanRin
     dikirim_pada: k.dikirimPada,
     dikirim_oleh: k.dikirimOleh,
     menggantikan_kiriman_id: k.menggantikanKirimanId,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// PDT-WAJIB-STRG — kewajiban Laporan PDT (`packages/domain/src/pdt-wajib.ts`).
+// ---------------------------------------------------------------------------
+
+export interface PdtLaporanWajibWire {
+  client_platform_id: number;
+  platform: string;
+  periode: string;
+  tenggat: string;
+  berjalan: boolean;
+  status: pdtWajib.StatusLaporanWajib;
+  terlambat: boolean;
+}
+
+export interface PdtKewajibanLayananWire {
+  service_id: string;
+  service_name: string;
+  client_id: string;
+  toko: string;
+  owner_am: string | null;
+  owner_am_nama: string;
+  wajib: boolean;
+  alasan: pdtWajib.AlasanKebutuhan;
+  tanpa_toko: boolean;
+  laporan: PdtLaporanWajibWire[];
+}
+
+export interface PdtTagihanLaporanWire extends PdtLaporanWajibWire {
+  client_id: string;
+  toko: string;
+  owner_am: string | null;
+  owner_am_nama: string;
+  layanan: string[];
+}
+
+export function pdtLaporanWajibToWire(l: pdtWajib.LaporanWajib): PdtLaporanWajibWire {
+  return {
+    client_platform_id: l.clientPlatformId,
+    platform: l.platform,
+    periode: l.periode,
+    tenggat: l.tenggat,
+    berjalan: l.berjalan,
+    status: l.status,
+    terlambat: l.terlambat,
+  };
+}
+
+export function pdtKewajibanLayananToWire(k: pdtWajib.KewajibanLayanan): PdtKewajibanLayananWire {
+  return {
+    service_id: k.serviceId,
+    service_name: k.serviceName,
+    client_id: k.clientId,
+    toko: k.toko,
+    owner_am: k.ownerAm,
+    owner_am_nama: k.ownerAmNama,
+    wajib: k.wajib,
+    alasan: k.alasan,
+    tanpa_toko: k.tanpaToko,
+    laporan: k.laporan.map(pdtLaporanWajibToWire),
+  };
+}
+
+export function pdtTagihanLaporanToWire(t: pdtWajib.TagihanLaporan): PdtTagihanLaporanWire {
+  return {
+    ...pdtLaporanWajibToWire(t),
+    client_id: t.clientId,
+    toko: t.toko,
+    owner_am: t.ownerAm,
+    owner_am_nama: t.ownerAmNama,
+    layanan: t.layanan,
   };
 }
 
