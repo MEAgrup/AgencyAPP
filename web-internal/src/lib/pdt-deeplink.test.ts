@@ -21,6 +21,7 @@ import {
   PDT_UPLOAD_PATH,
   bacaParamKlien,
   bacaParamPlatform,
+  bacaParamBatch,
   butuhOpsiBayanganKlien,
   labelKlienPdt,
   opsiKlienPdt,
@@ -292,5 +293,13 @@ describe('pdtLaporanHref', () => {
   it('menulis persis parameter yang dibaca halaman Laporan PDT', () => {
     const q = new URL(pdtLaporanHref('CLI-202612-0001', 7, '2027-01-01'), 'https://x').searchParams;
     expect(Object.fromEntries(q)).toEqual({ klien: 'CLI-202612-0001', platform: '7', jenis: 'bulanan', periode: '2027-01-01' });
+  });
+});
+
+describe('bacaParamBatch', () => {
+  it('hanya menerima bilangan bulat positif', () => {
+    const baca = (v: string | null) => bacaParamBatch((k) => (k === 'batch' ? v : null));
+    expect(baca('175')).toBe(175);
+    for (const v of [null, '', '0', '-1', '12abc']) expect(baca(v)).toBeNull();
   });
 });

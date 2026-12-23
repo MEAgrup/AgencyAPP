@@ -281,6 +281,8 @@ export interface PdtPreviewBatchHasil {
   moduleOptions: readonly { kode: string; namaTampilan: string }[];
   /** Pasangan berkas rekonsiliasi yang belum ikut/gagal diparse (2026-12-11) — kosong bila lengkap. */
   berkasKurang: readonly PdtBerkasKurang[];
+  /** PDT-UPLOAD-PERBAIKAN — apa yang salah + apa yang harus diperbaiki (`pdt.susunPerbaikan`). */
+  perbaikan: readonly pdt.PdtPerbaikan[];
 }
 
 /** `pdt_kolom_alias` dikelompokkan per modul → per kolom kanonik (bentuk yang `validasiKolomWajib`/`hitungKolomDipanenBaru` terima). Dihitung sekali — `PDT_KOLOM_ALIAS` statis. */
@@ -540,7 +542,7 @@ const PASANGAN_REKONSILIASI: Record<pdt.PdtPlatform, readonly string[]> = {
  */
 export function berkasKurangUntukRekonsiliasi(
   platform: pdt.PdtPlatform,
-  hasilBerkas: readonly PdtPreviewBerkasHasil[],
+  hasilBerkas: readonly Pick<PdtPreviewBerkasHasil, 'nama' | 'modulKode' | 'status' | 'pesan'>[],
 ): PdtBerkasKurang[] {
   const siap = new Set(hasilBerkas.filter((b) => b.modulKode != null && (b.status === 'ok' || b.status === 'sebagian')).map((b) => b.modulKode as string));
   const adaTapiGagal = new Map(hasilBerkas.filter((b) => b.modulKode != null && !siap.has(b.modulKode)).map((b) => [b.modulKode as string, b] as const));
@@ -561,6 +563,31 @@ export interface PdtBerkasKurang {
   modulKode: string;
   modulNama: string;
   pesan: string;
+}
+
+/**
+ * PDT-UPLOAD-PERBAIKAN — satu jembatan dari hasil baca berkas ke
+ * `pdt.susunPerbaikan`, dipakai pratinjau, commit, reparse, dan riwayat.
+ * `modulOtomatis` (nama berkas → modul hasil deteksi sebelum ditimpa) hanya
+ * tersedia saat berkasnya benar-benar dibaca, jadi opsional untuk batch lama.
+ */
+function susunPerbaikanBatch(
+  platform: pdt.PdtPlatform,
+  status: PdtCommitStatus | null,
+  alasanDitolak: string | null,
+  berkas: readonly Pick<PdtPreviewBerkasHasil, 'nama' | 'modulKode' | 'status' | 'pesan'>[],
+  opsi: { modulOtomatis?: ReadonlyMap<string, string | null>; periode?: pdt.PdtPeriodeBatchHasil | null } = {},
+): pdt.PdtPerbaikan[] {
+  return pdt.susunPerbaikan({
+    platform,
+    status,
+    alasanDitolak,
+    berkas: berkas.map((b) => ({
+      nama: b.nama, modulKode: b.modulKode, status: b.status, pesan: b.pesan, modulOtomatis: opsi.modulOtomatis?.get(b.nama) ?? null,
+    })),
+    modulWajibKurang: berkasKurangUntukRekonsiliasi(platform, berkas).map((k) => k.modulKode),
+    ...('periode' in opsi ? { periode: opsi.periode } : {}),
+  });
 }
 
 /**
@@ -719,14 +746,16 @@ export async function previewUploadBatch(
     if (pesan) identitas = { status: 'tolak', pesan };
   }
 
+  const periode = resolvePeriodePreview(platform, terparse);
   return {
     clientPlatformId,
     platform,
     berkas: hasilBerkas,
     identitas,
-    periode: resolvePeriodePreview(platform, terparse),
+    periode,
     moduleOptions,
     berkasKurang: berkasKurangUntukRekonsiliasi(platform, hasilBerkas),
+    perbaikan: susunPerbaikanBatch(platform, null, identitas.status === 'tolak' ? identitas.pesan : null, hasilBerkas, { periode }),
   };
 }
 
@@ -891,6 +920,8 @@ export interface PdtCommitPersiapan {
   menggantikanBatchId: number | null;
   /** Pasangan berkas rekonsiliasi yang belum ikut/gagal diparse — alasan batch berhenti di `parsing` (2026-12-11). */
   berkasKurang: readonly PdtBerkasKurang[];
+  /** PDT-UPLOAD-PERBAIKAN — kosong bila tidak ada yang perlu diperbaiki. */
+  perbaikan: readonly pdt.PdtPerbaikan[];
   /**
    * Path final Rule 44 (`{client_id}/{client_platform_id}/{periode_selesai}/{batch_id}.zip`).
    * Domain TIDAK mengunggah byte ke sini (tidak boleh menyentuh Storage) —
@@ -1164,6 +1195,9 @@ export async function commitUploadBatch(
     : null;
   const { status, alasanDitolak, reconcileDeltaPct, identitas, identitasSumber } =
     resolveStatusIdentitasRekonsiliasi(platform, terparse, hasilBerkas, row.shop_id, row.akun_konten_toko, pesanSalahToko);
+  const perbaikan = susunPerbaikanBatch(platform, status, alasanDitolak, hasilBerkas, {
+    modulOtomatis: new Map(berkasInput.map((b) => [b.nama, b.modulTerdeteksi])),
+  });
 
   // 2026-12-11 — batch `ditolak` (identitas/pengaman salah-toko ATAU rekonsiliasi gagal) TIDAK
   // PERNAH menulis baris fakta. Baris `pdt_fact_*` ber-kunci (toko, periode) dan di-upsert —
@@ -1382,7 +1416,7 @@ export async function commitUploadBatch(
         afterJson: {
           status, platform, periode_mulai: periode.mulai, periode_selesai: periode.selesai,
           jumlah_berkas: hasilBerkas.length, identitas_status: identitas.status, reconcile_delta_pct: reconcileDeltaPct,
-          menggantikan_batch_id: menggantikanBatchId,
+          menggantikan_batch_id: menggantikanBatchId, perbaikan,
         },
         createdBy: actor.employeeId,
       });
@@ -1405,6 +1439,10 @@ export async function commitUploadBatch(
     throw e;
   }
 
+  await beritahuPerbaikanUpload(sql, {
+    batchId, status, perbaikan, actor: actor.employeeId, pengunggah: actor.employeeId,
+  });
+
   return {
     batchId,
     clientPlatformId,
@@ -1418,8 +1456,85 @@ export async function commitUploadBatch(
     berkas: hasilBerkas,
     identitas,
     berkasKurang: berkasKurangUntukRekonsiliasi(platform, hasilBerkas),
+    perbaikan,
     rawPath: `${row.client_id}/${clientPlatformId}/${periode.selesai}/${batchId}.zip`,
   };
+}
+
+/**
+ * Tautan notifikasi `pdt.upload.perlu_perbaikan`: halaman Upload PDT dengan toko
+ * dan batch-nya sudah terpilih. `nama`/`periode`/`hal`/`jumlah` hanya ditampilkan
+ * inbox — `hal` lalu `nama` dibuang bila tautan melewati varchar(255).
+ */
+export function deepLinkUploadPdt(input: {
+  clientId: string; clientPlatformId: number; batchId: number; namaKlien: string;
+  periodeMulai: string; periodeSelesai: string; hal: string; jumlah: number;
+}): string {
+  const q = new URLSearchParams({
+    client: input.clientId, platform: String(input.clientPlatformId), batch: String(input.batchId),
+    periode: `${input.periodeMulai}_${input.periodeSelesai}`, jumlah: String(input.jumlah),
+    nama: input.namaKlien, hal: input.hal,
+  });
+  const tautan = () => `/account/pdt/upload?${q.toString()}`;
+  for (const k of ['hal', 'nama']) {
+    if (tautan().length <= 255) break;
+    q.delete(k);
+  }
+  return tautan();
+}
+
+/**
+ * beritahuPerbaikanUpload (PDT-UPLOAD-PERBAIKAN, katalog v34) — memberi tahu
+ * pengunggah dan AM pemilik klien bahwa batch ini harus diperbaiki.
+ *
+ * Notifikasi lama yang belum dibaca untuk toko + periode yang SAMA ditandai
+ * terbaca lebih dulu: unggahan terbaru yang berlaku, jadi inbox memuat paling
+ * banyak satu notifikasi per toko + periode, dan hilang sendiri begitu unggahan
+ * pengganti beres.
+ *
+ * Dijalankan SESUDAH transaksi batch, dan kegagalannya hanya dicatat di log:
+ * unggahan yang sudah tersimpan tidak boleh gagal karena notifikasi (preseden
+ * evaluasi Product Exchange di route commit). Alasan lengkapnya tetap terbaca
+ * di Riwayat Batch.
+ */
+async function beritahuPerbaikanUpload(
+  sql: Sql,
+  input: { batchId: number; status: PdtCommitStatus; perbaikan: readonly pdt.PdtPerbaikan[]; actor: string; pengunggah: string },
+): Promise<void> {
+  try {
+    await withTransaction(sql, async (tx) => {
+      const [b] = await tx<{ client_id: string; client_platform_id: string; toko: string; assigned_am_id: string | null; mulai: string; selesai: string }[]>`
+        select b.client_id, b.client_platform_id, c.toko, c.assigned_am_id,
+               to_char(b.periode_mulai, 'YYYY-MM-DD') as mulai, to_char(b.periode_selesai, 'YYYY-MM-DD') as selesai
+          from pdt_upload_batch b
+          join clients c on c.id = b.client_id
+         where b.id = ${input.batchId}`;
+      await tx`
+        select mark_notification_read(n.id, n.recipient_employee_id)
+          from pdt_upload_batch b
+          join notifications n on n.entity_type = 'pdt_upload_batch' and n.entity_id = b.id::text
+         where b.client_platform_id = ${b.client_platform_id}
+           and b.periode_mulai = ${b.mulai}::date and b.periode_selesai = ${b.selesai}::date
+           and n.event_type = ${notification.EVENTS.PdtUploadPerluPerbaikan}
+           and n.read_at is null`;
+      if (!pdt.perluNotifPerbaikan(input.status, input.perbaikan)) return;
+      await notification.emit(executors(tx).notify, {
+        event: notification.EVENTS.PdtUploadPerluPerbaikan,
+        entityType: 'pdt_upload_batch',
+        entityId: String(input.batchId),
+        actor: input.actor,
+        // Pengunggah justru penerima utamanya, jadi aktor TIDAK dikecualikan.
+        notifyActor: true,
+        explicitRecipients: [input.pengunggah, ...(b.assigned_am_id ? [b.assigned_am_id] : [])],
+        deepLink: deepLinkUploadPdt({
+          clientId: b.client_id, clientPlatformId: Number(b.client_platform_id), batchId: Number(input.batchId), namaKlien: b.toko,
+          periodeMulai: b.mulai, periodeSelesai: b.selesai, hal: input.perbaikan[0].judul, jumlah: input.perbaikan.length,
+        }),
+      });
+    });
+  } catch (e) {
+    console.error(`[pdt] notifikasi perbaikan batch ${input.batchId} gagal dikirim`, e);
+  }
 }
 
 /** True untuk Postgres unique-violation (SQLSTATE 23505) — pola sama `report.ts`/`vendor.ts`/`client-portal-auth.ts`. */
@@ -2771,6 +2886,8 @@ export interface PdtBatchRingkas {
   /** Tanggal pertama/terakhir `pdt_fact_shop_daily` yang MASIH milik batch ini; `null` = nol fakta harian (gagal diparse, atau sudah ditimpa batch lain). */
   faktaHarianMulai: string | null;
   faktaHarianSelesai: string | null;
+  /** PDT-UPLOAD-PERBAIKAN — kosong untuk batch tanpa masalah dan batch `digantikan`. */
+  perbaikan: readonly pdt.PdtPerbaikan[];
 }
 
 /**
@@ -2815,13 +2932,19 @@ export async function listRiwayatBatchPdt(sql: Sql, actor: Actor, clientPlatform
     identitas_sumber: Record<string, unknown> | null;
     fakta_harian_mulai: string | null;
     fakta_harian_selesai: string | null;
+    perbaikan: pdt.PdtPerbaikan[] | null;
   }[]>`
     select id, client_platform_id, platform, status, alasan_ditolak, reconcile_delta_pct, identitas_sumber,
            to_char(periode_mulai, 'YYYY-MM-DD') as periode_mulai,
            to_char(periode_selesai, 'YYYY-MM-DD') as periode_selesai,
            dibuat_pada::text as dibuat_pada, dibuat_oleh, legal_hold, raw_dihapus_pada,
            to_char(retensi_sampai, 'YYYY-MM-DD') as retensi_sampai, menggantikan_batch_id,
-           h.fakta_harian_mulai, h.fakta_harian_selesai
+           h.fakta_harian_mulai, h.fakta_harian_selesai,
+           -- PDT-UPLOAD-PERBAIKAN: hasil baca TERAKHIR (commit atau reparse) dari log-nya.
+           (select a.after_json -> 'perbaikan' from audit_log a
+             where a.entity_type = 'pdt_upload_batch' and a.entity_id = pdt_upload_batch.id::text
+               and a.action in ('pdt_batch_committed', 'pdt_reparse')
+             order by a.id desc limit 1) as perbaikan
       from pdt_upload_batch
       left join (
         select batch_id, to_char(min(tanggal), 'YYYY-MM-DD') as fakta_harian_mulai,
@@ -2832,6 +2955,17 @@ export async function listRiwayatBatchPdt(sql: Sql, actor: Actor, clientPlatform
       ) h on h.batch_id = pdt_upload_batch.id
      where client_platform_id = ${clientPlatformId}
      order by id desc`;
+
+  // Batch dari sebelum PDT-UPLOAD-PERBAIKAN belum menyimpan daftarnya — diturunkan
+  // dari `pdt_file` (hasil baca saat diunggah) lewat fungsi yang sama.
+  const lama = rows.filter((r) => r.perbaikan == null && r.status !== 'digantikan').map((r) => r.id);
+  const berkasLama = lama.length === 0 ? [] : await sql<{
+    batch_id: string; nama: string; modulKode: string | null; status: 'ok' | 'sebagian' | 'gagal'; pesan: string | null;
+  }[]>`
+    select batch_id::text as batch_id, nama_entri as nama, modul_kode as "modulKode", parse_status as status, parse_error as pesan
+      from pdt_file
+     where batch_id = any(${lama}::bigint[])
+     order by id`;
 
   return rows.map((r) => {
     const usulan = usulanKoreksiAkunKonten(r);
@@ -2852,6 +2986,9 @@ export async function listRiwayatBatchPdt(sql: Sql, actor: Actor, clientPlatform
       koreksiIdentitas: usulan == null ? null : { usulan, akunKontenToko: row.akun_konten_toko ?? [] },
       faktaHarianMulai: r.fakta_harian_mulai,
       faktaHarianSelesai: r.fakta_harian_selesai,
+      perbaikan: r.status === 'digantikan' ? [] : r.perbaikan ?? susunPerbaikanBatch(
+        r.platform as pdt.PdtPlatform, r.status, r.alasan_ditolak, berkasLama.filter((b) => b.batch_id === String(r.id)),
+      ),
     };
   });
 }
@@ -3362,8 +3499,9 @@ export async function reparsePdtBatch(
     periode_awal_bulan: string;
     parser_versi: number;
     raw_sha256: string | null;
+    dibuat_oleh: string;
   }[]>`
-    select id, client_platform_id, platform, status, raw_dihapus_pada, parser_versi, raw_sha256,
+    select id, client_platform_id, platform, status, raw_dihapus_pada, parser_versi, raw_sha256, dibuat_oleh,
            to_char(periode_mulai, 'YYYY-MM-DD') as periode_mulai,
            to_char(periode_selesai, 'YYYY-MM-DD') as periode_selesai,
            to_char(date_trunc('month', periode_mulai), 'YYYY-MM-DD') as periode_awal_bulan
@@ -3413,6 +3551,9 @@ export async function reparsePdtBatch(
     : null;
   const { status, alasanDitolak, reconcileDeltaPct, identitas, identitasSumber } =
     resolveStatusIdentitasRekonsiliasi(platform, terparse, hasilBerkas, cpRow.shop_id, cpRow.akun_konten_toko, pesanSalahToko);
+  const perbaikan = susunPerbaikanBatch(platform, status, alasanDitolak, hasilBerkas, {
+    modulOtomatis: new Map(berkasInput.map((b) => [b.nama, b.modulTerdeteksi])),
+  });
 
   // Identitas `tolak` ⇒ nol berkas menyumbang baris fakta BARU (Rule 2-4, pola
   // sama `commitUploadBatch`) — baris fakta LAMA batch ini (ditulis sebelum
@@ -3486,7 +3627,7 @@ export async function reparsePdtBatch(
         beforeJson: { parser_versi: batch.parser_versi, status: batch.status },
         afterJson: {
           parser_versi: pdt.PDT_PARSER_VERSI, jumlah_berkas_terparse: terparseUntukFakta.length,
-          status, identitas_status: identitas.status, reconcile_delta_pct: reconcileDeltaPct,
+          status, identitas_status: identitas.status, reconcile_delta_pct: reconcileDeltaPct, perbaikan,
         },
         createdBy: PDT_REPARSE_ACTOR,
       });
@@ -3504,6 +3645,14 @@ export async function reparsePdtBatch(
     }
     if (isNumericOutOfRange(e)) throw new ValidationError(PESAN_ANGKA_DI_LUAR_JANGKAUAN);
     throw e;
+  }
+
+  // Hanya saat statusnya BERUBAH: kenaikan `PDT_PARSER_VERSI` mereparse semua batch
+  // sekaligus, dan batch yang keadaannya sama tidak perlu dikabarkan ulang.
+  if (hasilUpdate.statusBerubah) {
+    await beritahuPerbaikanUpload(sql, {
+      batchId, status, perbaikan, actor: PDT_REPARSE_ACTOR, pengunggah: batch.dibuat_oleh,
+    });
   }
 
   return { batchId, direparse: true, alasanDilewati: null, rawDihapusPada: null, status, statusBerubah: hasilUpdate.statusBerubah };

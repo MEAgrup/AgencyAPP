@@ -318,6 +318,10 @@ export const EVENTS = {
   KontrakPerluParafDireksi: 'm0.kontrak.perlu_paraf_direksi', // -> Director
   KontrakFinal: 'm0.kontrak.final', // -> pemilik attempt / Sales PIC
 
+  // ----- catalog v34 (Upload PDT perlu diperbaiki) — 1 event -----
+  // Emitter: packages/domain/src/pdt.ts beritahuPerbaikanUpload().
+  PdtUploadPerluPerbaikan: 'pdt.upload.perlu_perbaikan', // -> pengunggah + AM pemilik klien
+
 } as const;
 
 /** A cataloged event type. */
@@ -568,6 +572,12 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
       'Draft Kontrak Otomatis — 4 event (m0.kontrak.draft_dibuat → pemilik attempt/Sales PIC + alokasi; m0.kontrak.perlu_review → Sales Head yang dikonfigurasi (Director bila belum diatur); m0.kontrak.perlu_paraf_direksi → Director; m0.kontrak.final → pemilik attempt/Sales PIC).',
     eventCount: 4,
     decisionRef: 'docs/DECISIONS.md 2026-12-15 (Draft Kontrak Otomatis — docs/decisions/2026-12-15-draft-kontrak-otomatis.md)',
+  },
+  {
+    version: 34,
+    description: 'Upload PDT perlu diperbaiki — 1 event (pdt.upload.perlu_perbaikan → pengunggah + AM pemilik klien).',
+    eventCount: 1,
+    decisionRef: 'docs/DECISIONS.md 2026-12-23 (docs/decisions/2026-12-23-pdt-notif-upload-perlu-perbaikan.md)',
   },
 ] as const;
 
@@ -980,6 +990,12 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Draft kontrak difinalkan dan diberi nomor SPK — ke pemilik attempt / Sales PIC',
     resolver: 'explicit',
     version: 33,
+  },
+  // --- v34 Upload PDT perlu diperbaiki, 20270102020000_pdt_upload_perlu_perbaikan_notif.sql. ---
+  [EVENTS.PdtUploadPerluPerbaikan]: {
+    description: 'Batch Upload PDT berhenti atau memuat berkas yang salah — ke pengunggah + AM pemilik klien',
+    resolver: 'explicit',
+    version: 34,
   },
 };
 

@@ -36,10 +36,12 @@ Isi ZIP-nya: satu toko, satu periode, maksimal 50 MB. Berkas yang wajib ada:
 
 | Status | Yang harus dilakukan |
 |---|---|
-| Diproses | Berkas kurang. Baca kotak "Berkas yang kurang", lengkapi, unggah lagi |
+| Diproses | Ada berkas yang kurang atau salah. Baca "Yang harus diperbaiki", lengkapi, unggah lagi |
 | Menunggu Konfirmasi Identitas | Klik **Konfirmasi Identitas**. Cukup sekali per toko |
-| Ditolak | Baca alasannya, ekspor ulang, unggah lagi |
+| Ditolak | Baca "Yang harus diperbaiki", ekspor ulang, unggah lagi |
 | Terverifikasi | Selesai. Kabari AM |
+
+Kalau ada yang salah, Anda dan AM pemilik klien mendapat notifikasi **Upload PDT perlu diperbaiki**. Klik notifikasinya untuk langsung membuka batch itu dan daftar perbaikannya.
 
 ## 2. Ke mana data PDT mengalir
 
