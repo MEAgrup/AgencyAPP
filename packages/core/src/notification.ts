@@ -15,7 +15,17 @@
  * only mutation is mark-as-read via `mark_notification_read`.
  */
 
-/** How an event's recipients are resolved (mirror of the Go resolvers). */
+/**
+ * How an event's recipients are resolved.
+ *
+ * `leadsOfDivision` / `explicitOrLeads` = the superiors of `Emission.division`
+ * (plus, for the latter, the explicit recipients). Since 2026-12-23 superiors come
+ * from the layered roles, not from `role_mappings.level`: the SPVs covering the
+ * division (`spv_divisi_tambahan` included), every Lead whose team contains an
+ * explicit recipient or the actor, and the division's own Leads when it has no
+ * SPV. One definition: SQL `private.penerima_atasan`. The names are kept because
+ * the v1 catalog rows are frozen.
+ */
 export type Resolver = 'explicit' | 'leadsOfDivision' | 'explicitOrLeads';
 
 /**
@@ -588,6 +598,11 @@ export interface CatalogEntry {
   resolver: Resolver;
   /** Catalog version that introduced this event. */
   version: number;
+  /**
+   * `false` = a bulk reminder that is NOT copied to the division's SPV
+   * (decision 2026-12-23). Omitted = true. Mirror of `notif_events.salin_spv`.
+   */
+  salinSpv?: false;
 }
 
 /**
@@ -676,9 +691,9 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
   // explicit; only lead/SPV of a division -> leadsOfDivision; explicit AND
   // lead/SPV -> explicitOrLeads.
   [EVENTS.RekapMingguanTerbuka]: { description: 'Rekap hasil mingguan dibuka (job Senin 00:00 WIB) — ke AM/CRO pemilik klien', resolver: 'explicit', version: 7 },
-  [EVENTS.RekapMingguanBelumDikonfirmasi]: { description: 'Rekap belum dikonfirmasi N=2 hari kerja setelah minggu tutup — ke AM/CRO + SPV', resolver: 'explicitOrLeads', version: 7 },
+  [EVENTS.RekapMingguanBelumDikonfirmasi]: { description: 'Rekap belum dikonfirmasi N=2 hari kerja setelah minggu tutup — ke AM/CRO + SPV', resolver: 'explicitOrLeads', version: 7, salinSpv: false },
   [EVENTS.RekapSengketaAngka]: { description: 'AM mengajukan Sengketa Angka atas angka otomatis (RM-B6/RM-C) — ke SPV', resolver: 'leadsOfDivision', version: 7 },
-  [EVENTS.CatatanDivisiBelumDiisi]: { description: 'Divisi berutang catatan mingguan wajib (RM-8) belum mengisi saat rekap tutup — ke lead divisi + AM', resolver: 'explicitOrLeads', version: 7 },
+  [EVENTS.CatatanDivisiBelumDiisi]: { description: 'Divisi berutang catatan mingguan wajib (RM-8) belum mengisi saat rekap tutup — ke lead divisi + AM', resolver: 'explicitOrLeads', version: 7, salinSpv: false },
 
   // --- v8 (T-2c) — Hold Service two-step. Descriptions/resolvers must match the
   // migration seed (20260814080000_t2b_hold_twostep.sql). ---
@@ -728,7 +743,7 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
   // (event_type, catalog_version, resolver) set-equal TS↔DB. ---
   [EVENTS.BriefSiapReviewAm]: { description: 'Brief lolos QC internal divisi dan menunggu review AM — ke AM pemilik klien', resolver: 'explicit', version: 15 },
   [EVENTS.BriefSelesai]: { description: 'Rollup Brief mencapai selesai — ke AM pemilik klien', resolver: 'explicit', version: 15 },
-  [EVENTS.BookingJatuhTempo]: { description: 'Booking KOL mendekati (H-1) atau melewati jatuh tempo — ke koordinator KOL + AM pemilik klien', resolver: 'explicitOrLeads', version: 15 },
+  [EVENTS.BookingJatuhTempo]: { description: 'Booking KOL mendekati (H-1) atau melewati jatuh tempo — ke koordinator KOL + AM pemilik klien', resolver: 'explicitOrLeads', version: 15, salinSpv: false },
   [EVENTS.CampaignMendekatiAkhir]: { description: 'Campaign KOL mendekati tanggal akhir — ke koordinator KOL + AM pemilik klien', resolver: 'explicitOrLeads', version: 15 },
 
   // --- v16 (Bridge MSDPS→CDPS Fase 1). Description/resolver WAJIB sama

@@ -16,6 +16,7 @@
 import { money, notification, permission, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import { parseRoasTarget } from './ads';
+import { leadTimDari } from './atasan';
 import { withLeadTeam } from './leadteam';
 import { computeMetrics } from './task';
 import { loadTransitions, transitionsOf } from './transitions';
@@ -707,6 +708,9 @@ async function fireSnapshot(sql: Sql, clientId: string, per: Period): Promise<{ 
       await notification.emit(ex.notify, {
         event: notification.EVENTS.ClientBandDrop, entityType: 'client_health_snapshot', entityId: id,
         actor: 'system', division: ACCOUNT_DIVISION, notifyActor: false,
+        // The batch is the actor, so the resolver has nobody to match a team
+        // against: name the owning AM's Lead here. The AM is still not a recipient.
+        explicitRecipients: await leadTimDari(tx, [await clientOwnerAM(tx, clientId)]),
       });
       dropped = true;
     }

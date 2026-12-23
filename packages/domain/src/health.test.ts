@@ -328,6 +328,32 @@ describeDb('band drop (Rule 12) + grace + div-zero', () => {
     expect(await drops()).toBe(1);
   });
 
+  it('the band drop also reaches the Lead whose team holds the owning AM, but not the AM', async () => {
+    const u = uniq();
+    const am = `ZZ-AM-${u}`;
+    const lead = `ZZ-LEAD-${u}`;
+    for (const id of [am, lead]) {
+      await sql`insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+        values (${id}, ${id}, ${id + '@x'}, 'ZZ-TANPA', 'ZZ-TANPA', true, 'ZZ-TEST')`;
+    }
+    await sql`insert into employee_layered_roles (employee_id, role, enabled, created_by) values (${lead}, 'lead', true, 'ZZ-TEST')`;
+    await sql`insert into lead_team_members (lead_employee_id, member_employee_id, created_by) values (${lead}, ${am}, 'ZZ-TEST')`;
+    try {
+      const cid = await alphaDigital(am);
+      await sql`
+        insert into client_health_snapshots (id, client_id, period_start, period_end, final_health_score, band, roas_toggle_state, components_json, computed_by)
+        values (${`CHR-202605-${uniq()}`.slice(0, 24)}, ${cid}, '2026-05-01'::date, '2026-05-31'::date, 90, 'Healthy', true, '[]'::jsonb, 'system')`;
+      await runSnapshotJob(sql, nowJul);
+      const got = await sql<{ recipient_employee_id: string }[]>`
+        select recipient_employee_id from notifications
+         where event_type = 'm13.client.band_drop' and recipient_employee_id in (${am}, ${lead})`;
+      expect(got.map((r) => r.recipient_employee_id)).toEqual([lead]);
+    } finally {
+      await sql`delete from lead_team_members where created_by = 'ZZ-TEST'`;
+      await sql`delete from employee_layered_roles where employee_id = ${lead}`;
+    }
+  });
+
   it('grace period (Rule 8) excludes GMV in the first full month', async () => {
     const cid = `CLI-NEW-${uniq()}`;
     // Onboarded mid-June ⇒ first full month is July ⇒ GMV excluded for June.

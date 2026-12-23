@@ -106,7 +106,33 @@ d('interview_reminder_tick', () => {
   });
 });
 
+/** Lead yang timnya memuat AM. Level dari peran berlapis, bukan jabatan (2026-12-23). */
+async function seedLeadTim(tx: TransactionSql): Promise<string> {
+  const lead = 'EMP-LEAD-TIM';
+  await tx`insert into employees (employee_id, nama, email, divisi, jabatan, created_by)
+           values (${lead}, 'Lead Tim', 'lead@tim.example', 'ZZ', 'ZZ', ${AM})`;
+  await tx`insert into employee_layered_roles (employee_id, role, enabled, created_by) values (${lead}, 'lead', true, ${AM})`;
+  await tx`insert into lead_team_members (lead_employee_id, member_employee_id, created_by) values (${lead}, ${AM}, ${AM})`;
+  return lead;
+}
+
 d('interview_daily_tick — overdue + escalation', () => {
+  it('the Lead whose team holds the AM hears only the escalation; the AM is not copied on it', async () => {
+    const out = await inRollback(async (tx) => {
+      const lead = await seedLeadTim(tx);
+      const id = await seedInterview(tx, { status: 'Terjadwal', tanggalWaktu: day('2026-08-01') });
+      const n = (who: string) => tx<{ n: number }[]>`
+        select count(*)::int as n from notifications
+         where entity_id = ${id} and event_type = 'interview_terlewat' and recipient_employee_id = ${who}`.then((r) => r[0].n);
+      for (let i = 2; i <= 8; i++) await tx`select interview_daily_tick(${day(`2026-08-0${i}`)})`;
+      const before = { lead: await n(lead), am: await n(AM) };
+      await tx`select interview_daily_tick(${day('2026-08-09')})`;
+      return { before, after: { lead: await n(lead), am: await n(AM) } };
+    });
+    expect(out.before).toEqual({ lead: 0, am: 7 });
+    expect(out.after).toEqual({ lead: 1, am: 7 });
+  });
+
   it('nudges the AM daily up to 7 times, then escalates once; re-run same day is a no-op', async () => {
     const out = await inRollback(async (tx) => {
       const id = await seedInterview(tx, { status: 'Terjadwal', tanggalWaktu: day('2026-08-01') });
@@ -412,6 +438,19 @@ d('interview_daily_tick — prasyarat hanging escalation (N=2, re-armable)', () 
     tx<{ e: boolean }[]>`select ter_eskalasi as e from interview_prasyarat_eskalasi where am_pengisi_id = ${AM}`.then(
       (r) => r[0]?.e ?? null,
     );
+
+  it('also reaches the Lead whose team holds the AM', async () => {
+    const n = await inRollback(async (tx) => {
+      const lead = await seedLeadTim(tx);
+      for (let i = 0; i < 2; i++) {
+        await seedBersyaratOverdue(tx, await seedInterview(tx, { status: 'Selesai', tanggalWaktu: null }));
+      }
+      await tx`select interview_daily_tick(${day('2026-08-06')})`;
+      return (await tx<{ n: number }[]>`
+        select count(*)::int as n from notifications where event_type = ${EVENT} and recipient_employee_id = ${lead}`)[0].n;
+    });
+    expect(n).toBe(1);
+  });
 
   it('escalates once at >= 2, holds on a same-day re-run, and re-arms when it drops below 2', async () => {
     const out = await inRollback(async (tx) => {

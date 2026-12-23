@@ -88,6 +88,7 @@ import {
   ValidationError,
   type Actor,
 } from './account';
+import { atasanDivisi } from './atasan';
 import * as contract from './contract';
 import { withLeadTeam } from './leadteam';
 import { getInterview, listInterviewsByClient, type Answer, type InterviewListRow } from './interview';
@@ -5544,9 +5545,9 @@ export interface SanggahanInput {
  * Head of Sales once per keystroke-save would make the event worthless.
  *
  * Recipients cross two divisions, which is why the event resolves
- * `explicitOrLeads`: SPV Account comes from `division`, and the Sales leads are
- * looked up here and passed explicitly. `leadsOfDivision` can only ever reach one
- * of the two.
+ * `explicitOrLeads`: SPV Account comes from `division`, and the Sales superiors
+ * are looked up here (`atasanDivisi`) and passed explicitly. One emission resolves
+ * one division only.
  */
 export async function raiseSanggahan(
   sql: Sql,
@@ -5600,7 +5601,7 @@ export async function raiseSanggahan(
         actor: actor.employeeId,
         deepLink: `/account/strategi/${id}`,
         division: ACCOUNT_DIVISION,
-        explicitRecipients: await leadsOfDivision(tx, SALES_DIVISION),
+        explicitRecipients: await atasanDivisi(tx, SALES_DIVISION),
       });
     }
     return loadDetail(tx, await loadStrategiRow(tx, id));
@@ -5710,23 +5711,6 @@ export async function setAssumptionStatus(
     }
     return loadDetail(tx, await loadStrategiRow(tx, id));
   });
-}
-
-/**
- * leadsOfDivision resolves the active leads/SPVs of one CDPS division.
- *
- * `notify_emit` already does this for the `division` argument, but it can only do
- * it for ONE division per emission. D-7 needs two, so the second set is resolved
- * here and passed as explicit recipients. The JOIN mirrors `notify_emit`'s
- * candidate CTE exactly — including `status_aktif`, so an employee deactivated in
- * HRIS stops receiving notifications on the next sync.
- */
-async function leadsOfDivision(sql: Queryable, division: string): Promise<string[]> {
-  const rows = await sql<{ employee_id: string }[]>`
-    select e.employee_id from employees e
-      join role_mappings rm on rm.divisi = e.divisi and rm.jabatan = e.jabatan
-     where rm.division = ${division} and rm.level = 'lead' and e.status_aktif = true`;
-  return rows.map((r) => r.employee_id);
 }
 
 /** Section E input. */

@@ -1851,8 +1851,8 @@ async function resolveChange(
 
 /**
  * The Directors' employee ids — layered role, so never resolvable by division
- * (the `leadsOfDivision` notification resolver only ever matches `rm.level =
- * 'lead'`, which a Director-flagged employee need not carry). Exported for
+ * (the `leadsOfDivision` notification resolver only ever returns SPVs and Leads,
+ * which a Director-flagged employee need not be). Exported for
  * `client.ts` (O75 Service closure approval — also Director-only, also not
  * expressible via `leadsOfDivision`).
  */
