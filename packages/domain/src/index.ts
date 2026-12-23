@@ -221,6 +221,9 @@ export * as pdt from './pdt';
 // dipakai ulang oleh G3-02..G3-06. Modul terpisah dari `pdt.ts` per catatan backlog
 // (`docs/backlog/PDT_BACKLOG.md` §3): bukan perluasan `strategi.ts`.
 export * as pdtPrefill from './pdt-prefill';
+// PDT-WAJIB-STRG (2026-12-23) — Laporan PDT wajib untuk layanan ber-STRG; juga gerbang
+// tutup layanan di `client.ts`.
+export * as pdtWajib from './pdt-wajib';
 // G4-03 Tahap 1 — mesin verdict Shopee (Rule 26-32, Flow C), dipanggil `pdt.ts`
 // commitUploadBatch/reparsePdtBatch di dalam transaksi yang sama saat batch
 // verified. Modul terpisah (pola sama pdt-prefill) — bukan perluasan pdt.ts.

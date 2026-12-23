@@ -294,6 +294,61 @@ export function batchPenentuKirim(
   return kandidat[0] ?? null;
 }
 
+// PDT-WAJIB-STRG (2026-12-23) — layanan ber-STRG wajib Laporan PDT bulanan terbit;
+// layanan tanpa STRG tidak. Dihitung server (`packages/domain/src/pdt-wajib.ts`).
+
+export type PdtStatusLaporanWajib = 'belum_dibuat' | 'draf' | 'dicabut' | 'terbit';
+
+export const PDT_STATUS_WAJIB_LABEL: Record<PdtStatusLaporanWajib, string> = {
+  belum_dibuat: 'Belum dibuat',
+  draf: 'Draf — belum diterbitkan',
+  dicabut: 'Dicabut — perlu terbit ulang',
+  terbit: 'Terbit',
+};
+
+export type PdtAlasanKebutuhan =
+  | 'pakai_strg' | 'tanpa_strg' | 'belum_ditentukan' | 'sebelum_aturan' | 'tagihan_komisi' | 'dibatalkan';
+
+export interface PdtLaporanWajib {
+  client_platform_id: number;
+  platform: string;
+  periode: string; // YYYY-MM-01
+  tenggat: string; // YYYY-MM-DD
+  berjalan: boolean; // bulannya belum selesai — belum ditagih
+  status: PdtStatusLaporanWajib;
+  terlambat: boolean;
+}
+
+export interface PdtKewajibanLayanan {
+  service_id: string;
+  service_name: string;
+  client_id: string;
+  toko: string;
+  owner_am: string | null;
+  owner_am_nama: string;
+  wajib: boolean;
+  alasan: PdtAlasanKebutuhan;
+  tanpa_toko: boolean;
+  laporan: PdtLaporanWajib[];
+}
+
+export interface PdtTagihanLaporan extends PdtLaporanWajib {
+  client_id: string;
+  toko: string;
+  owner_am: string | null;
+  owner_am_nama: string;
+  layanan: string[];
+}
+
+export function kewajibanLaporanLayanan(serviceId: string): Promise<PdtKewajibanLayanan> {
+  return api.get<PdtKewajibanLayanan>(`/services/${encodeURIComponent(serviceId)}/laporan-pdt`);
+}
+
+export async function listTagihanLaporanPdt(): Promise<PdtTagihanLaporan[]> {
+  const res = await api.get<{ data: PdtTagihanLaporan[] }>('/account/pdt/laporan/wajib');
+  return res.data;
+}
+
 export async function riwayatBatchPdt(clientPlatformId: number): Promise<PdtBatchRingkas[]> {
   const res = await api.get<{ data: PdtBatchRingkas[] }>(
     `/account/pdt/batches?client_platform_id=${clientPlatformId}`,

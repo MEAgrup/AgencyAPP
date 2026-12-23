@@ -33,6 +33,7 @@ import { bi, money, notification, page, permission, statemachine, tz } from '@cd
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import * as finance from './finance';
 import { withLeadTeam } from './leadteam';
+import { laporanPenahanTutup, msgTutupTertahan } from './pdt-wajib';
 
 /** Authenticated employee + resolved role (from @cdps/core permission). */
 export type Actor = permission.Actor;
@@ -1177,10 +1178,22 @@ async function assertBriefsCloseable(tx: Queryable, serviceId: string): Promise<
 }
 
 /**
+ * assertLaporanPdtTerbit is the PDT-WAJIB-STRG gate (owner decision 2026-12-23):
+ * a Service that uses a STRG- cannot be closed while one of its mandatory
+ * monthly Laporan PDT is not yet published. Services without a STRG-, or created
+ * before the rule, always pass (the rule lives in `pdt-wajib.ts`).
+ */
+async function assertLaporanPdtTerbit(tx: Queryable, serviceId: string): Promise<void> {
+  const penahan = await laporanPenahanTutup(tx, serviceId);
+  if (penahan.length > 0) throw new ServiceStateError(msgTutupTertahan(penahan));
+}
+
+/**
  * requestClosure moves a Service [In Execution] → [Closure Requested] (O75). The
  * owning AM / Account lead / Director, reason mandatory, audited; notifies
  * Directors. Blocked (ServiceStateError) if any active Brief is not yet
- * [Approved], or if the Service is not [In Execution].
+ * [Approved], if a mandatory Laporan PDT is not yet published (PDT-WAJIB-STRG),
+ * or if the Service is not [In Execution].
  */
 export async function requestClosure(sql: Sql, actor0: Actor, serviceId: string, reason: string): Promise<void> {
   const actor = await withLeadTeam(sql, actor0);
@@ -1193,6 +1206,7 @@ export async function requestClosure(sql: Sql, actor0: Actor, serviceId: string,
     await assertNoPendingRefund(tx, serviceId);
     if (svc.status !== SERVICE_IN_EXECUTION) throw new ServiceStateError();
     await assertBriefsCloseable(tx, serviceId);
+    await assertLaporanPdtTerbit(tx, serviceId);
     await moveService(ex, serviceId, SERVICE_CLOSURE_REQUESTED, actor);
     await ex.audit.insertAudit({
       entityType: 'service', entityId: serviceId, actorEmployeeId: actor.employeeId,
@@ -1209,8 +1223,8 @@ export async function requestClosure(sql: Sql, actor0: Actor, serviceId: string,
 
 /**
  * approveClosure moves a Service [Closure Requested] → Done (O75), terminal.
- * Director only. Re-checks the Brief gate (a Brief may have regressed since the
- * request). Audited; notifies the owning AM. A Service not [Closure Requested]
+ * Director only. Re-checks the Brief gate and the Laporan PDT gate (either may
+ * have regressed since the request, e.g. a report withdrawn). Audited; notifies the owning AM. A Service not [Closure Requested]
  * is rejected (ServiceStateError → 409).
  */
 export async function approveClosure(sql: Sql, actor: Actor, serviceId: string): Promise<void> {
@@ -1220,6 +1234,7 @@ export async function approveClosure(sql: Sql, actor: Actor, serviceId: string):
     const svc = await lockServiceWithOwner(tx, serviceId);
     if (svc.status !== SERVICE_CLOSURE_REQUESTED) throw new ServiceStateError();
     await assertBriefsCloseable(tx, serviceId);
+    await assertLaporanPdtTerbit(tx, serviceId);
     await moveService(ex, serviceId, SERVICE_DONE, actor);
     await ex.audit.insertAudit({
       entityType: 'service', entityId: serviceId, actorEmployeeId: actor.employeeId,
