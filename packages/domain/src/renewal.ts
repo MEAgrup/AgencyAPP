@@ -51,6 +51,7 @@
  */
 import { money, notification, page, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import * as keyset from './keyset';
 import { effectiveAt, PENGAKUAN_BULAN_BERIKUTNYA } from './msl';
 import {
   AllocationTotalError,
@@ -284,22 +285,21 @@ export async function listRenewals(
 ): Promise<page.Page<RenewalListRow>> {
   const status = filter.status?.trim() ?? '';
   const b = page.sqlBounds(filter.page);
-  const rows = await sql<RenewalListSqlRow[]>`
-    select r.*, c.toko, c.nama_pic,
+  const rows = await sql<(RenewalListSqlRow & page.CursorRow)[]>`
+    select r.*, c.toko, c.nama_pic, ${keyset.cursorAt(sql, 'r')},
            private.employee_display_name(r.proposed_by) as proposed_by_nama
     from renewal_requests r
     join clients c on c.id = r.client_id
     where (${status} = '' or r.status = ${status})
-      and (r.created_at, r.id) < (${b.at}, ${b.id})
+      and ${keyset.after(sql, 'r', b)}
     order by r.created_at desc, r.id desc
     limit ${b.limit}::bigint`;
-  const mapped = rows.map((r) => ({
+  return page.paginate(rows, filter.page, (r) => ({
     ...rowToRenewal(r),
     clientToko: r.toko,
     clientNamaPic: r.nama_pic,
     proposedByNama: r.proposed_by_nama,
   }));
-  return page.paginate(mapped, filter.page, (r) => ({ createdAt: r.createdAt, id: r.id }));
 }
 
 // ---------------------------------------------------------------------------
