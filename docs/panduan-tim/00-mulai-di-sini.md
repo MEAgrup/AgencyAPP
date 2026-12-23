@@ -6,18 +6,18 @@
 
 | Divisi | Untuk siapa | Halaman |
 |---|---|---|
-| Sales | Sales, Sales Admin, Head of Sales | LINK_01 |
-| Account | AM, CRO, Head of Account | LINK_02 |
-| Ads | Advertiser, SPV | LINK_03 |
-| Creative | Content Strategist, Content Creator, Videographer, Social Media Officer, Leader | LINK_04 |
-| KOL | KOL Specialist, SPV | LINK_05 |
-| Live Stream | Tim Live, Leader | LINK_06 |
-| AI Optimizer | AI Optimizer, SPV | LINK_07 |
-| Store Operation | Store Operation, SPV | LINK_08 |
-| Finance | Finance, SPV | LINK_09 |
-| Marketing | Marketing | LINK_10 |
-| HR dan OD | HR, OD | LINK_11 |
-| Director | Direktur | LINK_12 |
+| Sales | Sales, Sales Admin, Head of Sales | [Buka tutorial Sales](https://jarvis.smarketing.id/docs/16/pages/667) |
+| Account | AM, CRO, Head of Account | [Buka tutorial Account](https://jarvis.smarketing.id/docs/16/pages/668) |
+| Ads | Advertiser, SPV | [Buka tutorial Ads](https://jarvis.smarketing.id/docs/16/pages/669) |
+| Creative | Content Strategist, Content Creator, Videographer, Social Media Officer, Leader | [Buka tutorial Creative](https://jarvis.smarketing.id/docs/16/pages/670) |
+| KOL | KOL Specialist, SPV | [Buka tutorial KOL](https://jarvis.smarketing.id/docs/16/pages/671) |
+| Live Stream | Tim Live, Leader | [Buka tutorial Live Stream](https://jarvis.smarketing.id/docs/16/pages/672) |
+| AI Optimizer | AI Optimizer, SPV | [Buka tutorial AI Optimizer](https://jarvis.smarketing.id/docs/16/pages/673) |
+| Store Operation | Store Operation, SPV | [Buka tutorial Store Operation](https://jarvis.smarketing.id/docs/16/pages/674) |
+| Finance | Finance, SPV | [Buka tutorial Finance](https://jarvis.smarketing.id/docs/16/pages/675) |
+| Marketing | Marketing | [Buka tutorial Marketing](https://jarvis.smarketing.id/docs/16/pages/676) |
+| HR dan OD | HR, OD | [Buka tutorial HR dan OD](https://jarvis.smarketing.id/docs/16/pages/677) |
+| Director | Direktur | [Buka tutorial Director](https://jarvis.smarketing.id/docs/16/pages/678) |
 
 ## Kenapa satu langkah yang dilewati menahan orang lain
 
