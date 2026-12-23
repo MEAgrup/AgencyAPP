@@ -160,6 +160,20 @@ export interface AdsScanRingkasan {
   medCtor: number;
 }
 
+/** Satu video winning (GMV > 0 dan GPM di atas benchmark), maksimal 10 per SKU. */
+export interface AdsScanWinner {
+  pid: string;
+  kind: string;
+  kreator: string;
+  angle: string;
+  caption: string;
+  url: string;
+  gpm: number | null;
+  vv: number;
+  gmv: number;
+  finish: number;
+}
+
 export interface AdsScanPayload {
   schema: string;
   generated_at: string;
@@ -174,6 +188,7 @@ export interface AdsScanPayload {
   orphan: AdsScanOrphan[];
   realokasi: { pool: number; rows: AdsScanRealokasiRow[] };
   angles: { kreator: AdsScanAngleRow[]; toko: AdsScanAngleRow[] };
+  winners: AdsScanWinner[];
   kelengkapan_file: Partial<Record<string, boolean>>;
 }
 

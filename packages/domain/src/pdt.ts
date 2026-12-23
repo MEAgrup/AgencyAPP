@@ -62,6 +62,18 @@ export function canUploadBatch(actor: Actor, lingkup: PdtLingkupKlien): boolean 
 }
 
 /**
+ * canBacaRiwayatUpload — siapa yang boleh MEMBACA Riwayat Batch: semua yang
+ * boleh mengunggah, ditambah Lead Account untuk klien AM anggota timnya
+ * (keputusan pemilik 2026-12-23: Lead Account menerima notifikasi salah
+ * unggah, jadi tautannya harus bisa dibuka). Hak mengunggah TIDAK ikut terbuka.
+ * `teamMemberIds` wajib dimuat pemanggil (`withLeadTeam`); belum = fail-closed.
+ */
+export function canBacaRiwayatUpload(actor: Actor, lingkup: PdtLingkupKlien): boolean {
+  if (canUploadBatch(actor, lingkup)) return true;
+  return permission.inDivision(actor, ACCOUNT_DIVISION) && permission.isTeamLeadOf(actor, lingkup.ownerAm);
+}
+
+/**
  * canKelolaBenchmark — Director SAJA (bukan OD murni). Preseden
  * `adsscanner_benchmark`/`px_eligibility_policy`: kalibrasi ini langsung
  * menggerakkan skor performa klien yang dikirim ke klien, bukan sekadar
@@ -1484,8 +1496,9 @@ export function deepLinkUploadPdt(input: {
 }
 
 /**
- * beritahuPerbaikanUpload (PDT-UPLOAD-PERBAIKAN, katalog v34) — memberi tahu
- * pengunggah dan AM pemilik klien bahwa batch ini harus diperbaiki.
+ * beritahuPerbaikanUpload (PDT-UPLOAD-PERBAIKAN, katalog v35) — memberi tahu
+ * pengunggah, AM pemilik klien, dan Lead Account (Lead yang timnya memuat AM
+ * itu) bahwa batch ini harus diperbaiki.
  *
  * Notifikasi lama yang belum dibaca untuk toko + periode yang SAMA ditandai
  * terbaca lebih dulu: unggahan terbaru yang berlaku, jadi inbox memuat paling
@@ -1518,6 +1531,7 @@ async function beritahuPerbaikanUpload(
            and n.event_type = ${notification.EVENTS.PdtUploadPerluPerbaikan}
            and n.read_at is null`;
       if (!pdt.perluNotifPerbaikan(input.status, input.perbaikan)) return;
+      const leads = await leadAccountDari(tx, b.assigned_am_id);
       await notification.emit(executors(tx).notify, {
         event: notification.EVENTS.PdtUploadPerluPerbaikan,
         entityType: 'pdt_upload_batch',
@@ -1525,7 +1539,7 @@ async function beritahuPerbaikanUpload(
         actor: input.actor,
         // Pengunggah justru penerima utamanya, jadi aktor TIDAK dikecualikan.
         notifyActor: true,
-        explicitRecipients: [input.pengunggah, ...(b.assigned_am_id ? [b.assigned_am_id] : [])],
+        explicitRecipients: [input.pengunggah, ...(b.assigned_am_id ? [b.assigned_am_id] : []), ...leads],
         deepLink: deepLinkUploadPdt({
           clientId: b.client_id, clientPlatformId: Number(b.client_platform_id), batchId: Number(input.batchId), namaKlien: b.toko,
           periodeMulai: b.mulai, periodeSelesai: b.selesai, hal: input.perbaikan[0].judul, jumlah: input.perbaikan.length,
@@ -1535,6 +1549,24 @@ async function beritahuPerbaikanUpload(
   } catch (e) {
     console.error(`[pdt] notifikasi perbaikan batch ${input.batchId} gagal dikirim`, e);
   }
+}
+
+/**
+ * Lead Account aktif yang tim aktifnya memuat AM ini — cakupan yang sama dengan
+ * `permission.isTeamLeadOf`. Level dibaca dari `employee_claims()` karena Lead
+ * bisa berasal dari layered role, bukan jabatan. AM tanpa Lead ⇒ kosong.
+ */
+async function leadAccountDari(sql: Queryable, ownerAm: string | null): Promise<string[]> {
+  if (!ownerAm) return [];
+  const rows = await sql<{ lead: string }[]>`
+    select t.lead_employee_id as lead
+      from lead_team_members t
+      join employees e on e.employee_id = t.lead_employee_id and e.status_aktif
+     where t.member_employee_id = ${ownerAm} and t.aktif
+       and public.employee_claims(t.lead_employee_id)->>'level' = ${permission.LevelLead}
+       and public.employee_claims(t.lead_employee_id)->>'division' = ${ACCOUNT_DIVISION}
+     order by 1`;
+  return rows.map((r) => r.lead);
 }
 
 /** True untuk Postgres unique-violation (SQLSTATE 23505) — pola sama `report.ts`/`vendor.ts`/`client-portal-auth.ts`. */
@@ -2900,13 +2932,13 @@ export interface PdtBatchRingkas {
  * langsung). `paketStatus` diturunkan dari tiga kolom yang SUDAH ada
  * (`legal_hold`/`raw_dihapus_pada`/`retensi_sampai`, migrasi G1-01) — bukan
  * kolom/state machine baru (pagar #5 PDT_BACKLOG.md §0, PDT tetap nol
- * lifecycle). Gerbang izin sama dengan unggah (`canUploadBatch`) — siapa yang
- * boleh mengunggah data toko itu juga siapa yang boleh melihat riwayatnya,
- * pola sama `riwayatKirimanPdt`/`canKirimLaporan`.
+ * lifecycle). Gerbang izin: `canBacaRiwayatUpload` (pengunggah yang sah, plus
+ * Lead Account untuk klien anggota timnya).
  */
-export async function listRiwayatBatchPdt(sql: Sql, actor: Actor, clientPlatformId: number): Promise<PdtBatchRingkas[]> {
+export async function listRiwayatBatchPdt(sql: Sql, actor0: Actor, clientPlatformId: number): Promise<PdtBatchRingkas[]> {
+  const actor = await withLeadTeam(sql, actor0);
   const row = await loadClientPlatformUntukPdt(sql, clientPlatformId);
-  if (!canUploadBatch(actor, lingkupDari(row))) throw new ForbiddenError();
+  if (!canBacaRiwayatUpload(actor, lingkupDari(row))) throw new ForbiddenError();
 
   const rows = await sql<{
     // `bigint` (int8, OID 20) — driver mengembalikan STRING (pencegahan
@@ -6352,9 +6384,9 @@ async function recomputeTotalSalesPdt(tx: TransactionSql, actor: Actor, clientId
  * 2026-09-03): Σ every PDT ads source for this toko+bulan into ONE combined
  * spend/GMV figure (`pdt_fact_ads.kampanye_id` is often free-text, not a
  * stable id — no reliable 1:1 crosswalk to `ad_campaigns.id` exists), then
- * flat EVEN-SPLIT across every `ad_campaigns` row of this client whose
- * platform (crosswalk `ads.pdtPlatformKeAdsPlatform`) is `[Active]` and
- * overlaps this calendar month. Owner decision + the "why not per-kampanye
+ * flat EVEN-SPLIT across every `ad_campaigns` row of this client on that
+ * platform (crosswalk `ads.pdtPlatformKeAdsPlatform`) that really ran during
+ * this calendar month (`ads.findOverlappingAdCampaignsPdt`). Owner decision + the "why not per-kampanye
  * matching" reasoning: `docs/DECISIONS.md` M20-E03-ADS-METRIC-ENTRIES.
  *
  * Scoped to ONE (client_platform_id, periode) — unlike `recomputeTotalSalesPdt`
@@ -6395,10 +6427,39 @@ async function recomputeTotalSalesPdt(tx: TransactionSql, actor: Actor, clientId
 async function recomputeAdsMetricEntriesPdt(
   tx: TransactionSql, actor: Actor, clientPlatformId: number, clientId: string, platform: string, periodeMulai: string,
 ): Promise<void> {
+  // Satu toko satu penulis: hapus-tulis-ulang ini kini juga dipanggil cron
+  // (`rekonsiliasiMetrikAdsPdt`), dan dua putaran bersamaan sama-sama akan
+  // "menghapus nol, lalu menulis" = angka dobel.
+  await tx`select 1 from client_platforms where id = ${clientPlatformId} for update`;
   await ads.deletePdtAdsMetricEntries(tx, clientPlatformId, periodeMulai);
 
+  const rencana = await rencanaMetrikAdsPdt(tx, clientPlatformId, clientId, platform, periodeMulai);
+  if (!rencana) return;
+  const { candidates, spendVal, gmvVal, periodeAkhir } = rencana;
+
+  const n = BigInt(candidates.length);
+  const spendShare = money.decimal(money.parse(spendVal.toFixed(2)) / n);
+  const gmvShare = money.decimal(money.parse(gmvVal.toFixed(2)) / n);
+
+  for (const target of candidates) {
+    await ads.insertAdsMetricEntryFromPdt(
+      tx, actor.employeeId, target.id,
+      { periodStart: periodeMulai, periodEnd: periodeAkhir, spend: spendShare, gmv: gmvShare },
+      {
+        source: 'pdt', client_platform_id: clientPlatformId, periode: periodeMulai,
+        split_of: candidates.length, split_campaign_ids: candidates.map((c) => c.id),
+      },
+      { clientPlatformId, periode: periodeMulai },
+    );
+  }
+}
+
+/** Apa yang SEHARUSNYA ditulis untuk satu (toko, bulan); `null` = tidak ada. */
+async function rencanaMetrikAdsPdt(
+  tx: Queryable, clientPlatformId: number, clientId: string, platform: string, periodeMulai: string,
+): Promise<{ candidates: { id: string }[]; spendVal: number; gmvVal: number; periodeAkhir: string } | null> {
   const adsPlatform = ads.pdtPlatformKeAdsPlatform(platform);
-  if (!adsPlatform) return; // nol padanan platform Ads (Tokopedia/Lazada/Others) — secara struktur tidak berlaku, bukan pertanyaan terbuka
+  if (!adsPlatform) return null; // nol padanan platform Ads (Tokopedia/Lazada/Others) — secara struktur tidak berlaku, bukan pertanyaan terbuka
 
   const [current] = await tx<{ ada: boolean }[]>`
     select exists (
@@ -6408,7 +6469,7 @@ async function recomputeAdsMetricEntriesPdt(
          and k.jenis_periode = 'bulanan'
          and pub.status = ${PDT_LAPORAN_STATES.terbit}
     ) as ada`;
-  if (!current.ada) return; // nol kiriman terbit untuk periode ini — nol entri PDT
+  if (!current.ada) return null; // nol kiriman terbit untuk periode ini — nol entri PDT
 
   const [agg] = await tx<{ spend: string; gmv: string; periode_akhir: string }[]>`
     select coalesce(sum(biaya), 0) as spend, coalesce(sum(gmv), 0) as gmv,
@@ -6419,26 +6480,61 @@ async function recomputeAdsMetricEntriesPdt(
        and sumber <> 'meta_ads'`; // 2026-11-12: biaya Meta CPAS bukan belanja iklan marketplace (ad_campaigns)
   const spendVal = Number(agg.spend);
   const gmvVal = Number(agg.gmv);
-  if (!(spendVal > 0 || gmvVal > 0)) return; // pola sama gerbang SH-06 — nol yang bisa diatribusikan
+  if (!(spendVal > 0 || gmvVal > 0)) return null; // pola sama gerbang SH-06 — nol yang bisa diatribusikan
 
   const candidates = await ads.findOverlappingAdCampaignsPdt(tx, clientId, adsPlatform, periodeMulai);
-  if (candidates.length === 0) return;
+  if (candidates.length === 0) return null;
+  return { candidates, spendVal, gmvVal, periodeAkhir: agg.periode_akhir };
+}
 
-  const n = BigInt(candidates.length);
-  const spendShare = money.decimal(money.parse(spendVal.toFixed(2)) / n);
-  const gmvShare = money.decimal(money.parse(gmvVal.toFixed(2)) / n);
+/** Pelaku cron (preseden `finance.SYSTEM_ACTOR`). */
+const SYSTEM_ACTOR_METRIK_ADS: Actor = { employeeId: 'SYSTEM', role: permission.makeRole({ director: true }) };
 
-  for (const target of candidates) {
-    await ads.insertAdsMetricEntryFromPdt(
-      tx, actor.employeeId, target.id,
-      { periodStart: periodeMulai, periodEnd: agg.periode_akhir, spend: spendShare, gmv: gmvShare },
-      {
-        source: 'pdt', client_platform_id: clientPlatformId, periode: periodeMulai,
-        split_of: candidates.length, split_campaign_ids: candidates.map((c) => c.id),
-      },
-      { clientPlatformId, periode: periodeMulai },
-    );
+/** Hasil satu putaran `rekonsiliasiMetrikAdsPdt`. */
+export interface RekonsiliasiMetrikAdsResult {
+  diperiksa: number;
+  ditulisUlang: { clientPlatformId: number; periode: string }[];
+  gagal: { clientPlatformId: number; periode: string; alasan: string }[];
+}
+
+/**
+ * rekonsiliasiMetrikAdsPdt (ADS-ROAS-BULAN-TAYANG, 2026-12-23) — menyamakan entri
+ * metrik Ads dari PDT dengan kampanye yang benar-benar tayang di tiap bulan yang
+ * laporannya terbit.
+ *
+ * Perlu karena penulisan aslinya hanya terjadi saat laporan DITERBITKAN: kampanye
+ * yang baru tercatat jalan sesudah itu (mulai otomatis dengan tanggal mundur,
+ * atau yang sudah selesai) tidak pernah mendapat ROAS bulan tayangnya. Menulis
+ * ulang HANYA bila himpunan kampanyenya berbeda, jadi putaran biasa nol tulis.
+ */
+export async function rekonsiliasiMetrikAdsPdt(sql: Sql): Promise<RekonsiliasiMetrikAdsResult> {
+  const out: RekonsiliasiMetrikAdsResult = { diperiksa: 0, ditulisUlang: [], gagal: [] };
+  const scope = await sql<{ cp_id: number; client_id: string; platform: string; periode: string }[]>`
+    select distinct cp.id as cp_id, cp.client_id, cp.platform, k.periode_mulai::text as periode
+      from pdt_laporan_kiriman k
+      join pdt_laporan_publikasi pub on pub.kiriman_id = k.id
+      join client_platforms cp on cp.id = k.client_platform_id
+     where k.jenis_periode = 'bulanan' and pub.status = ${PDT_LAPORAN_STATES.terbit}
+     order by 1, 4`;
+  for (const s of scope) {
+    const cpId = Number(s.cp_id);
+    out.diperiksa += 1;
+    try {
+      const rencana = await rencanaMetrikAdsPdt(sql, cpId, s.client_id, s.platform, s.periode);
+      const ada = await sql<{ campaign_id: string }[]>`
+        select campaign_id from metric_entries
+         where source = 'pdt' and pdt_client_platform_id = ${cpId} and pdt_periode = ${s.periode}::date
+         order by campaign_id`;
+      const harus = (rencana?.candidates ?? []).map((c) => c.id).sort();
+      if (harus.join(',') === ada.map((a) => a.campaign_id).sort().join(',')) continue;
+      await withTransaction(sql, (tx) =>
+        recomputeAdsMetricEntriesPdt(tx, SYSTEM_ACTOR_METRIK_ADS, cpId, s.client_id, s.platform, s.periode));
+      out.ditulisUlang.push({ clientPlatformId: cpId, periode: s.periode });
+    } catch (e) {
+      out.gagal.push({ clientPlatformId: cpId, periode: s.periode, alasan: e instanceof Error ? e.message : String(e) });
+    }
   }
+  return out;
 }
 
 /**

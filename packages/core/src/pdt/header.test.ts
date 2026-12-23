@@ -119,6 +119,16 @@ describe('kanonkanHeaderAoa + deteksi sadar-alias (2026-12-11, header ekspor ver
     expect(aoa[0][0]).toBe('Informasi Streaming');
   });
 
+  it('shopee_live: "Informasi Livestream" (ekspor sejak Agustus 2026) → terdeteksi dan lolos kolom wajib', () => {
+    // Urutan sel dari ekspor lama; judul kolom pertama dari `pdt_file.kolom_baru` produksi.
+    const rows = [['Informasi Livestream', 'Waktu Mulai', 'Pengunjung', 'Penonton Terbanyak', 'Rata-rata Durasi Menonton',
+      'Pesanan (COD Dibuat + non-COD Dibayar)', 'Penjualan (Pesanan Siap Dikirim)(Rp)']];
+    expect(detectPdtModule(rows, PDT_MODULES.filter((m) => m.platform === 'shopee')).kode).toBe('shopee_live');
+    const aoa = kanonkan('shopee_live', rows);
+    expect(aoa[0][0]).toBe('Informasi Streaming');
+    expect(validasiKolomWajib(aoa[0], modul('shopee_live').kolomDipanen, aliasModul('shopee_live'))).toEqual([]);
+  });
+
   it('tt_shop_analytics: "Pelanggan"/"Jumlah pesanan" → "Pembeli"/"Pesanan" di header DAN baris Data harian', () => {
     const aoa = kanonkan('tt_shop_analytics', [
       ['GMV', 'Jumlah pesanan', 'Pelanggan'],

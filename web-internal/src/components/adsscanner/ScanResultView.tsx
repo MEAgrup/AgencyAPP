@@ -27,6 +27,7 @@
  * `skor.ts` renormalises over the components whose data exists, so a score of
  * 70 built from 3 of 5 components is a weaker statement than one built from 5.
  */
+import VideoWinningTable from '@/components/ads/VideoWinningTable';
 import {
   byBucketOrder, bucketTone, EMPTY, fmtDec, fmtInt, fmtPct, fmtRoi, fmtRupiah, gateTone, missingSlots, slotLabel, vonisTone,
 } from '@/lib/adsscanner-ui';
@@ -137,6 +138,26 @@ export default function ScanResultView({ run, payload }: { run: AdsScanRunDetail
           </div>
         </section>
       )}
+
+      <section className="card">
+        <div className="cardHeader">
+          <h2>Video winning — {fmtInt((payload.winners ?? []).length)} video</h2>
+        </div>
+        <p className="muted" style={{ fontSize: 13 }}>
+          Video yang sudah menghasilkan penjualan dan GPM-nya di atas {fmtRupiah(payload.gpm_benchmark_rupiah)}. Pakai
+          ini lebih dulu sebagai materi iklan.
+        </p>
+        {(payload.winners ?? []).length === 0 ? (
+          <div className="emptyState">Belum ada video yang lolos benchmark di periode ini.</div>
+        ) : (
+          <VideoWinningTable
+            videos={(payload.winners ?? []).map((v) => ({
+              url: v.url, kreator: v.kreator, caption: v.caption, sku: v.pid, gpm: v.gpm, gmv: v.gmv,
+            }))}
+            namaSku={new Map(payload.sku.map((s) => [s.pid, s.nama]))}
+          />
+        )}
+      </section>
 
       {orderedBuckets.map((bucket) => {
         const list = [...(buckets.get(bucket) ?? [])].sort((a, b) => b.adCost - a.adCost);

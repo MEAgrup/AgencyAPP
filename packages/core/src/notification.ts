@@ -318,9 +318,15 @@ export const EVENTS = {
   KontrakPerluParafDireksi: 'm0.kontrak.perlu_paraf_direksi', // -> Director
   KontrakFinal: 'm0.kontrak.final', // -> pemilik attempt / Sales PIC
 
-  // ----- catalog v34 (Upload PDT perlu diperbaiki) — 1 event -----
+  // ----- catalog v34 (Advertiser ditugaskan) — 1 event -----
+  // Emitter: packages/domain/src/account.ts `assignIntakeAdvertisers`, dalam
+  // transaksi yang sama dengan update + audit `advertiser_assigned`. Satu
+  // notifikasi per advertiser per klien; advertiser yang sama ⇒ nol emisi.
+  AdvertiserDitugaskan: 'm8.advertiser.ditugaskan', // -> advertiser baru
+
+  // ----- catalog v35 (Upload PDT perlu diperbaiki) — 1 event -----
   // Emitter: packages/domain/src/pdt.ts beritahuPerbaikanUpload().
-  PdtUploadPerluPerbaikan: 'pdt.upload.perlu_perbaikan', // -> pengunggah + AM pemilik klien
+  PdtUploadPerluPerbaikan: 'pdt.upload.perlu_perbaikan', // -> pengunggah + AM pemilik klien + Lead Account
 
 } as const;
 
@@ -575,7 +581,15 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
   },
   {
     version: 34,
-    description: 'Upload PDT perlu diperbaiki — 1 event (pdt.upload.perlu_perbaikan → pengunggah + AM pemilik klien).',
+    description:
+      'Advertiser ditugaskan — 1 event (m8.advertiser.ditugaskan → advertiser yang baru ditetapkan untuk layanan klien).',
+    eventCount: 1,
+    decisionRef:
+      'docs/DECISIONS.md 2026-12-23 (Advertiser ditugaskan — docs/decisions/2026-12-23-alur-advertiser-dan-kampanye-otomatis.md)',
+  },
+  {
+    version: 35,
+    description: 'Upload PDT perlu diperbaiki — 1 event (pdt.upload.perlu_perbaikan → pengunggah + AM pemilik klien + Lead Account).',
     eventCount: 1,
     decisionRef: 'docs/DECISIONS.md 2026-12-23 (docs/decisions/2026-12-23-pdt-notif-upload-perlu-perbaikan.md)',
   },
@@ -991,11 +1005,17 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     resolver: 'explicit',
     version: 33,
   },
-  // --- v34 Upload PDT perlu diperbaiki, 20270102020000_pdt_upload_perlu_perbaikan_notif.sql. ---
-  [EVENTS.PdtUploadPerluPerbaikan]: {
-    description: 'Batch Upload PDT berhenti atau memuat berkas yang salah — ke pengunggah + AM pemilik klien',
+  // --- v34 Advertiser ditugaskan, 20270102010000_ads_alur_advertiser.sql. ---
+  [EVENTS.AdvertiserDitugaskan]: {
+    description: 'Advertiser ditetapkan untuk layanan klien (Assign Advertiser) — ke advertiser baru',
     resolver: 'explicit',
     version: 34,
+  },
+  // --- v35 Upload PDT perlu diperbaiki, 20270102020000_pdt_upload_perlu_perbaikan_notif.sql. ---
+  [EVENTS.PdtUploadPerluPerbaikan]: {
+    description: 'Batch Upload PDT berhenti atau memuat berkas yang salah — ke pengunggah + AM pemilik klien + Lead Account',
+    resolver: 'explicit',
+    version: 35,
   },
 };
 

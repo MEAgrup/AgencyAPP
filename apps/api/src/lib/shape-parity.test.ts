@@ -192,7 +192,7 @@ const FE_FILES = [
   // itu hidup empat kali (account/tasks/creative/kol) dengan hanya SATU yang
   // di-anchor di sini; lihat `ONE_BRIEF` di bawah, yang menjaga agar tidak
   // lahir yang kelima.
-  'account.ts', 'adopsi.ts', 'ads.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'creative-qc.ts', 'creative-tahap.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
+  'account.ts', 'adopsi.ts', 'ads.ts', 'ads-riset.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'creative-qc.ts', 'creative-tahap.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
   'finance.ts', 'health.ts', 'interview.ts', 'kol.ts', 'leads.ts', 'marketing.ts', 'milestone.ts',
   'livestream.ts', 'masterdeck.ts', 'payment-history.ts', 'refund.ts', 'kontrak.ts', 'penugasan.ts', 'grokbot.ts', 'permintaan.ts', 'plan.ts',
   'pdt.ts', 'performance.ts', 'portal.ts', 'px.ts', 'recap.ts', 'renewal.ts', 'riset-awal.ts', 'sales.ts', 'salesperf.ts', 'showcase.ts', 'skuscreener.ts', 'adsscanner.ts', 'stage.ts', 'storeops.ts', 'strategi.ts', 'tasks.ts', 'tutupbuku.ts', 'types.ts',
@@ -775,6 +775,12 @@ const WIRE_TO_FE: Record<string, string> = {
   ScanHoursReminderResultWire: 'creative.ts::ReminderScanResult',
   // M8 ads
   CampaignWire: 'ads.ts::Campaign',
+  RisetSkuWire: 'ads-riset.ts::RisetSku',
+  RisetVideoWire: 'ads-riset.ts::RisetVideo',
+  RisetKampanyeWire: 'ads-riset.ts::RisetKampanye',
+  HasilRisetWire: 'ads-riset.ts::HasilRiset',
+  KlienAdvertiserWire: 'ads-riset.ts::KlienAdvertiser',
+  PenugasanAdvertiserWire: 'ads-riset.ts::PenugasanAdvertiser',
   // ADS-REVISI-UI R4/R3 (2026-10-05) — daftar kampanye + Target KPI warisan brief.
   CampaignListRowWire: 'ads.ts::CampaignListRow',
   AdsTargetKpiWire: 'ads.ts::AdsTargetKpi',

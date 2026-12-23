@@ -126,7 +126,7 @@ describe('m12.task.pic_ditugaskan (katalog v32 — Tetapkan PIC)', () => {
   });
 });
 
-describe('pdt.upload.perlu_perbaikan (katalog v34)', () => {
+describe('pdt.upload.perlu_perbaikan (katalog v35)', () => {
   const link = '/account/pdt/upload?client=CLI-1&platform=12&batch=175&periode=2026-12-14_2026-12-20&jumlah=3&nama=Toko+Alpha&hal=Modul+yang+dipilih+salah';
   const n = (deep_link: string) => ({ entity_type: 'pdt_upload_batch', entity_id: '175', deep_link });
   it('opens the upload page on that batch, never an outside link', () => {
