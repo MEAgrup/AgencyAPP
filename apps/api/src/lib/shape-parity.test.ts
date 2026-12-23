@@ -668,6 +668,7 @@ const WIRE_TO_FE: Record<string, string> = {
   HariLiburWire: 'types.ts::HariLibur',
   EligibilityPolicyWire: 'px.ts::PxEligibilityPolicy',
   EligibilityPolicyValueWire: 'px.ts::PxEligibilityPolicyValue',
+  PriceSegmentBandWire: 'px.ts::PxPriceSegmentBand',
   // Product Exchange M3-B — Kandidat/Katalog/laporan kreator_kosong.
   PxKandidatWire: 'px.ts::PxKandidat',
   PxKandidatVerdictWire: 'px.ts::PxKandidatVerdict',

@@ -7178,6 +7178,12 @@ export function hariLiburToWire(h: admin.HariLibur): HariLiburWire {
   };
 }
 
+/** Satu band `price_segment_bands`; `max_idr` null = tak terbatas (band terakhir). */
+export interface PriceSegmentBandWire {
+  segment: string;
+  max_idr: number | null;
+}
+
 /** PX-M2a — the calibration value shape, apa adanya (PRD §4.5). */
 export interface EligibilityPolicyValueWire {
   sales_threshold_idr: number;
@@ -7186,6 +7192,8 @@ export interface EligibilityPolicyValueWire {
   commission_floor_pct: number | null;
   require_stock_in: boolean;
   platforms: string[];
+  /** `null` = versi tanpa band (hanya versi 1, riwayat). */
+  price_segment_bands: PriceSegmentBandWire[] | null;
 }
 
 /** One versioned Product Exchange eligibility-policy row (Director-only, PX-M2a). */
@@ -7208,6 +7216,8 @@ export function eligibilityPolicyToWire(p: productexchange.EligibilityPolicy): E
       commission_floor_pct: p.nilai.commissionFloorPct,
       require_stock_in: p.nilai.requireStockIn,
       platforms: p.nilai.platforms,
+      price_segment_bands:
+        p.nilai.priceSegmentBands?.map((b) => ({ segment: b.segment, max_idr: b.maxIdr })) ?? null,
     },
     aktif: p.aktif,
     catatan: p.catatan,
