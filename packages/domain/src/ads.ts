@@ -714,14 +714,11 @@ export async function computeAdsManagementEndDate(sql: Queryable, actor0: Actor,
   const startDate = dateStr(row.start_date);
   const additionalDays = Number(row.additional_days);
 
+  // O52 (b): lewat `private.*`, bukan `join services`. Rute ini berjalan di bawah
+  // RLS dan join itu membuang barisnya bagi Advertiser ⇒ durasi 0 tanpa galat.
   const msvRows = await sql<{ durasi_bulan: number | null }[]>`
-    select coalesce(sv.durasi_bulan, msv.durasi_bulan) as durasi_bulan
-      from briefs b
-      join services sv on sv.id = b.service_id
-      left join master_service_versions msv
-        on msv.service_id = sv.master_service_id and msv.version_no = sv.master_version_no
-     where b.id = ${row.brief_id}`;
-  const durasiBulan = msvRows.length > 0 ? Number(msvRows[0].durasi_bulan ?? 0) : 0;
+    select private.brief_durasi_bulan(${row.brief_id}) as durasi_bulan`;
+  const durasiBulan = Number(msvRows[0]?.durasi_bulan ?? 0);
 
   const totalHariHold = await computeTotalHariHold(sql, campaignId);
   // Months first, then days. Adding the days first and the months after would
@@ -742,20 +739,19 @@ export async function computeAdsManagementEndDate(sql: Queryable, actor0: Actor,
  * production lead-time metric) between each completed `[Active]->[Paused]` and
  * its following `[Paused]->[Active]` in the immutable transition log. An
  * unresolved (still-paused) hold contributes nothing — see function header.
+ *
+ * Reads through `transisiKampanye`, not `audit_log`: that policy is per-actor, so a
+ * pause written by someone else was invisible and the date came out too early.
  */
 async function computeTotalHariHold(sql: Queryable, campaignId: string): Promise<number> {
-  const rows = await sql<{ action: string; created_at: Date }[]>`
-    select action, created_at from audit_log
-     where entity_type = 'ad_campaign' and entity_id = ${campaignId}
-       and (action like 'transition:%->[Paused]' or action like 'transition:%->[Active]')
-     order by created_at asc, id asc`;
+  const rows = (await transisiKampanye(sql, [campaignId])).get(campaignId) ?? [];
   let total = 0;
   let pausedAt: Date | null = null;
   for (const r of rows) {
     if (r.action.endsWith('->[Paused]')) {
-      pausedAt = r.created_at;
+      pausedAt = r.createdAt;
     } else if (r.action.endsWith('->[Active]') && pausedAt !== null) {
-      total += Math.round((r.created_at.getTime() - pausedAt.getTime()) / 86400000);
+      total += Math.round((r.createdAt.getTime() - pausedAt.getTime()) / 86400000);
       pausedAt = null;
     }
   }

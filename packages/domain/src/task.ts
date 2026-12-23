@@ -1139,6 +1139,10 @@ export interface PendingBlockRequest {
  * SPV/Lead. A division lead sees only their own division's pending requests, a
  * Director sees all, and any other actor sees an empty queue. (The Asset-source
  * union is deferred with M7.)
+ *
+ * O52 (b): client id/name and requester name come through `private.*`. The Team
+ * Portal reads this under RLS, where a `services`/`clients` join has no arm for an
+ * execution-division SPV and emptied the queue of the very person who must decide.
  */
 export async function pendingBlockRequests(sql: Queryable, actor0: Actor): Promise<PendingBlockRequest[]> {
   // Lead (tim, 2026-12-15): permintaan yang diajukan anggota timnya.
@@ -1146,26 +1150,22 @@ export async function pendingBlockRequests(sql: Queryable, actor0: Actor): Promi
   const briefRows = await sql<
     { id: string; entity_id: string; division: string; client_id: string; toko: string; reason: string; requested_by: string; requested_by_nama: string | null; created_at: Date }[]
   >`
-    select r.id, r.brief_id as entity_id, b.assigned_division as division, sv.client_id, c.toko, r.reason,
-           r.requested_by, coalesce(e.nama, r.requested_by) as requested_by_nama, r.created_at
+    select r.id, r.brief_id as entity_id, b.assigned_division as division,
+           private.brief_client_id(b.id) as client_id, private.brief_client_toko(b.id) as toko, r.reason,
+           r.requested_by, private.employee_display_name(r.requested_by) as requested_by_nama, r.created_at
       from brief_block_requests r
       join briefs b on b.id = r.brief_id
-      join services sv on sv.id = b.service_id
-      join clients c on c.id = sv.client_id
-      left join employees e on e.employee_id = r.requested_by
      where r.status = 'pending'
      order by r.created_at asc, r.id asc`;
   const assetRows = await sql<
     { id: string; entity_id: string; division: string; client_id: string; toko: string; reason: string; requested_by: string; requested_by_nama: string | null; created_at: Date }[]
   >`
-    select r.id, r.asset_id as entity_id, b.assigned_division as division, sv.client_id, c.toko, r.reason,
-           r.requested_by, coalesce(e.nama, r.requested_by) as requested_by_nama, r.created_at
+    select r.id, r.asset_id as entity_id, b.assigned_division as division,
+           private.brief_client_id(b.id) as client_id, private.brief_client_toko(b.id) as toko, r.reason,
+           r.requested_by, private.employee_display_name(r.requested_by) as requested_by_nama, r.created_at
       from asset_block_requests r
       join assets a on a.id = r.asset_id
       join briefs b on b.id = a.brief_id
-      join services sv on sv.id = b.service_id
-      join clients c on c.id = sv.client_id
-      left join employees e on e.employee_id = r.requested_by
      where r.status = 'pending'
      order by r.created_at asc, r.id asc`;
   const rows = [
@@ -1783,6 +1783,19 @@ export function assetMetrics(sql: Queryable, actor: Actor, assetId: string): Pro
   return metricsFor(sql, actor, SOURCE_ASSET, assetId);
 }
 
+/**
+ * metricsFor reads under RLS (`readAsActor`), so it touches only what the viewer's
+ * policies let through and asks `private.*` for the two answers they do not (O52 b):
+ *
+ *   - the owning AM, via `private.brief_owner_am`. A `join services join clients`
+ *     has no execution-division arm and erased the row: 404 for the PIC themselves.
+ *   - the transition log, via `private.task_transisi`. `audit_log_select` is
+ *     per-actor, so a direct read hides the AM's [In Review]/[Revision Requested]/
+ *     [Approved] from the PIC (and the PIC's rows from the AM), and the panel would
+ *     render WRONG numbers rather than fail.
+ *
+ * The log is read only after `canViewTask` has passed.
+ */
 async function metricsFor(sql: Queryable, actor: Actor, src: TaskSource, id: string): Promise<Metrics> {
   let division: string;
   let status: string;
@@ -1793,11 +1806,10 @@ async function metricsFor(sql: Queryable, actor: Actor, src: TaskSource, id: str
     const rows = await sql<
       { assigned_division: string; status: string; sla_target_hours: string | null; revision_sla_target_hours: string | null; assigned_am_id: string | null }[]
     >`
-      select b.assigned_division, a.status, a.sla_target_hours, a.revision_sla_target_hours, c.assigned_am_id
+      select b.assigned_division, a.status, a.sla_target_hours, a.revision_sla_target_hours,
+             private.brief_owner_am(a.brief_id) as assigned_am_id
         from assets a
         join briefs b on b.id = a.brief_id
-        join services sv on sv.id = b.service_id
-        join clients c on c.id = sv.client_id
        where a.id = ${id}`;
     if (rows.length === 0) {
       throw new NotFoundError();
@@ -1811,10 +1823,9 @@ async function metricsFor(sql: Queryable, actor: Actor, src: TaskSource, id: str
     const rows = await sql<
       { assigned_division: string; status: string; sla_target_hours: string | null; assigned_am_id: string | null }[]
     >`
-      select b.assigned_division, b.status, b.sla_target_hours, c.assigned_am_id
+      select b.assigned_division, b.status, b.sla_target_hours,
+             private.brief_owner_am(b.id) as assigned_am_id
         from briefs b
-        join services sv on sv.id = b.service_id
-        join clients c on c.id = sv.client_id
        where b.id = ${id}`;
     if (rows.length === 0) {
       throw new NotFoundError();
@@ -1828,8 +1839,7 @@ async function metricsFor(sql: Queryable, actor: Actor, src: TaskSource, id: str
     throw new ForbiddenError(MSG_TASK_VIEW_FORBIDDEN);
   }
   const entries = await sql<{ action: string; created_at: Date }[]>`
-    select action, created_at from audit_log
-     where entity_type = ${src.entityType} and entity_id = ${id} order by id asc`;
+    select action, created_at from private.task_transisi(${src.entityType}, ${[id]}) order by log_id asc`;
   const evs: Transition[] = [];
   for (const e of entries) {
     const to = transitionTarget(e.action);
