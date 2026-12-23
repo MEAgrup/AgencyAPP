@@ -30,6 +30,7 @@
 
 import { bi, money, notification, page, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import * as keyset from './keyset';
 import { effectiveAt, sellableAt, type DurasiOption, type ServiceView } from './msl';
 import { resolveWin } from './leads';
 import { allowedTransitions } from './engine';
@@ -2581,17 +2582,17 @@ export async function listAttempts(
 ): Promise<page.Page<AttemptListRow>> {
   const status = filter.status?.trim() ?? '';
   const b = page.sqlBounds(filter.page);
-  const rows = await sql<AttemptRow[]>`
+  const rows = await sql<(AttemptRow & page.CursorRow)[]>`
     select pa.id, pa.lead_id, l.lead_name, l.phone_number, l.source, pa.owner_employee_id,
            private.employee_display_name(pa.owner_employee_id) as owner_nama,
-           pa.status, pa.claimed_at, pa.created_at
+           pa.status, pa.claimed_at, pa.created_at, ${keyset.cursorAt(sql, 'pa')}
     from prospect_attempts pa
     join leads l on l.id = pa.lead_id
     where (${status} = '' or pa.status = ${status})
-      and (pa.created_at, pa.id) < (${b.at}, ${b.id})
+      and ${keyset.after(sql, 'pa', b)}
     order by pa.created_at desc, pa.id desc
     limit ${b.limit}::bigint`;
-  return page.paginate(rows.map(toAttemptRow), filter.page, (r) => ({ createdAt: r.createdAt, id: r.id }));
+  return page.paginate(rows, filter.page, toAttemptRow);
 }
 
 /** The attempt block of the detail view — Go's AttemptCore. */

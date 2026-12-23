@@ -31,6 +31,7 @@
 
 import { bi, money, notification, page, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import * as keyset from './keyset';
 import * as finance from './finance';
 import { withLeadTeam } from './leadteam';
 import { laporanPenahanTutup, msgTutupTertahan } from './pdt-wajib';
@@ -1540,11 +1541,9 @@ function wibMidnight(ymd: string): Date {
   return t;
 }
 
-/**
- * The far-past twin of `page.NO_CURSOR_AT`, for the ascending (`terlama`)
- * keyset: `(created_at, id) > (at, id)` is TRUE for every real row.
- */
-const NO_CURSOR_AT_ASC = new Date('0001-01-01T00:00:00.000Z');
+/** Rentang tanggal closing tanpa batas: sentinel jauh, supaya bind-nya tetap ber-tipe tanpa cabang SQL. */
+const CLOSING_FROM_OPEN = new Date('0001-01-01T00:00:00.000Z');
+const CLOSING_TO_OPEN = new Date('9999-12-31T23:59:59.999Z');
 
 /** A validated ClientListFilter, as binds. */
 interface ParsedClientListFilter {
@@ -1561,8 +1560,7 @@ interface ParsedClientListFilter {
  * parseListFilter validates a ClientListFilter. Nilai tak dikenal / tanggal tak
  * valid ⇒ IncompleteError (400). Dipanggil route SEBELUM membuka koneksi
  * (galat parameter tidak perlu DB), dan lagi di listClients untuk pemanggil lain.
- * Sentinel jauh = tanpa batas, pola sama dengan NO_CURSOR_AT (bind ber-tipe,
- * tanpa cabang SQL).
+ * Tanpa batas = CLOSING_FROM_OPEN / CLOSING_TO_OPEN.
  */
 export function parseListFilter(filter: ClientListFilter = {}): ParsedClientListFilter {
   const urut = filter.urut || URUT_TERBARU;
@@ -1575,10 +1573,10 @@ export function parseListFilter(filter: ClientListFilter = {}): ParsedClientList
     asc: urut === URUT_TERLAMA,
     statusRilis,
     filterByClosing: Boolean(filter.closingDari || filter.closingSampai),
-    closingFrom: filter.closingDari ? wibMidnight(filter.closingDari) : NO_CURSOR_AT_ASC,
+    closingFrom: filter.closingDari ? wibMidnight(filter.closingDari) : CLOSING_FROM_OPEN,
     closingTo: filter.closingSampai
       ? new Date(wibMidnight(filter.closingSampai).getTime() + 24 * 60 * 60 * 1000)
-      : page.NO_CURSOR_AT,
+      : CLOSING_TO_OPEN,
   };
 }
 
@@ -1601,25 +1599,20 @@ export async function listClients(
   filter: ClientListFilter = {},
   now: Date = new Date(),
 ): Promise<page.Page<ClientListRow>> {
-  const b = page.sqlBounds(pageReq);
   // Pencarian nama klien (nama_pic) / nama toko: substring, case-insensitive.
   // Metakarakter LIKE di-escape supaya '%' / '_' diketik apa adanya.
   const term = (search ?? '').trim();
   const pattern = term === '' ? null : `%${term.replace(/[\\%_]/g, '\\$&')}%`;
   const { asc, statusRilis, filterByClosing, closingFrom, closingTo } = parseListFilter(filter);
-  const curAt = pageReq?.cursor?.createdAt ?? (asc ? NO_CURSOR_AT_ASC : page.NO_CURSOR_AT);
-  const curId = pageReq?.cursor?.id ?? page.NO_CURSOR_ID;
+  const b = page.sqlBounds(pageReq, asc);
   // Dua fragmen statis (bukan CASE) supaya planner tetap memakai
   // idx_clients_created_at di kedua arah.
-  const keyset = asc
-    ? sql`(c.created_at, c.id) > (${curAt}, ${curId})`
-    : sql`(c.created_at, c.id) < (${curAt}, ${curId})`;
   const orderBy = asc ? sql`c.created_at asc, c.id asc` : sql`c.created_at desc, c.id desc`;
   const rows = await sql<
     {
       id: string; toko: string; nama_pic: string; kota: string; kategori: string;
       sales_pic_id: string; sales_pic_nama: string; assigned_am_id: string | null;
-      payment_intent: string | null; released_to_account_at: Date | null; created_at: Date;
+      payment_intent: string | null; released_to_account_at: Date | null; created_at: Date; cursor_at: string;
       contract_durasi_bulan: number | null;
       contract_tanggal_mulai: string | Date | null;
       contract_tanggal_akhir: string | Date | null;
@@ -1628,7 +1621,7 @@ export async function listClients(
   >`
     select c.id, c.toko, c.nama_pic, c.kota, c.kategori, c.sales_pic_id,
            private.employee_display_name(c.sales_pic_id) as sales_pic_nama, c.assigned_am_id,
-           c.payment_intent, c.released_to_account_at, c.created_at,
+           c.payment_intent, c.released_to_account_at, c.created_at, ${keyset.cursorAt(sql, 'c')},
            (c.winning_attempt_id is not null) as hasil_closing,
            ct.durasi_bulan as contract_durasi_bulan,
            ct.tanggal_mulai as contract_tanggal_mulai,
@@ -1646,7 +1639,7 @@ export async function listClients(
       order by ct.tanggal_mulai desc, ct.id desc
       limit 1
     ) ct on true
-    where ${keyset}
+    where ${keyset.after(sql, 'c', b, asc)}
       and (${pattern}::text is null or c.toko ilike ${pattern} or c.nama_pic ilike ${pattern})
       and (not ${filterByClosing}::boolean
            or (c.winning_attempt_id is not null
@@ -1660,7 +1653,7 @@ export async function listClients(
     if (v === null) return null;
     return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
   };
-  const mapped = rows.map((r) => ({
+  return page.paginate(rows, pageReq, (r) => ({
     id: r.id, toko: r.toko, namaPic: r.nama_pic, kota: r.kota, kategori: r.kategori,
     salesPicId: r.sales_pic_id, salesPicNama: r.sales_pic_nama, assignedAmId: r.assigned_am_id,
     paymentIntent: r.payment_intent, releasedToAccountAt: r.released_to_account_at, createdAt: r.created_at,
@@ -1671,7 +1664,6 @@ export async function listClients(
     lamaMenungguHari:
       r.hasil_closing && r.released_to_account_at === null ? Math.max(0, tz.daysBetween(r.created_at, now)) : null,
   }));
-  return page.paginate(mapped, pageReq, (r) => ({ createdAt: r.createdAt, id: r.id }));
 }
 
 // Re-export a shared read (M4 basic Client Record) from the sales read model, so
