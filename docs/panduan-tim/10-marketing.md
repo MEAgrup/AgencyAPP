@@ -8,10 +8,10 @@
 
 | Kapan | Kerjakan | Menu | Kalau dilewati |
 |---|---|---|---|
-| Sebelum campaign jalan | Buat Campaign | Akuisisi → Campaign Marketing | Lead dan closing tidak bisa dikaitkan ke campaign |
+| Sebelum campaign jalan | Buat Campaign | Sales & Marketing → Campaign Marketing | Lead dan closing tidak bisa dikaitkan ke campaign |
 | Budget ditetapkan | Isi Budget | Klik ID campaign | CPL dan ROAS tampil "—" |
-| Tiap hari ada lead | Import lead **dengan Campaign ID** | Akuisisi → Leads → tab Import | Sales tidak menerima lead |
-| Tiap minggu | Cek hasil | Akuisisi → Performa Marketing | Budget jalan tanpa evaluasi |
+| Tiap hari ada lead | Import lead **dengan Campaign ID** | Sales & Marketing → Leads → tab Import | Sales tidak menerima lead |
+| Tiap minggu | Cek hasil | Tim & Kinerja → Performa Marketing | Budget jalan tanpa evaluasi |
 
 ## 1. Buat campaign
 

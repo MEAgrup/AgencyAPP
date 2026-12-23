@@ -503,7 +503,7 @@ export default function AdminEmployeesPage() {
               Admin › Role Mapping (Staff). Untuk menjadikan seseorang <strong>SPV</strong> (se-divisi)
               atau <strong>Lead</strong> (hanya anggota timnya), Direktur menekan tombol Aktifkan SPV /
               Aktifkan Lead di Admin › Role Mapping setelah karyawan ditambahkan; anggota tim Lead diatur
-              di Admin › Tim Lead.
+              di Tim &amp; Kinerja › Tim Lead.
             </p>
             {addError && <div className="alert alertError">{addError}</div>}
             <div className="row">

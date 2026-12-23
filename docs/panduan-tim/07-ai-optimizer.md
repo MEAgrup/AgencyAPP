@@ -14,7 +14,7 @@
 
 ## 1. Terima Brief
 
-Menu: **Delivery → Papan Divisi → AI Optimizer → klik ID Brief**
+Menu: **Delivery → AI Optimizer → klik ID Brief**
 
 ![Terima Brief](https://app.meagency.co.id/panduan/umum/02-terima-brief.png)
 
@@ -46,7 +46,7 @@ Tidak ada tombol tahap di Brief Anda? Lewati bagian ini dan langsung ke Submit.
 
 ## 4. Tugas Grok Bot
 
-Menu: **MEA AI Tools → Tugas Grok Bot**. Untuk riset dan draf tulisan. Hasilnya **tidak otomatis** masuk ke Brief, jadi tetap tempel link-nya dan klik Submit.
+Menu: **Alat & Referensi → Tugas Grok Bot**. Untuk riset dan draf tulisan. Hasilnya **tidak otomatis** masuk ke Brief, jadi tetap tempel link-nya dan klik Submit.
 
 ## Hasil kerja Anda mengalir ke mana
 

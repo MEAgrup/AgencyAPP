@@ -16,7 +16,7 @@
 
 ## 1. Kerjakan baris SKU
 
-Menu: **Delivery → Papan Divisi → Store Operation → klik Brief**
+Menu: **Delivery → Store Operation → klik Brief**
 
 ![Baris SKU](https://app.meagency.co.id/panduan/store-operation/01-sku.png)
 

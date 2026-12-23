@@ -15,7 +15,7 @@
 
 ## 1. Tim Live Stream: terima Brief
 
-Menu: **Delivery → Papan Divisi → Live Stream → klik Brief**
+Menu: **Delivery → Live Stream → klik Brief**
 
 ![Terima Brief](https://app.meagency.co.id/panduan/live-stream/01-terima.png)
 

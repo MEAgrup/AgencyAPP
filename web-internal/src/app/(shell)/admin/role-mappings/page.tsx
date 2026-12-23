@@ -393,7 +393,7 @@ export default function RoleMappingsPage() {
           <p className="muted" style={{ fontSize: 12 }}>
             SPV = melihat data SE-DIVISI. Lead = hanya melihat anggota tim yang ditugaskan kepadanya
             (lintas divisi). Keputusan 2026-12-15. Bila SPV dan Lead sama-sama aktif, SPV yang berlaku.
-            Anggota tim seorang Lead diatur di Admin › Tim Lead (atau tautan &ldquo;Atur Anggota Tim&rdquo; di Admin › Karyawan).
+            Anggota tim seorang Lead diatur di Tim &amp; Kinerja › Tim Lead (atau tautan &ldquo;Atur Anggota Tim&rdquo; di Admin › Karyawan).
             Hanya Direktur yang dapat mengubah layered role.
           </p>
         </div>

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { Role } from '@/lib/types';
 import {
-  filterNav, isSubGroup, isActiveHref, sectionOfRoute, visibleNav,
+  activeHrefOf, filterNav, isSubGroup, sectionOfRoute, visibleNav,
   type NavItem, type NavNode, type NavSection,
 } from '@/lib/nav';
 import styles from './Shell.module.css';
@@ -20,7 +20,8 @@ import styles from './Shell.module.css';
  *
  * Yang dikerjakan komponen ini, dan hanya ini:
  *   §5.1 accordion, satu grup terbuka; grup yang memuat rute aktif terbuka saat muat;
- *   §5.2 kedalaman 2 (`Papan Divisi`) yang mengingat keadaannya sendiri di localStorage;
+ *   §5.2 kedalaman 2 (`Papan Divisi`, dan sejak IA v4 `Produksi Creative`) — tiap
+ *        sub-grup mengingat keadaannya SENDIRI di localStorage;
  *   §5.3 kotak cari di puncak rail, ⌘K / Ctrl+K untuk fokus — grup yang cocok
  *        mengembang, yang tidak cocok disembunyikan;
  *   §5.8 a11y: judul grup `<button aria-expanded>`, item aktif `aria-current="page"`.
@@ -31,17 +32,29 @@ import styles from './Shell.module.css';
  * navigasi (keputusan pemilik 2026-09-04, "badge menyusul").
  */
 
-/** Kunci localStorage untuk keadaan lipatan `Papan Divisi` (§5.2, per pemakai browser ini). */
+/**
+ * Kunci localStorage untuk keadaan lipatan satu sub-grup (§5.2, per pemakai
+ * browser ini). `Papan Divisi` MEMPERTAHANKAN kuncinya dari v3 supaya pilihan
+ * yang sudah tersimpan di browser tim tidak hilang saat v4 dirilis; sub-grup
+ * lain memakai kunci turunan dari labelnya.
+ */
 const PAPAN_KEY = 'cdps.nav.papanDivisi.open';
+function subKey(label: string): string {
+  if (label === 'Papan Divisi') return PAPAN_KEY;
+  return `cdps.nav.sub.${label.replace(/\s+/g, '-').toLowerCase()}.open`;
+}
 
 export default function Sidebar({ role }: { role: Role | null }) {
   const pathname = usePathname();
   const sections = useMemo(() => visibleNav(role), [role]);
   const activeSection = useMemo(() => sectionOfRoute(sections, pathname), [sections, pathname]);
+  // Satu menu tersorot: yang PALING SPESIFIK untuk rute ini. Tanpa ini
+  // `/sales/kinerja` ikut menyorot "Sales Workspace" (awalan `/sales`).
+  const activeHref = useMemo(() => activeHrefOf(sections, pathname), [sections, pathname]);
 
   const [query, setQuery] = useState('');
   const [openSection, setOpenSection] = useState<string | null>(null);
-  const [papanOpen, setPapanOpen] = useState(false);
+  const [subOpen, setSubOpen] = useState<Record<string, boolean>>({});
   const searchRef = useRef<HTMLInputElement>(null);
 
   // §5.1 — grup yang memuat rute aktif terbuka saat muat, dan setiap kali rute
@@ -51,27 +64,35 @@ export default function Sidebar({ role }: { role: Role | null }) {
     if (activeSection) setOpenSection(activeSection);
   }, [activeSection]);
 
-  // §5.2 — `Papan Divisi` mengingat keadaannya sendiri. Dibaca sesudah mount
+  // §5.2 — tiap sub-grup mengingat keadaannya sendiri. Dibaca sesudah mount
   // (bukan saat render) supaya HTML server dan klien tidak berbeda; localStorage
   // dibungkus try/catch karena bisa melempar di mode privat.
+  const subLabels = useMemo(
+    () => sections.flatMap((s) => s.items.filter(isSubGroup).map((n) => n.label)),
+    [sections],
+  );
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(PAPAN_KEY);
-      if (saved !== null) setPapanOpen(saved === '1');
+      const saved: Record<string, boolean> = {};
+      for (const label of subLabels) {
+        const v = window.localStorage.getItem(subKey(label));
+        if (v !== null) saved[label] = v === '1';
+      }
+      setSubOpen(saved);
     } catch {
       /* storage tak tersedia — biarkan default */
     }
-  }, []);
+  }, [subLabels]);
 
-  function togglePapan() {
-    setPapanOpen((prev) => {
-      const next = !prev;
+  function toggleSub(label: string) {
+    setSubOpen((prev) => {
+      const next = !prev[label];
       try {
-        window.localStorage.setItem(PAPAN_KEY, next ? '1' : '0');
+        window.localStorage.setItem(subKey(label), next ? '1' : '0');
       } catch {
         /* storage tak tersedia — keadaan tetap hidup untuk sesi ini saja */
       }
-      return next;
+      return { ...prev, [label]: next };
     });
   }
 
@@ -92,7 +113,7 @@ export default function Sidebar({ role }: { role: Role | null }) {
   const shown: NavSection[] = useMemo(() => filterNav(sections, q), [sections, q]);
 
   const renderLink = (item: NavItem, nested: boolean) => {
-    const active = isActiveHref(pathname, item.href);
+    const active = item.href === activeHref;
     return (
       <Link
         key={item.href}
@@ -109,8 +130,8 @@ export default function Sidebar({ role }: { role: Role | null }) {
     if (!isSubGroup(node)) return renderLink(node, false);
     // Saat mencari, sub-grup selalu terbuka — menyembunyikan hasil di balik
     // lipatan membuat pencarian terasa rusak.
-    const holdsActive = node.items.some((i) => isActiveHref(pathname, i.href));
-    const expanded = Boolean(q) || papanOpen || holdsActive;
+    const holdsActive = node.items.some((i) => i.href === activeHref);
+    const expanded = Boolean(q) || Boolean(subOpen[node.label]) || holdsActive;
     const panelId = `nav-sub-${node.label.replace(/\s+/g, '-').toLowerCase()}`;
     return (
       <div key={node.label} className={styles.navSubGroup}>
@@ -119,7 +140,7 @@ export default function Sidebar({ role }: { role: Role | null }) {
           className={styles.navSubHeader}
           aria-expanded={expanded}
           aria-controls={panelId}
-          onClick={togglePapan}
+          onClick={() => toggleSub(node.label)}
         >
           <span>{node.label}</span>
           <span aria-hidden="true" className={styles.navChevron}>

@@ -74,7 +74,7 @@ Lolos keempatnya berarti **masuk Katalog PX**.
 
 ## Langkah 1. Upload data toko (PDT)
 
-**Siapa:** AM atau tim Ads. **Menu:** Klien → Upload Data Toko (PDT)
+**Siapa:** AM atau tim Ads. **Menu:** Laporan Klien → Upload Data Toko (PDT)
 
 ![Halaman Upload Data Toko PDT](https://app.meagency.co.id/panduan/px/01-upload-pdt.png)
 
@@ -117,7 +117,7 @@ Produknya muncul di Kandidat PX setelah **evaluasi otomatis harian pukul 06.15 W
 
 ## Langkah 3. Konfirmasi kategori di Kandidat PX
 
-**Siapa:** AM pemilik klien, Head of Account, atau Director. **Menu:** Admin → Kandidat PX
+**Siapa:** AM pemilik klien, Head of Account, atau Director. **Menu:** Delivery → Kandidat PX
 
 ![Daftar Kandidat PX](https://app.meagency.co.id/panduan/px/03-kandidat-daftar.png)
 
@@ -193,7 +193,7 @@ Nama kategori memakai istilah TikTok berbahasa Inggris. Pilih sesuai **produknya
 
 ## Langkah 5. Pantau Katalog PX
 
-**Siapa:** Head of Account, Director, OD. **Menu:** Admin → Katalog PX
+**Siapa:** Head of Account, Director, OD. **Menu:** Delivery → Katalog PX
 
 ![Halaman Katalog PX](https://app.meagency.co.id/panduan/px/06-katalog.png)
 

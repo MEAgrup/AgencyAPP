@@ -14,7 +14,7 @@
 | Level akses baru **SPV** (melihat data SE-DIVISI — sama dengan "Lead" sebelum hari ini) | Tim OD, 14 Des | Semua yang sekarang Lead | Menunggu review |
 | **Lead** kini hanya melihat data dirinya + **anggota tim yang ditugaskan kepadanya** (boleh lintas divisi) | Tim OD, 14 Des | Lead, Client Operation Lead | Menunggu review |
 | Tombol **Aktifkan/Nonaktifkan SPV** dan **Aktifkan/Nonaktifkan Lead** di Admin › Role Mapping | Tim OD, 14 Des | Direktur | Menunggu review |
-| Halaman baru **Admin › Tim Lead** untuk mengatur anggota tim seorang Lead | Tim OD, 14 Des | Direktur, SPV | Menunggu review |
+| Halaman baru **Tim & Kinerja › Tim Lead** untuk mengatur anggota tim seorang Lead | Tim OD, 14 Des | Direktur, SPV | Menunggu review |
 | Kolom **Level Akses** di Direktori Karyawan | Tim OD, 14 Des | Direktur, OD, HR | Menunggu review |
 | **PIC Brief** KOL otomatis terisi dari **Coordinator** booking pertama (sebelumnya tetap "—") | Yulianti (Head of Account), 14 Des | Lead KOL, staff KOL, AM, Head of Account, OD, Director | Menunggu review |
 
@@ -56,7 +56,7 @@
 
 **Role:** Direktur (semua Lead), atau SPV (hanya Lead yang **sedivisi** dengannya). OD dan HR hanya bisa melihat; Lead sendiri hanya bisa melihat timnya.
 
-1. Buka **Admin › Tim Lead** (atau dari **Admin › Karyawan**, klik tautan **Atur Anggota Tim** di kolom Level Akses seorang Lead).
+1. Buka **Tim & Kinerja › Tim Lead** (atau dari **Admin › Karyawan**, klik tautan **Atur Anggota Tim** di kolom Level Akses seorang Lead).
 2. Pilih Lead di kotak **Lead**.
 3. Di **Tambah Anggota (lintas divisi)**, pilih karyawan → **Tambah Anggota**.
 4. Untuk mengeluarkan anggota: klik **Nonaktifkan** pada barisnya. Klik **Aktifkan Lagi** bila ia kembali.
@@ -97,7 +97,7 @@ Ini disengaja. Karyawan baru masuk sebagai **Staff** mengikuti pemetaan divisi/j
 - **Persetujuan › Block Request** / **Tasks › Block Requests**: permintaan yang diajukan anggota timnya.
 - **My Tasks**: bisa membuka tugas anggota tim (isi Employee ID anggota).
 - **Health**, **Kinerja Divisi / Team Performance**, **Antrean Layanan Klien**, **Strategi**: klien dan skor anggota timnya.
-- **Admin › Tim Lead**: melihat daftar anggota timnya sendiri.
+- **Tim & Kinerja › Tim Lead**: melihat daftar anggota timnya sendiri.
 
 ---
 
@@ -107,8 +107,8 @@ Task Saya menampilkan semua Brief/Asset/Booking yang PIC-nya Anda. Kalau kosong 
 
 ---
 
-## 8. Papan Divisi › KOL: PIC Brief otomatis = Coordinator booking pertama
+## 8. Delivery › KOL: PIC Brief otomatis = Coordinator booking pertama
 
 **Role:** Lead KOL, staff KOL (Coordinator), Director; yang membaca: AM, Head of Account, OD.
 
-PIC Brief KOL kini otomatis diisi dengan **Coordinator booking pertama**: saat Lead KOL membuka Brief di **Papan Divisi › KOL** lalu **Buat Booking Baru** dan memilih **Coordinator** (atau staff KOL membuat booking sendiri tanpa memilih Coordinator — ia otomatis jadi Coordinator), dan Brief itu **belum punya PIC**, nama Coordinator langsung tampil sebagai **PIC Brief** di detail brief, kolom **PIC** Papan KOL, halaman Task, dan halaman klien. Hal yang sama berlaku bila Coordinator baru ditetapkan belakangan pada booking yang sudah ada. Booking berikutnya dengan Coordinator lain **tidak mengganti** PIC yang sudah terisi, dan booking yang dibuat tanpa Coordinator tidak mengubah PIC. Untuk **mengganti PIC Brief**, Lead KOL memakai **Kelola Task** (Tetapkan/Ganti PIC) di halaman Task seperti biasa. Brief lama yang terlanjur tanpa PIC tidak diisi otomatis — tetapkan lewat Kelola Task bila perlu.
+PIC Brief KOL kini otomatis diisi dengan **Coordinator booking pertama**: saat Lead KOL membuka Brief di **Delivery › KOL** lalu **Buat Booking Baru** dan memilih **Coordinator** (atau staff KOL membuat booking sendiri tanpa memilih Coordinator — ia otomatis jadi Coordinator), dan Brief itu **belum punya PIC**, nama Coordinator langsung tampil sebagai **PIC Brief** di detail brief, kolom **PIC** Papan KOL, halaman Task, dan halaman klien. Hal yang sama berlaku bila Coordinator baru ditetapkan belakangan pada booking yang sudah ada. Booking berikutnya dengan Coordinator lain **tidak mengganti** PIC yang sudah terisi, dan booking yang dibuat tanpa Coordinator tidak mengubah PIC. Untuk **mengganti PIC Brief**, Lead KOL memakai **Kelola Task** (Tetapkan/Ganti PIC) di halaman Task seperti biasa. Brief lama yang terlanjur tanpa PIC tidak diisi otomatis — tetapkan lewat Kelola Task bila perlu.

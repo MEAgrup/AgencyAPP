@@ -8,7 +8,7 @@
 
 | Kapan | Kerjakan | Menu | Kalau dilewati |
 |---|---|---|---|
-| Dapat prospek baru | Registrasi Lead | Akuisisi → Sales Workspace | Prospek tidak tercatat atas nama Anda |
+| Dapat prospek baru | Registrasi Lead | Sales & Marketing → Sales Workspace | Prospek tidak tercatat atas nama Anda |
 | Hari yang sama saat dihubungi | Tandai Contacted, lalu isi Qualified Lead Form | Sales Workspace → klik ID prospek | Diam 3 hari menjadi Unrespon. Diam 14 hari lagi otomatis Not Qualified |
 | Tiap follow up atau meeting | Catat Aktivitas | Halaman prospek | Usaha Anda tidak terhitung di Kinerja Sales |
 | Klien setuju | Submit Closing | Halaman prospek | Finance tidak punya tagihan, Account tidak dapat klien, omzet Anda nol |
@@ -23,7 +23,7 @@
 2. Isi **Lead Name** dan **Phone Number**.
 3. Klik **Registrasi Lead**.
 
-Lead dari tim Marketing diambil di **Akuisisi → Leads → tab Pool → Claim**. Satu lead boleh diklaim beberapa sales, yang closing dulu yang menang.
+Lead dari tim Marketing diambil di **Sales & Marketing → Leads → tab Pool → Claim**. Satu lead boleh diklaim beberapa sales, yang closing dulu yang menang.
 
 ## 2. Kualifikasi
 
