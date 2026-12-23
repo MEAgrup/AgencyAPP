@@ -8,11 +8,11 @@
 
 | Kapan | Kerjakan | Menu | Kalau dilewati |
 |---|---|---|---|
-| Klien baru masuk | Riset Awal → Interview → Strategi → Plan → Brief | Delivery → Papan Divisi → Account & Service | Divisi tidak punya pekerjaan |
+| Klien baru masuk | Riset Awal → Interview → Strategi → Plan → Brief | Delivery → Account & Service | Divisi tidak punya pekerjaan |
 | Tiap hari | Review Brief yang sudah disubmit | Account & Service → Papan Brief (Kanban) | Pekerjaan divisi tertahan, iklan tidak bisa tayang |
 | Tiap minggu | Tutup Rekap Mingguan | Delivery → Rekap Mingguan | Ditutup otomatis dan tercatat permanen sebagai tidak dikerjakan |
-| Setiap PDT masuk | Periksa lalu **Terbitkan** laporan | Klien → Laporan PDT | Klien tidak melihat laporan apa pun |
-| Paling lambat tanggal 5 | Laporan PDT **bulanan** bulan lalu sudah Terbit | Klien → Laporan PDT | Tercatat Terlambat, dan layanannya tidak bisa ditutup |
+| Setiap PDT masuk | Periksa lalu **Terbitkan** laporan | Laporan Klien → Laporan PDT | Klien tidak melihat laporan apa pun |
+| Paling lambat tanggal 5 | Laporan PDT **bulanan** bulan lalu sudah Terbit | Laporan Klien → Laporan PDT | Tercatat Terlambat, dan layanannya tidak bisa ditutup |
 | Awal bulan | Izin pitch, Shop ID, kategori PX | Lihat langkah 5 | Klien tidak masuk materi pitch dan Product Exchange |
 
 ## 1. Klien baru: ikuti urutannya
@@ -60,7 +60,7 @@ Terakhir, kembali ke atas dan klik **Tutup Rekap** (nomor 2 di gambar pertama). 
 
 ## 4. Laporan PDT: jangan berhenti di "Kirim ke Klien"
 
-Data toko diunggah tim Ads. Tugas Anda memeriksa dan menerbitkan. Buka **Klien → Laporan PDT**, pilih klien, toko, dan periode.
+Data toko diunggah tim Ads. Tugas Anda memeriksa dan menerbitkan. Buka **Laporan Klien → Laporan PDT**, pilih klien, toko, dan periode.
 
 ![Publikasi laporan ke klien](https://app.meagency.co.id/panduan/account/03-laporan.png)
 
@@ -86,7 +86,7 @@ Data toko diunggah tim Ads. Tugas Anda memeriksa dan menerbitkan. Buka **Klien �
 **Product Exchange** menawarkan produk klien ke kreator MCN MEA. Tugas Anda dua:
 
 - Isi **Shop ID** di **Klien → Direktori Klien → klik klien → Platform**. Isi hanya kalau agency plan TAP/SAP sudah dibuat.
-- Konfirmasi kategori produk di **Admin → Kandidat PX**.
+- Konfirmasi kategori produk di **Delivery → Kandidat PX**.
 
 Panduan lengkap PX: [Tutorial Product Exchange](https://jarvis.smarketing.id/docs/16/pages/655)
 
@@ -109,7 +109,7 @@ Panduan lengkap PX: [Tutorial Product Exchange](https://jarvis.smarketing.id/doc
    **Klik Assign Advertiser lebih dulu.** Begitu AM dipilih, klien hilang dari antrean ini dan tombolnya tidak ada di halaman lain. Beri tahu advertiser-nya, karena belum ada notifikasi otomatis.
 2. Buka **Beranda → Persetujuan** tiap hari: Strategi, Hold, dan Void.
 3. Isi **Catatan Divisi** di Rekap Mingguan untuk divisi yang Anda pegang sebagai SPV, sebelum AM menutup rekap.
-4. Pantau **Admin → Katalog PX** tiap minggu.
+4. Pantau **Delivery → Katalog PX** tiap minggu.
 
 ## Kalau macet
 
@@ -124,14 +124,17 @@ Panduan lengkap PX: [Tutorial Product Exchange](https://jarvis.smarketing.id/doc
 ## Checklist
 
 **Harian**
+
 - Semua Brief berstatus Submitted sudah direview
 - Komplain klien tercatat di **Pintu Komplain**
 
 **Mingguan**
+
 - Rekap semua klien ditutup
 - Laporan mingguan diterbitkan
 
 **Awal bulan**
+
 - Laporan bulanan semua klien berstatus Terbit, paling lambat tanggal 5
 - Izin pitch, Shop ID, dan kategori PX sudah dicek
 

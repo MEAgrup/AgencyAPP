@@ -8134,6 +8134,8 @@ describeDb('listRiwayatBatchPdt (G1-09 sub-langkah 3) — riwayat batch + status
       retensiSampai: '2030-06-15',
       menggantikanBatchId: null,
       koreksiIdentitas: null,
+      faktaHarianMulai: null,
+      faktaHarianSelesai: null,
     }]);
   });
 
@@ -8759,16 +8761,55 @@ describeDb('PDT-KIRIM-BATCH-VERIFIED — Kirim ke Klien ditolak bila batch terba
   async function batch(
     clientId: string, cpId: number, status: string,
     periode: { mulai: string; selesai: string } = { mulai: '2026-07-01', selesai: '2026-07-31' },
-  ): Promise<void> {
-    await sql`
+  ): Promise<number> {
+    const [b] = await sql<{ id: number }[]>`
       insert into pdt_upload_batch
         (client_id, client_platform_id, platform, periode_mulai, periode_selesai, status, alasan_ditolak,
          parser_versi, retensi_sampai, retensi_alasan, dibuat_oleh)
       values
         (${clientId}, ${cpId}, 'tiktok', ${periode.mulai}::date, ${periode.selesai}::date, ${status},
          ${status === 'ditolak' ? '[selisih rekonsiliasi GMV 3.2% melebihi ambang 0.5%]' : null},
-         1, '2027-12-31'::date, 'default', ${OWNER_AM})`;
+         1, '2027-12-31'::date, 'default', ${OWNER_AM})
+      returning id`;
+    return Number(b.id);
   }
+
+  // 2026-12-22 — kasus Cottonella: batch mingguan lintas bulan yang gagal diparse mengunci bulan sebelumnya.
+  const MINGGU_LINTAS = { mulai: '2026-07-27', selesai: '2026-08-02' };
+
+  it('batch MINGGUAN tanpa fakta harian tidak mengunci laporan bulanan yang batch bulanannya Terverifikasi', async () => {
+    const { clientId, cpId } = await fixture();
+    await batch(clientId, cpId, 'verified');
+    await batch(clientId, cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-01')).resolves.toBeTruthy();
+    // Laporan minggu itu sendiri tetap tertahan.
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-27', new Date(), undefined, 'mingguan'))
+      .rejects.toThrow(msgKirimBatchBelumTerverifikasi('parsing'));
+  });
+
+  it('batch mingguan yang fakta hariannya MEMANG masuk bulan itu tetap mengunci; bulan sebelahnya tidak', async () => {
+    const { clientId, cpId } = await fixture();
+    await batch(clientId, cpId, 'verified');
+    await batch(clientId, cpId, 'verified', { mulai: '2026-08-01', selesai: '2026-08-31' });
+    const id = await batch(clientId, cpId, 'parsing', MINGGU_LINTAS);
+    await sql`
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, pesanan)
+      values (${cpId}, '2026-07-30'::date, 'net', 'tiktok', ${id}, 1, 1000, 1)`;
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-01')).rejects.toBeInstanceOf(ValidationError);
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-08-01')).resolves.toBeTruthy();
+    const [r] = (await listRiwayatBatchPdt(sql, ownerActor(), cpId)).filter((b) => b.id === id);
+    expect([r.faktaHarianMulai, r.faktaHarianSelesai]).toEqual(['2026-07-30', '2026-07-30']);
+  });
+
+  it('batch bulanan yang ditolak TETAP mengunci walau ada batch mingguan gagal sesudahnya; hanya batch mingguan gagal ⇒ tetap terkunci', async () => {
+    const a = await fixture();
+    await batch(a.clientId, a.cpId, 'ditolak');
+    await batch(a.clientId, a.cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), a.cpId, '2026-07-01')).rejects.toThrow(msgKirimBatchBelumTerverifikasi('ditolak'));
+    const b = await fixture();
+    await batch(b.clientId, b.cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), b.cpId, '2026-07-01')).rejects.toBeInstanceOf(ValidationError);
+  });
 
   it('batch terbaru Ditolak ⇒ ValidationError dengan label status, nol kiriman tertulis', async () => {
     const { clientId, cpId } = await fixture();

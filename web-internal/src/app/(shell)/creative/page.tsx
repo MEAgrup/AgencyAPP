@@ -125,10 +125,11 @@ export default function CreativeWorkspacePage() {
             Jadwal Produksi (M19).
           </p>
         </div>
-        {/* Sub-layar Creative dijangkau dari sini, bukan dari menu utama —
-            pola yang sama dengan Daily Output. Menaruhnya di nav akan membuat
-            Creative satu-satunya divisi yang punya sub-item, dan simetri lima
-            papan divisi itu yang dijaga `nav.test.ts`. */}
+        {/* Jalan pintas ke sub-layar Creative. Sejak IA v4 (2026-12-23) enam di
+            antaranya JUGA ada di sidebar (sub-grup "Produksi Creative"): Jadwal
+            Produksi, tiga halaman peran, Antrean SMO & Content Strategist, dan
+            Leader Overview. Rekap Hari-Sama, Ketidaktersediaan, Daily Output
+            dan Peran Tim Creative tetap hanya dari sini. */}
         <div className="row" style={{ gap: 8 }}>
           <Link href="/creative/schedule" className="btn btnPrimary">
             Jadwal Produksi

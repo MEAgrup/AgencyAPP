@@ -2,6 +2,12 @@
 
 Date: 3 Sep 2026 · Owner: Yohan · Supersedes v2 · Scope: navigation grouping & display labels only
 
+> ## ⛔ Digantikan v4 — 2026-12-23
+>
+> Struktur grup di dokumen ini **tidak lagi berlaku**. Yang berjalan sekarang adalah
+> `docs/CDPS_Sidebar_IA_v4.md` (keputusan `docs/decisions/2026-12-23-sidebar-ia-v4.md`).
+> Dokumen ini disimpan sebagai riwayat; §5 (perilaku rail) masih berlaku kecuali yang diubah v4 §5.
+
 > ## ✅ Status implementasi — 2026-09-04
 >
 > Dokumen ini **sudah diimplementasikan** di `web-internal/src/lib/nav.ts` +

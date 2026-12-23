@@ -24,7 +24,7 @@
 **Tujuan:** Sebelum menunjuk AM, Head Account bisa langsung melihat layanan apa saja yang dibeli klien — tanpa harus membuka profil klien satu per satu.
 
 **Langkah:**
-1. Buka menu **Delivery → Papan Divisi → Account & Service**.
+1. Buka menu **Delivery → Account & Service**.
 2. Gulir ke bagian **Antrean Intake (Belum Ditugaskan)**. Klien diurutkan dari yang paling lama menunggu.
 3. Lihat kolom **Layanan Dibeli**: setiap baris memuat daftar nama layanan, dan di sampingnya Service ID (huruf kecil abu-abu).
 4. Bila klien membeli lebih dari satu layanan, di bawah daftar muncul keterangan jumlahnya (mis. "3 layanan").
@@ -47,7 +47,7 @@
 **Tujuan:** Berkas **"[nama bisnis]-Tokopedia produk ….xlsx"** dari ekspor TikTok Shop sekarang dikenali otomatis, sehingga batch tidak lagi macet di status **Perlu Pilih Modul** dan laporan PDT bisa dilanjutkan.
 
 **Langkah:**
-1. Buka **Klien → Upload Data Toko (PDT)**.
+1. Buka **Laporan Klien → Upload Data Toko (PDT)**.
 2. Pilih klien/toko TikTok Shop dan unggah ZIP ekspor seperti biasa (berkas Tokopedia produk boleh ikut di ZIP yang sama).
 3. Di tabel pratinjau, cek kolom **Modul Terdeteksi** untuk berkas Tokopedia produk: seharusnya tertulis **Tokopedia — Analitik Produk (via TikTok Shop)**.
 4. Bila masih tertulis lain / Perlu Pilih Modul, buka dropdown **Timpa Modul** di baris itu → pilih **Tokopedia — Analitik Produk (via TikTok Shop)**.
@@ -103,7 +103,7 @@
 **Tujuan:** Memahami kapan angka baseline dari BD muncul di halaman Terima order, dan apa artinya bila masih kosong.
 
 **Langkah:**
-1. Buka **Keuangan → Bridge MSDPS (MEAGO!)** → klik order di inbox.
+1. Buka **Delivery → Bridge MSDPS (MEAGO!)** → klik order di inbox.
 2. Lihat blok **Data baseline dari BD (MSDPS)**: GMV baseline, Target GMV, Link toko, Kategori.
 3. Bila angka terisi → cukup cek, lalu klik **Terima order** (atau isi alasan dan Tolak).
 4. Bila tertulis **"— (belum diisi BD)"** → order tetap boleh diterima; minta BD melengkapi di MSDPS untuk deal berikutnya.

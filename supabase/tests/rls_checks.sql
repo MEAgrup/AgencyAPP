@@ -969,6 +969,24 @@ DO $$ BEGIN
   -- "tidak ditemukan" lewat keberadaan baris induknya, bukan lewat exception.
   IF private.brief_owner_am('BRF-TIDAK-ADA') IS NOT NULL
   THEN RAISE EXCEPTION 'private.brief_owner_am must be NULL for an unknown brief'; END IF;
+
+  -- METRIK-TASK-TANPA-JOIN-SERVICES (2026-12-23): pintu log transisi hanya untuk
+  -- Brief/Asset. Entity lain ⇒ nol baris, supaya fungsi ini tidak menjadi jalan
+  -- pintas membaca seluruh `audit_log`.
+  IF EXISTS (SELECT 1 FROM private.task_transisi('client', ARRAY['CLI-RLS-0001']))
+  THEN RAISE EXCEPTION 'private.task_transisi must only serve brief/asset'; END IF;
+  IF private.brief_durasi_bulan('BRF-TIDAK-ADA') IS NOT NULL
+  THEN RAISE EXCEPTION 'private.brief_durasi_bulan must be NULL for an unknown brief'; END IF;
+END $$;
+
+-- 41b. Kedua pintu itu terbuka untuk `authenticated` dan tertutup untuk `anon`.
+DO $$ BEGIN
+  IF has_function_privilege('anon', 'private.task_transisi(text, text[])', 'EXECUTE')
+  OR has_function_privilege('anon', 'private.brief_durasi_bulan(text)', 'EXECUTE')
+  THEN RAISE EXCEPTION 'pintu O52 task_transisi/brief_durasi_bulan bocor ke anon'; END IF;
+  IF NOT has_function_privilege('authenticated', 'private.task_transisi(text, text[])', 'EXECUTE')
+  OR NOT has_function_privilege('authenticated', 'private.brief_durasi_bulan(text)', 'EXECUTE')
+  THEN RAISE EXCEPTION 'pintu O52 task_transisi/brief_durasi_bulan harus terbuka untuk authenticated'; END IF;
 END $$;
 
 RESET ROLE;

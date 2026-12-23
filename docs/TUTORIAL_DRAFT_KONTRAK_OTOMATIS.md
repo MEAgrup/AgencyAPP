@@ -26,7 +26,7 @@ Online), akan ada dua draft.
 **Siapa:** Sales pemilik prospek, Sales PIC, anggota alokasi, Sales Head, Sales Admin, Director.
 
 **Langkah:**
-1. Buka **Akuisisi → Sales Workspace**, klik prospeknya.
+1. Buka **Sales & Marketing → Sales Workspace**, klik prospeknya.
 2. Gulir ke kartu **Kontrak (SPK)**, klik **Isi / Ubah Data Kontrak**.
 3. Klik **Isi otomatis dari data prospek** — nama toko, surel, WhatsApp, dan nama PIC dari
    Qualified Form ikut terisi (hanya kolom yang masih kosong). **Periksa lagi**, karena kontrak
@@ -135,7 +135,7 @@ berbeda dengan pilihan di Closing Form, muncul peringatan — samakan dulu sebel
 
 ## 8. Peta Layanan Kontrak (Sales Admin / Director)
 
-Menu **Keuangan → Peta Layanan Kontrak**. Pilih varian SPK (2A–2I) untuk setiap layanan. Layanan
+Menu **Alat & Referensi → Peta Layanan Kontrak**. Pilih varian SPK (2A–2I) untuk setiap layanan. Layanan
 "— belum dipetakan —" tidak akan dibuatkan draft otomatis.
 
 ---

@@ -8,7 +8,7 @@
 
 | Kapan | Kerjakan | Menu | Kalau dilewati |
 |---|---|---|---|
-| Brief masuk | Terima & Proses | Delivery → Papan Divisi → KOL | AM tidak tahu Brief diterima |
+| Brief masuk | Terima & Proses | Delivery → KOL | AM tidak tahu Brief diterima |
 | Kreator deal | Buat Booking | Halaman Brief | Kreator tidak masuk hitungan klien |
 | Status kreator berubah | Klik tombol di Aksi Lifecycle | Halaman Booking | Rekap AM menampilkan 0 kreator |
 | Konten lolos QC | Buat Payment Request, lalu **Ajukan ke Finance** | Halaman Booking | Kreator tidak dibayar |

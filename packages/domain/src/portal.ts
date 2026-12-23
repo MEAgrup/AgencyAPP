@@ -191,6 +191,9 @@ export async function teamPortal(sql: Queryable, actor: Actor, divisionArg: stri
  * teamClients lists the Clients whose board the lead should be able to jump to. An
  * Account lead / Director oversees the whole client book; any other division lead sees
  * the Clients with at least one Brief in that division. Reference rows only.
+ *
+ * O52 (b): read under RLS, so an execution-division SPV reaches Clients from their own
+ * Briefs through `private.*`; a `clients join services` returned zero rows for them.
  */
 async function teamClients(sql: Queryable, division: string): Promise<ClientShortcut[]> {
   const rows =
@@ -200,13 +203,13 @@ async function teamClients(sql: Queryable, division: string): Promise<ClientShor
                  coalesce(private.employee_display_name(nullif(assigned_am_id, '')), '') as assigned_am_nama
             from clients order by id`
       : await sql<{ id: string; toko: string; assigned_am_id: string | null; assigned_am_nama: string }[]>`
-          select distinct c.id, c.toko, coalesce(c.assigned_am_id, '') as assigned_am_id,
-                 coalesce(private.employee_display_name(nullif(c.assigned_am_id, '')), '') as assigned_am_nama
-            from clients c
-            join services sv on sv.client_id = c.id
-            join briefs b on b.service_id = sv.id
-           where b.assigned_division = ${division}
-           order by c.id`;
+          select k.id, private.client_toko(k.id) as toko, coalesce(k.am, '') as assigned_am_id,
+                 coalesce(private.employee_display_name(nullif(k.am, '')), '') as assigned_am_nama
+            from (select distinct private.service_client_id(s.service_id) as id,
+                                  private.service_owner_am(s.service_id) as am
+                    from (select distinct b.service_id from briefs b
+                           where b.assigned_division = ${division}) s) k
+           order by k.id`;
   return rows.map((r) => ({
     clientId: r.id,
     clientName: r.toko,

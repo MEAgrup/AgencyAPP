@@ -10,7 +10,7 @@
 |---|---|---|---|
 | Tiap hari | Putuskan Persetujuan | Beranda → Persetujuan | Skema bayar dan penutupan layanan berhenti |
 | Tiap minggu | Pantauan Risiko Klien | Klien → Pantauan Risiko Klien | Klien berisiko terlambat ditangani |
-| Tiap minggu | Laporan Penjualan dan Adopsi Sistem | Akuisisi → Kinerja Sales, Admin → Adopsi Sistem | – |
+| Tiap minggu | Laporan Penjualan dan Adopsi Sistem | Tim & Kinerja → Kinerja Sales, Tim & Kinerja → Adopsi Sistem | – |
 | Awal bulan | Isi target Sales | Kinerja Sales → tab Target | Skor Sales tidak terhitung |
 | Awal tahun | Isi Hari Libur | Admin → Hari Libur | Semua tenggat dihitung terlalu cepat |
 
@@ -30,7 +30,7 @@
 
 ## 2. Bobot dan target skor tim
 
-Menu: **Tim → Team Performance → Bobot KPI & Target Periode**
+Menu: **Tim & Kinerja → Team Performance → Bobot KPI & Target Periode**
 
 ![Konfigurasi KPI](https://app.meagency.co.id/panduan/director/02-bobot.png)
 
@@ -48,7 +48,7 @@ Menu: **Admin → Role Mapping**
 
 - **Tambah pemetaan** untuk jabatan baru, supaya HR bisa mendaftarkan orangnya
 - **Aktifkan SPV:** melihat dan memutuskan untuk seluruh divisi
-- **Aktifkan Lead:** hanya untuk anggota timnya. Isi anggotanya di **Admin → Tim Lead**
+- **Aktifkan Lead:** hanya untuk anggota timnya. Isi anggotanya di **Tim & Kinerja → Tim Lead**
 
 ## 4. Pengaturan lain yang hanya bisa Anda ubah
 

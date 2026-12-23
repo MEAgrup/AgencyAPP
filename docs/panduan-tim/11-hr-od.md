@@ -13,7 +13,7 @@
 | Karyawan masuk | HR | Tambah Karyawan | Admin → Karyawan | Tidak bisa login dan tidak bisa diberi tugas |
 | Pindah posisi | HR | Mutasi | Admin → Karyawan | Hak akses dan skornya salah |
 | Karyawan keluar | HR | Resign, **sesudah** serah terima | Admin → Karyawan | Akses masih terbuka |
-| Tiap minggu | OD | Pantau pemakaian | Admin → Adopsi Sistem | Tim yang berhenti memakai CDPS tidak ketahuan |
+| Tiap minggu | OD | Pantau pemakaian | Tim & Kinerja → Adopsi Sistem | Tim yang berhenti memakai CDPS tidak ketahuan |
 
 ## 1. Tambah karyawan
 

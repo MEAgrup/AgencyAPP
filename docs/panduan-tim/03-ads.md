@@ -10,23 +10,23 @@
 
 | Kapan | Kerjakan | Menu | Kalau dilewati |
 |---|---|---|---|
-| Tiap minggu | Upload PDT minggu yang baru selesai | Klien → Upload Data Toko (PDT) | AM tidak bisa mengirim laporan mingguan |
-| Awal bulan | Upload PDT satu bulan penuh, tanggal 1 sampai akhir bulan | Klien → Upload Data Toko (PDT) | AM tidak bisa menerbitkan laporan wajib sebelum tanggal 5. Showcase, PX, dan ROAS klien tidak bergerak |
-| Klien baru, sebelum pasang iklan | Riset SKU dan video | MEA AI Tools → Shopee Screening SKU atau TikTok Ads Scanner | Budget habis di SKU yang belum layak |
-| Brief baru masuk | Klik Mulai, buat kampanye, Submit | Delivery → Papan Divisi → Ads | Skor Anda kosong walau iklannya jalan |
+| Tiap minggu | Upload PDT minggu yang baru selesai | Laporan Klien → Upload Data Toko (PDT) | AM tidak bisa mengirim laporan mingguan |
+| Awal bulan | Upload PDT satu bulan penuh, tanggal 1 sampai akhir bulan | Laporan Klien → Upload Data Toko (PDT) | AM tidak bisa menerbitkan laporan wajib sebelum tanggal 5. Showcase, PX, dan ROAS klien tidak bergerak |
+| Klien baru, sebelum pasang iklan | Riset SKU dan video | Alat & Referensi → Shopee Screening SKU atau TikTok Ads Scanner | Budget habis di SKU yang belum layak |
+| Brief baru masuk | Klik Mulai, buat kampanye, Submit | Delivery → Ads | Skor Anda kosong walau iklannya jalan |
 | Setiap mengubah iklan | Catat Optimasi | Halaman kampanye | Optimasi dihitung nol |
 
 ## 1. Terima penugasan
 
 Head of Account memilih Anda lewat **Assign Advertiser**. Brief Ads untuk layanan itu otomatis memakai nama Anda sebagai PIC.
 
-- Brief muncul di **Delivery → Papan Divisi → Ads → Klien saya** setelah AM mengirimnya.
+- Brief muncul di **Delivery → Ads → Klien saya** setelah AM mengirimnya.
 - Penunjukan saja belum mengirim notifikasi. Kalau sudah diberi tahu tetapi Brief belum ada, tanyakan ke AM.
 - Riset (langkah 2) bisa dimulai sebelum Brief datang.
 
 ## 2. Riset SKU dan video
 
-Keduanya ada di menu **MEA AI Tools**. Pilih kliennya dulu. Hasil tersimpan di riwayat klien.
+Keduanya ada di menu **Alat & Referensi**. Pilih kliennya dulu. Hasil tersimpan di riwayat klien.
 
 **Toko Shopee: Shopee Screening SKU**
 
@@ -66,7 +66,7 @@ Kolom **CPC maks** adalah batas biaya per klik untuk SKU itu.
 
 ## 3. Budget dan kampanye
 
-Di **Papan Divisi → Ads**, cari Brief di **Antrean Brief Ads**. Brief yang belum punya PIC ada di tab **Semua klien**. Klik **Mulai**.
+Di **Delivery → Ads**, cari Brief di **Antrean Brief Ads**. Brief yang belum punya PIC ada di tab **Semua klien**. Klik **Mulai**.
 
 ![Buat kampanye](https://app.meagency.co.id/panduan/ads/01-ads.png)
 
@@ -162,15 +162,18 @@ ROAS terhadap target 28,5%. Kecepatan 23,75%. GMV dari iklan 23,75%. Jumlah opti
 ## Checklist
 
 **Harian**
+
 - Setiap perubahan iklan tercatat di Optimization Log
 - Status Brief sesuai kondisi sebenarnya
 
 **Mingguan**
+
 - PDT semua klien Terverifikasi
 - Laporan Mingguan Ads terkirim dari halaman Brief
 - SKU baru yang diiklankan sudah lewat riset dan tercatat di Decision Log
 
 **Awal bulan**
+
 - PDT bulan penuh semua klien Terverifikasi, cukup awal supaya AM bisa menerbitkan laporan paling lambat tanggal 5
 
 ## 4 aturan wajib
