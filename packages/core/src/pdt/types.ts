@@ -100,11 +100,9 @@ export type PdtPlatform = 'tiktok' | 'shopee' | 'meta';
  *  12 — PX-BASIS-TOTAL (`docs/decisions/2026-12-22-px-basis-gmv-total-dan-aktivasi.md`):
  *       `shopee_ams_produk` memanen `Harga(Rp)` → `pdt_fact_sku_period.harga_satuan`
  *       (konsumen: `price_segment` Product Exchange).
- *  13 — PDT-ANALITIK-TOKO-INGGRIS
- *       (`docs/decisions/2026-12-22-pdt-analitik-toko-inggris-dan-gerbang-mingguan.md`):
- *       ekspor Analitik toko TikTok/Tokopedia berbahasa Inggris kini terbaca.
- *       Batch mingguan yang macet di `parsing` butuh angka ini naik supaya
- *       `planPdtReparseTick` memprosesnya ulang dari ZIP tersimpan.
+ *  13 — PDT-ANALITIK-TOKO-INGGRIS (`docs/decisions/2026-12-23-pdt-analitik-toko-header-inggris.md`):
+ *       "Analitik toko"/"Tokopedia" berjudul kolom Inggris kini dikenali. Batch yang macet di
+ *       `parsing` karenanya butuh angka ini naik supaya `planPdtReparseTick` memprosesnya.
  *
  * Kenaikan ini BUKAN kosmetik: `planPdtReparseTick` memilih batch lewat
  * `parser_versi < PDT_PARSER_VERSI`, jadi selama angkanya tetap 1 predikat

@@ -3,7 +3,7 @@
  * deck acuan 13,33 × 7,5 inci @96dpi), huruf Arial 11 pt (14,67 px) dan 14 pt
  * (18,67 px), palet oranye MEA dari deck acuan: #C2410C (utama), #EA580C,
  * #FB923C, #FDBA8C, krem #FFF4EC / #FFE3D0 / #FFEEE2, garis #F2DFD2, teks #333
- * dan #6B5E57. Milik deck ini sendiri — `DECK_CSS` Brand Deck tidak dipakai.
+ * dan #6B5E57.
  */
 import { LOGO_MEA_DATA_URI } from './logo';
 
@@ -333,5 +333,8 @@ const CETAK = `
  .slide{transform:none}
 }`;
 
+/** Dasar bersama (kanvas, bingkai, logo) + cetak, dipakai juga deck Lite. */
+export const CSS_DASAR_DECK = DASAR;
+export const CSS_CETAK_DECK = CETAK;
 export const MASTER_DECK_CSS = DASAR + SLIDE + CETAK;
 export const MASTER_DECK_CSS_SUNTING = SUNTING;

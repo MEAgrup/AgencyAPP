@@ -2190,17 +2190,15 @@ describe('invarian alias (sesi 43) — setiap modul ber-alias WAJIB punya ekstra
     }
   });
 
-  it('setiap alias menunjuk kolom kanonik yang BENAR-BENAR dipakai modulnya (kolomDipanen atau tanda tangan `must`)', () => {
+  it('setiap alias menunjuk kolom kanonik yang BENAR-BENAR ada di kolomDipanen atau tanda tangan modulnya', () => {
     // Alias yang kolom kanoniknya salah ketik tidak pernah bisa dipakai — ia
-    // lolos review karena bentuknya benar, lalu diam selamanya. Kolom `must` ikut
-    // dihitung karena pencocok tanda tangan (`detect.ts`) juga membaca alias —
-    // mis. 'Pendapatan bruto' Tokopedia, dipakai mengenali berkas tapi tidak dipanen.
+    // lolos review karena bentuknya benar, lalu diam selamanya.
     for (const a of PDT_KOLOM_ALIAS) {
       const modul = PDT_MODULES.find((m) => m.kode === a.modulKode);
       expect(modul, `alias menunjuk modul tak dikenal: ${a.modulKode}`).toBeDefined();
       expect(
         [...modul!.kolomDipanen, ...(modul!.tandaTanganKolom.must ?? [])],
-        `alias '${a.alias}' menunjuk kolom kanonik '${a.kolomKanonik}' yang tidak ada di kolomDipanen/must ${a.modulKode}`,
+        `alias '${a.alias}' menunjuk kolom kanonik '${a.kolomKanonik}' yang tidak ada di kolomDipanen/tanda tangan ${a.modulKode}`,
       ).toContain(a.kolomKanonik);
     }
   });

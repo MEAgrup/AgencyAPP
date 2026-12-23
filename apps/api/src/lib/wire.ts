@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, branddeck, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, masterdeck, milestone, msl, notification, paymenthistory, pdt, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, masterdeck, milestone, msl, notification, paymenthistory, pdt, pdtWajib, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -7178,6 +7178,12 @@ export function hariLiburToWire(h: admin.HariLibur): HariLiburWire {
   };
 }
 
+/** Satu band `price_segment_bands`; `max_idr` null = tak terbatas (band terakhir). */
+export interface PriceSegmentBandWire {
+  segment: string;
+  max_idr: number | null;
+}
+
 /** PX-M2a — the calibration value shape, apa adanya (PRD §4.5). */
 export interface EligibilityPolicyValueWire {
   sales_threshold_idr: number;
@@ -7186,6 +7192,8 @@ export interface EligibilityPolicyValueWire {
   commission_floor_pct: number | null;
   require_stock_in: boolean;
   platforms: string[];
+  /** `null` = versi tanpa band (hanya versi 1, riwayat). */
+  price_segment_bands: PriceSegmentBandWire[] | null;
 }
 
 /** One versioned Product Exchange eligibility-policy row (Director-only, PX-M2a). */
@@ -7208,6 +7216,8 @@ export function eligibilityPolicyToWire(p: productexchange.EligibilityPolicy): E
       commission_floor_pct: p.nilai.commissionFloorPct,
       require_stock_in: p.nilai.requireStockIn,
       platforms: p.nilai.platforms,
+      price_segment_bands:
+        p.nilai.priceSegmentBands?.map((b) => ({ segment: b.segment, max_idr: b.maxIdr })) ?? null,
     },
     aktif: p.aktif,
     catatan: p.catatan,
@@ -7879,23 +7889,6 @@ export function portalReportRowToWire(r: clientPortal.PortalReportRow): PortalRe
     report_id: r.reportId,
     platform: r.platform,
     periode_tipe: r.periodeTipe,
-    periode_mulai: r.periodeMulai,
-    periode_akhir: r.periodeAkhir,
-    diterbitkan_pada: r.diterbitkanPada,
-  };
-}
-
-/** M22 — satu Brand Analysis & Roadmap terbit di portal (deck `penuh` saja). */
-export interface PortalBrandDeckRowWire {
-  kiriman_id: number;
-  periode_mulai: string;
-  periode_akhir: string;
-  diterbitkan_pada: string | null;
-}
-
-export function portalBrandDeckRowToWire(r: clientPortal.PortalBrandDeckRow): PortalBrandDeckRowWire {
-  return {
-    kiriman_id: r.kirimanId,
     periode_mulai: r.periodeMulai,
     periode_akhir: r.periodeAkhir,
     diterbitkan_pada: r.diterbitkanPada,
@@ -11163,6 +11156,79 @@ export function pdtKirimanRingkasToWire(k: pdt.PdtKirimanRingkas): PdtKirimanRin
 }
 
 // ---------------------------------------------------------------------------
+// PDT-WAJIB-STRG — kewajiban Laporan PDT (`packages/domain/src/pdt-wajib.ts`).
+// ---------------------------------------------------------------------------
+
+export interface PdtLaporanWajibWire {
+  client_platform_id: number;
+  platform: string;
+  periode: string;
+  tenggat: string;
+  berjalan: boolean;
+  status: pdtWajib.StatusLaporanWajib;
+  terlambat: boolean;
+}
+
+export interface PdtKewajibanLayananWire {
+  service_id: string;
+  service_name: string;
+  client_id: string;
+  toko: string;
+  owner_am: string | null;
+  owner_am_nama: string;
+  wajib: boolean;
+  alasan: pdtWajib.AlasanKebutuhan;
+  tanpa_toko: boolean;
+  laporan: PdtLaporanWajibWire[];
+}
+
+export interface PdtTagihanLaporanWire extends PdtLaporanWajibWire {
+  client_id: string;
+  toko: string;
+  owner_am: string | null;
+  owner_am_nama: string;
+  layanan: string[];
+}
+
+export function pdtLaporanWajibToWire(l: pdtWajib.LaporanWajib): PdtLaporanWajibWire {
+  return {
+    client_platform_id: l.clientPlatformId,
+    platform: l.platform,
+    periode: l.periode,
+    tenggat: l.tenggat,
+    berjalan: l.berjalan,
+    status: l.status,
+    terlambat: l.terlambat,
+  };
+}
+
+export function pdtKewajibanLayananToWire(k: pdtWajib.KewajibanLayanan): PdtKewajibanLayananWire {
+  return {
+    service_id: k.serviceId,
+    service_name: k.serviceName,
+    client_id: k.clientId,
+    toko: k.toko,
+    owner_am: k.ownerAm,
+    owner_am_nama: k.ownerAmNama,
+    wajib: k.wajib,
+    alasan: k.alasan,
+    tanpa_toko: k.tanpaToko,
+    laporan: k.laporan.map(pdtLaporanWajibToWire),
+  };
+}
+
+export function pdtTagihanLaporanToWire(t: pdtWajib.TagihanLaporan): PdtTagihanLaporanWire {
+  return {
+    ...pdtLaporanWajibToWire(t),
+    client_id: t.clientId,
+    toko: t.toko,
+    owner_am: t.ownerAm,
+    owner_am_nama: t.ownerAmNama,
+    layanan: t.layanan,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // M20 Gelombang C — revisi insight + publikasi (`packages/domain/src/pdt.ts`
 // `bacaInsightKiriman`/`simpanInsightKiriman`/dst). `PdtLaporanInsightRowWire`
 // membawa TUJUH bidang (enam narasi + `tahap_narasi`) plus metadata revisi —
@@ -11629,258 +11695,6 @@ export function meToWire(me: auth.Me): MeWire {
       sales_admin: me.role.salesAdmin === true,
       spv_divisi_tambahan: [...(me.role.spvDivisiTambahan ?? [])],
     },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// M22 Brand Deck (PRD docs/prd/CDPS_Module22_Brand_Deck.md §6.6). Semua bentuk
-// baca snake_case, kunci kosong dikirim `null` eksplisit. `payload` adalah
-// DOKUMEN BEKU berversi (`schema: 'cdps.branddeck.v1'`, milik mesin
-// `@cdps/core` branddeck) — dikirim apa adanya sebagai objek opak, bukan objek
-// domain yang dikonversi: menerjemahkannya berarti klien memegang skema kedua
-// dari snapshot yang sama. Isi `narasi`/`slot` adalah peta nama-slot → teks
-// (nama slot seperti `B2.shopee.catatanPenyebab` adalah DATA, bukan kunci field).
-// ---------------------------------------------------------------------------
-
-export interface BrandDeckWire {
-  id: string;
-  client_id: string;
-  contract_id: string;
-  toko: string;
-  periode_mulai: string;
-  periode_akhir: string;
-  created_by: string;
-  created_at: string;
-}
-
-export interface BrandDeckPublikasiWire {
-  kiriman_id: number;
-  status: string;
-  narasi_revisi: number | null;
-  diajukan_oleh: string | null;
-  diajukan_pada: string | null;
-  diterbitkan_oleh: string | null;
-  diterbitkan_pada: string | null;
-  alasan_kembali: string | null;
-  alasan_cabut: string | null;
-}
-
-export interface BrandDeckKirimanWire {
-  id: number;
-  deck_id: string;
-  jenis: string;
-  strategi_id: string;
-  strategi_versi_no: number;
-  mesin_versi: string;
-  konfig_versi: number;
-  tanggal_potong: Record<string, unknown>;
-  qc_gagal: number;
-  dirakit_oleh: string;
-  dirakit_pada: string;
-  menggantikan_kiriman_id: number | null;
-  publikasi: BrandDeckPublikasiWire;
-}
-
-export interface BrandDeckIsianWire {
-  id: number;
-  kunci: string;
-  channel: string | null;
-  nilai: unknown;
-  diisi_oleh: string;
-  diisi_pada: string;
-}
-
-export interface BrandDeckDetailWire {
-  deck: BrandDeckWire;
-  kiriman: BrandDeckKirimanWire[];
-  isian: BrandDeckIsianWire[];
-  boleh_tulis: boolean;
-  boleh_terbitkan: boolean;
-  kewajiban_tanggal: BrandDeckKewajibanTanggalWire[];
-  kata_kunci_strategi: BrandDeckKataKunciWire[];
-  sku_pilihan: BrandDeckSkuPilihanWire[];
-}
-
-/** Kewajiban klien (A-14 / E-12) yang tanggalnya diisi lewat formulir isian — `kunci` stabil, bukan ID tampil. */
-export interface BrandDeckKewajibanTanggalWire {
-  kunci: string;
-  label: string;
-  sumber: string;
-}
-
-export interface BrandDeckKataKunciWire {
-  channel: string;
-  keyword: string;
-}
-
-export interface BrandDeckSkuPilihanWire {
-  channel: string;
-  id: string;
-  nama: string;
-  gmv: number | null;
-  punya_id_platform: boolean;
-}
-
-export interface BrandDeckDaftarBarisWire {
-  deck: BrandDeckWire;
-  kiriman_terbaru: BrandDeckKirimanWire | null;
-}
-
-export interface BrandDeckQcWire {
-  id: string;
-  hasil: string;
-  field: string[];
-  pesan: string;
-}
-
-export interface BrandDeckNarasiWire {
-  revisi: number;
-  sumber: string;
-  slot: Record<string, string>;
-  ditulis_oleh: string;
-  ditulis_pada: string;
-}
-
-export interface BrandDeckKirimanDetailWire {
-  kiriman: BrandDeckKirimanWire;
-  payload: Record<string, unknown>;
-  narasi_terbaru: BrandDeckNarasiWire;
-  narasi_terpaku: BrandDeckNarasiWire | null;
-  qc_ulang: BrandDeckQcWire[];
-  boleh_tulis: boolean;
-  boleh_terbitkan: boolean;
-  /** Pembukaan oleh klien di portal (log akses); null = belum pernah dibuka. */
-  dibuka_klien: BrandDeckDibukaKlienWire | null;
-}
-
-export interface BrandDeckDibukaKlienWire {
-  pertama: string;
-  terakhir: string;
-  jumlah: number;
-  jumlah_kontak: number;
-}
-
-/** Satu kewajiban Brand Analysis (kontrak × siklus 90 hari) — keputusan m22-kepatuhan-brand-analysis. */
-export interface BrandDeckKewajibanWire {
-  contract_id: string;
-  client_id: string;
-  toko: string;
-  am_id: string | null;
-  am_nama: string | null;
-  siklus_ke: number;
-  siklus_mulai: string;
-  siklus_akhir: string;
-  strategi_aktif_pada: string;
-  tenggat: string;
-  deck_id: string | null;
-  terbit_pertama: string | null;
-  status: string;
-}
-
-export function brandDeckKewajibanToWire(k: branddeck.KewajibanDeck): BrandDeckKewajibanWire {
-  return {
-    contract_id: k.contractId,
-    client_id: k.clientId,
-    toko: k.toko,
-    am_id: k.amId,
-    am_nama: k.amNama,
-    siklus_ke: k.siklusKe,
-    siklus_mulai: k.siklusMulai,
-    siklus_akhir: k.siklusAkhir,
-    strategi_aktif_pada: k.strategiAktifPada,
-    tenggat: k.tenggat,
-    deck_id: k.deckId,
-    terbit_pertama: k.terbitPertama,
-    status: k.status,
-  };
-}
-
-export interface BrandDeckPratinjauWire {
-  payload: Record<string, unknown>;
-  narasi: Record<string, string>;
-  qc: BrandDeckQcWire[];
-}
-
-export function brandDeckToWire(d: branddeck.BrandDeck): BrandDeckWire {
-  return {
-    id: d.id, client_id: d.clientId, contract_id: d.contractId, toko: d.toko,
-    periode_mulai: d.periodeMulai, periode_akhir: d.periodeAkhir, created_by: d.createdBy, created_at: d.createdAt,
-  };
-}
-
-export function brandDeckPublikasiToWire(p: branddeck.PublikasiDeck): BrandDeckPublikasiWire {
-  return {
-    kiriman_id: p.kirimanId, status: p.status, narasi_revisi: p.narasiRevisi ?? null,
-    diajukan_oleh: p.diajukanOleh ?? null, diajukan_pada: p.diajukanPada ?? null,
-    diterbitkan_oleh: p.diterbitkanOleh ?? null, diterbitkan_pada: p.diterbitkanPada ?? null,
-    alasan_kembali: p.alasanKembali ?? null, alasan_cabut: p.alasanCabut ?? null,
-  };
-}
-
-export function brandDeckKirimanToWire(k: branddeck.KirimanRingkas): BrandDeckKirimanWire {
-  return {
-    id: k.id, deck_id: k.deckId, jenis: k.jenis, strategi_id: k.strategiId, strategi_versi_no: k.strategiVersiNo,
-    mesin_versi: k.mesinVersi, konfig_versi: k.konfigVersi, tanggal_potong: k.tanggalPotong, qc_gagal: k.qcGagal,
-    dirakit_oleh: k.dirakitOleh, dirakit_pada: k.dirakitPada, menggantikan_kiriman_id: k.menggantikanKirimanId ?? null,
-    publikasi: brandDeckPublikasiToWire(k.publikasi),
-  };
-}
-
-export function brandDeckIsianToWire(i: branddeck.IsianDeck): BrandDeckIsianWire {
-  return { id: i.id, kunci: i.kunci, channel: i.channel ?? null, nilai: i.nilai ?? null, diisi_oleh: i.diisiOleh, diisi_pada: i.diisiPada };
-}
-
-export function brandDeckDetailToWire(d: branddeck.DeckDetail): BrandDeckDetailWire {
-  return {
-    deck: brandDeckToWire(d.deck),
-    kiriman: d.kiriman.map(brandDeckKirimanToWire),
-    isian: d.isian.map(brandDeckIsianToWire),
-    boleh_tulis: d.bolehTulis,
-    boleh_terbitkan: d.bolehTerbitkan,
-    kewajiban_tanggal: d.kewajibanTanggal.map((k) => ({ kunci: k.kunci, label: k.label, sumber: k.sumber })),
-    kata_kunci_strategi: d.kataKunciStrategi.map((k) => ({ channel: k.channel, keyword: k.keyword })),
-    sku_pilihan: d.skuPilihan.map((s) => ({ channel: s.channel, id: s.id, nama: s.nama, gmv: s.gmv ?? null, punya_id_platform: s.punyaIdPlatform })),
-  };
-}
-
-export function brandDeckDaftarToWire(rows: branddeck.DeckDaftarBaris[]): BrandDeckDaftarBarisWire[] {
-  return rows.map((r) => ({ deck: brandDeckToWire(r.deck), kiriman_terbaru: r.kirimanTerbaru ? brandDeckKirimanToWire(r.kirimanTerbaru) : null }));
-}
-
-export function brandDeckQcToWire(q: { id: string; hasil: string; field: string[]; pesan: string }): BrandDeckQcWire {
-  return { id: q.id, hasil: q.hasil, field: [...q.field], pesan: q.pesan };
-}
-
-export function brandDeckNarasiToWire(n: branddeck.NarasiRevisi): BrandDeckNarasiWire {
-  return { revisi: n.revisi, sumber: n.sumber, slot: { ...n.slot }, ditulis_oleh: n.ditulisOleh, ditulis_pada: n.ditulisPada };
-}
-
-export function brandDeckKirimanDetailToWire(d: branddeck.KirimanDetail): BrandDeckKirimanDetailWire {
-  return {
-    kiriman: brandDeckKirimanToWire(d.kiriman),
-    payload: d.payload as unknown as Record<string, unknown>,
-    narasi_terbaru: brandDeckNarasiToWire(d.narasiTerbaru),
-    narasi_terpaku: d.narasiTerpaku ? brandDeckNarasiToWire(d.narasiTerpaku) : null,
-    qc_ulang: d.qcUlang.map(brandDeckQcToWire),
-    boleh_tulis: d.bolehTulis,
-    boleh_terbitkan: d.bolehTerbitkan,
-    dibuka_klien: d.dibukaKlien
-      ? {
-        pertama: d.dibukaKlien.pertama,
-        terakhir: d.dibukaKlien.terakhir,
-        jumlah: d.dibukaKlien.jumlah,
-        jumlah_kontak: d.dibukaKlien.jumlahKontak,
-      }
-      : null,
-  };
-}
-
-export function brandDeckPratinjauToWire(h: { payload: unknown; narasi: Record<string, string> }): BrandDeckPratinjauWire {
-  const payload = h.payload as { qc?: { id: string; hasil: string; field: string[]; pesan: string }[] };
-  return {
-    payload: h.payload as Record<string, unknown>,
-    narasi: { ...h.narasi },
-    qc: (payload.qc ?? []).map(brandDeckQcToWire),
   };
 }
 
@@ -12515,6 +12329,16 @@ export function masterDeckSuntingToWire(h: masterdeck.HasilSunting): MasterDeckS
     slide_html: Object.entries(h.slideHtml).map(([kunci, html]): MasterDeckSlideHtmlWire => ({ kunci, html: html ?? '' })),
     muat_ulang: h.muatUlang,
   };
+}
+
+export interface MasterDeckSaranWire {
+  lite: boolean;
+  layanan: string[];
+  alasan: string;
+}
+
+export function masterDeckSaranToWire(s: masterdeck.SaranDeck): MasterDeckSaranWire {
+  return { lite: s.lite, layanan: s.layanan, alasan: s.alasan };
 }
 
 export interface MasterDeckAiTolakWire {

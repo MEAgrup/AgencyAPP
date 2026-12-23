@@ -1,5 +1,7 @@
 # CDPS — Module 22: Brand Analysis & Roadmap 90 Hari ("Brand Deck")
 
+> ⛔ **PENSIUN 2026-12-22 — digantikan Master Deck AM (M23, `CDPS_Module23_Master_Deck_AM.md`).** Dokumen ini disimpan sebagai riwayat; jangan bangun dari sini. Keputusan: `docs/decisions/2026-12-22-pensiun-brand-deck.md`.
+
 **Status:** DISETUJUI pemilik 2026-11-26 ("Setuju PRD dan OA-1–OA-10"). Fase 2 (mesin murni) berjalan.
 **Keputusan dasar:** K1–K19 disetujui pemilik 2026-11-26. Berkasnya `docs/decisions/2026-11-26-m22-k*.md`. Nilai bawaan OA-1..OA-10 disetujui 2026-11-26: `docs/decisions/2026-11-26-m22-oa-nilai-bawaan.md`.
 **Rujukan isi:** `docs/brand-deck/TEMPLATE_v1.md` (aturan isi tiap slide) dan `docs/brand-deck/SAMPEL_SMO_Wellness.pdf` (sampel 22 slide). Bila PRD ini dan template berbeda, **PRD ini yang berlaku**, dan setiap perbedaan disebut di §2.12.

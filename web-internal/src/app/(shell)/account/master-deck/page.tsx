@@ -8,28 +8,38 @@
  * / `canTulisMasterDeck` + RLS); halaman ini hanya memilih klien & toko,
  * menampilkan deck yang terbaca, dan membuat deck baru. Isi awal deck dirakit
  * server dari Laporan PDT + Strategi.
+ *
+ * Deck Lite (PRD §2A): 24 slide riset awal untuk klien kecil. Bentuknya
+ * disarankan server dari paket klien (`saranMasterDeck`); penyusun bebas
+ * mengganti, dan pilihan yang sudah diganti tidak ditimpa saran.
  */
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { errorMessage, MAX_PAGE_LIMIT } from '@/lib/api';
+import KlienPicker from '@/components/KlienPicker';
 import { listClients, type Client, type Platform } from '@/lib/clients';
 import {
   awalPeriodeMasterDeck,
   buatMasterDeck,
   daftarMasterDeck,
   LABEL_MODE_MASTER_DECK,
+  saranMasterDeck,
   type MasterDeck,
+  type MasterDeckSaran,
   type ModeMasterDeck,
 } from '@/lib/masterdeck';
 import { listPlatformPdtKlien } from '@/lib/pdt';
 
 const MODE: ModeMasterDeck[] = ['onboarding', 'weekly', 'monthly'];
 
+type Bentuk = 'lengkap' | 'lite';
+
 const KETERANGAN_MODE: Record<ModeMasterDeck, string> = {
   onboarding: 'Klien baru: slide 2–17 + lampiran. Periode = bulan data acuan (baseline).',
   weekly: 'Review mingguan: slide 2, 6, 7, 13, 14, 16, 17 + lampiran data per channel.',
   monthly: 'Review bulanan: slide 2 dan 5–17 + semua lampiran.',
+  lite: 'Riset awal klien kecil untuk pertemuan pertama: 24 slide + catatan internal. Periode = bulan data terakhir; review berikutnya cukup dengan Laporan PDT.',
 };
 
 /** Bulan lalu `YYYY-MM` dan Senin minggu lalu `YYYY-MM-DD` — periode yang datanya sudah lengkap. */
@@ -43,6 +53,7 @@ function bawaanPeriode(): { bulan: string; minggu: string } {
 export default function MasterDeckDaftarPage() {
   const router = useRouter();
   const [clients, setClients] = useState<Client[]>([]);
+  const [clientsLoading, setClientsLoading] = useState(true);
   const [clientsErr, setClientsErr] = useState<string | null>(null);
   const [clientId, setClientId] = useState('');
 
@@ -52,7 +63,9 @@ export default function MasterDeckDaftarPage() {
   const [err, setErr] = useState<string | null>(null);
 
   const [tokoId, setTokoId] = useState<number | ''>('');
-  const [mode, setMode] = useState<ModeMasterDeck>('monthly');
+  const [modeLengkap, setModeLengkap] = useState<ModeMasterDeck>('monthly');
+  const [bentuk, setBentuk] = useState<Bentuk>('lengkap');
+  const [saran, setSaran] = useState<MasterDeckSaran | null>(null);
   const [bulan, setBulan] = useState('');
   const [minggu, setMinggu] = useState('');
   const [sibuk, setSibuk] = useState(false);
@@ -61,7 +74,8 @@ export default function MasterDeckDaftarPage() {
   useEffect(() => {
     listClients({ limit: MAX_PAGE_LIMIT })
       .then((r) => setClients(r.data))
-      .catch((e) => setClientsErr(errorMessage(e)));
+      .catch((e) => setClientsErr(errorMessage(e)))
+      .finally(() => setClientsLoading(false));
     const b = bawaanPeriode();
     setBulan(b.bulan);
     setMinggu(b.minggu);
@@ -97,6 +111,25 @@ export default function MasterDeckDaftarPage() {
     void muat(clientId);
   }, [clientId, muat]);
 
+  // Saran bentuk mengikuti toko yang dipilih. Gagal memuat saran tidak menghalangi pembuatan deck.
+  useEffect(() => {
+    setSaran(null);
+    setBentuk('lengkap');
+    if (tokoId === '') return undefined;
+    let batal = false;
+    saranMasterDeck(tokoId)
+      .then((s) => {
+        if (batal) return;
+        setSaran(s);
+        setBentuk(s.lite ? 'lite' : 'lengkap');
+      })
+      .catch(() => undefined);
+    return () => {
+      batal = true;
+    };
+  }, [tokoId]);
+
+  const mode: ModeMasterDeck = bentuk === 'lite' ? 'lite' : modeLengkap;
   const periodeMulai = awalPeriodeMasterDeck(mode, mode === 'weekly' ? minggu : bulan);
 
   async function buat() {
@@ -122,19 +155,10 @@ export default function MasterDeckDaftarPage() {
         <p className="muted">
           Deck presentasi klien &quot;3 in 1&quot; (Onboarding, Weekly, Monthly) dengan bentuk baku tim Client
           Operation. Angka diisi otomatis dari Laporan PDT dan Strategi; semua teks bisa disunting langsung di slide.
-          Bidang yang datanya belum ada di sistem ditandai <strong>[perlu data]</strong>.
+          Bidang yang datanya belum ada di sistem ditandai <strong>[perlu data]</strong>. Untuk klien kecil tersedia
+          bentuk <strong>Lite</strong>: 24 slide riset awal untuk pertemuan pertama.
         </p>
-        <div className="field">
-          <label htmlFor="md-klien">Klien</label>
-          <select id="md-klien" value={clientId} onChange={(e) => setClientId(e.target.value)}>
-            <option value="">— pilih klien —</option>
-            {clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.toko} ({c.id})
-              </option>
-            ))}
-          </select>
-        </div>
+        <KlienPicker id="md-klien" clients={clients} loading={clientsLoading} value={clientId} onChange={setClientId} />
         {clientsErr && <div className="alert alertError">{clientsErr}</div>}
       </div>
 
@@ -202,15 +226,24 @@ export default function MasterDeckDaftarPage() {
                   </select>
                 </div>
                 <div className="field" style={{ minWidth: 160 }}>
-                  <label htmlFor="md-mode">Mode</label>
-                  <select id="md-mode" value={mode} onChange={(e) => setMode(e.target.value as ModeMasterDeck)}>
-                    {MODE.map((m) => (
-                      <option key={m} value={m}>
-                        {LABEL_MODE_MASTER_DECK[m]}
-                      </option>
-                    ))}
+                  <label htmlFor="md-bentuk">Bentuk deck</label>
+                  <select id="md-bentuk" value={bentuk} onChange={(e) => setBentuk(e.target.value as Bentuk)}>
+                    <option value="lengkap">Lengkap{saran && !saran.lite ? ' (disarankan)' : ''}</option>
+                    <option value="lite">Lite{saran?.lite ? ' (disarankan)' : ''}</option>
                   </select>
                 </div>
+                {bentuk === 'lengkap' && (
+                  <div className="field" style={{ minWidth: 160 }}>
+                    <label htmlFor="md-mode">Mode</label>
+                    <select id="md-mode" value={modeLengkap} onChange={(e) => setModeLengkap(e.target.value as ModeMasterDeck)}>
+                      {MODE.map((m) => (
+                        <option key={m} value={m}>
+                          {LABEL_MODE_MASTER_DECK[m]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 {mode === 'weekly' ? (
                   <div className="field" style={{ minWidth: 180 }}>
                     <label htmlFor="md-minggu">Minggu (pilih tanggal mana pun)</label>
@@ -224,7 +257,7 @@ export default function MasterDeckDaftarPage() {
                   </div>
                 ) : (
                   <div className="field" style={{ minWidth: 180 }}>
-                    <label htmlFor="md-bulan">{mode === 'onboarding' ? 'Bulan data acuan' : 'Bulan'}</label>
+                    <label htmlFor="md-bulan">{mode === 'onboarding' || mode === 'lite' ? 'Bulan data acuan' : 'Bulan'}</label>
                     <input id="md-bulan" type="month" className="input" value={bulan} onChange={(e) => setBulan(e.target.value)} />
                   </div>
                 )}
@@ -232,6 +265,7 @@ export default function MasterDeckDaftarPage() {
                   {sibuk ? 'Merakit deck…' : 'Buat deck'}
                 </button>
               </div>
+              {saran && <p className="muted">{saran.alasan} Anda tetap boleh memilih bentuk lain.</p>}
               <p className="muted">
                 {KETERANGAN_MODE[mode]}
                 {mode === 'weekly' && periodeMulai && <> Minggu dimulai Senin {periodeMulai}.</>}

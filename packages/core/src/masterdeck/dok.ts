@@ -6,7 +6,8 @@
  * masukan tidak pernah dimutasi, supaya riwayat revisi di domain bisa menyimpan
  * sebelum→sesudah tanpa salinan defensif.
  */
-import { DAFTAR_SLIDE, KUNCI_SLIDE } from './slide';
+import { bangunIsiLite, type PlatformDeck } from './lite/templat';
+import { daftarSlide, KUNCI_SLIDE_SEMUA } from './slide';
 import { bangunIsiTemplat } from './templat';
 import {
   BATAS_BARIS,
@@ -14,10 +15,15 @@ import {
   MODE_DECK,
   MSG_MD,
   SKEMA_MASTER_DECK,
+  SKEMA_MASTER_DECK_LITE,
+  type DokDeck,
   type IsiDeck,
+  type IsiDok,
   type KunciSlide,
   type MasterDeckDok,
+  type MasterDeckLiteDok,
   type ModeDeck,
+  type ModeLengkap,
   type OpDeck,
   type Simpul,
   type St,
@@ -32,7 +38,11 @@ export class GalatSunting extends Error {
   }
 }
 
-export function dokTemplat(mode: ModeDeck): MasterDeckDok {
+export function dokTemplat(mode: ModeLengkap): MasterDeckDok;
+export function dokTemplat(mode: 'lite', platform?: PlatformDeck): MasterDeckLiteDok;
+export function dokTemplat(mode: ModeDeck, platform?: PlatformDeck): DokDeck;
+export function dokTemplat(mode: ModeDeck, platform: PlatformDeck = 'shopee'): DokDeck {
+  if (mode === 'lite') return { schema: SKEMA_MASTER_DECK_LITE, mode, isi: bangunIsiLite(platform), label: {}, sembunyi: [] };
   return { schema: SKEMA_MASTER_DECK, mode, isi: bangunIsiTemplat(), label: {}, sembunyi: [] };
 }
 
@@ -47,12 +57,16 @@ export function salin<T>(x: T): T {
  */
 export const KUNCI_ATRIBUT: ReadonlySet<string> = new Set(['gaya', 'dari', 'sampai', 'x', 'y', 'jenis', 'p', 'd', 'kode']);
 
+/** Kunci daun slot gambar (deck Lite). Nilainya id gambar, bukan teks: hanya operasi `gambar` yang boleh mengubahnya. */
+export const KUNCI_GAMBAR = 'gid';
+const RE_GID = /^[1-9]\d{0,17}$/;
+
 const RE_SEGMEN = /^[a-zA-Z0-9]+$/;
 
 function segmen(path: string): string[] {
   if (typeof path !== 'string' || path.length === 0 || path.length > 120) throw new GalatSunting(MSG_MD.pathTidakAda);
   const s = path.split('.');
-  if (s.some((x) => !RE_SEGMEN.test(x)) || !(KUNCI_SLIDE as readonly string[]).includes(s[0])) {
+  if (s.some((x) => !RE_SEGMEN.test(x)) || !(KUNCI_SLIDE_SEMUA as readonly string[]).includes(s[0])) {
     throw new GalatSunting(MSG_MD.pathTidakAda);
   }
   return s;
@@ -70,7 +84,7 @@ function langkah(simpul: unknown, s: string): unknown {
 }
 
 /** Nilai di `path` (daun string, objek, atau larik); `undefined` bila tidak ada. */
-export function ambil(isi: IsiDeck, path: string): unknown {
+export function ambil(isi: IsiDok, path: string): unknown {
   let x: unknown = isi;
   for (const s of segmen(path)) {
     x = langkah(x, s);
@@ -86,7 +100,7 @@ interface Daun {
   status: StatusIsi | undefined;
 }
 
-export function daun(isi: IsiDeck, path: string): Daun | null {
+export function daun(isi: IsiDok, path: string): Daun | null {
   const s = segmen(path);
   let x: unknown = isi;
   for (const g of s.slice(0, -1)) {
@@ -110,7 +124,7 @@ function setStatus(induk: Simpul, kunci: string, st: StatusIsi | null): void {
 }
 
 /** Tulis daun + statusnya. MEMUTASI `isi` — dipakai pengisi data atas dokumen yang baru dibangun. */
-export function tulis(isi: IsiDeck, path: string, nilai: string, st: StatusIsi): void {
+export function tulis(isi: IsiDok, path: string, nilai: string, st: StatusIsi): void {
   const d = daun(isi, path);
   if (!d) throw new Error(`path isi tidak ada: ${path}`);
   d.induk[d.kunci] = nilai;
@@ -118,7 +132,7 @@ export function tulis(isi: IsiDeck, path: string, nilai: string, st: StatusIsi):
 }
 
 /** Ganti seluruh larik di `path` dengan baris baru berstatus seragam. MEMUTASI `isi`. */
-export function tulisLarik(isi: IsiDeck, path: string, baris: Record<string, string>[], st: StatusIsi, statusPer?: Record<string, StatusIsi>): void {
+export function tulisLarik(isi: IsiDok, path: string, baris: Record<string, string>[], st: StatusIsi, statusPer?: Record<string, StatusIsi>): void {
   const s = segmen(path);
   let x: unknown = isi;
   for (const g of s.slice(0, -1)) x = langkah(x, g);
@@ -146,7 +160,8 @@ function kosongkan(baris: Simpul): Simpul {
     if (k === '_s') continue;
     if (typeof v === 'string') {
       keluar[k] = KUNCI_ATRIBUT.has(k) ? v : '';
-      s[k] = 'i';
+      // Slot gambar baris baru belum berisi apa-apa: tetap ditagih sebagai perlu data.
+      s[k] = k === KUNCI_GAMBAR ? 'p' : 'i';
     } else if (Array.isArray(v)) {
       keluar[k] = v.map((anak) => kosongkan(anak));
     } else if (v && typeof v === 'object') {
@@ -172,11 +187,11 @@ function konfirmasiSimpul(x: unknown): void {
 }
 
 function slideSah(k: unknown): k is KunciSlide {
-  return typeof k === 'string' && (KUNCI_SLIDE as readonly string[]).includes(k);
+  return typeof k === 'string' && (KUNCI_SLIDE_SEMUA as readonly string[]).includes(k);
 }
 
 /** Kunci label yang sah: `<slide>.<nama>` — slide harus dikenal, nama alfanumerik pendek. */
-const RE_LABEL = /^(s\d{2}|l\d)\.[a-zA-Z0-9]{1,24}(\.\d{1,2})?$/;
+const RE_LABEL = /^(s\d{2}|l\d|t\d{2})\.[a-zA-Z0-9]{1,24}(\.\d{1,2})?$/;
 
 /** Validasi bentuk satu operasi dari klien. Melempar `GalatSunting`. */
 export function validasiOp(mentah: unknown): OpDeck {
@@ -204,9 +219,30 @@ export function validasiOp(mentah: unknown): OpDeck {
     case 'usul':
       if (typeof o.path !== 'string') throw new GalatSunting(MSG_MD.opTidakSah);
       return { op: 'usul', path: o.path, nilai: bersihTeks(o.nilai), dasar: bersihTeks(o.dasar ?? '') };
+    case 'gambar':
+      if (typeof o.path !== 'string' || !(o.gid === null || (typeof o.gid === 'string' && RE_GID.test(o.gid)))) throw new GalatSunting(MSG_MD.opTidakSah);
+      return { op: 'gambar', path: o.path, gid: o.gid };
     default:
       throw new GalatSunting(MSG_MD.opTidakSah);
   }
+}
+
+/** `path` menunjuk simpul slot gambar (punya daun `gid`)? */
+export function slotGambarSah(dok: DokDeck, path: string): boolean {
+  try {
+    return daun(dok.isi, `${path}.${KUNCI_GAMBAR}`) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Id semua gambar yang sedang dipakai dokumen (slot terisi). */
+export function gambarDipakai(dok: DokDeck): string[] {
+  const id: string[] = [];
+  tiapDaun(dok.isi, (path, nilai) => {
+    if (path.endsWith(`.${KUNCI_GAMBAR}`) && nilai !== '') id.push(nilai);
+  });
+  return id;
 }
 
 /** Slide yang terkena satu operasi (untuk render ulang sebagian). `null` = seluruh deck. */
@@ -216,6 +252,7 @@ export function slideTerkena(op: OpDeck): KunciSlide | null {
     case 'usul':
     case 'tambah':
     case 'hapus':
+    case 'gambar':
       return op.path.split('.')[0] as KunciSlide;
     case 'label':
       return op.kunci.split('.')[0] as KunciSlide;
@@ -227,19 +264,19 @@ export function slideTerkena(op: OpDeck): KunciSlide | null {
 }
 
 /** Terapkan satu operasi yang sudah divalidasi; hasil = dokumen baru. */
-export function terapkanOp(dok: MasterDeckDok, op: OpDeck): MasterDeckDok {
+export function terapkanOp<D extends DokDeck>(dok: D, op: OpDeck): D {
   const d = salin(dok);
   switch (op.op) {
     case 'set': {
       const x = daun(d.isi, op.path);
-      if (!x) throw new GalatSunting(MSG_MD.pathTidakAda);
+      if (!x || x.kunci === KUNCI_GAMBAR) throw new GalatSunting(MSG_MD.pathTidakAda);
       x.induk[x.kunci] = op.nilai;
       setStatus(x.induk, x.kunci, 'i');
       return d;
     }
     case 'usul': {
       const x = daun(d.isi, op.path);
-      if (!x) throw new GalatSunting(MSG_MD.pathTidakAda);
+      if (!x || x.kunci === KUNCI_GAMBAR) throw new GalatSunting(MSG_MD.pathTidakAda);
       x.induk[x.kunci] = op.nilai;
       setStatus(x.induk, x.kunci, 'a');
       return d;
@@ -256,8 +293,10 @@ export function terapkanOp(dok: MasterDeckDok, op: OpDeck): MasterDeckDok {
       let pola = larik[larik.length - 1] as Simpul | undefined;
       if (!pola) {
         // Larik sudah kosong: ambil bentuk baris dari templat (indeks larik induk dinolkan).
-        const t = ambil(bangunIsiTemplat(), op.path.replace(/\.\d+(?=\.)/g, '.0'));
+        const t = ambil(d.mode === 'lite' ? bangunIsiLite('shopee') : bangunIsiTemplat(), op.path.replace(/\.\d+(?=\.)/g, '.0'));
         pola = Array.isArray(t) ? (t[0] as Simpul | undefined) : undefined;
+        // Kelompok catatan internal boleh kosong di templat; bentuk barisnya selalu butir.
+        if (!pola && Array.isArray(t) && pathCatatan(op.path)) pola = { t: '' };
       }
       if (!pola) throw new GalatSunting(MSG_MD.pathTidakAda);
       larik.push(kosongkan(pola));
@@ -271,14 +310,21 @@ export function terapkanOp(dok: MasterDeckDok, op: OpDeck): MasterDeckDok {
     }
     case 'konfirmasi': {
       if (op.slide === null) konfirmasiSimpul(d.isi);
-      else konfirmasiSimpul(d.isi[op.slide]);
+      else konfirmasiSimpul((d.isi as unknown as Record<string, unknown>)[op.slide]);
       return d;
     }
     case 'sembunyi': {
       const set = new Set(d.sembunyi);
       if (op.nilai) set.add(op.slide);
       else set.delete(op.slide);
-      d.sembunyi = KUNCI_SLIDE.filter((k) => set.has(k));
+      d.sembunyi = daftarSlide(d.mode).map((x) => x.kunci).filter((k) => set.has(k));
+      return d;
+    }
+    case 'gambar': {
+      const x = daun(d.isi, `${op.path}.${KUNCI_GAMBAR}`);
+      if (!x) throw new GalatSunting(MSG_MD.slotTidakAda);
+      x.induk[x.kunci] = op.gid ?? '';
+      setStatus(x.induk, x.kunci, op.gid === null ? 'p' : 'i');
       return d;
     }
   }
@@ -313,15 +359,20 @@ function jalan(x: unknown, path: string, kunjung: (path: string, nilai: string, 
 }
 
 /** Kunjungi setiap daun isi: `(path, nilai, status)`. */
-export function tiapDaun(isi: IsiDeck, kunjung: (path: string, nilai: string, st: StatusIsi | undefined) => void): void {
-  for (const k of KUNCI_SLIDE) jalan(isi[k], k, kunjung);
+export function tiapDaun(isi: IsiDok, kunjung: (path: string, nilai: string, st: StatusIsi | undefined) => void): void {
+  for (const k of Object.keys(isi)) if ((KUNCI_SLIDE_SEMUA as readonly string[]).includes(k)) jalan((isi as unknown as Record<string, unknown>)[k], k, kunjung);
 }
 
-export function ringkasStatus(dok: MasterDeckDok): RingkasSlide[] {
-  return DAFTAR_SLIDE.map((def) => {
+/** Catatan internal deck Lite (`tNN.catatan.…`) — tidak dicetak ke klien, jadi tidak ikut hitungan status slide. */
+export function pathCatatan(path: string): boolean {
+  return path.split('.')[1] === 'catatan';
+}
+
+export function ringkasStatus(dok: DokDeck): RingkasSlide[] {
+  return daftarSlide(dok.mode).map((def) => {
     const r: RingkasSlide = { kunci: def.kunci, nomor: def.nomor, judul: dok.label[`${def.kunci}.judul`] ?? def.judul, d: 0, u: 0, c: 0, p: 0, i: 0, a: 0, perluData: [], contoh: [] };
-    jalan(dok.isi[def.kunci], def.kunci, (path, _nilai, st) => {
-      if (!st) return;
+    jalan((dok.isi as unknown as Record<string, unknown>)[def.kunci], def.kunci, (path, _nilai, st) => {
+      if (!st || pathCatatan(path)) return;
       r[st] += 1;
       if (st === 'p') r.perluData.push(path);
       if (st === 'c') r.contoh.push(path);
@@ -342,8 +393,24 @@ function adaIsian(x: unknown): boolean {
   return Object.entries(s).some(([k, v]) => k !== '_s' && typeof v !== 'string' && adaIsian(v));
 }
 
-function gabung(lama: unknown, baru: unknown): unknown {
+/** Ada daun yang berasal dari sistem (data atau usulan mesin) di dalamnya? */
+function adaSumber(x: unknown): boolean {
+  if (Array.isArray(x)) return x.some(adaSumber);
+  if (x === null || typeof x !== 'object') return false;
+  const s = x as Simpul;
+  if (s._s && Object.values(s._s).some((v) => v === 'd' || v === 'u')) return true;
+  return Object.entries(s).some(([k, v]) => k !== '_s' && typeof v !== 'string' && adaSumber(v));
+}
+
+/**
+ * `larikAm` (deck Lite): larik yang di kedua dokumen tidak memuat data sistem
+ * (risiko, pertanyaan, langkah, panduan bicara, …) sepenuhnya milik AM — tanpa
+ * ini baris yang DIHAPUS AM muncul lagi, karena penghapusan tidak meninggalkan
+ * daun `i`. Deck Lengkap menyebut tabelnya satu per satu (`pertahankanLarikAm`).
+ */
+function gabung(lama: unknown, baru: unknown, larikAm = false): unknown {
   if (Array.isArray(baru)) {
+    if (larikAm && Array.isArray(lama) && !adaSumber(lama) && !adaSumber(baru)) return lama;
     // Larik yang sudah disentuh AM (ada daun `i`) dipertahankan utuh: jumlah dan
     // urutan barisnya milik AM, tidak bisa dicocokkan baris-per-baris dengan data baru.
     return Array.isArray(lama) && adaIsian(lama) ? lama : baru;
@@ -367,7 +434,7 @@ function gabung(lama: unknown, baru: unknown): unknown {
           if (st) s[k] = st;
         }
       } else {
-        keluar[k] = gabung(l[k], v) as Simpul | Simpul[];
+        keluar[k] = gabung(l[k], v, larikAm) as Simpul | Simpul[];
       }
     }
     if (Object.keys(s).length > 0) keluar._s = s;
@@ -390,21 +457,23 @@ function pertahankanLarikAm(isi: IsiDeck, lama: IsiDeck): IsiDeck {
  * berjalan (`lama`): daun dan larik yang sudah diisi AM (`i`) atau AI (`a`) tetap, sisanya
  * mengikuti data terbaru. Tabel slide 04 selalu milik `lama`. Label, slide tersembunyi, dan mode milik `lama`.
  */
-export function segarkanDok(lama: MasterDeckDok, baru: MasterDeckDok): MasterDeckDok {
+export function segarkanDok<D extends DokDeck>(lama: D, baru: D): D {
+  const isi = gabung(lama.isi, baru.isi, lama.mode === 'lite');
   return {
-    schema: SKEMA_MASTER_DECK,
-    mode: lama.mode,
-    isi: pertahankanLarikAm(gabung(lama.isi, baru.isi) as IsiDeck, lama.isi),
+    ...lama,
+    isi: lama.mode === 'lite' ? isi : pertahankanLarikAm(isi as IsiDeck, lama.isi as IsiDeck),
     label: { ...lama.label },
     sembunyi: [...lama.sembunyi],
   };
 }
 
 /** Bentuk dokumen dari penyimpanan sah? (pagar baca; bukan validasi isi penuh). */
-export function dokSah(x: unknown): x is MasterDeckDok {
+export function dokSah(x: unknown): x is DokDeck {
   if (x === null || typeof x !== 'object') return false;
-  const d = x as Partial<MasterDeckDok>;
-  return d.schema === SKEMA_MASTER_DECK && typeof d.mode === 'string' && (MODE_DECK as readonly string[]).includes(d.mode)
-    && d.isi !== null && typeof d.isi === 'object' && KUNCI_SLIDE.every((k) => typeof (d.isi as IsiDeck)[k] === 'object')
+  const d = x as Partial<DokDeck>;
+  if (typeof d.mode !== 'string' || !(MODE_DECK as readonly string[]).includes(d.mode)) return false;
+  return d.schema === (d.mode === 'lite' ? SKEMA_MASTER_DECK_LITE : SKEMA_MASTER_DECK)
+    && d.isi !== null && typeof d.isi === 'object'
+    && daftarSlide(d.mode).every((s) => typeof (d.isi as unknown as Record<string, unknown>)[s.kunci] === 'object')
     && d.label !== null && typeof d.label === 'object' && Array.isArray(d.sembunyi);
 }

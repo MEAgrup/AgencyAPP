@@ -211,7 +211,9 @@ import { formatIDR } from '@/lib/money';
 import { pdtUploadHref } from '@/lib/pdt-deeplink';
 import { GrafikBatang, GrafikDonat, GrafikGaris, GrafikGelembung,
   GrafikPeringkat, GrafikSkor } from '@/components/PdtChart';
+import KlienPicker from '@/components/KlienPicker';
 import PdtInsightEditor from '@/components/PdtInsightEditor';
+import { TagihanLaporanPdt } from '@/components/PdtWajib';
 
 
 /** Label kuadran produk — SAMA persis `report/render.ts` `KUADRAN_META` (mesin lama), bukan istilah baru. */
@@ -541,6 +543,9 @@ export default function LaporanPdtPage() {
   // ini tinggi, dan dua terbuka sekaligus mengundang menyunting kiriman yang salah.
   const [openInsight, setOpenInsight] = useState<number | null>(null);
 
+  // PDT-WAJIB-STRG — naik setiap kirim/terbit/cabut, supaya daftar tagihan ikut segar.
+  const [versiTagihan, setVersiTagihan] = useState(0);
+
   const loadClients = useCallback(async () => {
     setClientsLoading(true);
     setClientsErr(null);
@@ -719,6 +724,7 @@ export default function LaporanPdtPage() {
       const hasil = await kirimLaporanPdt(platformId, periodeIni, insightDraft ?? undefined, jenis);
       setKirimHasil(hasil);
       setInsightDraft(hasil.laporan.insight);
+      setVersiTagihan((v) => v + 1);
       await loadRiwayat();
     } catch (e) {
       setKirimErr(errorMessage(e));
@@ -737,30 +743,32 @@ export default function LaporanPdtPage() {
         </p>
       </div>
 
+      <TagihanLaporanPdt
+        versi={versiTagihan}
+        onPilih={(t) => {
+          setClientId(t.client_id);
+          setPlatformId(t.client_platform_id);
+          setJenis('bulanan');
+          setMonth(t.periode.slice(0, 7));
+          setLaporan(null);
+          setErr(null);
+        }}
+      />
+
       <section className="card">
         <div className="row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <div className="field" style={{ minWidth: 280 }}>
-            <label htmlFor="pdtLaporanClient">Klien</label>
-            <select
-              id="pdtLaporanClient"
-              className="input"
-              value={clientId}
-              disabled={clientsLoading}
-              onChange={(e) => {
-                setClientId(e.target.value);
-                setPlatformId('');
-                setLaporan(null);
-                setErr(null);
-              }}
-            >
-              <option value="">— pilih klien —</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.toko} ({c.id})
-                </option>
-              ))}
-            </select>
-          </div>
+          <KlienPicker
+            id="pdtLaporanClient"
+            clients={clients}
+            loading={clientsLoading}
+            value={clientId}
+            onChange={(id) => {
+              setClientId(id);
+              setPlatformId('');
+              setLaporan(null);
+              setErr(null);
+            }}
+          />
 
           <div className="field" style={{ minWidth: 220 }}>
             <label htmlFor="pdtLaporanPlatform">Toko / Platform</label>
@@ -934,7 +942,7 @@ export default function LaporanPdtPage() {
                   &quot;Kirim ke Klien&quot; di atas baru membekukan angka — klien BELUM melihat apa pun sampai
                   &quot;Terbitkan&quot; ditekan di bawah ini. Boleh disunting dulu narasinya sebelum diterbitkan.
                 </p>
-                <PdtInsightEditor kirimanId={kirimanTerakhirUntukPeriodeIni.id} onPublikasiChange={() => void loadRiwayat()} />
+                <PdtInsightEditor kirimanId={kirimanTerakhirUntukPeriodeIni.id} onPublikasiChange={() => { void loadRiwayat(); setVersiTagihan((v) => v + 1); }} />
               </div>
             )}
             <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
@@ -2204,7 +2212,7 @@ export default function LaporanPdtPage() {
                       {!hanyaBaca && openInsight === k.id && (
                         <tr>
                           <td colSpan={5} style={{ background: 'var(--color-bg)' }}>
-                            <PdtInsightEditor kirimanId={k.id} />
+                            <PdtInsightEditor kirimanId={k.id} onPublikasiChange={() => setVersiTagihan((v) => v + 1)} />
                           </td>
                         </tr>
                       )}

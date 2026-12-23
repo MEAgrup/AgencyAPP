@@ -83,7 +83,7 @@ export interface PdtFaktaShopDailyAgregat {
 /*
  * 2026-12-11 — SETIAP pembaca fakta di berkas ini hanya membaca baris yang `batch_id`-nya
  * menunjuk batch `status = 'verified'` (decisions/2026-12-11-pdt-identitas-tiktok-non-blocking.md §4):
- * baris fakta dari batch `ditolak`/`parsing`/`digantikan` tidak pernah jadi sumber Strategi/Brand Deck.
+ * baris fakta dari batch `ditolak`/`parsing`/`digantikan` tidak pernah jadi sumber Strategi.
  */
 export async function bacaFaktaShopDaily(
   sql: Queryable,

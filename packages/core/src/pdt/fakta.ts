@@ -2266,22 +2266,45 @@ export interface PdtBarisShopDailyTiktok {
  * sebagai nilai sah), bukan diam-diam jadi 0.
  */
 export function ekstrakBarisShopDailyTiktok(aoa: readonly (readonly unknown[])[]): PdtBarisShopDailyTiktok[] {
+  return ekstrakBarisHarianShopAnalytics(aoa);
+}
+
+/**
+ * Blok "Data harian" bersama TikTok & Tokopedia. Marker dicari dulu; bila tidak ada (ekspor
+ * berjudul Inggris, 2026-12-23), header harian dikenali dari bentuknya: baris yang membawa
+ * kolom tanggal DAN GMV — baris "Ringkasan data" tidak punya kolom tanggal, jadi tak tertukar.
+ */
+function ekstrakBarisHarianShopAnalytics(aoa: readonly (readonly unknown[])[]): PdtBarisShopDailyTiktok[] {
   const idxMarker = aoa.findIndex((row) => norm(row?.[0]) === 'data harian');
-  if (idxMarker === -1) return [];
-  const header = aoa[idxMarker + 1] ?? [];
-  const idx = (nama: string): number => header.findIndex((c) => norm(c) === norm(nama));
-  const iTanggal = idx('Tanggal');
+  const idxHeader = idxMarker !== -1
+    ? idxMarker + 1
+    : aoa.findIndex((row) => {
+      const sel = (row ?? []).map(norm);
+      return sel.some((c) => c === 'tanggal' || c === 'date') && sel.includes('gmv');
+    });
+  if (idxHeader === -1) return [];
+  const header = aoa[idxHeader] ?? [];
+  // Ejaan Indonesia menang; Inggris hanya cadangan (dua kolom ini tidak dipanen
+  // `tt_shop_analytics`, jadi tidak ikut dikanonkan di hulu).
+  const idx = (...nama: readonly string[]): number => {
+    for (const n of nama) {
+      const i = header.findIndex((c) => norm(c) === norm(n));
+      if (i !== -1) return i;
+    }
+    return -1;
+  };
+  const iTanggal = idx('Tanggal', 'Date');
   const iGmv = idx('GMV');
   const iPesanan = idx('Pesanan');
-  const iProdukTerjual = idx('Produk terjual');
+  const iProdukTerjual = idx('Produk terjual', 'Items sold');
   const iPengunjung = idx('Pengunjung');
-  const iKlik = idx('Klik produk');
+  const iKlik = idx('Klik produk', 'Product clicks');
   const iCr = idx('Persentase konversi');
   const iPembeli = idx('Pembeli');
   const iRefund = idx('Pengembalian dana');
 
   const hasil: PdtBarisShopDailyTiktok[] = [];
-  for (const row of aoa.slice(idxMarker + 2)) {
+  for (const row of aoa.slice(idxHeader + 1)) {
     const tanggalRaw = iTanggal === -1 ? '' : String(row?.[iTanggal] ?? '').trim();
     if (tanggalRaw === '') continue;
     const tanggal = parseTanggalId(tanggalRaw);
@@ -2324,39 +2347,7 @@ export function ekstrakBarisShopDailyTiktok(aoa: readonly (readonly unknown[])[]
  * sini (`idx('Klik produk') === -1` di setiap baris, bukan diasumsikan 0).
  */
 export function ekstrakBarisShopDailyTokopedia(aoa: readonly (readonly unknown[])[]): PdtBarisShopDailyTiktok[] {
-  const idxMarker = aoa.findIndex((row) => norm(row?.[0]) === 'data harian');
-  if (idxMarker === -1) return [];
-  const header = aoa[idxMarker + 1] ?? [];
-  const idx = (nama: string): number => header.findIndex((c) => norm(c) === norm(nama));
-  const iTanggal = idx('Tanggal');
-  const iGmv = idx('GMV');
-  const iPesanan = idx('Pesanan');
-  const iProdukTerjual = idx('Produk terjual');
-  const iPengunjung = idx('Pengunjung');
-  const iKlik = idx('Klik produk');
-  const iCr = idx('Persentase konversi');
-  const iPembeli = idx('Pembeli');
-  const iRefund = idx('Pengembalian dana');
-
-  const hasil: PdtBarisShopDailyTiktok[] = [];
-  for (const row of aoa.slice(idxMarker + 2)) {
-    const tanggalRaw = iTanggal === -1 ? '' : String(row?.[iTanggal] ?? '').trim();
-    if (tanggalRaw === '') continue;
-    const tanggal = parseTanggalId(tanggalRaw);
-    if (tanggal == null) continue;
-    hasil.push({
-      tanggal,
-      gmv: iGmv === -1 ? 0 : parsePdtAngka(row?.[iGmv]),
-      pesanan: iPesanan === -1 ? 0 : parsePdtAngka(row?.[iPesanan]),
-      produkTerjual: iProdukTerjual === -1 ? null : parsePdtAngka(row?.[iProdukTerjual]),
-      pengunjung: iPengunjung === -1 ? null : parsePdtAngka(row?.[iPengunjung]),
-      produkDiklik: iKlik === -1 ? null : parsePdtAngka(row?.[iKlik]),
-      cr: iCr === -1 ? null : parsePdtAngka(row?.[iCr]),
-      pembeli: iPembeli === -1 ? null : parsePdtAngka(row?.[iPembeli]),
-      refund: iRefund === -1 ? null : parsePdtAngka(row?.[iRefund]),
-    });
-  }
-  return hasil;
+  return ekstrakBarisHarianShopAnalytics(aoa);
 }
 
 /** Satu baris `pdt_fact_shop_daily` mentah dari `shopee_shop_stats` (satu basis), SEBELUM `client_platform_id`/`batch_id`/`basis`/`parser_versi` (pemanggil yang melengkapi — `basis` bergantung SHEET mana yang dipanggil, fungsi ini generik untuk ketiganya). */

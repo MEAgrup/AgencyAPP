@@ -242,20 +242,10 @@ const KLIEN: NavNode[] = [
   // lead/Director Account) ada di server; menu memakai `ownedBy(ACCOUNT)`,
   // pola SAMA "Laporan PDT" di atas (AM pemilik adalah pemakai utama).
   { href: '/account/pdt/upload', label: 'Upload Data Toko (PDT)', access: ownedBy(ACCOUNT, ADS) },
-  // M22 Brand Deck — cermin `branddeck.canBacaDeck`: penulis (AM pemilik,
-  // Lead Account, Director) ∪ OD ∪ Sales PIC klien itu (read-only). Baris
-  // sesungguhnya disaring server + RLS; Ads TIDAK termasuk (beda dari dua menu
-  // PDT di atas — keputusan `docs/decisions/2026-11-26-m22-k07-penerbit-lead-sales-baca.md`).
-  { href: '/account/brand-deck', label: 'Brand Deck', access: ownedBy(ACCOUNT, SALES) },
   // M23 Master Deck AM — deck Onboarding / Weekly / Monthly per toko. Cermin
   // `masterdeck.canBacaMasterDeck` = pembaca Laporan PDT (Account, Ads, Sales
   // PIC read-only) ∪ OD/Director; baris sesungguhnya disaring server + RLS.
   { href: '/account/master-deck', label: 'Master Deck AM', access: ownedBy(ACCOUNT, ADS, SALES) },
-  // M22 Fase 5 — kepatuhan Brand Analysis (keputusan 2026-11-26
-  // m22-kepatuhan-brand-analysis). Cermin `branddeck.canLihatKepatuhan`:
-  // divisi Account (AM melihat klien sendiri, Lead semua) + OD/Director. Sales
-  // TIDAK — daftar ini menilai AM, bukan data klien Sales PIC.
-  { href: '/account/brand-deck/kepatuhan', label: 'Kepatuhan Brand Analysis', access: ownedBy(ACCOUNT) },
   // Gelombang C — Showcase Klien Terbaik. Gerbangnya mencerminkan
   // `domain/showcase.canReadShowcase`, dan ia adalah **satu-satunya baris di
   // seluruh tabel ini yang memberi divisi Sales akses ke data klien**

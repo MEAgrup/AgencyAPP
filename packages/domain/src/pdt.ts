@@ -385,9 +385,6 @@ interface BerkasTerparse {
   barisHeader: number;
 }
 
-/** Modul yang ekspornya bisa datang berbahasa Inggris (`terjemahkanShopAnalyticsInggris`). */
-const MODUL_ANALITIK_TOKO_TIKTOK: ReadonlySet<string> = new Set(['tt_shop_analytics', 'tt_shop_analytics_tokopedia']);
-
 function bangunSatuPreviewBerkas(input: PdtPreviewBerkasInput): { hasil: PdtPreviewBerkasHasil; terparse: BerkasTerparse | null } {
   const dasar = { nama: input.nama, sha256: input.sha256, bytes: input.bytes };
 
@@ -425,10 +422,7 @@ function bangunSatuPreviewBerkas(input: PdtPreviewBerkasInput): { hasil: PdtPrev
   // supaya validasi, rekonsiliasi DAN ekstraktor fakta yang memakai ejaan kanonik persis
   // melihat berkas ekspor versi baru sama seperti versi lama (docblock `kanonkanHeaderAoa`).
   const namaKanonik = [...modul.kolomDipanen, ...(modul.tandaTanganKolom.must ?? [])];
-  // Ekspor Analitik toko berbahasa Inggris: blok harian, tanggal dan pemisah ribuannya
-  // diterjemahkan DULU, baru nama kolomnya lewat alias seperti modul lain.
-  const inggris = MODUL_ANALITIK_TOKO_TIKTOK.has(modul.kode) ? pdt.terjemahkanShopAnalyticsInggris(input.aoa) : null;
-  const aoa = pdt.kanonkanHeaderAoa(inggris?.aoa ?? input.aoa, namaKanonik, aliasPerKolom);
+  const aoa = pdt.kanonkanHeaderAoa(input.aoa, namaKanonik, aliasPerKolom);
   const sheets = input.sheets == null
     ? null
     : new Map([...input.sheets].map(([nama, isi]) => [nama, pdt.kanonkanHeaderAoa(isi, namaKanonik, aliasPerKolom)] as const));
@@ -440,10 +434,6 @@ function bangunSatuPreviewBerkas(input: PdtPreviewBerkasInput): { hasil: PdtPrev
   const kolomOpsional = modul.kolomOpsional ?? [];
   const kolomWajib = modul.kolomDipanen.filter((k) => !kolomOpsional.includes(k));
   const kolomWajibGagal = pdt.validasiKolomWajib(header, kolomWajib, aliasPerKolom);
-  if (inggris?.inggris && inggris.hariTerbaca === 0) {
-    // Tanpa ini berkas lolos rekonsiliasi (memakai baris ringkasan) lalu Terverifikasi dengan NOL fakta harian.
-    kolomWajibGagal.push({ kolom: 'Tanggal', pesan: pdt.PESAN_HARIAN_INGGRIS_TIDAK_TERBACA });
-  }
   const kolomOpsionalGagal = pdt.validasiKolomOpsional(header, kolomOpsional, aliasPerKolom);
   const parseStatus = pdt.turunkanParseStatus({ decodeGagal: null, kolomWajibGagal, kolomOpsionalGagal });
 
@@ -1178,7 +1168,7 @@ export async function commitUploadBatch(
   // 2026-12-11 — batch `ditolak` (identitas/pengaman salah-toko ATAU rekonsiliasi gagal) TIDAK
   // PERNAH menulis baris fakta. Baris `pdt_fact_*` ber-kunci (toko, periode) dan di-upsert —
   // sebelumnya batch yang ditolak rekonsiliasi tetap menulis fakta dan bisa MENIMPA fakta batch
-  // verified untuk periode yang sama, lalu terbaca laporan/Brand Deck.
+  // verified untuk periode yang sama, lalu terbaca laporan/Master Deck.
   const terparseFakta = status === 'ditolak' ? [] : terparse;
 
   // Q-3 (docs/DECISIONS.md 2026-09-13): pdt_fact_ads.periode adalah AWAL BULAN, bukan
@@ -3641,7 +3631,7 @@ export async function klasifikasiUlangKuadranSkuShopee(
 // `batch_id`-nya menunjuk batch `ditolak`: `and batch_id not in (... status = 'ditolak')`.
 // Penulis (`commitUploadBatch`/`reparsePdtBatch`) sudah tidak menulis fakta untuk batch ditolak;
 // saringan ini menutup baris LAMA yang ditulis sebelum perbaikan (batch ditolak rekonsiliasi).
-// Brand Deck & prefill Strategi lebih ketat lagi: hanya batch `verified` (branddeck.ts/pdt-prefill.ts).
+// Prefill Strategi lebih ketat lagi: hanya batch `verified` (pdt-prefill.ts).
 export async function rakitInputSkorTiktok(
   sql: Queryable,
   clientPlatformId: number,
@@ -5162,9 +5152,9 @@ async function bacaVideoShopee(sql: Queryable, clientPlatformId: number, periode
 }
 
 /**
- * M22 K13 (PRD M22 §6.2) — opsi perakit Laporan PDT. `tulisKuadran: false` =
+ * M22 K13 — opsi perakit Laporan PDT. `tulisKuadran: false` =
  * baca `pdt_fact_sku_period.kuadran` yang TERSIMPAN, tanpa `UPDATE` (dipakai
- * Brand Deck, yang hanya membaca). Bawaan `true`: perilaku Laporan PDT tidak
+ * Master Deck, yang hanya membaca). Bawaan `true`: perilaku Laporan PDT tidak
  * berubah. Skor tetap dihitung.
  */
 export interface OpsiRakitLaporanPdt {

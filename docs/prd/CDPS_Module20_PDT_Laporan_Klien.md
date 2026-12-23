@@ -266,6 +266,13 @@ tidak ada satu baris M14 pun yang dihapus di D; yang berubah adalah dari mana
 
 ---
 
+### R12 · Laporan bulanan wajib untuk layanan ber-STRG
+
+*(Amandemen pemilik 2026-12-23, `docs/decisions/2026-12-23-laporan-pdt-wajib-jasa-strg.md`.)*
+Layanan yang dibuat sejak 2026-12-23 dan memakai Strategi (STRG-) wajib punya Laporan PDT
+bulanan `[Terbit]` untuk setiap bulan ia dikerjakan, paling lambat tanggal 5 bulan berikutnya.
+Selama ada yang belum terbit, layanan tidak bisa ditutup. Layanan tanpa STRG tidak wajib.
+
 ## 4. Perubahan data model
 
 | Objek | Bentuk | Catatan |

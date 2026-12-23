@@ -259,10 +259,10 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
     // MENYANGKAL GMV dari LIVE kreator (menolak file TikTok `tt_shop_analytics`
     // sendiri) dan ID Produk. `prod_tp` (Analitik Produk Tokopedia) kini
     // modul tersendiri `tt_product_analytics_tokopedia` di bawah (2026-11-06).
-    // 'Creator LIVE-attributed GMV' = 'GMV dari LIVE kreator' versi ekspor Inggris (2026-12-22):
-    // `mustNot` tidak diperluas alias (`detect.ts`), jadi ditulis eksplisit — tanpanya berkas
-    // Analitik toko TikTok Inggris cocok ke KEDUA modul dan jatuh ke "Perlu Pilih Modul".
     tandaTanganKolom: {
+      // 'Gross revenue'/'Visitors' lewat alias. `mustNot` TIDAK diperluas alias (`matchesGroup`),
+      // jadi ejaan Inggris penyangkalnya ditulis eksplisit — tanpa itu berkas "Analitik toko"
+      // berbahasa Inggris cocok ke DUA modul dan jatuh ke "perlu pilih modul".
       must: ['GMV', 'Pendapatan bruto', 'Pengunjung'],
       mustNot: ['GMV dari LIVE kreator', 'Creator LIVE-attributed GMV', 'ID Produk'],
     },
@@ -1201,10 +1201,10 @@ export const PDT_KOLOM_ALIAS: readonly PdtKolomAliasDef[] = [
   { modulKode: 'tt_ads_live_kampanye', kolomKanonik: 'ID Campaign', alias: 'ID Kampanye' },
   { modulKode: 'tt_ads_live_kampanye', kolomKanonik: 'ID Campaign', alias: 'Campaign ID' },
   { modulKode: 'tt_ads_live_kampanye', kolomKanonik: 'ID Campaign', alias: 'ID kampanye iklan' },
-  // 2026-12-22 (`docs/decisions/2026-12-22-pdt-analitik-toko-inggris-dan-gerbang-mingguan.md`) —
-  // ekspor Analitik toko berbahasa Inggris. Ejaan disalin dari `pdt_file.kolom_baru` batch
-  // produksi #102–#153, bukan ditebak. Tanggal/angka/kolom di luar `kolomDipanen` diurus
-  // `terjemahkanShopAnalyticsInggris`.
+  // 2026-12-23 (`docs/decisions/2026-12-23-pdt-analitik-toko-header-inggris.md`) — sejak awal
+  // Desember 2026 TikTok menulis kolom "Analitik toko" dan "Tokopedia" dalam bahasa Inggris,
+  // sementara berkas lain di ZIP yang sama tetap Indonesia. Ejaan di bawah dibaca dari
+  // `pdt_file.kolom_baru` batch produksi (102–156), bukan ditebak.
   { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pesanan SKU', alias: 'SKU orders' },
   { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pengunjung', alias: 'Visitors' },
   { modulKode: 'tt_shop_analytics', kolomKanonik: 'Persentase konversi', alias: 'Conversion rate' },
@@ -1220,5 +1220,5 @@ export const PDT_KOLOM_ALIAS: readonly PdtKolomAliasDef[] = [
   { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Pengembalian dana', alias: 'Refunds' },
   { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Pengunjung', alias: 'Visitors' },
   { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Persentase konversi', alias: 'Conversion rate' },
-  { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Pendapatan bruto', alias: 'Gross revenue' },
+  { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Pendapatan bruto', alias: 'Gross revenue' }, // hanya tanda tangan
 ];

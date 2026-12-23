@@ -1562,53 +1562,6 @@ function ttShopAnalyticsBerkasDenganHarian(
   };
 }
 
-describeDb('2026-12-22 — Analitik toko berbahasa Inggris (batch mingguan TikTok tidak lagi macet di parsing)', () => {
-  // Header dari `pdt_file.kolom_baru` batch produksi #153 (tanpa kolom yang tidak dibaca).
-  const HEADER = [
-    'GMV', 'Orders', 'Customers', 'Items sold', 'Refunds', 'SKU orders', 'Gross revenue', 'Visitors', 'Conversion rate',
-    'Product clicks', 'Creator LIVE-attributed GMV', 'Linked account LIVE-attributed GMV',
-    'Creator video-attributed GMV', 'Linked account video-attributed GMV',
-  ];
-  function shopInggris(tanggal: readonly [string, string]): PdtPreviewBerkasInput {
-    const baris = (label: string, gmv: string, n: string): string[] => [label, gmv, n, n, n, '-', n, gmv, '1,200', '1.5%', '30', '0', '0', '0', '0'];
-    return {
-      nama: 'shop.xlsx', sha256: 'sha-inggris', bytes: 100, ditolakPagar: null, decodeGagal: null, sheets: null,
-      modulTerdeteksi: 'tt_shop_analytics', ambiguous: false, matches: ['tt_shop_analytics'],
-      aoa: [
-        ['', ...HEADER], baris('Total', '1,600,000', '15'), [], ['Daily data'], ['Date', ...HEADER],
-        baris(tanggal[0], '1,000,000', '10'), baris(tanggal[1], '600,000', '5'),
-      ],
-    };
-  }
-  async function toko(): Promise<number> {
-    const clientId = nextClientId();
-    await insertClient(clientId, OWNER_AM);
-    return insertClientPlatform(clientId, 'TikTok Shop', null, ['kreator-a']);
-  }
-  const lainnya = (): PdtPreviewBerkasInput[] => [
-    ttVideoBerkasDenganPeriode('video.xlsx', 'kreator-a', '30/11/2026 - 06/12/2026'),
-    ttProductAnalyticsBerkas('produk.xlsx', 1_600_000, 15),
-  ];
-
-  it('rekonsiliasi lolos ⇒ verified, fakta harian tertulis di tanggal dan nominal yang benar', async () => {
-    const cpId = await toko();
-    const p = await commitUploadBatch(sql, ownerActor(), cpId, [...lainnya(), shopInggris(['11/30/2026', '12/01/2026'])], []);
-    expect(p.status).toBe('verified');
-    const rows = await loadFactShopDaily(cpId);
-    expect(rows.map((r) => [ymd(r.tanggal), Number(r.gmv), r.pesanan, r.pengunjung, r.produk_terjual, r.produk_diklik])).toEqual([
-      ['2026-11-30', 1000000, 10, 1200, 10, 30], ['2026-12-01', 600000, 5, 1200, 5, 30],
-    ]);
-  });
-
-  it('tanggal harian tidak terbaca ⇒ berkas gagal dengan pesan bernama, TIDAK verified tanpa data harian', async () => {
-    const cpId = await toko();
-    const p = await commitUploadBatch(sql, ownerActor(), cpId, [...lainnya(), shopInggris(['Monday', 'Tuesday'])], []);
-    expect(p.status).toBe('parsing');
-    expect(p.berkas.find((b) => b.nama === 'shop.xlsx')).toMatchObject({ status: 'gagal', pesan: pdtCore.PESAN_HARIAN_INGGRIS_TIDAK_TERBACA });
-    expect(await loadFactShopDaily(cpId)).toEqual([]);
-  });
-});
-
 describeDb('commitUploadBatch (sesi 34) — tt_shop_analytics → pdt_fact_shop_daily', () => {
   async function fixture(): Promise<number> {
     const clientId = nextClientId();

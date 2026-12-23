@@ -273,14 +273,15 @@ export const EVENTS = {
   TahapSelesai: 'm7.tahap.selesai', // -> Leader Creative (handover)
 
   // ----- catalog v27 (Brand Deck M22) — 3 event -----
-  // Emitter: packages/domain/src/branddeck.ts, dalam transaksi sm_transition.
+  // PENSIUN 2026-12-22 (docs/decisions/2026-12-22-pensiun-brand-deck.md): kelima event
+  // branddeck.* tidak dipancarkan lagi. Tetap terdaftar karena baris
+  // `notifications` lama merujuknya dan registry DB tidak pernah menyusut.
   BrandDeckDiajukan: 'branddeck.diajukan', // -> Lead Account
   BrandDeckDikembalikan: 'branddeck.dikembalikan', // -> pengaju
   BrandDeckTerbit: 'branddeck.terbit', // -> pengaju + AM pemilik
 
   // ----- catalog v28 (Brand Deck M22 Fase 6) — 2 event tenggat -----
-  // Emitter: job harian SQL `brand_deck_tenggat_tick` (pg_cron 07:10 WIB),
-  // membaca `private.brand_deck_kewajiban_semua`. Sekali per kewajiban.
+  // PENSIUN — job harian emitternya dicabut 20270101200000_pensiun_brand_deck.sql.
   BrandDeckTenggatMendekat: 'branddeck.tenggat_mendekat', // -> AM pemilik (H-3)
   BrandDeckLewatTenggat: 'branddeck.lewat_tenggat', // -> AM pemilik + Lead Account
 

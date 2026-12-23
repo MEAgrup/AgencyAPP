@@ -98,7 +98,9 @@ BEGIN
                              'kontrak_draft_versi',
                              -- M23 Master Deck AM (20270101170000): riwayat
                              -- dokumen (awal, operasi sunting, penyegaran data).
-                             'master_deck_revisi'] LOOP
+                             'master_deck_revisi',
+                             -- M23 §2A Master Deck Lite (20270101210000): gambar slot.
+                             'master_deck_gambar'] LOOP
         ASSERT (
             SELECT count(*) FROM information_schema.triggers
             WHERE event_object_table = t AND action_statement LIKE '%forbid_mutation%'

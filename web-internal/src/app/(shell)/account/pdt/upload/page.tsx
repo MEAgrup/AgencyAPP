@@ -59,6 +59,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { errorMessage, MAX_PAGE_LIMIT } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import KlienPicker from '@/components/KlienPicker';
 import { listClients, type Client, type Platform } from '@/lib/clients';
 import {
   batchMingguanHanyaHarian,
@@ -82,7 +83,6 @@ import {
   bacaParamKembali,
   bacaParamKlien,
   bacaParamPlatform,
-  opsiKlienPdt,
   platformDipakai,
 } from '@/lib/pdt-deeplink';
 
@@ -389,32 +389,21 @@ function UploadPdtWorkspace() {
 
       <section className="card">
         <div className="row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <div className="field" style={{ minWidth: 280 }}>
-            <label htmlFor="pdtUploadClient">Klien</label>
-            <select
-              id="pdtUploadClient"
-              className="input"
-              value={clientId}
-              disabled={clientsLoading}
-              onChange={(e) => {
-                setClientId(e.target.value);
-                setPlatformId('');
-                setPlatformParamDitolak(false);
-                resetUploadState();
-              }}
-            >
-              {/* Opsinya disusun `lib/pdt-deeplink`, bukan di sini: aturan yang
-                  load-bearing adalah APAKAH `clientId` yang aktif punya opsi
-                  yang cocok. Tautan `?client=…` bisa membawa ID di luar scope
-                  baca aktor, dan `<select>` tidak mengeluh saat tidak cocok —
-                  ia diam-diam menampilkan opsi pertama. */}
-              {opsiKlienPdt(clientId, clients, { loading: clientsLoading }).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* `KlienPicker` memberi opsi bayangan untuk `?client=…` di luar scope
+              baca aktor (`opsiKlienPdt`) — tanpa itu `<select>` diam-diam
+              menampilkan opsi pertama. */}
+          <KlienPicker
+            id="pdtUploadClient"
+            clients={clients}
+            loading={clientsLoading}
+            value={clientId}
+            onChange={(id) => {
+              setClientId(id);
+              setPlatformId('');
+              setPlatformParamDitolak(false);
+              resetUploadState();
+            }}
+          />
 
           <div className="field" style={{ minWidth: 220 }}>
             <label htmlFor="pdtUploadPlatform">Toko / Platform</label>

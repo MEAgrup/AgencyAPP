@@ -9,8 +9,9 @@ import { masterdeck as md, permission } from '@cdps/core';
 import { createClient, withClaims, type Sql } from '@cdps/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  awalPeriodeTren, bacaDeck, buatDeck, canBacaMasterDeck, canTulisMasterDeck, daftarDeck, GalatLlm, hitungUlangDariRiwayat,
-  isiDenganLlm, MSG_FORBIDDEN, renderDeck, segarkanData, suntingDeck, validasiPeriode, type PemanggilLlm,
+  awalPeriodeTren, bacaDeck, bacaGambar, buatDeck, canBacaMasterDeck, canTulisMasterDeck, daftarDeck, GalatLlm, hitungUlangDariRiwayat,
+  isiDenganLlm, mimeGambar, MSG_FORBIDDEN, renderDeck, saranDariLayanan, saranDeck, segarkanData, suntingDeck, unggahGambar, validasiPeriode,
+  type GambarStore, type PemanggilLlm,
 } from './masterdeck';
 import { bacaLaporanPdt } from './pdt';
 
@@ -85,6 +86,38 @@ describe('validasi periode', () => {
   });
 });
 
+describe('saran bentuk deck dari paket (PRD §2A.2)', () => {
+  const kasus: [string, [string, string[]][], boolean][] = [
+    ['satu paket Basic', [['Jasa Iklan Traffic Marketplace Basic', ['2B-BASIC']]], true],
+    ['Basic + layanan tanpa tingkat', [['GMV Max Basic', ['2F-BASIC']], ['Shopee Mall', ['2D-SHOPEE-MALL']]], true],
+    ['Basic + Premium', [['GMV Max Basic', ['2F-BASIC']], ['Shopee Booster Premium', ['2I-PREMIUM']]], false],
+    ['Pro yang tingkatnya hanya di nama', [['GMV Max Basic', ['2F-BASIC']], ['Meta Ads Pro / TikTok Ads Pro / Google Ads Pro', ['2J-GOOGLE', '2J-META']]], false],
+    ['Basic+ bukan Basic', [['Jasa Live Streaming Basic+', ['2L-BASICPLUS']]], false],
+    ['nama di luar peta', [['Paket Titipan Basic', []]], true],
+    ['nama di luar peta, Basic+', [['Paket Titipan Basic+', []]], false],
+    ['tanpa tingkatan sama sekali', [['Store Management', ['2R-STORE']]], false],
+    ['tanpa layanan', [], false],
+  ];
+  for (const [nama, l, lite] of kasus) {
+    it(nama, () => {
+      const s = saranDariLayanan(l.map(([n, kodePaket]) => ({ nama: n, kodePaket })));
+      expect(s.lite).toBe(lite);
+      expect(s.alasan).not.toBe('');
+    });
+  }
+});
+
+describe('mimeGambar — dari isi berkas, bukan nama', () => {
+  const isi = (awal: number[]): Uint8Array => new Uint8Array([...awal, ...new Array<number>(40).fill(0)]);
+  it('PNG, JPEG, WebP dikenali; SVG, GIF, HTML, dan berkas kosong ditolak', () => {
+    expect(mimeGambar(isi([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe('image/png');
+    expect(mimeGambar(isi([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
+    expect(mimeGambar(isi([...Buffer.from('RIFF'), 1, 2, 3, 4, ...Buffer.from('WEBP')]))).toBe('image/webp');
+    for (const t of ['<svg xmlns="http://www.w3.org/2000/svg"></svg>', 'GIF89a', '<!doctype html><script>']) expect(mimeGambar(isi([...Buffer.from(t)]))).toBeNull();
+    expect(mimeGambar(new Uint8Array())).toBeNull();
+  });
+});
+
 // ---------------------------------------------------------------------------
 // DB
 // ---------------------------------------------------------------------------
@@ -99,8 +132,10 @@ let cpShopee = 0;
 let cpTokopedia = 0;
 
 async function bersihkan(): Promise<void> {
-  // master_deck_revisi append-only: TRUNCATE melewati trigger baris (preseden brand_deck*).
-  await sql`truncate master_deck_revisi, master_deck`;
+  // master_deck_revisi append-only: TRUNCATE melewati trigger baris.
+  await sql`truncate master_deck_gambar, master_deck_revisi, master_deck`;
+  await sql`delete from services where client_id = ${CLIENT}`;
+  await sql`delete from contracts where client_id = ${CLIENT}`;
   await sql`delete from lead_team_members where lead_employee_id like 'ZMD-%'`;
   await sql`delete from pdt_fact_ads where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
   await sql`delete from pdt_fact_shop_daily where client_platform_id in (select id from client_platforms where client_id = ${CLIENT})`;
@@ -628,5 +663,157 @@ dDb('RLS (§5) — cermin canBacaLaporanPdt; tulis tertutup', () => {
     await expect(withClaims(sql, c, (tx) => tx`
       insert into master_deck_revisi (deck_id, revisi, jenis, ops, ditulis_oleh)
       select id, 50, 'sunting', '[{"op":"sembunyi","slide":"s02","nilai":true}]'::jsonb, 'ZMD-AM' from master_deck where client_id = ${CLIENT} limit 1`)).rejects.toThrow();
+  });
+});
+
+dDb('Master Deck Lite (PRD §2A)', () => {
+  let id = '';
+  const png = (n: number): Uint8Array => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array<number>(40).fill(n)]);
+  /** Penyimpanan palsu di memori. */
+  const gudang = new Map<string, Uint8Array>();
+  let simpanDipanggil = 0;
+  const store: GambarStore = {
+    async simpan(path, bytes) { simpanDipanggil += 1; gudang.set(path, bytes); },
+    async baca(path) { const b = gudang.get(path); if (!b) throw new Error('tidak ada'); return b; },
+  };
+  const isiLite = async (): Promise<md.MasterDeckLiteDok> => {
+    const [r] = await sql<{ isi: md.MasterDeckLiteDok }[]>`select isi from master_deck where id = ${id}`;
+    return r.isi;
+  };
+  const v = async (path: string): Promise<{ nilai: string; status: string | undefined } | null> => {
+    const d = md.daun((await isiLite()).isi, path);
+    return d && { nilai: d.nilai, status: d.status };
+  };
+
+  beforeAll(async () => {
+    const layanan = async (sid: string, nama: string, status: string): Promise<void> => {
+      await sql`insert into services (id, client_id, master_service_id, master_version_no, name, standard_price, commission_rule, status, created_by)
+        values (${sid}, ${CLIENT}, 'MSV-X', 1, ${nama}, '1000000.00', 'rule', ${status}, 'ZMD-AM')`;
+    };
+    // Spasi ganda: nama dicocokkan sesudah dirapikan. Layanan yang dibatalkan tidak dihitung.
+    await layanan('SVC-ZMD-1', 'Jasa Iklan  Traffic Marketplace Basic', 'In Progress');
+    await layanan('SVC-ZMD-2', 'Shopee Booster Premium', '[Cancelled — Service Voided]');
+    await sql`insert into contracts (id, client_id, durasi_bulan, tanggal_mulai, tanggal_akhir, created_by)
+      values ('CTR-ZMD-1', ${CLIENT}, 3, '2026-12-01', '2027-03-01', 'ZMD-AM')`;
+    // Pembatalan: Shopee tersimpan di basis dibuat (20 hari × 12 pesanan, 3 batal per hari).
+    await sql`update pdt_fact_shop_daily set pesanan_dibatalkan = 3 where client_platform_id = ${cpShopee} and basis = 'dibuat' and tanggal between '2026-11-01' and '2026-11-20'`;
+    // Produk (basis siap_dikirim): P1 dominan; P2 naik.
+    for (const [pid, nama, periode, gmv, unit, pesanan, pengunjung] of [
+      ['P1', 'Paket Hemat ZMD', '2026-10-01', 9_000_000, 90, 80, 2000], ['P2', 'Botol ZMD', '2026-10-01', 2_000_000, 20, 18, 900],
+      ['P1', 'Paket Hemat ZMD', '2026-11-01', 12_000_000, 100, 95, 2500], ['P2', 'Botol ZMD', '2026-11-01', 3_000_000, 30, 28, 700]] as const) {
+      const [b] = await sql<{ id: number }[]>`select id::int as id from pdt_upload_batch where client_id = ${CLIENT} and periode_mulai = ${periode}::date limit 1`;
+      await sql`
+        insert into pdt_fact_sku_period (client_platform_id, platform_product_id, periode, basis, batch_id, parser_versi, nama_produk, gmv, produk_terjual, pesanan, pengunjung)
+        values (${cpShopee}, ${`LITE-${pid}`}, ${periode}::date, 'siap_dikirim', ${b.id}, 1, ${nama}, ${gmv}, ${unit}, ${pesanan}, ${pengunjung})`;
+    }
+  });
+
+  it('saran: Basic aktif → Lite; layanan batal diabaikan; izin = izin baca', async () => {
+    const s = await saranDeck(sql, AM, cpShopee);
+    expect(s).toMatchObject({ lite: true, layanan: ['Jasa Iklan  Traffic Marketplace Basic'] });
+    expect((await saranDeck(sql, SALES, cpShopee)).lite).toBe(true);
+    for (const a of [AM2, SALES2, CREATIVE]) await expect(saranDeck(sql, a, cpShopee)).rejects.toThrow(MSG_FORBIDDEN);
+  });
+
+  it('buat: 24 slide; angka = Laporan PDT + fakta yang tersimpan', async () => {
+    for (const a of [AM2, SALES, OD]) await expect(buatDeck(sql, a, { clientPlatformId: cpShopee, mode: 'lite', periodeMulai: '2026-11-01' })).rejects.toThrow(MSG_FORBIDDEN);
+    await expect(buatDeck(sql, AM, { clientPlatformId: cpShopee, mode: 'lite', periodeMulai: '2026-11-02' })).rejects.toThrow(md.MSG_MD.periodeBulanan);
+    const d = await buatDeck(sql, AM, { clientPlatformId: cpShopee, mode: 'lite', periodeMulai: '2026-11-01' });
+    id = d.id;
+    expect(d).toMatchObject({ mode: 'lite', revisi: 0, periodeMulai: '2026-11-01', periodeSelesai: '2026-11-30' });
+    expect(d.slide).toHaveLength(24);
+    expect(d.slide.every((s) => s.tampil)).toBe(true);
+    const lap = await bacaLaporanPdt(sql, AM, cpShopee, '2026-11-01');
+    // Agustus & September tanpa data dibuang: Oktober → November.
+    expect((await isiLite()).isi.t06.omzet).toHaveLength(2);
+    expect(await v('t06.omzet.1.kotor')).toEqual({ nilai: md.jutaPolos(lap.kpi.gmv!), status: 'd' });
+    expect(await v('t06.omzet.1.bersih')).toEqual({ nilai: md.jutaPolos(lap.kpi.gmv! - 400_000), status: 'd' });
+    // 60 batal ÷ 240 pesanan dibuat, bukan ÷ pesanan siap dikirim.
+    expect(await v('t06.bulan.1.batal')).toEqual({ nilai: '60', status: 'd' });
+    expect(await v('t06.bulan.1.rasio')).toEqual({ nilai: '25,0%', status: 'd' });
+    expect(await v('t06.bulan.0.batal')).toEqual({ nilai: md.TEKS_PERLU_DATA, status: 'p' });
+    expect(await v('t07.bulan.1.klik')).toEqual({ nilai: '3,6 rb', status: 'd' });
+    expect(await v('t07.bulan.1.bpk')).toEqual({ nilai: 'Rp1.000', status: 'd' });
+    expect(await v('t10.produk.0.nama')).toEqual({ nilai: 'Paket Hemat ZMD', status: 'd' });
+    expect(await v('t10.produk.0.u1')).toEqual({ nilai: md.TEKS_PERLU_DATA, status: 'p' });
+    expect(await v('t10.produk.0.u3')).toEqual({ nilai: '100', status: 'd' });
+    expect((await v('t01.paket'))?.nilai).toBe('Jasa Iklan Traffic Marketplace Basic');
+    // Belum ada Strategi: lama kontrak dari kontrak klien.
+    expect((await v('t04.spk.4.tentu'))?.nilai).toMatch(/^3 bulan;/);
+    await expect(buatDeck(sql, AM, { clientPlatformId: cpShopee, mode: 'lite', periodeMulai: '2026-11-01' })).rejects.toThrow(md.MSG_MD.sudahAda);
+  });
+
+  it('unggah: izin, revisi, slot, jenis, dan ukuran diperiksa SEBELUM berkas disimpan', async () => {
+    const u = (a: Actor, revisi: unknown, slot: unknown, bytes: Uint8Array | null) => unggahGambar(sql, a, id, { revisi, slot, bytes }, store);
+    for (const a of [SALES, OD, AM2, CREATIVE, SPV_SALES]) await expect(u(a, 0, 't05.gambar.0', png(1))).rejects.toThrow(MSG_FORBIDDEN);
+    await expect(u(AM, 5, 't05.gambar.0', png(1))).rejects.toThrow(md.MSG_MD.bentrok);
+    await expect(u(AM, 0, 't03.kartu.0', png(1))).rejects.toThrow(md.MSG_MD.slotTidakAda);
+    await expect(u(AM, 0, 't05.gambar.0', new Uint8Array(Buffer.from('<svg onload="x">'.repeat(5))))).rejects.toThrow(md.MSG_MD.gambarTidakSah);
+    await expect(u(AM, 0, 't05.gambar.0', new Uint8Array(md.BATAS_GAMBAR_BYTE + 1))).rejects.toThrow(md.MSG_MD.gambarTerlaluBesar);
+    await expect(u(AM, 0, 't05.gambar.0', null)).rejects.toThrow(md.MSG_MD.tidakLengkap);
+    expect(simpanDipanggil).toBe(0);
+  });
+
+  it('unggah → satu revisi, slide dirender ulang dengan alamat rute; ganti gambar menyimpan yang lama', async () => {
+    const h = await unggahGambar(sql, AM, id, { revisi: 0, slot: 't05.gambar.0', bytes: png(1) }, store);
+    expect(h.deck.revisi).toBe(1);
+    const g1 = (await v('t05.gambar.0.gid'))!;
+    expect(g1.status).toBe('i');
+    expect(h.slideHtml.t05).toContain(`/api/v1/account/master-deck/${id}/gambar/${g1.nilai}`);
+    await unggahGambar(sql, SPV, id, { revisi: 1, slot: 't05.gambar.0', bytes: png(2) }, store);
+    const g2 = (await v('t05.gambar.0.gid'))!.nilai;
+    expect(g2).not.toBe(g1.nilai);
+    expect(await sql`select slot, mime, diunggah_oleh from master_deck_gambar where deck_id = ${id} order by id`).toEqual([
+      { slot: 't05.gambar.0', mime: 'image/png', diunggah_oleh: 'ZMD-AM' }, { slot: 't05.gambar.0', mime: 'image/png', diunggah_oleh: 'ZMD-SPV' }]);
+    await expect(sql`update master_deck_gambar set slot = 'x' where deck_id = ${id}`).rejects.toThrow();
+    await expect(sql`delete from master_deck_gambar where deck_id = ${id}`).rejects.toThrow();
+    expect(await hitungUlangDariRiwayat(sql, id)).toEqual(await isiLite());
+  });
+
+  it('baca gambar: izin baca deck; id milik deck lain atau ngawur → tidak ditemukan', async () => {
+    const gid = (await v('t05.gambar.0.gid'))!.nilai;
+    for (const a of [AM, SPV, ADS, OD, DIR, SALES, SPV_SALES, LEAD]) expect((await bacaGambar(sql, a, id, gid, store)).bytes).toEqual(png(2));
+    for (const a of [AM2, SALES2, CREATIVE]) await expect(bacaGambar(sql, a, id, gid, store)).rejects.toThrow(MSG_FORBIDDEN);
+    const lain = (await daftarDeck(sql, AM, { clientId: CLIENT })).find((d) => d.mode === 'monthly')!.id;
+    await expect(bacaGambar(sql, AM, lain, gid, store)).rejects.toThrow(md.MSG_MD.gambarTidakAda);
+    for (const g of ['0', '-1', 'abc', "1' or 1=1", '99999999999999999999']) await expect(bacaGambar(sql, AM, id, g, store)).rejects.toThrow(md.MSG_MD.gambarTidakAda);
+  });
+
+  it('sunting: klien tidak bisa menempelkan id gambar sendiri, tetapi boleh mengosongkan slot', async () => {
+    await expect(suntingDeck(sql, AM, id, { revisi: 2, ops: [{ op: 'gambar', path: 't05.gambar.1', gid: '1' }] })).rejects.toThrow(md.MSG_MD.opTidakSah);
+    await suntingDeck(sql, AM, id, { revisi: 2, ops: [{ op: 'gambar', path: 't05.gambar.0', gid: null }] });
+    expect(await v('t05.gambar.0.gid')).toEqual({ nilai: '', status: 'p' });
+  });
+
+  it('catatan internal: disunting penulis, dicetak terpisah, tidak pernah di dokumen klien', async () => {
+    await suntingDeck(sql, AM, id, { revisi: 3, ops: [{ op: 'set', path: 't06.catatan.panduan.0.t', nilai: 'RAHASIA-TIM jangan sebut ke klien' }] });
+    for (const a of [AM, SALES]) expect((await renderDeck(sql, a, id)).html).not.toContain('RAHASIA-TIM');
+    const c = await renderDeck(sql, AM, id, { catatan: true });
+    expect(c.html).toContain('RAHASIA-TIM');
+    expect(c.namaBerkas).toMatch(/^INTERNAL-/);
+    await expect(renderDeck(sql, AM2, id, { catatan: true })).rejects.toThrow(MSG_FORBIDDEN);
+    const lain = (await daftarDeck(sql, AM, { clientId: CLIENT })).find((d) => d.mode === 'monthly')!.id;
+    await expect(renderDeck(sql, AM, lain, { catatan: true })).rejects.toThrow(md.MSG_MD.catatanHanyaLite);
+  });
+
+  it('segarkan & AI: segarkan menjaga isian; isi AI ditolak tanpa memanggil model', async () => {
+    const h = await segarkanData(sql, AM, id, { revisi: 4 });
+    expect(h.deck.revisi).toBe(5);
+    expect((await v('t06.catatan.panduan.0.t'))?.nilai).toBe('RAHASIA-TIM jangan sebut ke klien');
+    let dipanggil = 0;
+    const panggil: PemanggilLlm = async () => { dipanggil += 1; throw new Error('tidak boleh'); };
+    await expect(isiDenganLlm(sql, AM, id, { revisi: 5 }, { panggil, kb: [] })).rejects.toThrow(md.MSG_MD.aiTidakUntukLite);
+    expect(dipanggil).toBe(0);
+    expect(await hitungUlangDariRiwayat(sql, id)).toEqual(await isiLite());
+  });
+
+  it('DB: mode dan skema harus sepasang; RLS gambar mengikuti deck', async () => {
+    await expect(sql`update master_deck set mode = 'monthly' where id = ${id}`).rejects.toThrow();
+    const lihat = (employeeId: string, division: string, level: string): Promise<number> => withClaims(
+      sql, JSON.stringify({ app_metadata: { employee_id: employeeId, division, level, od: false, director: false } }),
+      async (tx) => (await tx<{ n: number }[]>`select count(*)::int as n from master_deck_gambar`)[0].n,
+    );
+    for (const [e, d, l] of [['ZMD-AM', 'Account', 'staff'], ['ZMD-SPV', 'Account', 'spv'], ['ZMD-SALES', 'Sales', 'staff'], ['ZMD-SPVSALES', 'Sales', 'spv'], ['ZMD-LEAD', 'Account', 'lead']] as const) expect(await lihat(e, d, l)).toBe(2);
+    for (const [e, d, l] of [['ZMD-AM2', 'Account', 'staff'], ['ZMD-SALES2', 'Sales', 'staff'], ['ZMD-CRE', 'Creative', 'spv'], ['ZMD-LEAD', 'Creative', 'lead']] as const) expect(await lihat(e, d, l)).toBe(0);
   });
 });
