@@ -9,7 +9,7 @@
 | Kapan | Kerjakan | Menu | Kalau dilewati |
 |---|---|---|---|
 | Klien baru masuk | Riset Awal → Interview → Strategi → Plan → Brief | Delivery → Account & Service | Divisi tidak punya pekerjaan |
-| Tiap hari | Review Brief yang sudah disubmit | Account & Service → Papan Brief (Kanban) | Pekerjaan divisi tertahan, iklan tidak bisa tayang |
+| Tiap hari | Review Brief yang sudah disubmit | Account & Service → Papan Brief (Kanban) | Pekerjaan divisi tertahan dan belum dihitung selesai |
 | Tiap minggu | Tutup Rekap Mingguan | Delivery → Rekap Mingguan | Ditutup otomatis dan tercatat permanen sebagai tidak dikerjakan |
 | Setiap PDT masuk | Periksa lalu **Terbitkan** laporan | Laporan Klien → Laporan PDT | Klien tidak melihat laporan apa pun |
 | Paling lambat tanggal 5 | Laporan PDT **bulanan** bulan lalu sudah Terbit | Laporan Klien → Laporan PDT | Tercatat Terlambat, dan layanannya tidak bisa ditutup |
