@@ -126,7 +126,7 @@ describe('m12.task.pic_ditugaskan (katalog v32 — Tetapkan PIC)', () => {
   });
 });
 
-describe('pdt.laporan.wajib_* (katalog v34 — pengingat Laporan PDT wajib)', () => {
+describe('pdt.laporan.wajib_* (katalog v35 — pengingat Laporan PDT wajib)', () => {
   const link = '/account/pdt/laporan?wajib=3&periode=2026-12-01&tenggat=2027-01-05';
   const n = (deep_link: string) => ({ entity_type: 'pdt_laporan_wajib', entity_id: 'EMP-1:2026-12:awal', deep_link });
   it('has human labels', () => {

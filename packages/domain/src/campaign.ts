@@ -35,6 +35,7 @@
 
 import { bi, money, page, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import * as keyset from './keyset';
 
 /** Authenticated employee + resolved role. */
 export type Actor = permission.Actor;
@@ -515,10 +516,10 @@ export async function listCampaigns(
   const rows = await sql<CampaignRow[]>`
     ${selectCampaign(sql)}
      where (${ownerFilter} = '' or owner_employee_id = ${ownerFilter})
-       and (created_at, id) < (${b.at}, ${b.id})
+       and ${keyset.after(sql, 'campaigns', b)}
      order by created_at desc, id desc
      limit ${b.limit}::bigint`;
-  return page.paginate(rows.map(rowToCampaign), pageReq, (c) => ({ createdAt: c.createdAt, id: c.id }));
+  return page.paginate(rows, pageReq, rowToCampaign);
 }
 
 /**
@@ -654,8 +655,7 @@ export async function campaignClients(sql: Queryable, actor: Actor, campaignId: 
 // Helpers.
 // ---------------------------------------------------------------------------
 
-interface CampaignRow {
-  id: string;
+interface CampaignRow extends page.CursorRow {
   name: string;
   channel: string;
   is_online: boolean;
@@ -702,7 +702,7 @@ interface CampaignClientRow {
 /** selectCampaign is the shared Campaign column list (nested sql fragment). */
 function selectCampaign(sql: Queryable) {
   return sql`select id, name, channel, is_online, is_offline, start_date, end_date,
-    owner_employee_id, status, created_by, created_at from campaigns`;
+    owner_employee_id, status, created_by, created_at, ${keyset.cursorAt(sql, 'campaigns')} from campaigns`;
 }
 
 function rowToCampaign(r: CampaignRow): Campaign {

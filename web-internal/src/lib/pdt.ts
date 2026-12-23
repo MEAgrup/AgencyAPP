@@ -222,6 +222,9 @@ export interface PdtBatchRingkas {
   // Batch TikTok ditolak karena identitas — usulan ID Kreator + akun_konten_toko tersimpan
   // sekarang; null bila batch ini tidak bisa dikoreksi (tombol koreksi hanya untuk ini).
   koreksi_identitas: { usulan: string; akun_konten_toko: string[] } | null;
+  // Rentang fakta harian yang MASIH milik batch ini; null = nol fakta harian.
+  fakta_harian_mulai: string | null;
+  fakta_harian_selesai: string | null;
 }
 
 /** Label status batch — sama persis dengan Riwayat Batch di `/account/pdt/upload`. */
@@ -283,15 +286,32 @@ function akhirBulan(periodeAwalBulan: string): string {
  * selain `digantikan`. `null` = belum ada unggahan untuk bulan itu. Server
  * tetap penegak satu-satunya; ini hanya supaya layar memperingatkan SEBELUM
  * tombol ditekan.
+ *
+ * Laporan BULANAN mengabaikan batch mingguan yang tidak menyumbang fakta harian
+ * ke bulan itu (2026-12-22) — batch 30 Nov–6 Des yang gagal diparse tidak lagi
+ * mengunci laporan November. Bila tidak ada batch lain, yang terbaru tetap dipakai.
  */
 export function batchPenentuKirim(
   batches: readonly PdtBatchRingkas[], periodeMulai: string, periodeSelesai: string = akhirBulan(periodeMulai),
+  jenis: PdtJenisPeriode = 'bulanan',
 ): PdtBatchRingkas | null {
   const kandidat = batches.filter(
     (b) => b.status !== 'digantikan' && b.periode_mulai <= periodeSelesai && b.periode_selesai >= periodeMulai,
   );
   kandidat.sort((a, b) => (a.dibuat_pada === b.dibuat_pada ? b.id - a.id : a.dibuat_pada < b.dibuat_pada ? 1 : -1));
-  return kandidat[0] ?? null;
+  const penentu = kandidat.find(
+    (b) => jenis !== 'bulanan'
+      || !batchMingguanHanyaHarian(b.periode_mulai, b.periode_selesai)
+      || (b.fakta_harian_mulai !== null && b.fakta_harian_selesai !== null
+        && b.fakta_harian_mulai <= periodeSelesai && b.fakta_harian_selesai >= periodeMulai),
+  );
+  return penentu ?? kandidat[0] ?? null;
+}
+
+/** Apakah angka batch ini ada di laporan: batch Ditolak dan batch mingguan tanpa fakta harian tidak menyumbang apa pun. */
+export function angkaBatchIkutLaporan(b: PdtBatchRingkas): boolean {
+  if (b.status === 'ditolak') return false;
+  return b.fakta_harian_mulai !== null || !batchMingguanHanyaHarian(b.periode_mulai, b.periode_selesai);
 }
 
 // PDT-WAJIB-STRG (2026-12-23) — layanan ber-STRG wajib Laporan PDT bulanan terbit;

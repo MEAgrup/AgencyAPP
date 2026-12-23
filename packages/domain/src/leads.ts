@@ -31,6 +31,7 @@
 
 import { bi, ident, notification, page, permission, statemachine } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import * as keyset from './keyset';
 // Single source of truth for the CDPS division label (Go keeps a module-local
 // copy in module1_leads/bulk.go; here one exported constant serves both).
 import { MARKETING_DIVISION } from './campaign';
@@ -1143,10 +1144,11 @@ export async function poolBoard(
   const b = page.sqlBounds(filter.page);
   const rows = await sql<{
     id: string; lead_name: string; phone_number: string; source: string;
-    origin_campaign_id: string | null; created_at: Date;
+    origin_campaign_id: string | null; created_at: Date; cursor_at: string;
     stale: boolean; open_attempt_count: string; my_open_attempt: boolean; website_lead: boolean;
   }[]>`
     select l.id, l.lead_name, l.phone_number, l.source, l.origin_campaign_id, l.created_at,
+           ${keyset.cursorAt(sql, 'l')},
            exists(select 1 from website_lead_inbox w where w.lead_id = l.id) as website_lead,
            (l.created_at < now() - interval '24 hours') as stale,
            (select count(*) from prospect_attempts pa
@@ -1159,16 +1161,15 @@ export async function poolBoard(
       and (${q} = '' or l.lead_name ilike ${like} or l.phone_number ilike ${like})
       and (${source} = '' or l.source = ${source})
       and (${website} = false or exists(select 1 from website_lead_inbox w2 where w2.lead_id = l.id))
-      and (l.created_at, l.id) < (${b.at}, ${b.id})
+      and ${keyset.after(sql, 'l', b)}
     order by l.created_at desc, l.id desc
     limit ${b.limit}::bigint`;
-  const mapped = rows.map((r) => ({
+  return page.paginate(rows, filter.page, (r) => ({
     id: r.id, leadName: r.lead_name, phoneNumber: r.phone_number, source: r.source,
     originCampaignId: r.origin_campaign_id, createdAt: r.created_at,
     stale: r.stale, openAttemptCount: Number(r.open_attempt_count), myOpenAttempt: r.my_open_attempt,
     websiteLead: r.website_lead,
   }));
-  return page.paginate(mapped, filter.page, (r) => ({ createdAt: r.createdAt, id: r.id }));
 }
 
 /**
@@ -1289,12 +1290,13 @@ export async function leadsDatabase(
     id: string; lead_name: string; phone_number: string; email: string | null;
     source: string; origin_division: string; origin_campaign_id: string | null;
     last_touch_campaign_id: string | null; record_status: string;
-    winning_attempt_id: string | null; created_at: Date; open_attempt_count: string;
+    winning_attempt_id: string | null; created_at: Date; cursor_at: string; open_attempt_count: string;
     registered_by_me: boolean; claimed_by_me: boolean;
     created_by: string; created_by_nama: string; website_lead: boolean;
   }[]>`
     select l.id, l.lead_name, l.phone_number, l.email, l.source, l.origin_division,
            l.origin_campaign_id, l.last_touch_campaign_id, l.record_status, l.winning_attempt_id, l.created_at,
+           ${keyset.cursorAt(sql, 'l')},
            exists(select 1 from website_lead_inbox w where w.lead_id = l.id) as website_lead,
            (select count(*) from prospect_attempts pa
              where pa.lead_id = l.id and pa.status <> all(${OPEN_ATTEMPT_TERMINAL})) as open_attempt_count,
@@ -1314,10 +1316,10 @@ export async function leadsDatabase(
                  select 1 from prospect_attempts pa3
                   where pa3.lead_id = l.id and pa3.owner_employee_id = ${mine})))
       and (${website} = false or exists(select 1 from website_lead_inbox w2 where w2.lead_id = l.id))
-      and (l.created_at, l.id) < (${b.at}, ${b.id})
+      and ${keyset.after(sql, 'l', b)}
     order by l.created_at desc, l.id desc
     limit ${b.limit}::bigint`;
-  const mapped = rows.map((r) => ({
+  return page.paginate(rows, filter.page, (r) => ({
     id: r.id, leadName: r.lead_name, phoneNumber: r.phone_number, email: r.email,
     source: r.source, originDivision: r.origin_division, originCampaignId: r.origin_campaign_id,
     lastTouchCampaignId: r.last_touch_campaign_id, recordStatus: r.record_status,
@@ -1327,7 +1329,6 @@ export async function leadsDatabase(
     createdBy: r.created_by, createdByNama: r.created_by_nama,
     websiteLead: r.website_lead,
   }));
-  return page.paginate(mapped, filter.page, (r) => ({ createdAt: r.createdAt, id: r.id }));
 }
 
 /** The lead block of the detail view (contract §5) — LeadsDbRow minus the rollup. */

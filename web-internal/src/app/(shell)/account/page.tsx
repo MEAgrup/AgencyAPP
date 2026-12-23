@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { LEVEL_STAFF, useAssignableEmployees } from '@/lib/directory';
+import PenugasanAdvertiserPanel from '@/components/ads/PenugasanAdvertiserPanel';
 import EmployeePicker from '@/components/EmployeePicker';
 import { employeeLabel } from '@/lib/employee-picker';
 import { TablePager, TableSearchBox, useTableControls } from '@/components/TablePager';
@@ -869,6 +870,8 @@ export default function AccountWorkspacePage() {
           )}
         </section>
       )}
+
+      {canAssignAdv && <PenugasanAdvertiserPanel />}
 
       {showIntake && (
         <section className="card">

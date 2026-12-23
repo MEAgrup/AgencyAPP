@@ -156,8 +156,8 @@ dipakai ulang oleh Section B Strategi, laporan klien, dan Product Exchange
 berbeda seperti dulu. Ini juga menggantikan Report Engine TikTok dan Report
 Engine Shopee yang lama.
 
-**Di mana letaknya.** Menu **Klien → Upload Data Toko (PDT)**
-(`/account/pdt/upload`). Laporan hasilnya ada di **Klien → Laporan PDT**
+**Di mana letaknya.** Menu **Laporan Klien → Upload Data Toko (PDT)**
+(`/account/pdt/upload`). Laporan hasilnya ada di **Laporan Klien → Laporan PDT**
 (`/account/pdt/laporan`).
 
 **Cara pakai (alur upload).**

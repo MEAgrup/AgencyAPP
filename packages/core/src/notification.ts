@@ -318,7 +318,13 @@ export const EVENTS = {
   KontrakPerluParafDireksi: 'm0.kontrak.perlu_paraf_direksi', // -> Director
   KontrakFinal: 'm0.kontrak.final', // -> pemilik attempt / Sales PIC
 
-  // ----- catalog v34 (Pengingat Laporan PDT wajib) — 2 event -----
+  // ----- catalog v34 (Advertiser ditugaskan) — 1 event -----
+  // Emitter: packages/domain/src/account.ts `assignIntakeAdvertisers`, dalam
+  // transaksi yang sama dengan update + audit `advertiser_assigned`. Satu
+  // notifikasi per advertiser per klien; advertiser yang sama ⇒ nol emisi.
+  AdvertiserDitugaskan: 'm8.advertiser.ditugaskan', // -> advertiser baru
+
+  // ----- catalog v35 (Pengingat Laporan PDT wajib) — 2 event -----
   // Emitter: packages/domain/src/pdt-wajib.ts tickPengingat (job harian
   // /internal/pdt/laporan-wajib/tick). Satu notifikasi per AM per bulan laporan.
   PdtLaporanWajibPengingat: 'pdt.laporan.wajib_pengingat', // -> AM (SPV Account bila klien tanpa AM)
@@ -577,6 +583,14 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
   },
   {
     version: 34,
+    description:
+      'Advertiser ditugaskan — 1 event (m8.advertiser.ditugaskan → advertiser yang baru ditetapkan untuk layanan klien).',
+    eventCount: 1,
+    decisionRef:
+      'docs/DECISIONS.md 2026-12-23 (Advertiser ditugaskan — docs/decisions/2026-12-23-alur-advertiser-dan-kampanye-otomatis.md)',
+  },
+  {
+    version: 35,
     description:
       'Pengingat Laporan PDT wajib — 2 event (pdt.laporan.wajib_pengingat → AM pemilik klien, SPV Account bila klien tanpa AM; pdt.laporan.wajib_terlambat → AM pemilik klien + Lead timnya + SPV Account).',
     eventCount: 2,
@@ -994,16 +1008,22 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     resolver: 'explicit',
     version: 33,
   },
-  // --- v34 Pengingat Laporan PDT wajib, 20270101230000_notif_laporan_pdt_wajib.sql. ---
+  // --- v34 Advertiser ditugaskan, 20270102010000_ads_alur_advertiser.sql. ---
+  [EVENTS.AdvertiserDitugaskan]: {
+    description: 'Advertiser ditetapkan untuk layanan klien (Assign Advertiser) — ke advertiser baru',
+    resolver: 'explicit',
+    version: 34,
+  },
+  // --- v35 Pengingat Laporan PDT wajib, 20270102020000_notif_laporan_pdt_wajib.sql. ---
   [EVENTS.PdtLaporanWajibPengingat]: {
     description: 'Laporan PDT wajib bulan lalu belum terbit, sebelum tenggat — ke AM pemilik klien (SPV Account bila klien tanpa AM)',
     resolver: 'explicitOrLeads',
-    version: 34,
+    version: 35,
   },
   [EVENTS.PdtLaporanWajibTerlambat]: {
     description: 'Laporan PDT wajib lewat tenggat dan belum terbit — ke AM pemilik klien + Lead timnya + SPV Account',
     resolver: 'explicitOrLeads',
-    version: 34,
+    version: 35,
   },
 };
 

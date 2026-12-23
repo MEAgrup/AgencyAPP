@@ -13,7 +13,17 @@
  *
  * The SQL side is one row-value comparison, which matches the index directly:
  *
- *     and (created_at, id) < (${cursor.createdAt}, ${cursor.id})   -- desc, desc
+ *     and (created_at, id) < (${at}::text::timestamptz, ${id})   -- desc, desc
+ *
+ * Never write that by hand: `packages/domain/src/keyset.ts` builds both halves
+ * (the predicate, and the `cursor_at` column the next cursor is minted from).
+ *
+ * MICROSECONDS. The position travels as TEXT, never as a JS `Date`. Postgres
+ * stores `created_at` to the microsecond, a `Date` holds only milliseconds, and
+ * a truncated position sits slightly BEFORE the row it names: descending, every
+ * remaining row of that same millisecond was silently skipped; ascending, the
+ * boundary row was served again. Rows written by one transaction share `now()`
+ * exactly (a bulk lead import), so a page boundary inside one lost all the rest.
  *
  * (Postgres compares row values lexicographically, so this is exactly "strictly
  * after the cursor row in `created_at desc, id desc` order". Both columns are
@@ -54,8 +64,16 @@ export class PageCursorError extends Error {
 
 /** The decoded position of the last row of the previous page. */
 export interface Cursor {
-  createdAt: Date;
+  /** `created_at` as UTC text to the microsecond (`2026-09-04T03:15:00.123456Z`). Not a Date: see the header. */
+  at: string;
   id: string;
+}
+
+/** The two columns every keyset read must select for `paginate` to mint a cursor. */
+export interface CursorRow {
+  id: string;
+  /** Selected by `keyset.cursorAt` (packages/domain). */
+  cursor_at: string;
 }
 
 /** One page request: an already-clamped size and an optional position to resume from. */
@@ -90,10 +108,43 @@ export function clampLimit(raw: string | number | null | undefined): number {
 
 const CURSOR_SEP = '|';
 
-/** encodeCursor mints the opaque cursor naming one row's position in the ordering. */
-export function encodeCursor(createdAt: Date, id: string): string {
-  const iso = createdAt.toISOString();
-  return Buffer.from(`${iso}${CURSOR_SEP}${id}`, 'utf8').toString('base64url');
+/** What this server mints: exactly six fractional digits. */
+const AT_MICROS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+/** What it minted before the microsecond fix (`Date.toISOString()`): three. */
+const AT_LEGACY_MILLIS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/**
+ * encodeCursor mints the opaque cursor naming one row's position in the
+ * ordering. A position that is not microsecond text is a bug in the query that
+ * produced it (missing `cursor_at`), so it throws here rather than handing the
+ * client a cursor that skips rows.
+ */
+export function encodeCursor(at: string, id: string): string {
+  if (!AT_MICROS.test(at)) {
+    throw new Error(`page.encodeCursor: cursor position must be microsecond UTC text, got ${String(at)}`);
+  }
+  return Buffer.from(`${at}${CURSOR_SEP}${id}`, 'utf8').toString('base64url');
+}
+
+/**
+ * parseAt validates a timestamp taken from a cursor and returns it as
+ * microsecond text, or null. Postgres parses this text, so anything it would
+ * reject (30 February, year 0000) must be caught here: a 400, not a 500.
+ *
+ * A LEGACY millisecond position is still accepted, because clients hold cursors
+ * minted before the fix. Its missing digits are unknowable, so it is read as
+ * the exact millisecond, which is what it always meant: that one page keeps the
+ * old boundary behaviour, and the cursor it returns is already precise.
+ */
+function parseAt(raw: string): string | null {
+  const micros = AT_MICROS.test(raw) ? raw : AT_LEGACY_MILLIS.test(raw) ? `${raw.slice(0, 23)}000Z` : null;
+  if (micros === null || micros.startsWith('0000')) {
+    return null;
+  }
+  const millis = `${micros.slice(0, 23)}Z`;
+  const d = new Date(millis);
+  // Round-trip, because Date may roll an impossible date over instead of refusing it.
+  return !Number.isNaN(d.getTime()) && d.toISOString() === millis ? micros : null;
 }
 
 /**
@@ -116,13 +167,12 @@ export function decodeCursor(raw: string): Cursor {
   // The id itself never contains the separator (house IDs are
   // PREFIX-YYYYMM-NNNN), so splitting on the FIRST separator is unambiguous
   // even though an ISO timestamp contains none either.
-  const iso = decoded.slice(0, sep);
+  const at = parseAt(decoded.slice(0, sep));
   const id = decoded.slice(sep + 1);
-  const createdAt = new Date(iso);
-  if (id === '' || Number.isNaN(createdAt.getTime())) {
+  if (id === '' || at === null) {
     throw new PageCursorError();
   }
-  return { createdAt, id };
+  return { at, id };
 }
 
 /** parseRequest builds a PageRequest from the raw query parameters of a route. */
@@ -138,19 +188,23 @@ export function parseRequest(limitRaw: string | null | undefined, cursorRaw: str
  * row more than the page size is how "is there a next page?" is answered
  * without a second COUNT query over the whole table: if the extra row came
  * back, there is more, and the extra row is dropped from the page.
+ *
+ * The cursor is read off the RAW row, before `toRow` maps it: the domain shape
+ * carries `createdAt` as a Date, which has already lost the microseconds.
  */
-export function fromOverfetch<T>(
-  fetched: readonly T[],
+export function fromOverfetch<R extends CursorRow, T>(
+  fetched: readonly R[],
   limit: number,
-  keyOf: (row: T) => Cursor,
+  toRow: (row: R) => T,
 ): Page<T> {
   const hasMore = fetched.length > limit;
-  const rows = hasMore ? fetched.slice(0, limit) : [...fetched];
-  if (!hasMore || rows.length === 0) {
+  const kept = hasMore ? fetched.slice(0, limit) : fetched;
+  const rows = kept.map((r) => toRow(r));
+  if (!hasMore || kept.length === 0) {
     return { rows, nextCursor: null };
   }
-  const last = keyOf(rows[rows.length - 1]);
-  return { rows, nextCursor: encodeCursor(last.createdAt, last.id) };
+  const last = kept[kept.length - 1];
+  return { rows, nextCursor: encodeCursor(last.cursor_at, last.id) };
 }
 
 /** overfetch is the row count to ask the database for, given a page size. */
@@ -162,15 +216,16 @@ export function overfetch(limit: number): number {
  * The "no cursor" position: a timestamp later than any row can carry, so the
  * row comparison `(created_at, id) < (at, id)` is simply TRUE for every real
  * row and the same fixed SQL serves both the first page and a resumed one.
+ * `NO_CURSOR_AT_ASC` is its far-past twin for an ascending read (`>`).
  *
  * A sentinel rather than a NULL bind on purpose — postgres.js cannot infer a
  * bind's type in an `IS NULL`-only context (the same reason `salesperf.gather`
- * uses `''` sentinels), and a literal `'infinity'` STRING bind is rejected
- * outright by its timestamptz serializer. A far-future Date is a normal bind
- * that needs no cast and no branch. Postgres timestamptz reaches 294276 AD, so
- * year 9999 is comfortably representable and comfortably unreachable.
+ * uses `''` sentinels). It has the same shape as a real position, so it needs no
+ * branch. Postgres timestamptz reaches 294276 AD, so year 9999 is comfortably
+ * representable and comfortably unreachable.
  */
-export const NO_CURSOR_AT = new Date('9999-12-31T23:59:59.999Z');
+export const NO_CURSOR_AT = '9999-12-31T23:59:59.999999Z';
+export const NO_CURSOR_AT_ASC = '0001-01-01T00:00:00.000000Z';
 
 /**
  * The id half of the "no cursor" position. Only ever compared when
@@ -181,8 +236,8 @@ export const NO_CURSOR_ID = '';
 
 /** The three values a keyset query binds: where to resume, and how many rows to ask for. */
 export interface SqlBounds {
-  /** Bind into `(created_at, id) < (${at}, ${id})`. */
-  at: Date;
+  /** Position text; bound by `keyset.after` (packages/domain), never directly. */
+  at: string;
   id: string;
   /** Bind into `limit ${limit}::bigint`. NULL means unbounded (`LIMIT NULL` = no limit). */
   limit: number | null;
@@ -193,14 +248,15 @@ export interface SqlBounds {
  * An ABSENT request means "unbounded" — every row, no cursor — which is what
  * the internal (non-request-path) callers want: a dashboard aggregating over
  * every campaign must not silently see only the first page. Only callers that
- * pass a request get bounded.
+ * pass a request get bounded. `asc` picks the sentinel for an ascending read.
  */
-export function sqlBounds(req: PageRequest | null | undefined): SqlBounds {
+export function sqlBounds(req: PageRequest | null | undefined, asc = false): SqlBounds {
+  const start = asc ? NO_CURSOR_AT_ASC : NO_CURSOR_AT;
   if (req === null || req === undefined) {
-    return { at: NO_CURSOR_AT, id: NO_CURSOR_ID, limit: null };
+    return { at: start, id: NO_CURSOR_ID, limit: null };
   }
   return {
-    at: req.cursor?.createdAt ?? NO_CURSOR_AT,
+    at: req.cursor?.at ?? start,
     id: req.cursor?.id ?? NO_CURSOR_ID,
     limit: overfetch(req.limit),
   };
@@ -208,17 +264,17 @@ export function sqlBounds(req: PageRequest | null | undefined): SqlBounds {
 
 /**
  * paginate finishes a keyset read: hand it the fetched rows (already
- * over-fetched via `sqlBounds().limit`) and it returns the page. With no
+ * over-fetched via `sqlBounds().limit`) plus the row mapper, and it returns the page. With no
  * request it returns everything and no cursor — there is no "next page" when
  * the caller already has every row.
  */
-export function paginate<T>(
-  fetched: readonly T[],
+export function paginate<R extends CursorRow, T>(
+  fetched: readonly R[],
   req: PageRequest | null | undefined,
-  keyOf: (row: T) => Cursor,
+  toRow: (row: R) => T,
 ): Page<T> {
   if (req === null || req === undefined) {
-    return { rows: [...fetched], nextCursor: null };
+    return { rows: fetched.map((r) => toRow(r)), nextCursor: null };
   }
-  return fromOverfetch(fetched, req.limit, keyOf);
+  return fromOverfetch(fetched, req.limit, toRow);
 }

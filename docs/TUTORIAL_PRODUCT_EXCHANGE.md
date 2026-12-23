@@ -1,6 +1,6 @@
 # Tutorial CDPS: Product Exchange (Kandidat PX & Katalog PX)
 
-> Berlaku per 22 Desember 2026. Semua nama toko, produk, kreator, dan angka di gambar adalah **data contoh**.
+> Berlaku per 23 Desember 2026. Semua nama toko, produk, kreator, dan angka di gambar adalah **data contoh**.
 
 ## 1. Apa itu Product Exchange (PX)?
 
@@ -64,7 +64,7 @@ Lolos keempatnya berarti **masuk Katalog PX**.
 
 | Urutan | Siapa | Tugas | Kapan |
 |---|---|---|---|
-| 1 | AM / tim Ads | Upload data toko (PDT) satu bulan penuh | Tiap awal bulan |
+| 1 | Tim Ads | Upload data toko (PDT) satu bulan penuh, sampai Terverifikasi | Tiap awal bulan |
 | 2 | AM | Isi Shop ID | Sekali per toko |
 | 3 | AM | Konfirmasi kategori di Kandidat PX | Saat ada kandidat baru |
 | 4 | CPM / CM Lead | Isi Slot Total kreator | Rutin, ikuti kapasitas kreator |
@@ -74,7 +74,7 @@ Lolos keempatnya berarti **masuk Katalog PX**.
 
 ## Langkah 1. Upload data toko (PDT)
 
-**Siapa:** AM atau tim Ads. **Menu:** Klien → Upload Data Toko (PDT)
+**Siapa:** Tim Ads yang wajib mengunggah. AM memeriksa hasilnya. **Menu:** Laporan Klien → Upload Data Toko (PDT)
 
 ![Halaman Upload Data Toko PDT](https://app.meagency.co.id/panduan/px/01-upload-pdt.png)
 
@@ -117,7 +117,7 @@ Produknya muncul di Kandidat PX setelah **evaluasi otomatis harian pukul 06.15 W
 
 ## Langkah 3. Konfirmasi kategori di Kandidat PX
 
-**Siapa:** AM pemilik klien, Head of Account, atau Director. **Menu:** Admin → Kandidat PX
+**Siapa:** AM pemilik klien, Head of Account, atau Director. **Menu:** Delivery → Kandidat PX
 
 ![Daftar Kandidat PX](https://app.meagency.co.id/panduan/px/03-kandidat-daftar.png)
 
@@ -193,7 +193,7 @@ Nama kategori memakai istilah TikTok berbahasa Inggris. Pilih sesuai **produknya
 
 ## Langkah 5. Pantau Katalog PX
 
-**Siapa:** Head of Account, Director, OD. **Menu:** Admin → Katalog PX
+**Siapa:** Head of Account, Director, OD. **Menu:** Delivery → Katalog PX
 
 ![Halaman Katalog PX](https://app.meagency.co.id/panduan/px/06-katalog.png)
 
@@ -217,7 +217,7 @@ Kalau muncul banner kuning, data slot dari MCN sudah lebih dari 10 hari. Minta t
 
 [Buka gambar Kebijakan](https://app.meagency.co.id/panduan/px/07-kebijakan.png)
 
-Halaman ini menampilkan aturan yang sedang berlaku, termasuk batas Rp200 juta.
+Halaman ini menampilkan aturan yang sedang berlaku, termasuk batas Rp200 juta. Tampilan terbarunya juga memuat batas tiap segmen harga, yang belum ada di gambar.
 
 Form "Buat versi baru" sudah terisi dari versi yang sedang aktif, termasuk platform dan batas segmen harga. Ubah bagian yang perlu saja, tulis alasannya di Catatan, lalu klik **Buat Versi Baru**.
 
@@ -233,7 +233,7 @@ Nama segmen harga (low, entry, sweet, high, premium) harus sama dengan aplikasi 
 |---|---|---|
 | Produk tidak muncul di Kandidat PX | Shop ID belum diisi | Langkah 2 |
 | Shop ID sudah diisi, produk belum muncul | Menunggu evaluasi harian | Cek lagi setelah pukul 06.15 WIB besok |
-| Tetap tidak muncul | GMV di bawah Rp200 juta, atau PDT belum satu bulan penuh dan terverifikasi | Cek Riwayat Batch di Langkah 1 |
+| Tetap tidak muncul | GMV di bawah Rp200 juta, atau PDT belum satu bulan penuh dan terverifikasi | Cek Riwayat Batch di Langkah 1. Kalau belum Terverifikasi, minta tim Ads mengunggah ulang |
 | Pilihan kategori kosong | Data dari MCN belum pernah masuk | Minta tim MCN melakukan upload Data Platform Mingguan |
 | Kategori yang dicari tidak ada | MCN belum punya kreator dengan riwayat penjualan di kategori itu | Hubungi Hans untuk master kategori |
 | Sudah konfirmasi, statusnya Nol Kreator | Slot kreator belum diisi atau belum terkirim | Langkah 4 |
@@ -244,9 +244,14 @@ Nama segmen harga (low, entry, sweet, high, premium) harus sama dengan aplikasi 
 
 ## 7. Checklist
 
-**AM, tiap awal bulan**
+**Tim Ads, tiap awal bulan**
 
 - Upload PDT bulan lalu, tanggal 1 sampai akhir bulan, sampai Terverifikasi
+- AM sudah dikabari
+
+**AM, tiap awal bulan**
+
+- PDT bulan lalu sudah Terverifikasi. Kalau belum, ingatkan tim Ads
 - Shop ID terisi untuk toko yang punya agency plan
 - Semua kandidat sudah dikonfirmasi kategorinya
 - Produk berstatus Nol Kreator sudah dilaporkan ke CM Lead

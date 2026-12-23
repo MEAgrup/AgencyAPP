@@ -42,7 +42,8 @@ export const STATUS_ACTIVE = '[Active]';
 export const STATUS_ENDED = '[Ended]';
 
 const BRIEF_STATUS_IN_PROGRESS = '[In Progress]';
-const BRIEF_STATUS_APPROVED = '[Approved]';
+/** Layanan di-void ⇒ Brief-nya batal; kampanyenya tidak pernah dimulai otomatis. */
+const BRIEF_STATUS_VOIDED = '[Cancelled — Service Voided]';
 const ASSET_STATUS_APPROVED = '[Approved]';
 const MACHINE_AD_CAMPAIGN = 'ad_campaign';
 
@@ -73,7 +74,6 @@ export const MSG_ASSET_ALREADY_LINKED = '[aset kreatif sudah ditautkan ke kampan
 export const MSG_ASSET_NOT_LINKED = '[aset kreatif tidak tertaut ke kampanye ini]';
 export const MSG_CAMPAIGN_INCOMPLETE_FOR_SUBMIT =
   '[campaign belum lengkap, lengkapi platform/budget/aset kreatif sebelum submit]';
-export const MSG_LAUNCH_BRIEF_NOT_APPROVED = '[kampanye belum dapat diluncurkan, brief setup belum disetujui]';
 export const MSG_LAUNCH_ASSETS_NOT_APPROVED =
   '[kampanye belum dapat diluncurkan, aset kreatif tertaut harus disetujui]';
 export const MSG_INVALID_ENTRY_METHOD = '[metode input tidak valid]';
@@ -261,6 +261,41 @@ export interface CampaignInput {
   targetKpi?: string;
   /** Tipe Iklan (M16 LT-41) — GMV Max Product | GMV Max Live | TTAM. Wajib. */
   tipeIklan: string;
+  /**
+   * Snapshot riset yang dipakai kampanye ini. HANYA disusun server
+   * (`adsriset.createCampaignDenganRiset`) dari payload run yang beku — rute
+   * tidak pernah meneruskan isi snapshot dari peramban.
+   */
+  riset?: RisetKampanye | null;
+}
+
+/** Satu SKU hasil riset yang dipilih untuk kampanye. */
+export interface RisetSku {
+  kode: string;
+  nama: string;
+  /** Rute (SCR-) atau kelompok (ASR-) SKU itu pada run-nya. */
+  label: string;
+  /** Saran Budget Harian (Rp) dari Ads Scanner; `null` untuk Screening SKU. */
+  budgetHarian: number | null;
+  /** CPC maksimum (Rp) dari Screening SKU; `null` untuk Ads Scanner. */
+  cpcMaks: number | null;
+}
+
+/** Satu video winning (Ads Scanner) yang dipilih untuk kampanye. */
+export interface RisetVideo {
+  url: string;
+  kreator: string;
+  caption: string;
+  /** Kode SKU yang dibawa video itu. */
+  sku: string;
+  gpm: number | null;
+  gmv: number;
+}
+
+export interface RisetKampanye {
+  runId: string;
+  sku: RisetSku[];
+  video: RisetVideo[];
 }
 
 /** One Ad Campaign (ADC-) with its derived performance view (§9.3 + §5). */
@@ -318,6 +353,8 @@ export interface Campaign {
    * membedakan "tidak menunjuk" dari "field-nya hilang".
    */
   sourceCreativeBriefId: string;
+  /** Riset yang dipakai saat kampanye dibuat; `null` = dibuat tanpa riset. */
+  riset: RisetKampanye | null;
   totalSpend: number;
   totalSpendDisplay: string;
   totalGmv: number;
@@ -400,8 +437,12 @@ export interface Optimization {
 /**
  * createCampaign creates an Ad Campaign under an Ads Brief (§4 Rule 1). Creatable
  * while the parent Brief is [In Progress], by Ads staff/lead or Director. Born
- * [Setting] (M16 LT-40 — not launched yet, no real spend). One Brief can spawn
- * multiple.
+ * [Setting] (M16 LT-40); one Brief can spawn multiple.
+ *
+ * ADS-MULAI-OTOMATIS (2026-12-23): when the start date is today or earlier the
+ * campaign goes straight to `[Active]` in the same transaction, with
+ * `iklan_mulai` = that start date. A future start waits in `[Setting]` for
+ * `mulaiKampanyeOtomatis`.
  */
 export async function createCampaign(sql: Sql, actor0: Actor, briefId: string, input: CampaignInput): Promise<Campaign> {
   const actor = await withLeadTeam(sql, actor0);
@@ -474,26 +515,24 @@ export async function createCampaign(sql: Sql, actor0: Actor, briefId: string, i
       throw new ForbiddenError(MSG_KPI_BELOW_STANDARD);
     }
 
+    const riset = input.riset ?? null;
     const id = await ex.ident.identNext('ADC', now);
     await tx`
-      insert into ad_campaigns (id, brief_id, client_id, platform, objective, budget, start_date, end_date, target_kpi, tipe_iklan, status, created_by)
-      values (${id}, ${briefId}, ${brief.client_id}, ${platform}, ${objective}, ${money.decimal(budget)}, ${start}, ${end}, ${targetKpi}, ${tipeIklan}, ${STATUS_SETTING}, ${actor.employeeId})`;
+      insert into ad_campaigns (id, brief_id, client_id, platform, objective, budget, start_date, end_date, target_kpi, tipe_iklan, status, created_by,
+        riset_run_id, riset_sku, riset_video)
+      values (${id}, ${briefId}, ${brief.client_id}, ${platform}, ${objective}, ${money.decimal(budget)}, ${start}, ${end}, ${targetKpi}, ${tipeIklan}, ${STATUS_SETTING}, ${actor.employeeId},
+        ${riset?.runId ?? null}, ${tx.json(risetSkuKeJson(riset))}, ${tx.json(risetVideoKeJson(riset))})`;
     await ex.audit.insertAudit({
       entityType: 'ad_campaign', entityId: id, actorEmployeeId: actor.employeeId, action: 'create',
       beforeJson: null,
-      afterJson: { status: STATUS_SETTING, brief_id: briefId, client_id: brief.client_id, platform, tipe_iklan: tipeIklan, budget: money.decimal(budget) },
+      afterJson: { status: STATUS_SETTING, brief_id: briefId, client_id: brief.client_id, platform, tipe_iklan: tipeIklan, budget: money.decimal(budget),
+        ...(riset ? { riset_run_id: riset.runId, riset_sku: riset.sku.length, riset_video: riset.video.length } : {}) },
       createdBy: actor.employeeId,
     });
-    return {
-      id, briefId, clientId: brief.client_id, platform, objective, budget: Number(budget) / 100,
-      budgetDisplay: money.format(budget), startDate: start, endDate: end ?? '', targetKpi, status: STATUS_SETTING,
-      tipeIklan, additionalDays: 0, iklanMulai: '', iklanSelesai: '', hariIklanBerjalan: null,
-      hariIklanAktif: null, estimasiBudgetTerpakai: null, estimasiBudgetTerpakaiDisplay: '—',
-      sourceCreativeBriefId: brief.source_creative_brief_id ?? '',
-      totalSpend: 0, totalSpendDisplay: money.format(0n), totalGmv: 0, totalGmvDisplay: money.format(0n),
-      roas: null, roasDisplay: '—', linkedAssetIds: [], metricEntryCount: 0, optimizationCount: 0,
-      underperformingStreak: 0, escalationFlagged: false, createdBy: actor.employeeId, createdAt: now,
-    };
+    if (start <= tz.dateString(now)) {
+      await mulaiOtomatis(tx, actor, id, start);
+    }
+    return getCampaign(tx, actor, id);
   });
 }
 
@@ -565,10 +604,6 @@ async function activate(sql: Sql, actor: Actor, campaignId: string, opts: Tangga
     if (!canManageCampaign(actor)) {
       throw new ForbiddenError(MSG_CAMPAIGN_MANAGE_FORBIDDEN);
     }
-    const briefStatus = (await tx<{ status: string }[]>`select status from briefs where id = ${r.briefId}`)[0]?.status;
-    if (briefStatus !== BRIEF_STATUS_APPROVED) {
-      throw new ConflictError(MSG_LAUNCH_BRIEF_NOT_APPROVED);
-    }
     if (!(await linkedAssetsAllApproved(tx, r.id))) {
       throw new ConflictError(MSG_LAUNCH_ASSETS_NOT_APPROVED);
     }
@@ -585,6 +620,72 @@ async function activate(sql: Sql, actor: Actor, campaignId: string, opts: Tangga
     }
     return res;
   });
+}
+
+/** Pelaku mulai otomatis dari cron (preseden `finance.SYSTEM_ACTOR`). */
+const SYSTEM_ACTOR: Actor = { employeeId: 'SYSTEM', role: permission.makeRole({ director: true }) };
+
+/**
+ * mulaiOtomatis — `[Setting]` → `[Active]` tanpa tombol, di transaksi pemanggil.
+ * `iklan_mulai` = tanggal mulai yang diisi advertiser: iklannya sudah berjalan
+ * di platform sejak tanggal itu, CDPS hanya mencatatnya.
+ */
+async function mulaiOtomatis(tx: Queryable, actor: Actor, campaignId: string, tanggalMulai: string): Promise<void> {
+  const res = await statemachine.transition(executors(tx).sm, {
+    machine: MACHINE_AD_CAMPAIGN, entityType: 'ad_campaign', table: 'ad_campaigns', entityId: campaignId, to: STATUS_ACTIVE, actor,
+  });
+  if (!res.ok) {
+    throw transitionError(res);
+  }
+  await recordPeriodeIklan(tx, actor, campaignId, 'iklan_mulai', tanggalMulai);
+}
+
+/** Hasil satu putaran `mulaiKampanyeOtomatis`. */
+export interface MulaiOtomatisResult {
+  tanggal: string;
+  dimulai: string[];
+  /** Tertahan karena ada aset tertaut yang belum `[Approved]`. */
+  tertahan: string[];
+  gagal: { id: string; alasan: string }[];
+}
+
+/**
+ * mulaiKampanyeOtomatis (ADS-MULAI-OTOMATIS, instruksi pemilik 2026-12-23) —
+ * memulai setiap kampanye `[Setting]` yang tanggal mulainya sudah tiba. Dipanggil
+ * cron `/internal/ads/tick`; idempoten (kampanye yang sudah jalan bukan
+ * `[Setting]` lagi).
+ *
+ * Persetujuan Brief TIDAK lagi menahan: iklannya sudah tayang di platform, dan
+ * menahannya di CDPS hanya menghilangkan ROAS-nya. Yang tetap ditahan: aset
+ * kreatif tertaut yang belum disetujui (atribusi §7), dan Brief milik layanan
+ * yang di-void. Satu kampanye gagal tidak menghentikan yang lain.
+ */
+export async function mulaiKampanyeOtomatis(sql: Sql, today: string = tz.dateString(new Date())): Promise<MulaiOtomatisResult> {
+  const out: MulaiOtomatisResult = { tanggal: today, dimulai: [], tertahan: [], gagal: [] };
+  const rows = await sql<{ id: string }[]>`
+    select c.id from ad_campaigns c join briefs b on b.id = c.brief_id
+     where c.status = ${STATUS_SETTING} and c.start_date <= ${today}::date and b.status <> ${BRIEF_STATUS_VOIDED}
+     order by c.start_date, c.id`;
+  for (const { id } of rows) {
+    try {
+      await withTransaction(sql, async (tx) => {
+        const cur = await tx<{ status: string; start_date: string | Date }[]>`
+          select status, start_date from ad_campaigns where id = ${id} for update`;
+        if (cur[0]?.status !== STATUS_SETTING) {
+          return; // sudah dimulai/diakhiri orang di antara dua query
+        }
+        if (!(await linkedAssetsAllApproved(tx, id))) {
+          out.tertahan.push(id);
+          return;
+        }
+        await mulaiOtomatis(tx, SYSTEM_ACTOR, id, dateStr(cur[0].start_date));
+        out.dimulai.push(id);
+      });
+    } catch (e) {
+      out.gagal.push({ id, alasan: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return out;
 }
 
 /** pauseCampaign drives [Active] → [Paused]. Ads staff/lead or Director. */
@@ -714,14 +815,11 @@ export async function computeAdsManagementEndDate(sql: Queryable, actor0: Actor,
   const startDate = dateStr(row.start_date);
   const additionalDays = Number(row.additional_days);
 
+  // O52 (b): lewat `private.*`, bukan `join services`. Rute ini berjalan di bawah
+  // RLS dan join itu membuang barisnya bagi Advertiser ⇒ durasi 0 tanpa galat.
   const msvRows = await sql<{ durasi_bulan: number | null }[]>`
-    select coalesce(sv.durasi_bulan, msv.durasi_bulan) as durasi_bulan
-      from briefs b
-      join services sv on sv.id = b.service_id
-      left join master_service_versions msv
-        on msv.service_id = sv.master_service_id and msv.version_no = sv.master_version_no
-     where b.id = ${row.brief_id}`;
-  const durasiBulan = msvRows.length > 0 ? Number(msvRows[0].durasi_bulan ?? 0) : 0;
+    select private.brief_durasi_bulan(${row.brief_id}) as durasi_bulan`;
+  const durasiBulan = Number(msvRows[0]?.durasi_bulan ?? 0);
 
   const totalHariHold = await computeTotalHariHold(sql, campaignId);
   // Months first, then days. Adding the days first and the months after would
@@ -742,20 +840,19 @@ export async function computeAdsManagementEndDate(sql: Queryable, actor0: Actor,
  * production lead-time metric) between each completed `[Active]->[Paused]` and
  * its following `[Paused]->[Active]` in the immutable transition log. An
  * unresolved (still-paused) hold contributes nothing — see function header.
+ *
+ * Reads through `transisiKampanye`, not `audit_log`: that policy is per-actor, so a
+ * pause written by someone else was invisible and the date came out too early.
  */
 async function computeTotalHariHold(sql: Queryable, campaignId: string): Promise<number> {
-  const rows = await sql<{ action: string; created_at: Date }[]>`
-    select action, created_at from audit_log
-     where entity_type = 'ad_campaign' and entity_id = ${campaignId}
-       and (action like 'transition:%->[Paused]' or action like 'transition:%->[Active]')
-     order by created_at asc, id asc`;
+  const rows = (await transisiKampanye(sql, [campaignId])).get(campaignId) ?? [];
   let total = 0;
   let pausedAt: Date | null = null;
   for (const r of rows) {
     if (r.action.endsWith('->[Paused]')) {
-      pausedAt = r.created_at;
+      pausedAt = r.createdAt;
     } else if (r.action.endsWith('->[Active]') && pausedAt !== null) {
-      total += Math.round((r.created_at.getTime() - pausedAt.getTime()) / 86400000);
+      total += Math.round((r.createdAt.getTime() - pausedAt.getTime()) / 86400000);
       pausedAt = null;
     }
   }
@@ -1149,30 +1246,54 @@ export function pdtPlatformKeAdsPlatform(clientPlatform: string): string | null 
 }
 
 /**
- * findOverlappingAdCampaignsPdt — E-03's candidate set, the same overlap
- * mechanism as `findOverlappingShopeeAdsCampaigns` (client + platform +
- * `[Active]` + date-range overlap) generalized to any Ads platform and
- * scoped to ONE calendar month (`periodeMulaiBulan`) — PDT kiriman are
- * ALWAYS monthly (Gelombang D), so the period end is computed here rather
- * than threaded through as a caller-supplied argument.
+ * findOverlappingAdCampaignsPdt — E-03's candidate set: this client's campaigns
+ * on that Ads platform that REALLY RAN at least one day of the calendar month
+ * `periodeMulaiBulan`.
+ *
+ * ADS-ROAS-BULAN-TAYANG (2026-12-23): the test is the ACTUAL period
+ * (`iklan_mulai`..`iklan_selesai`, minus paused days), not "is it [Active] right
+ * now". Reports publish AFTER the month closes, so a campaign ended or paused in
+ * between used to lose the ROAS of a month it fully ran. The planned `end_date`
+ * no longer excludes anything either — an `[Active]` campaign past its plan is
+ * still running. The set therefore stays the same however often it is
+ * recomputed, which `pdt.rekonsiliasiMetrikAdsPdt` relies on.
  */
 export async function findOverlappingAdCampaignsPdt(
   sql: Queryable, clientId: string, platform: string, periodeMulaiBulan: string,
 ): Promise<{ id: string; ownerAm: string | null }[]> {
-  const rows = await sql<{ id: string; assigned_am_id: string | null }[]>`
-    select c.id, cl.assigned_am_id
+  const rows = await sql<{
+    id: string; assigned_am_id: string | null; mulai: string | Date; selesai: string | Date | null; akhir_bulan: string | Date;
+  }[]>`
+    select c.id, cl.assigned_am_id, coalesce(c.iklan_mulai, c.start_date) as mulai, c.iklan_selesai as selesai,
+           (${periodeMulaiBulan}::date + interval '1 month' - interval '1 day')::date as akhir_bulan
       from ad_campaigns c join clients cl on cl.id = c.client_id
-     where c.client_id = ${clientId} and c.platform = ${platform} and c.status = ${STATUS_ACTIVE}
-       and c.start_date <= (${periodeMulaiBulan}::date + interval '1 month' - interval '1 day')::date
-       and (c.end_date is null or c.end_date >= ${periodeMulaiBulan}::date)
+     where c.client_id = ${clientId} and c.platform = ${platform}
+       and (c.status = ${STATUS_ACTIVE} or (c.status in (${STATUS_PAUSED}, ${STATUS_ENDED}) and c.iklan_mulai is not null))
+       and coalesce(c.iklan_mulai, c.start_date) <= (${periodeMulaiBulan}::date + interval '1 month' - interval '1 day')::date
+       and (c.iklan_selesai is null or c.iklan_selesai >= ${periodeMulaiBulan}::date)
      order by c.id`;
-  return rows.map((r) => ({ id: r.id, ownerAm: r.assigned_am_id }));
+  if (rows.length === 0) {
+    return [];
+  }
+  const transisi = await transisiKampanye(sql, rows.map((r) => r.id));
+  return rows
+    .filter((r) => {
+      const mulai = dateStr(r.mulai);
+      const akhir = dateStr(r.akhir_bulan);
+      const selesai = r.selesai === null ? akhir : dateStr(r.selesai);
+      return hariAktifDalamRentang(
+        transisi.get(r.id) ?? [],
+        mulai > periodeMulaiBulan ? mulai : periodeMulaiBulan,
+        selesai < akhir ? selesai : akhir,
+      ) > 0;
+    })
+    .map((r) => ({ id: r.id, ownerAm: r.assigned_am_id }));
 }
 
 /**
  * insertAdsMetricEntryFromPdt — E-03's engine write, the PDT counterpart to
  * `insertMetricEntryFromReportEngine` (SH-06): same money invariants
- * (non-negative, campaign not `[Ended]`), same `writeMetricEntryRow` so
+ * (non-negative), same `writeMetricEntryRow` so
  * nothing about the shared insert/snapshot/audit/attribution/ROAS-streak
  * sequence can drift, `entry_method='File Export'` (data extracted from an
  * uploaded PDT export, same class as SH-06 — not a new value to teach the
@@ -1186,10 +1307,10 @@ export async function insertAdsMetricEntryFromPdt(
   pdtScope: { clientPlatformId: number; periode: string },
 ): Promise<MetricEntry> {
   const now = new Date();
+  // `[Ended]` TIDAK ditolak di sini (beda dari `logMetricEntry`): kandidatnya
+  // sudah disaring `findOverlappingAdCampaignsPdt` ke kampanye yang memang
+  // tayang di bulan itu, dan laporan selalu terbit sesudah bulannya lewat.
   const r = await lockCampaign(tx, campaignId);
-  if (r.status === STATUS_ENDED) {
-    throw new ConflictError(MSG_CAMPAIGN_ENDED);
-  }
   let spend: money.Money;
   let gmv: money.Money;
   try {
@@ -1284,11 +1405,12 @@ export async function getCampaign(sql: Queryable, actor0: Actor, campaignId: str
     { id: string; brief_id: string; client_id: string; platform: string; objective: string; budget: string;
       start_date: string | Date; end_date: string | Date | null; target_kpi: string; status: string; created_by: string;
       created_at: Date; assigned_am_id: string | null; tipe_iklan: string; additional_days: number;
-      source_creative_brief_id: string | null; iklan_mulai: string | Date | null; iklan_selesai: string | Date | null }[]
+      source_creative_brief_id: string | null; iklan_mulai: string | Date | null; iklan_selesai: string | Date | null;
+      riset_run_id: string | null; riset_sku: unknown; riset_video: unknown }[]
   >`
     select c.id, c.brief_id, c.client_id, c.platform, c.objective, c.budget, c.start_date, c.end_date,
            c.target_kpi, c.status, c.created_by, c.created_at, cl.assigned_am_id, c.tipe_iklan, c.additional_days,
-           c.iklan_mulai, c.iklan_selesai,
+           c.iklan_mulai, c.iklan_selesai, c.riset_run_id, c.riset_sku, c.riset_video,
            -- B-5/K-3: Brief Creative sumber, lewat private.* dan BUKAN lewat
            -- "left join briefs".
            --
@@ -1322,7 +1444,8 @@ export async function getCampaign(sql: Queryable, actor0: Actor, campaignId: str
     additionalDays: Number(row.additional_days),
     ...periode,
     ...estimasiBudget(budget, periode, (await transisiKampanye(sql, [campaignId])).get(campaignId) ?? [], now),
-    sourceCreativeBriefId: row.source_creative_brief_id ?? '', ...derived,
+    sourceCreativeBriefId: row.source_creative_brief_id ?? '',
+    riset: risetDariRow(row.riset_run_id, row.riset_sku, row.riset_video), ...derived,
   };
 }
 
@@ -1732,6 +1855,39 @@ export function periodeIklan(
   return { iklanMulai: m, iklanSelesai: s, hariIklanBerjalan: Math.max(hari, 0) };
 }
 
+// --- Snapshot riset (kolom jsonb `riset_sku` / `riset_video`) ---
+
+function risetSkuKeJson(r: RisetKampanye | null): Record<string, string | number | null>[] {
+  return (r?.sku ?? []).map((s) => ({
+    kode: s.kode, nama: s.nama, label: s.label, budget_harian: s.budgetHarian, cpc_maks: s.cpcMaks,
+  }));
+}
+
+function risetVideoKeJson(r: RisetKampanye | null): Record<string, string | number | null>[] {
+  return (r?.video ?? []).map((v) => ({
+    url: v.url, kreator: v.kreator, caption: v.caption, sku: v.sku, gpm: v.gpm, gmv: v.gmv,
+  }));
+}
+
+function risetDariRow(runId: string | null, sku: unknown, video: unknown): RisetKampanye | null {
+  if (runId === null) {
+    return null;
+  }
+  const baris = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
+  const angka = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    runId,
+    sku: baris(sku).map((s) => ({
+      kode: String(s.kode ?? ''), nama: String(s.nama ?? ''), label: String(s.label ?? ''),
+      budgetHarian: angka(s.budget_harian), cpcMaks: angka(s.cpc_maks),
+    })),
+    video: baris(video).map((v) => ({
+      url: String(v.url ?? ''), kreator: String(v.kreator ?? ''), caption: String(v.caption ?? ''),
+      sku: String(v.sku ?? ''), gpm: angka(v.gpm), gmv: angka(v.gmv) ?? 0,
+    })),
+  };
+}
+
 /** One status transition of an Ad Campaign, from the immutable audit log. */
 export interface TransisiKampanye {
   action: string; // 'transition:[A]->[B]'
@@ -1765,6 +1921,40 @@ export function hitungHariJeda(transisi: readonly TransisiKampanye[], batas: str
     total += Math.max(0, hari(batas) - hari(jedaSejak) + 1);
   }
   return total;
+}
+
+/**
+ * hariAktifDalamRentang — hari kalender WIB dalam [dari, sampai] saat kampanye
+ * TIDAK sedang `[Paused]`. Semantik jedanya sama dengan `hitungHariJeda`: hari
+ * jeda dihitung sejak tanggal jeda sampai sehari sebelum dilanjutkan; jeda yang
+ * masih terbuka atau ditutup `->[Ended]` berlaku sampai akhir rentang.
+ * Exported for tests.
+ */
+export function hariAktifDalamRentang(transisi: readonly TransisiKampanye[], dari: string, sampai: string): number {
+  const hari = (ymd: string): number => Date.parse(`${ymd}T00:00:00Z`) / 86400000;
+  const a = hari(dari);
+  const b = hari(sampai);
+  if (b < a) {
+    return 0;
+  }
+  let jeda = 0;
+  let sejak: number | null = null;
+  const tutup = (mulai: number, akhir: number): void => {
+    jeda += Math.max(0, Math.min(akhir, b) - Math.max(mulai, a) + 1);
+  };
+  for (const t of transisi) {
+    const tgl = hari(tz.dateString(t.createdAt));
+    if (t.action.endsWith('->[Paused]')) {
+      sejak = sejak ?? tgl;
+    } else if (sejak !== null && t.action.startsWith('transition:[Paused]->')) {
+      tutup(sejak, t.action.endsWith('->[Active]') ? tgl - 1 : b);
+      sejak = null;
+    }
+  }
+  if (sejak !== null) {
+    tutup(sejak, b);
+  }
+  return Math.max(0, b - a + 1 - jeda);
 }
 
 /**

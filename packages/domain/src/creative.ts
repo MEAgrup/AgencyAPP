@@ -1638,11 +1638,15 @@ function rowToAsset(r: AssetRow): Asset {
   };
 }
 
-/** deriveAssetRevisionCount counts [In Review] → [Revision Requested] transitions (§6 Rule 2). */
+/**
+ * deriveAssetRevisionCount counts [In Review] → [Revision Requested] transitions (§6 Rule 2).
+ * Via `private.task_transisi`: the AM writes that edge, so a direct `audit_log` read
+ * under RLS told the PIC "0 revisi" next to a metrics panel saying otherwise.
+ */
 async function deriveAssetRevisionCount(sql: Queryable, assetId: string): Promise<number> {
   const action = `transition:${STATUS_IN_REVIEW}->${STATUS_REVISION_REQ}`;
   const rows = await sql<{ n: string }[]>`
-    select count(*) as n from audit_log where entity_type = 'asset' and entity_id = ${assetId} and action = ${action}`;
+    select count(*) as n from private.task_transisi('asset', ${[assetId]}) where action = ${action}`;
   return Number(rows[0].n);
 }
 
@@ -1727,19 +1731,19 @@ export async function dailyOutput(
   const dateWib = tz.dateString(day);
   const locked = dayLocked(dayMid, now);
 
+  // O52 (b): this runs under RLS. `join services` erased every row for the Creative
+  // PIC, and `audit_log_select` hides the AM-driven transitions ([Approved] among
+  // them), so both answers come through `private.*`.
   const rows = await sql<
     { id: string; action: string; created_at: Date; asset_id: string; brief_id: string; asset_type: string; client_id: string }[]
   >`
-    select al.id, al.action, al.created_at, a.id as asset_id, a.brief_id, a.asset_type, sv.client_id
-      from audit_log al
+    select al.log_id as id, al.action, al.created_at, a.id as asset_id, a.brief_id, a.asset_type,
+           private.brief_client_id(a.brief_id) as client_id
+      from private.task_transisi('asset',
+             array(select x.id::text from assets x where x.assigned_pic = ${p})) al
       join assets a on a.id = al.entity_id
-      join briefs b on b.id = a.brief_id
-      join services sv on sv.id = b.service_id
-     where al.entity_type = 'asset'
-       and al.action like 'transition:%'
-       and a.assigned_pic = ${p}
-       and al.created_at >= ${dayMid} and al.created_at < ${nextMid}
-     order by al.created_at asc, al.id asc`;
+     where al.created_at >= ${dayMid} and al.created_at < ${nextMid}
+     order by al.created_at asc, al.log_id asc`;
 
   const out: DailyOutputDay = { pic: p, dateWib, locked, total: 0, approved: 0, entries: [] };
   for (const r of rows) {

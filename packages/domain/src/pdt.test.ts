@@ -46,6 +46,7 @@ import {
   bacaKirimanLaporanPdt,
   bacaLaporanPdt,
   kirimLaporanPdt,
+  rekonsiliasiMetrikAdsPdt,
   listBenchmarkVersi,
   listRiwayatBatchPdt,
   MSG_KIRIMAN_NOT_FOUND,
@@ -7834,8 +7835,9 @@ describeDb('M20 Gelombang E — recomputeAdsMetricEntriesPdt (E-03)', () => {
       platform: adsPlatform, objective: 'Sales', budget: '8000000', startDate: start, endDate: end,
       targetKpi: 'ROAS ≥ 4x', tipeIklan: 'GMV Max Product',
     };
+    // Tanggal mulai sudah lewat ⇒ langsung [Active] (ADS-MULAI-OTOMATIS); tanggal
+    // depan tinggal di [Setting].
     const c = await createCampaign(sql, actorAdsPdt, brief, input);
-    await sql`update ad_campaigns set status = '[Active]' where id = ${c.id}`;
     return c.id;
   }
 
@@ -7885,8 +7887,8 @@ describeDb('M20 Gelombang E — recomputeAdsMetricEntriesPdt (E-03)', () => {
     // Anak sebelum induk (client_platforms/clients dibersihkan afterEach global
     // di luar blok ini) — services→briefs→ad_campaigns→metric_entries semuanya
     // ditandai OWNER_AM di sini, bukan pola 'ZZ-%' yang dipakai fixture PDT lain.
-    await sql`delete from metric_entry_assets where metric_entry_id in (select id from metric_entries where entered_by = ${OWNER_AM})`;
-    await sql`delete from metric_entries where entered_by = ${OWNER_AM}`;
+    await sql`delete from metric_entry_assets where metric_entry_id in (select id from metric_entries where entered_by in (${OWNER_AM}, 'SYSTEM'))`;
+    await sql`delete from metric_entries where entered_by in (${OWNER_AM}, 'SYSTEM')`;
     await sql`delete from ad_campaigns where created_by = ${OWNER_AM}`;
     await sql`delete from briefs where created_by = ${OWNER_AM}`;
     await sql`delete from services where created_by = ${OWNER_AM}`;
@@ -7977,12 +7979,57 @@ describeDb('M20 Gelombang E — recomputeAdsMetricEntriesPdt (E-03)', () => {
     expect(await pdtMetricEntriesFor(cpId, '2026-08-01')).toHaveLength(0);
   });
 
-  it('kampanye [Paused] overlap TIDAK jadi kandidat', async () => {
+  /** Riwayat jeda sintetis bertanggal terkendali (`audit_log` append-only). */
+  async function transisi(campaign: string, action: string, ymd: string): Promise<void> {
+    await sql`
+      insert into audit_log (entity_type, entity_id, actor_employee_id, action, created_at, created_by)
+      values ('ad_campaign', ${campaign}, ${OWNER_AM}, ${`transition:${action}`}, ${`${ymd}T05:00:00Z`}, ${OWNER_AM})`;
+  }
+
+  it('ADS-ROAS-BULAN-TAYANG: kampanye yang dijeda SEPANJANG bulan bukan kandidat; yang dijeda SESUDAH bulannya tetap', async () => {
     const { clientId, cpId } = await fixtureDenganFactAds('Shopee', '2026-08-01', 'shopee_ads_cpc', 5_000_000, 40_000_000);
-    const paused = await seedCampaign(clientId, 'Shopee Ads', '2026-08-01', '2026-08-31');
-    await sql`update ad_campaigns set status = '[Paused]' where id = ${paused}`;
+    const penuh = await seedCampaign(clientId, 'Shopee Ads', '2026-07-01', '2026-08-31');
+    await transisi(penuh, '[Active]->[Paused]', '2026-07-20');
+    const sesudah = await seedCampaign(clientId, 'Shopee Ads', '2026-08-01', '2026-08-31');
+    await transisi(sesudah, '[Active]->[Paused]', '2026-09-10');
+    await sql`update ad_campaigns set status = '[Paused]' where id in ${sql([penuh, sesudah])}`;
+    await kirimDanTerbitkanAds(cpId, '2026-08-01');
+    expect((await pdtMetricEntriesFor(cpId, '2026-08-01')).map((r) => r.campaign_id)).toEqual([sesudah]);
+  });
+
+  it('ADS-ROAS-BULAN-TAYANG: kampanye [Ended] tetap mendapat ROAS bulan tayangnya, bukan bulan sesudahnya', async () => {
+    const { clientId, cpId } = await fixtureDenganFactAds('Shopee', '2026-08-01', 'shopee_ads_cpc', 5_000_000, 40_000_000);
+    const tayang = await seedCampaign(clientId, 'Shopee Ads', '2026-08-01', '2026-08-31');
+    const lebihAwal = await seedCampaign(clientId, 'Shopee Ads', '2026-07-01', '2026-07-31');
+    const takPernah = await seedCampaign(clientId, 'Shopee Ads', '2026-08-01', '2026-08-31');
+    await sql`update ad_campaigns set status = '[Ended]', iklan_selesai = '2026-08-31' where id = ${tayang}`;
+    await sql`update ad_campaigns set status = '[Ended]', iklan_selesai = '2026-07-31' where id = ${lebihAwal}`;
+    // Diakhiri dari [Setting] tanpa pernah tayang.
+    await sql`update ad_campaigns set status = '[Ended]', iklan_mulai = null where id = ${takPernah}`;
+    await kirimDanTerbitkanAds(cpId, '2026-08-01');
+    const rows = await pdtMetricEntriesFor(cpId, '2026-08-01');
+    expect(rows.map((r) => r.campaign_id)).toEqual([tayang]);
+    expect(Number(rows[0].spend)).toBeCloseTo(5_000_000, 2);
+  });
+
+  it('rekonsiliasiMetrikAdsPdt: kampanye yang baru tercatat jalan sesudah laporan terbit menyusul dapat ROAS, sekali saja', async () => {
+    const { clientId, cpId } = await fixtureDenganFactAds('Shopee', '2026-08-01', 'shopee_ads_cpc', 5_000_000, 40_000_000);
     await kirimDanTerbitkanAds(cpId, '2026-08-01');
     expect(await pdtMetricEntriesFor(cpId, '2026-08-01')).toHaveLength(0);
+    const satu = await seedCampaign(clientId, 'Shopee Ads', '2026-08-01', '2026-08-31');
+    const dua = await seedCampaign(clientId, 'Shopee Ads', '2026-08-15', '2026-09-30');
+
+    const punyaKita = (r: Awaited<ReturnType<typeof rekonsiliasiMetrikAdsPdt>>) =>
+      r.ditulisUlang.filter((x) => x.clientPlatformId === Number(cpId));
+    expect(punyaKita(await rekonsiliasiMetrikAdsPdt(sql))).toEqual([{ clientPlatformId: Number(cpId), periode: '2026-08-01' }]);
+    const rows = await pdtMetricEntriesFor(cpId, '2026-08-01');
+    expect(rows.map((r) => r.campaign_id).sort()).toEqual([satu, dua].sort());
+    expect(rows.reduce((t, r) => t + Number(r.spend), 0)).toBeCloseTo(5_000_000, 2);
+
+    const lagi = await rekonsiliasiMetrikAdsPdt(sql);
+    expect(punyaKita(lagi)).toEqual([]);
+    expect(lagi.gagal).toEqual([]);
+    expect(await pdtMetricEntriesFor(cpId, '2026-08-01')).toHaveLength(2);
   });
 
   it('platform TikTok Shop memetakan ke ad_campaigns.platform "TikTok Shop Ads"', async () => {
@@ -8134,6 +8181,8 @@ describeDb('listRiwayatBatchPdt (G1-09 sub-langkah 3) — riwayat batch + status
       retensiSampai: '2030-06-15',
       menggantikanBatchId: null,
       koreksiIdentitas: null,
+      faktaHarianMulai: null,
+      faktaHarianSelesai: null,
     }]);
   });
 
@@ -8759,16 +8808,55 @@ describeDb('PDT-KIRIM-BATCH-VERIFIED — Kirim ke Klien ditolak bila batch terba
   async function batch(
     clientId: string, cpId: number, status: string,
     periode: { mulai: string; selesai: string } = { mulai: '2026-07-01', selesai: '2026-07-31' },
-  ): Promise<void> {
-    await sql`
+  ): Promise<number> {
+    const [b] = await sql<{ id: number }[]>`
       insert into pdt_upload_batch
         (client_id, client_platform_id, platform, periode_mulai, periode_selesai, status, alasan_ditolak,
          parser_versi, retensi_sampai, retensi_alasan, dibuat_oleh)
       values
         (${clientId}, ${cpId}, 'tiktok', ${periode.mulai}::date, ${periode.selesai}::date, ${status},
          ${status === 'ditolak' ? '[selisih rekonsiliasi GMV 3.2% melebihi ambang 0.5%]' : null},
-         1, '2027-12-31'::date, 'default', ${OWNER_AM})`;
+         1, '2027-12-31'::date, 'default', ${OWNER_AM})
+      returning id`;
+    return Number(b.id);
   }
+
+  // 2026-12-22 — kasus Cottonella: batch mingguan lintas bulan yang gagal diparse mengunci bulan sebelumnya.
+  const MINGGU_LINTAS = { mulai: '2026-07-27', selesai: '2026-08-02' };
+
+  it('batch MINGGUAN tanpa fakta harian tidak mengunci laporan bulanan yang batch bulanannya Terverifikasi', async () => {
+    const { clientId, cpId } = await fixture();
+    await batch(clientId, cpId, 'verified');
+    await batch(clientId, cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-01')).resolves.toBeTruthy();
+    // Laporan minggu itu sendiri tetap tertahan.
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-27', new Date(), undefined, 'mingguan'))
+      .rejects.toThrow(msgKirimBatchBelumTerverifikasi('parsing'));
+  });
+
+  it('batch mingguan yang fakta hariannya MEMANG masuk bulan itu tetap mengunci; bulan sebelahnya tidak', async () => {
+    const { clientId, cpId } = await fixture();
+    await batch(clientId, cpId, 'verified');
+    await batch(clientId, cpId, 'verified', { mulai: '2026-08-01', selesai: '2026-08-31' });
+    const id = await batch(clientId, cpId, 'parsing', MINGGU_LINTAS);
+    await sql`
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, pesanan)
+      values (${cpId}, '2026-07-30'::date, 'net', 'tiktok', ${id}, 1, 1000, 1)`;
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-01')).rejects.toBeInstanceOf(ValidationError);
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-08-01')).resolves.toBeTruthy();
+    const [r] = (await listRiwayatBatchPdt(sql, ownerActor(), cpId)).filter((b) => b.id === id);
+    expect([r.faktaHarianMulai, r.faktaHarianSelesai]).toEqual(['2026-07-30', '2026-07-30']);
+  });
+
+  it('batch bulanan yang ditolak TETAP mengunci walau ada batch mingguan gagal sesudahnya; hanya batch mingguan gagal ⇒ tetap terkunci', async () => {
+    const a = await fixture();
+    await batch(a.clientId, a.cpId, 'ditolak');
+    await batch(a.clientId, a.cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), a.cpId, '2026-07-01')).rejects.toThrow(msgKirimBatchBelumTerverifikasi('ditolak'));
+    const b = await fixture();
+    await batch(b.clientId, b.cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), b.cpId, '2026-07-01')).rejects.toBeInstanceOf(ValidationError);
+  });
 
   it('batch terbaru Ditolak ⇒ ValidationError dengan label status, nol kiriman tertulis', async () => {
     const { clientId, cpId } = await fixture();

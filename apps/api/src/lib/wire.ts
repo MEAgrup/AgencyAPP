@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, masterdeck, milestone, msl, notification, paymenthistory, pdt, pdtWajib, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsriset, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, masterdeck, milestone, msl, notification, paymenthistory, pdt, pdtWajib, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -359,6 +359,44 @@ export function intakeAdvertiserAssignmentToWire(a: account.IntakeAdvertiserAssi
     })),
     briefs_filled: a.briefsFilled,
     assigned_by: a.assignedBy,
+  };
+}
+
+/** Satu klien ber-AM pada daftar penugasan advertiser. */
+export interface PenugasanAdvertiserWire {
+  client_id: string;
+  toko: string;
+  nama_pic: string;
+  am_nama: string;
+  services: { service_id: string; name: string; assigned_advertiser_id: string; assigned_advertiser_nama: string }[];
+}
+
+export function penugasanAdvertiserToWire(k: account.PenugasanAdvertiserKlien): PenugasanAdvertiserWire {
+  return {
+    client_id: k.clientId, toko: k.toko, nama_pic: k.namaPic, am_nama: k.amNama,
+    services: k.services.map((s) => ({
+      service_id: s.serviceId, name: s.name,
+      assigned_advertiser_id: s.assignedAdvertiserId, assigned_advertiser_nama: s.assignedAdvertiserNama,
+    })),
+  };
+}
+
+/** Satu klien yang ditugaskan ke seorang advertiser (`/ads`). */
+export interface KlienAdvertiserWire {
+  client_id: string;
+  toko: string;
+  am_nama: string;
+  layanan: string[];
+  advertiser_nama: string[];
+  jumlah_brief: number;
+  riset_shopee_terakhir: string | null;
+  riset_tiktok_terakhir: string | null;
+}
+
+export function klienAdvertiserToWire(k: account.KlienAdvertiser): KlienAdvertiserWire {
+  return {
+    client_id: k.clientId, toko: k.toko, am_nama: k.amNama, layanan: k.layanan, advertiser_nama: k.advertiserNama,
+    jumlah_brief: k.jumlahBrief, riset_shopee_terakhir: k.risetShopeeTerakhir, riset_tiktok_terakhir: k.risetTiktokTerakhir,
   };
 }
 
@@ -1665,6 +1703,56 @@ export function creativeOverviewToWire(o: creativeTahap.CreativeOverview): Creat
 // --- M8 Ads ---
 
 /** module8_ads.Campaign — an Ad Campaign with its derived §5 performance view. */
+/** Satu SKU hasil riset (snapshot kampanye / pilihan di form). */
+export interface RisetSkuWire {
+  kode: string;
+  nama: string;
+  label: string;
+  budget_harian: number | null;
+  cpc_maks: number | null;
+}
+
+/** Satu video winning hasil Ads Scanner. */
+export interface RisetVideoWire {
+  url: string;
+  kreator: string;
+  caption: string;
+  sku: string;
+  gpm: number | null;
+  gmv: number;
+}
+
+/** Riset yang dipakai sebuah kampanye. */
+export interface RisetKampanyeWire {
+  run_id: string;
+  sku: RisetSkuWire[];
+  video: RisetVideoWire[];
+}
+
+/** Hasil riset terbaru satu klien (`GET /clients/{id}/riset-iklan`). */
+export interface HasilRisetWire {
+  run_id: string;
+  platform: string;
+  dibuat_pada: string;
+  sku: RisetSkuWire[];
+  video: RisetVideoWire[];
+}
+
+function risetSkuToWire(s: ads.RisetSku): RisetSkuWire {
+  return { kode: s.kode, nama: s.nama, label: s.label, budget_harian: s.budgetHarian, cpc_maks: s.cpcMaks };
+}
+
+function risetVideoToWire(v: ads.RisetVideo): RisetVideoWire {
+  return { url: v.url, kreator: v.kreator, caption: v.caption, sku: v.sku, gpm: v.gpm, gmv: v.gmv };
+}
+
+export function hasilRisetToWire(r: adsriset.HasilRiset): HasilRisetWire {
+  return {
+    run_id: r.runId, platform: r.platform, dibuat_pada: r.dibuatPada,
+    sku: r.sku.map(risetSkuToWire), video: r.video.map(risetVideoToWire),
+  };
+}
+
 export interface CampaignWire {
   id: string;
   brief_id: string;
@@ -1700,6 +1788,7 @@ export interface CampaignWire {
    * HILANG lebih berbahaya daripada string kosong (CLAUDE.md).
    */
   source_creative_brief_id: string;
+  riset: RisetKampanyeWire | null;
   total_spend: number;
   total_spend_display: string;
   total_gmv: number;
@@ -1724,6 +1813,7 @@ export function campaignToWire(c: ads.Campaign): CampaignWire {
     hari_iklan_aktif: c.hariIklanAktif, estimasi_budget_terpakai: c.estimasiBudgetTerpakai,
     estimasi_budget_terpakai_display: c.estimasiBudgetTerpakaiDisplay,
     source_creative_brief_id: c.sourceCreativeBriefId,
+    riset: c.riset ? { run_id: c.riset.runId, sku: c.riset.sku.map(risetSkuToWire), video: c.riset.video.map(risetVideoToWire) } : null,
     total_spend: c.totalSpend, total_spend_display: c.totalSpendDisplay,
     total_gmv: c.totalGmv, total_gmv_display: c.totalGmvDisplay, roas: c.roas, roas_display: c.roasDisplay,
     linked_asset_ids: c.linkedAssetIds, metric_entry_count: c.metricEntryCount, optimization_count: c.optimizationCount,
@@ -1843,6 +1933,15 @@ export function toCampaignInput(b: {
     startDate: b.start_date ?? '', endDate: b.end_date ?? null, targetKpi: b.target_kpi ?? '',
     tipeIklan: b.tipe_iklan ?? '',
   };
+}
+
+/** Request body → pilihan riset (ID saja); `null` = kampanye tanpa riset. */
+export function toPilihanRiset(b: {
+  riset?: { run_id?: string; sku?: unknown; video?: unknown } | null;
+}): adsriset.PilihanRiset | null {
+  if (!b.riset || typeof b.riset.run_id !== 'string') return null;
+  const daftar = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  return { runId: b.riset.run_id, sku: daftar(b.riset.sku), video: daftar(b.riset.video) };
 }
 
 /** Request body → MetricInput. */
@@ -10179,6 +10278,9 @@ export interface PdtBatchRingkasWire {
   menggantikan_batch_id: number | null;
   /** Batch TikTok ditolak karena identitas: usulan ID Kreator + `akun_konten_toko` tersimpan sekarang (koreksi Lead Account/Director). `null` selain itu. */
   koreksi_identitas: { usulan: string; akun_konten_toko: string[] } | null;
+  /** Rentang fakta harian yang MASIH milik batch ini; `null` = nol fakta harian. */
+  fakta_harian_mulai: string | null;
+  fakta_harian_selesai: string | null;
 }
 
 export function pdtBatchRingkasToWire(b: pdt.PdtBatchRingkas): PdtBatchRingkasWire {
@@ -10199,6 +10301,8 @@ export function pdtBatchRingkasToWire(b: pdt.PdtBatchRingkas): PdtBatchRingkasWi
     koreksi_identitas: b.koreksiIdentitas
       ? { usulan: b.koreksiIdentitas.usulan, akun_konten_toko: b.koreksiIdentitas.akunKontenToko }
       : null,
+    fakta_harian_mulai: b.faktaHarianMulai,
+    fakta_harian_selesai: b.faktaHarianSelesai,
   };
 }
 

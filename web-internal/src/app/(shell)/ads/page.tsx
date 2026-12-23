@@ -25,6 +25,7 @@ import {
 import { BRIEF_TODO, gateHint, partitionAdsBriefs } from '@/lib/ads-brief-gate';
 import {
   aksiKampanye,
+  cocokCari,
   daftarAdvertiser,
   kelompokBriefPerKlien,
   klienSaya,
@@ -36,6 +37,13 @@ import {
 // engine, exactly as it already borrows the M6/M12 division brief-queue read.
 import { startTask } from '@/lib/tasks';
 import { transitionLabel } from '@/lib/transition';
+import { canAssignIntakeAdvertiser } from '@/lib/account';
+import { formatIDR } from '@/lib/money';
+import { getRisetIklan, linkRiset, listKlienDitugaskan, type HasilRiset, type KlienAdvertiser } from '@/lib/ads-riset';
+import HasilRisetPicker from '@/components/ads/HasilRisetPicker';
+import KlienDitugaskanPanel from '@/components/ads/KlienDitugaskanPanel';
+import PenugasanAdvertiserPanel from '@/components/ads/PenugasanAdvertiserPanel';
+import TopUpSaldoPanel from '@/components/ads/TopUpSaldoPanel';
 
 function formatDate(value: string | null | undefined) {
   if (!value) return '—';
@@ -48,8 +56,14 @@ const AKSI_LABEL: Record<AksiKampanye, string> = {
   end: 'Matikan',
 };
 
+function toggle(set: ReadonlySet<string>, v: string): ReadonlySet<string> {
+  const out = new Set(set);
+  if (!out.delete(v)) out.add(v);
+  return out;
+}
+
 export default function AdsWorkspacePage() {
-  const { role, employee } = useAuth();
+  const { role, employee, divisiCakupan } = useAuth();
   const router = useRouter();
   const me = employee?.employee_id ?? '';
 
@@ -62,7 +76,13 @@ export default function AdsWorkspacePage() {
     role && ((isAds && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv')) || role.director),
   );
 
+  const canAssignAdv = canAssignIntakeAdvertiser(role, divisiCakupan);
+  // Cermin `account.klienAdvertiser`: divisi Ads, Director, OD.
+  const lihatKlienAdvertiser = Boolean(role && (isAds || role.director || role.od));
+
   const [briefs, setBriefs] = useState<AdsBrief[] | null>(null);
+  const [ditugaskan, setDitugaskan] = useState<KlienAdvertiser[] | null>(null);
+  const [ditugaskanError, setDitugaskanError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,6 +110,10 @@ export default function AdsWorkspacePage() {
   const [targetKpi, setTargetKpi] = useState('');
   const [kpiBrief, setKpiBrief] = useState<AdsTargetKpi | null>(null);
   const [kpiLoading, setKpiLoading] = useState(false);
+  const [riset, setRiset] = useState<HasilRiset[] | null>(null);
+  const [risetError, setRisetError] = useState<string | null>(null);
+  const [skuDipilih, setSkuDipilih] = useState<ReadonlySet<string>>(new Set());
+  const [videoDipilih, setVideoDipilih] = useState<ReadonlySet<string>>(new Set());
   const [createSubmitting, setCreateSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -122,10 +146,47 @@ export default function AdsWorkspacePage() {
     }
   }, []);
 
+  const loadDitugaskan = useCallback(async () => {
+    if (!lihatKlienAdvertiser) return;
+    setDitugaskanError(null);
+    try {
+      setDitugaskan((await listKlienDitugaskan()).data);
+    } catch (err) {
+      setDitugaskanError(errorMessage(err));
+    }
+  }, [lihatKlienAdvertiser]);
+
   useEffect(() => {
     load();
     loadCampaigns();
-  }, [load, loadCampaigns]);
+    loadDitugaskan();
+  }, [load, loadCampaigns, loadDitugaskan]);
+
+  const briefTerpilih = briefs?.find((b) => b.id === briefId) ?? null;
+  const klienTerpilih = briefTerpilih?.client_id ?? '';
+
+  // Hasil riset klien dari brief yang dipilih; pilihan lama dibuang saat klien
+  // atau platformnya berganti karena kodenya milik run yang lain.
+  useEffect(() => {
+    setRiset(null);
+    setRisetError(null);
+    if (!klienTerpilih) return;
+    let batal = false;
+    getRisetIklan(klienTerpilih)
+      .then((r) => {
+        if (!batal) setRiset(r.data);
+      })
+      .catch((err) => {
+        if (!batal) setRisetError(errorMessage(err));
+      });
+    return () => {
+      batal = true;
+    };
+  }, [klienTerpilih]);
+  useEffect(() => {
+    setSkuDipilih(new Set());
+    setVideoDipilih(new Set());
+  }, [klienTerpilih, platform]);
 
   // R3 — Target KPI diwarisi dari brief; input manual hanya bila brief tidak membawanya.
   useEffect(() => {
@@ -154,6 +215,7 @@ export default function AdsWorkspacePage() {
     e.preventDefault();
     setCreateError(null);
     setCreateSubmitting(true);
+    const run = riset?.find((r) => r.platform === platform);
     try {
       const campaign = await createCampaign(briefId, {
         platform,
@@ -163,6 +225,9 @@ export default function AdsWorkspacePage() {
         end_date: pakaiEndDate && endDate ? endDate : null,
         target_kpi: kpiBrief?.target_kpi ? '' : targetKpi,
         tipe_iklan: tipeIklan,
+        riset: run && (skuDipilih.size > 0 || videoDipilih.size > 0)
+          ? { run_id: run.run_id, sku: [...skuDipilih], video: [...videoDipilih] }
+          : null,
       });
       router.push(`/ads/${campaign.id}`);
     } catch (err) {
@@ -192,7 +257,7 @@ export default function AdsWorkspacePage() {
   }
 
   // R4 — Jeda / Lanjutkan / Matikan langsung dari daftar, lewat edge lifecycle
-  // yang sudah ada (server tetap penentu: brief [Approved], aset tertaut [Approved]).
+  // yang sudah ada (server tetap penentu: aset tertaut harus [Approved]).
   async function handleAksi(c: CampaignListRow, aksi: AksiKampanye) {
     if (aksi === 'end' && !window.confirm(`Matikan iklan ${c.id}? Status [Ended] bersifat final dan tidak dapat dibatalkan.`)) {
       return;
@@ -218,7 +283,12 @@ export default function AdsWorkspacePage() {
   const inProgressBriefs = gate.selectable;
   const hint = gateHint(gate);
 
-  const mine = useMemo(() => klienSaya(briefs ?? [], campaigns ?? [], me), [briefs, campaigns, me]);
+  const mine = useMemo(() => {
+    const out = klienSaya(briefs ?? [], campaigns ?? [], me);
+    // Untuk staff, daftar penugasan memang miliknya sendiri; peran lain melihat semua.
+    if (isAdsStaff) for (const k of ditugaskan ?? []) out.add(k.client_id);
+    return out;
+  }, [briefs, campaigns, me, isAdsStaff, ditugaskan]);
   // Staff mulai dari "Klien saya" bila ia memang memegang klien; selain itu "Semua".
   const lingkupEfektif = lingkup ?? (isAdsStaff && mine.size > 0 ? 'saya' : 'semua');
   const kelompok = useMemo(
@@ -254,6 +324,15 @@ export default function AdsWorkspacePage() {
           />
         </div>
       </section>
+
+      {ditugaskanError && <div className="alert alertError" role="alert">{ditugaskanError}</div>}
+      {ditugaskan && (
+        <KlienDitugaskanPanel
+          rows={ditugaskan.filter((k) => cocokCari(cari, k.toko, k.client_id))}
+          milikSendiri={isAdsStaff}
+        />
+      )}
+      {canAssignAdv && <PenugasanAdvertiserPanel onChanged={() => { load(); loadDitugaskan(); }} />}
 
       <section className="card">
         <div className="cardHeader">
@@ -356,7 +435,8 @@ export default function AdsWorkspacePage() {
             <h2>Buat Kampanye</h2>
           </div>
           <p className="muted" style={{ fontSize: 13 }}>
-            Kampanye hanya dapat dibuat saat brief divisi Ads berstatus [In Progress].
+            Kampanye hanya dapat dibuat saat brief divisi Ads berstatus [In Progress]. Begitu tanggal mulainya tiba,
+            status kampanye otomatis menjadi [Active]; Anda tidak perlu menekan tombol apa pun.
           </p>
           {!loading && hint && (
             <div className="alert" role="status">
@@ -401,6 +481,11 @@ export default function AdsWorkspacePage() {
                     </option>
                   ))}
                 </select>
+                {briefTerpilih && (
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    Budget dari AM: {briefTerpilih.budget ? formatIDR(briefTerpilih.budget) : 'belum diisi di Brief'}
+                  </span>
+                )}
               </div>
               <div className="field">
                 <label htmlFor="create-platform">Platform</label>
@@ -411,6 +496,19 @@ export default function AdsWorkspacePage() {
                 </select>
               </div>
             </div>
+            {klienTerpilih && (
+              <HasilRisetPicker
+                clientId={klienTerpilih}
+                platform={platform}
+                riset={riset}
+                error={risetError}
+                skuDipilih={skuDipilih}
+                videoDipilih={videoDipilih}
+                onToggleSku={(k) => setSkuDipilih((s) => toggle(s, k))}
+                onToggleVideo={(u) => setVideoDipilih((s) => toggle(s, u))}
+                onPakaiBudget={(n) => setBudget(String(n))}
+              />
+            )}
             <div className="formRow">
               <div className="field">
                 <label htmlFor="create-objective">Objective</label>
@@ -516,14 +614,16 @@ export default function AdsWorkspacePage() {
         </section>
       )}
 
+      {canManage && <TopUpSaldoPanel briefs={briefs ?? []} />}
+
       <section className="card">
         <div className="cardHeader">
           <h2>Antrean Brief Ads</h2>
         </div>
         <p className="muted" style={{ fontSize: 13 }}>
           Urutannya: brief <strong>[To Do]</strong> &rarr; <em>Mulai</em> &rarr; <strong>[In Progress]</strong>{' '}
-          (baru bisa menampung kampanye) &rarr; kampanye dibuat (aset creative opsional) &rarr; brief
-          di-<em>submit</em> &rarr; AM approve &rarr; kampanye baru boleh di-<em>Launch</em>.
+          (baru bisa menampung kampanye) &rarr; riset SKU &amp; video &rarr; kampanye dibuat dan otomatis berjalan sesuai
+          tanggal mulai &rarr; brief di-<em>submit</em> &rarr; AM approve.
         </p>
         <div className="row" style={{ gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
           <button
@@ -543,7 +643,7 @@ export default function AdsWorkspacePage() {
         </div>
         {lingkupEfektif === 'saya' && (
           <p className="muted" style={{ fontSize: 12 }}>
-            &ldquo;Klien saya&rdquo; = klien yang brief Ads-nya ber-PIC Anda atau kampanyenya Anda buat. Brief klien
+            &ldquo;Klien saya&rdquo; = klien yang ditugaskan ke Anda, brief Ads-nya ber-PIC Anda, atau kampanyenya Anda buat. Brief klien
             baru yang belum dipegang siapa pun ada di &ldquo;Semua klien&rdquo;.
           </p>
         )}
@@ -592,6 +692,7 @@ export default function AdsWorkspacePage() {
                       <td>{b.priority || '—'}</td>
                       <td><StatusBadge status={briefDisplayStatus(b)} /></td>
                       <td>
+                        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                         {canManage && b.status === BRIEF_TODO && b.intake_state !== 'dikembalikan' ? (
                           <button
                             type="button"
@@ -604,6 +705,13 @@ export default function AdsWorkspacePage() {
                         ) : (
                           <Link href={`/tasks/${b.id}`} className="btn btnSecondary btnSm">Buka</Link>
                         )}
+                        {canManage && b.client_id && (
+                          <>
+                            <Link href={linkRiset(b.client_id).shopee} className="btn btnGhost btnSm">Riset Shopee</Link>
+                            <Link href={linkRiset(b.client_id).tiktok} className="btn btnGhost btnSm">Riset TikTok</Link>
+                          </>
+                        )}
+                        </div>
                       </td>
                     </tr>
                   ))}

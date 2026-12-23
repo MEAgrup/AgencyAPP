@@ -6,6 +6,8 @@ import { errorMessage } from '@/lib/api';
 import { isAccountLead } from '@/lib/account';
 import { useAuth } from '@/lib/auth-context';
 import { LEVEL_STAFF, useAssignableEmployees } from '@/lib/directory';
+import { formatIDR } from '@/lib/money';
+import { linkRiset } from '@/lib/ads-riset';
 import EmployeePicker from '@/components/EmployeePicker';
 import WeeklyReportPanel from '@/components/WeeklyReportPanel';
 import {
@@ -449,6 +451,23 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
                 <div className="muted" style={{ fontSize: 12 }}>Target Kuantitas</div>
                 <div>{brief.quantity_target}</div>
               </div>
+              {brief.assigned_division === 'Ads' && (
+                <>
+                  <div>
+                    <div className="muted" style={{ fontSize: 12 }}>Budget dari AM</div>
+                    <div>{brief.budget ? formatIDR(brief.budget) : 'Belum diisi AM'}</div>
+                  </div>
+                  {brief.client_id && (
+                    <div>
+                      <div className="muted" style={{ fontSize: 12 }}>Riset sebelum buat kampanye</div>
+                      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        <Link href={linkRiset(brief.client_id).shopee} className="btn btnSecondary btnSm">Riset Shopee</Link>
+                        <Link href={linkRiset(brief.client_id).tiktok} className="btn btnSecondary btnSm">Riset TikTok</Link>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
               <div>
                 <div className="muted" style={{ fontSize: 12 }}>Hasil Pengerjaan</div>
                 <div><BriefOutputLinkView link={brief.output_link} /></div>

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Admin › Tim Lead — atur anggota tim seorang Lead (keputusan 2026-12-15).
+ * Tim & Kinerja › Tim Lead (alamat tetap `/admin/tim-lead`) — atur anggota tim seorang Lead (keputusan 2026-12-15).
  *
  * Model: SPV = melihat data SE-DIVISI; Lead = hanya melihat anggota tim yang
  * ditugaskan kepadanya (lintas divisi). Halaman ini tempat penugasan itu:
