@@ -1181,6 +1181,8 @@ export const PDT_KOLOM_ALIAS: readonly PdtKolomAliasDef[] = [
   { modulKode: 'shopee_live', kolomKanonik: 'Informasi Streaming', alias: 'Informasi Live' },
   { modulKode: 'shopee_live', kolomKanonik: 'Informasi Streaming', alias: 'Judul Streaming' },
   { modulKode: 'shopee_live', kolomKanonik: 'Informasi Streaming', alias: 'Nama Streaming' },
+  // 2026-12-23 — ejaan ekspor Shopee sejak Agustus 2026, dibaca dari `pdt_file.kolom_baru` (83 berkas produksi).
+  { modulKode: 'shopee_live', kolomKanonik: 'Informasi Streaming', alias: 'Informasi Livestream' },
   { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pesanan', alias: 'Pesanan dibuat' },
   { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pesanan', alias: 'Jumlah pesanan' },
   { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pesanan', alias: 'Orders' },

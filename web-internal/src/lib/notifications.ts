@@ -119,6 +119,8 @@ const EVENT_LABELS: Record<string, string> = {
   penugasan_dibatalkan: 'Penugasan dibatalkan',
   // P7 (katalog v22) — kiriman [Draf] menunggu Terbitkan AM pemilik / Lead Account.
   'pdt.laporan.siap_terbit': 'Laporan PDT siap diterbitkan',
+  // Katalog v35 (PDT-UPLOAD-PERBAIKAN) — batch berhenti / memuat berkas yang salah.
+  'pdt.upload.perlu_perbaikan': 'Upload PDT perlu diperbaiki',
   // Katalog v32 — Kelola Task › Tetapkan PIC (keluhan Meryntan 15-12).
   'm12.task.pic_ditugaskan': 'Anda ditetapkan sebagai PIC task',
   // Katalog v34 — Assign Advertiser (2026-12-23).
@@ -132,10 +134,16 @@ const EVENT_LABELS: Record<string, string> = {
  * points at that page. Anything else falls back to the bare page.
  */
 const PDT_LAPORAN_PATH = '/account/pdt/laporan';
+/** Sama alasannya: halaman Upload PDT ber-kunci klien + toko + batch di query (`deepLinkUploadPdt`). */
+const PDT_UPLOAD_PATH = '/account/pdt/upload';
+
+function tautanHalaman(path: string, deepLink: string | undefined): URL | null {
+  if (!deepLink?.startsWith(`${path}?`)) return null;
+  return new URL(deepLink, 'http://cdps.local');
+}
 
 function pdtLaporanLink(deepLink: string | undefined): URL | null {
-  if (!deepLink?.startsWith(`${PDT_LAPORAN_PATH}?`)) return null;
-  return new URL(deepLink, 'http://cdps.local');
+  return tautanHalaman(PDT_LAPORAN_PATH, deepLink);
 }
 
 /**
@@ -151,6 +159,20 @@ export function notificationDetail(n: Pick<NotificationItem, 'entity_type' | 'en
       const jenis = link?.searchParams.get('jenis') === 'mingguan' ? 'minggu' : 'periode';
       return `${nama} · ${jenis} ${periode}`;
     }
+  }
+  if (n.entity_type === 'pdt_upload_batch') {
+    const q = tautanHalaman(PDT_UPLOAD_PATH, n.deep_link)?.searchParams;
+    if (q) {
+      const [mulai, selesai] = (q.get('periode') ?? '').split('_');
+      const jumlah = Number(q.get('jumlah') ?? 0);
+      const hal = q.get('hal');
+      return [
+        q.get('nama') ?? q.get('client'),
+        mulai && selesai ? `${mulai} s/d ${selesai}` : null,
+        hal ? (jumlah > 1 ? `${hal} (+${jumlah - 1} lainnya)` : hal) : jumlah > 0 ? `${jumlah} hal perlu diperbaiki` : null,
+      ].filter((x): x is string => !!x).join(' · ');
+    }
+    return `Batch #${n.entity_id}`;
   }
   if ((n.entity_type === 'brief' || n.entity_type === 'asset') && n.deep_link?.startsWith('/tasks/')) {
     // m12.task.pic_ditugaskan membawa nama toko + judul Brief di deep link-nya
@@ -190,6 +212,10 @@ export function notificationHref(
   if (n.entity_type === 'pdt_laporan_kiriman') {
     const link = pdtLaporanLink(n.deep_link);
     return link ? `${link.pathname}${link.search}` : PDT_LAPORAN_PATH;
+  }
+  if (n.entity_type === 'pdt_upload_batch') {
+    const link = tautanHalaman(PDT_UPLOAD_PATH, n.deep_link);
+    return link ? `${link.pathname}${link.search}` : PDT_UPLOAD_PATH;
   }
   if (VIEWER_KEYED.has(n.entity_type)) {
     const me = (viewerEmployeeId ?? '').trim();

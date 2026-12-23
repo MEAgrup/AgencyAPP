@@ -233,7 +233,8 @@ check "sm_machines"      "select count(*) from sm_machines"      "42"
 # PENSIUN BRAND DECK (20270101200000): nol perubahan hitungan — tabel/prefix/mesin/event
 #     brand_deck* tetap terdaftar sebagai arsip; hanya job, fungsi, dan bobot skor yang dicabut.
 # M23 MASTER DECK LITE (20270101210000): +1 tabel master_deck_gambar (224→225). Nol prefix, mesin, event baru.
-check "notif_events"     "select count(*) from notif_events"     "115"
+# UPLOAD PDT PERLU DIPERBAIKI (20270102020000): +1 event katalog v35 pdt.upload.perlu_perbaikan (115→116).
+check "notif_events"     "select count(*) from notif_events"     "116"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------
 # notif_events 79→82: +3 event katalog v20 (service_void_requested/
 #       service_voided/service_void_rejected). Nol tabel baru, nol mesin baru

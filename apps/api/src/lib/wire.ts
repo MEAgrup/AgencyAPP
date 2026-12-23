@@ -10086,6 +10086,25 @@ function pdtBerkasKurangToWire(b: readonly pdt.PdtBerkasKurang[]): PdtBerkasKura
   return b.map((x) => ({ modul_kode: x.modulKode, modul_nama: x.modulNama, pesan: x.pesan }));
 }
 
+/** PDT-UPLOAD-PERBAIKAN — apa yang salah + apa yang harus diperbaiki (`pdt.susunPerbaikan`). */
+export interface PdtPerbaikanWire {
+  kode: string;
+  berkas: string | null;
+  modul_kode: string | null;
+  judul: string;
+  masalah: string;
+  perbaikan: string;
+  menghalangi: boolean;
+  pihak: string; // 'pengunggah' | 'lead_account' | 'tim_teknis'
+}
+
+function pdtPerbaikanToWire(p: readonly pdtCore.PdtPerbaikan[]): PdtPerbaikanWire[] {
+  return p.map((x) => ({
+    kode: x.kode, berkas: x.berkas, modul_kode: x.modulKode, judul: x.judul,
+    masalah: x.masalah, perbaikan: x.perbaikan, menghalangi: x.menghalangi, pihak: x.pihak,
+  }));
+}
+
 export interface PdtPreviewPeriodeWire {
   status: string; // 'ok' | 'tolak'
   mulai: string | null;
@@ -10107,6 +10126,7 @@ export interface PdtPreviewBatchWire {
   periode: PdtPreviewPeriodeWire | null;
   module_options: PdtModuleOptionWire[];
   berkas_kurang: PdtBerkasKurangWire[];
+  perbaikan: PdtPerbaikanWire[];
 }
 
 function pdtPreviewIdentitasToWire(i: pdt.PdtPreviewIdentitas): PdtPreviewIdentitasWire {
@@ -10146,6 +10166,7 @@ export function pdtPreviewBatchToWire(h: pdt.PdtPreviewBatchHasil): PdtPreviewBa
     periode: pdtPreviewPeriodeToWire(h.periode),
     module_options: h.moduleOptions.map((m) => ({ kode: m.kode, nama_tampilan: m.namaTampilan })),
     berkas_kurang: pdtBerkasKurangToWire(h.berkasKurang),
+    perbaikan: pdtPerbaikanToWire(h.perbaikan),
   };
 }
 
@@ -10193,6 +10214,7 @@ export interface PdtCommitBatchWire {
   /** G1-12 (Rule 36) — batch `verified` LAMA yang baru saja digantikan oleh commit ini, `null` bila bukan supersede. */
   menggantikan_batch_id: number | null;
   berkas_kurang: PdtBerkasKurangWire[];
+  perbaikan: PdtPerbaikanWire[];
 }
 
 export function pdtCommitBatchToWire(h: pdt.PdtCommitPersiapan): PdtCommitBatchWire {
@@ -10230,6 +10252,7 @@ export function pdtCommitBatchToWire(h: pdt.PdtCommitPersiapan): PdtCommitBatchW
     identitas: pdtPreviewIdentitasToWire(h.identitas),
     menggantikan_batch_id: h.menggantikanBatchId,
     berkas_kurang: pdtBerkasKurangToWire(h.berkasKurang),
+    perbaikan: pdtPerbaikanToWire(h.perbaikan),
   };
 }
 
@@ -10281,6 +10304,7 @@ export interface PdtBatchRingkasWire {
   /** Rentang fakta harian yang MASIH milik batch ini; `null` = nol fakta harian. */
   fakta_harian_mulai: string | null;
   fakta_harian_selesai: string | null;
+  perbaikan: PdtPerbaikanWire[];
 }
 
 export function pdtBatchRingkasToWire(b: pdt.PdtBatchRingkas): PdtBatchRingkasWire {
@@ -10303,6 +10327,7 @@ export function pdtBatchRingkasToWire(b: pdt.PdtBatchRingkas): PdtBatchRingkasWi
       : null,
     fakta_harian_mulai: b.faktaHarianMulai,
     fakta_harian_selesai: b.faktaHarianSelesai,
+    perbaikan: pdtPerbaikanToWire(b.perbaikan),
   };
 }
 
