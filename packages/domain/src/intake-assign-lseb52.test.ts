@@ -24,9 +24,11 @@ import {
   canAssignIntakeAdvertiser,
   canAssignIntakeKol,
   createBrief,
+  daftarPenugasanAdvertiser,
   defaultBriefPic,
   ForbiddenError,
   intakeQueue,
+  klienAdvertiser,
   MSG_ADVERTISER_ASSIGNMENT_EMPTY,
   MSG_ADVERTISER_SERVICE_INVALID,
   MSG_ASSIGN_ADVERTISER_FORBIDDEN,
@@ -309,5 +311,55 @@ describeDb('LSEB-52 propagasi ke Brief & kompatibilitas Kelola Task', () => {
     const b = await createBrief(sql, amStaff(), f.gmv, brief('Ads'));
     expect(b.assignedPic).toBe('');
     expect(await picOf(b.id)).toBeNull();
+  });
+});
+
+describeDb('Advertiser ditugaskan (2026-12-23) — notifikasi + daftar klien', () => {
+  const lonceng = async (penerima: string, clientId: string): Promise<string[]> =>
+    (await sql<{ deep_link: string }[]>`
+      select deep_link from notifications
+       where event_type = 'm8.advertiser.ditugaskan' and entity_id = ${clientId} and recipient_employee_id = ${penerima}`)
+      .map((r) => r.deep_link);
+
+  it('satu lonceng per advertiser per klien; mengulang tanpa perubahan tidak menambah', async () => {
+    const f = await fixture();
+    const all = [{ serviceId: f.gmv, advertiserId: 'ZZ52-ADV-A' }, { serviceId: f.shopee, advertiserId: 'ZZ52-ADV-A' }];
+    await assignIntakeAdvertisers(sql, director(), f.clientId, all);
+    await assignIntakeAdvertisers(sql, director(), f.clientId, all);
+    expect(await lonceng('ZZ52-ADV-A', f.clientId)).toEqual([`/ads?${new URLSearchParams({ klien: `Toko ${f.clientId}` })}`]);
+    await assignIntakeAdvertisers(sql, spvAds(), f.clientId, [{ serviceId: f.shopee, advertiserId: 'ZZ52-ADV-B' }]);
+    expect(await lonceng('ZZ52-ADV-B', f.clientId)).toHaveLength(1);
+    expect(await lonceng('ZZ52-ADV-A', f.clientId)).toHaveLength(1);
+  });
+
+  it('klien muncul di daftar advertiser sebelum Brief ada; staff hanya melihat miliknya', async () => {
+    const f = await fixture();
+    await assignIntakeAdvertisers(sql, director(), f.clientId, [{ serviceId: f.gmv, advertiserId: 'ZZ52-ADV-A' }]);
+    const cari = async (a: Actor) => (await klienAdvertiser(sql, a)).find((k) => k.clientId === f.clientId);
+    const advA = actor('ZZ52-ADV-A', { division: 'Ads', level: 'staff' });
+    const advB = actor('ZZ52-ADV-B', { division: 'Ads', level: 'staff' });
+    expect(await cari(advA)).toMatchObject({
+      toko: `Toko ${f.clientId}`, layanan: ['GMV Max Basic'], jumlahBrief: 0, risetShopeeTerakhir: null, risetTiktokTerakhir: null,
+    });
+    expect(await cari(advB)).toBeUndefined();
+    for (const a of [spvAds(), director(), od()]) expect(await cari(a)).toBeTruthy();
+    for (const a of [amStaff(), spvAccount(), spvKol()]) await expect(klienAdvertiser(sql, a)).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('klien yang sudah ber-AM pindah dari intake ke daftar penugasan, dan masih bisa ditugaskan', async () => {
+    const f = await fixture();
+    const ada = async (a: Actor) => (await daftarPenugasanAdvertiser(sql, a)).find((k) => k.clientId === f.clientId);
+    expect(await ada(spvAds())).toBeUndefined(); // belum ber-AM = masih urusan Antrean Intake
+    await sql`update clients set assigned_am_id = 'ZZ52-AM' where id = ${f.clientId}`;
+    const baris = await ada(spvAds());
+    // Tagihan komisi bukan layanan yang bisa ditugaskan.
+    expect(baris!.services.map((s) => [s.serviceId, s.assignedAdvertiserId])).toEqual([[f.gmv, ''], [f.shopee, '']]);
+    await assignIntakeAdvertisers(sql, spvAds(), f.clientId, [{ serviceId: f.gmv, advertiserId: 'ZZ52-ADV-A' }]);
+    const sesudah = await ada(spvAccount());
+    expect(sesudah!.services[0]).toMatchObject({ assignedAdvertiserId: 'ZZ52-ADV-A' });
+    expect(sesudah!.services[0].assignedAdvertiserNama).not.toBe('');
+    for (const a of [od(), amStaff(), leadAds(), spvKol()]) {
+      await expect(daftarPenugasanAdvertiser(sql, a)).rejects.toBeInstanceOf(ForbiddenError);
+    }
   });
 });

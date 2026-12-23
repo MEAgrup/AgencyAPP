@@ -446,6 +446,8 @@ export const INTAKE_KOL_DIVISION = 'KOL';
 export const MSG_ASSIGN_ADVERTISER_FORBIDDEN = '[anda tidak memiliki akses untuk menugaskan Advertiser]';
 /** Aktor tidak berwenang menugaskan KOL dari Antrean Intake (→ 403). */
 export const MSG_ASSIGN_KOL_FORBIDDEN = '[anda tidak memiliki akses untuk menugaskan KOL]';
+/** Peran tidak punya daftar klien advertiser (→ 403). */
+export const MSG_KLIEN_ADVERTISER_FORBIDDEN = '[anda tidak memiliki akses ke daftar klien advertiser]';
 /** Tidak ada pasangan layanan → advertiser yang dikirim (→ 400). */
 export const MSG_ADVERTISER_ASSIGNMENT_EMPTY = '[pilih minimal satu layanan beserta advertiser-nya]';
 /** Layanan yang dikirim bukan layanan (non-komisi) milik klien ini, atau terkirim dua kali (→ 400). */
@@ -594,8 +596,144 @@ export async function assignIntakeAdvertisers(
       briefsFilled += await isiBriefTerbukaTanpaPic(tx, actor, [it.serviceId], INTAKE_ADS_DIVISION, it.advertiserId);
       assignments.push({ serviceId: it.serviceId, previousAdvertiser: prev, assignedAdvertiser: it.advertiserId });
     }
+    const baru = new Set(assignments.filter((a) => a.previousAdvertiser !== a.assignedAdvertiser).map((a) => a.assignedAdvertiser));
+    for (const adv of baru) {
+      await notifyAdvertiserDitugaskan(tx, actor, clientId, adv);
+    }
     return { clientId, assignments, briefsFilled, assignedBy: actor.employeeId };
   });
+}
+
+/**
+ * notifyAdvertiserDitugaskan — lonceng ke advertiser yang BARU ditetapkan
+ * (katalog v34, 2026-12-23). Satu notifikasi per advertiser per klien, walau ia
+ * menerima beberapa layanan sekaligus. Tujuannya `/ads`: daftar "Klien yang
+ * ditugaskan ke saya" di sana memuat klien ini sebelum Brief-nya ada.
+ *
+ * Guard katalog sama dengan `task.notifyPicDitugaskan`: kode yang ter-deploy
+ * sebelum migrasinya tidak boleh menggagalkan penugasan.
+ */
+async function notifyAdvertiserDitugaskan(tx: Queryable, actor: Actor, clientId: string, advertiserId: string): Promise<void> {
+  const event = notification.EVENTS.AdvertiserDitugaskan;
+  const terdaftar = await tx<{ ok: number }[]>`select 1 as ok from notif_events where event_type = ${event}`;
+  if (terdaftar.length === 0) {
+    return;
+  }
+  const info = await tx<{ toko: string }[]>`select toko from clients where id = ${clientId}`;
+  const q = new URLSearchParams({ klien: info[0]?.toko ?? clientId });
+  await notification.emit(executors(tx).notify, {
+    event, entityType: 'client', entityId: clientId, actor: actor.employeeId,
+    deepLink: `/ads?${q.toString()}`,
+    explicitRecipients: [advertiserId],
+  });
+}
+
+/** Status layanan yang tidak lagi butuh advertiser. */
+const SERVICE_STATUS_SELESAI = ['[Done]', '[Cancelled — Service Voided]'];
+
+/** Satu layanan pada daftar penugasan advertiser. */
+export interface PenugasanLayanan {
+  serviceId: string;
+  name: string;
+  assignedAdvertiserId: string;
+  assignedAdvertiserNama: string;
+}
+
+/** Satu klien pada daftar penugasan advertiser (klien yang sudah ber-AM). */
+export interface PenugasanAdvertiserKlien {
+  clientId: string;
+  toko: string;
+  namaPic: string;
+  amNama: string;
+  services: PenugasanLayanan[];
+}
+
+/**
+ * daftarPenugasanAdvertiser — klien yang SUDAH ber-AM beserta advertiser tiap
+ * layanannya, supaya penugasan tetap bisa dibuat/diganti setelah klien keluar
+ * dari Antrean Intake (2026-12-23). Tulisannya tetap `assignIntakeAdvertisers`.
+ * Klien yang belum punya advertiser sama sekali tampil lebih dulu. Gerbang = yang boleh menugaskan.
+ */
+export async function daftarPenugasanAdvertiser(sql: Queryable, actor: Actor): Promise<PenugasanAdvertiserKlien[]> {
+  if (!canAssignIntakeAdvertiser(actor)) {
+    throw new ForbiddenError(MSG_ASSIGN_ADVERTISER_FORBIDDEN);
+  }
+  const rows = await sql<{
+    id: string; toko: string; nama_pic: string; am_nama: string | null;
+    services: { service_id: string; name: string; advertiser_id: string | null; advertiser_nama: string | null }[];
+  }[]>`
+    select c.id, c.toko, c.nama_pic, private.employee_display_name(c.assigned_am_id) as am_nama,
+           json_agg(json_build_object(
+             'service_id', s.id, 'name', s.name, 'advertiser_id', s.assigned_advertiser_id,
+             'advertiser_nama', case when s.assigned_advertiser_id is null then null
+                                     else private.employee_display_name(s.assigned_advertiser_id) end)
+             order by s.id) as services
+      from clients c
+      join services s on s.client_id = c.id and not s.tagihan_komisi
+                     and s.status <> all(${SERVICE_STATUS_SELESAI}::text[])
+     where c.released_to_account_at is not null and c.assigned_am_id is not null and c.dormant_at is null
+     group by c.id
+     order by bool_and(s.assigned_advertiser_id is null) desc, c.toko asc, c.id asc`;
+  return rows.map((r) => ({
+    clientId: r.id, toko: r.toko, namaPic: r.nama_pic, amNama: r.am_nama ?? '',
+    services: r.services.map((s) => ({
+      serviceId: s.service_id, name: s.name,
+      assignedAdvertiserId: s.advertiser_id ?? '', assignedAdvertiserNama: s.advertiser_nama ?? '',
+    })),
+  }));
+}
+
+/** Satu klien yang dipegang seorang advertiser, termasuk sebelum Brief-nya ada. */
+export interface KlienAdvertiser {
+  clientId: string;
+  toko: string;
+  amNama: string;
+  layanan: string[];
+  advertiserNama: string[];
+  /** Jumlah Brief Ads klien ini (di luar yang batal). 0 = AM belum mengirim Brief. */
+  jumlahBrief: number;
+  /** Riset terakhir klien ini oleh siapa pun (ISO), `null` = belum pernah. */
+  risetShopeeTerakhir: string | null;
+  risetTiktokTerakhir: string | null;
+}
+
+/**
+ * klienAdvertiser — "Klien yang ditugaskan ke saya" di `/ads` (2026-12-23).
+ * Staff Ads: hanya penugasannya sendiri. SPV Ads, Director, OD: semua klien yang
+ * punya advertiser. Peran lain ditolak.
+ */
+export async function klienAdvertiser(sql: Queryable, actor: Actor): Promise<KlienAdvertiser[]> {
+  const semua = permission.canReadAll(actor) || permission.isSpv(actor, INTAKE_ADS_DIVISION);
+  if (!semua && !(permission.inDivision(actor, INTAKE_ADS_DIVISION) && permission.isStaffOrTeamLead(actor))) {
+    throw new ForbiddenError(MSG_KLIEN_ADVERTISER_FORBIDDEN);
+  }
+  const rows = await sql<{
+    id: string; toko: string; am_nama: string | null; layanan: string[]; advertiser_nama: string[];
+    jumlah_brief: string; riset_shopee: Date | null; riset_tiktok: Date | null;
+  }[]>`
+    select c.id, c.toko,
+           case when c.assigned_am_id is null then null else private.employee_display_name(c.assigned_am_id) end as am_nama,
+           array_agg(s.name order by s.id) as layanan,
+           array_agg(distinct coalesce(private.employee_display_name(s.assigned_advertiser_id), s.assigned_advertiser_id)) as advertiser_nama,
+           (select count(*) from briefs b join services sb on sb.id = b.service_id
+             where sb.client_id = c.id and b.assigned_division = ${INTAKE_ADS_DIVISION}
+               and b.status <> '[Cancelled — Service Voided]') as jumlah_brief,
+           (select max(r.created_at) from screening_run r where r.client_id = c.id and r.jenis = 'screening') as riset_shopee,
+           (select max(r.created_at) from adsscanner_run r where r.client_id = c.id) as riset_tiktok
+      from clients c
+      join services s on s.client_id = c.id and not s.tagihan_komisi
+                     and s.status <> all(${SERVICE_STATUS_SELESAI}::text[])
+                     and s.assigned_advertiser_id is not null
+                     and (${semua} or s.assigned_advertiser_id = ${actor.employeeId})
+     where c.released_to_account_at is not null and c.dormant_at is null
+     group by c.id
+     order by c.toko asc, c.id asc`;
+  return rows.map((r) => ({
+    clientId: r.id, toko: r.toko, amNama: r.am_nama ?? '', layanan: r.layanan, advertiserNama: r.advertiser_nama,
+    jumlahBrief: Number(r.jumlah_brief),
+    risetShopeeTerakhir: r.riset_shopee ? r.riset_shopee.toISOString() : null,
+    risetTiktokTerakhir: r.riset_tiktok ? r.riset_tiktok.toISOString() : null,
+  }));
 }
 
 /**

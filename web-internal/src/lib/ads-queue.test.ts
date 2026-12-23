@@ -11,7 +11,7 @@ import {
 
 const brief = (o: Partial<AdsBrief>): AdsBrief => ({
   id: 'BRF-1', service_id: 'SVC-1', assigned_division: 'Ads', assigned_pic: '', client_id: 'CLI-1',
-  client_nama: 'Toko A', assigned_pic_nama: '', deliverable_type: 'Campaign', due_date: '', priority: 'High',
+  client_nama: 'Toko A', assigned_pic_nama: '', deliverable_type: 'Campaign', due_date: '', budget: null, priority: 'High',
   title: 'Brief', status: '[To Do]', created_by: 'AM', created_at: '', intake_state: 'menunggu', ...o,
 });
 const kampanye = (o: Partial<CampaignListRow>): CampaignListRow => ({

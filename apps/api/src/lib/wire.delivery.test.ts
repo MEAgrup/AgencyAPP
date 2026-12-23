@@ -606,7 +606,7 @@ describe('M8 campaignToWire (Campaign + derived §5 performance view)', () => {
     estimasiBudgetTerpakaiDisplay: 'Rp. 50.000.000,00',
     // B-5/K-3: `''` adalah nilai yang domain benar-benar kirim saat brief setup
     // kampanye tidak menunjuk Brief Creative sumber — bukan `undefined`.
-    sourceCreativeBriefId: '',
+    sourceCreativeBriefId: '', riset: null,
     totalSpend: 8000000,
     totalSpendDisplay: 'Rp. 8.000.000,00',
     totalGmv: 31000000,
@@ -645,6 +645,7 @@ describe('M8 campaignToWire (Campaign + derived §5 performance view)', () => {
       estimasi_budget_terpakai_display: 'Rp. 50.000.000,00',
       // B-5/K-3 — dikirim SELALU, `''` saat brief setup tidak menunjuk sumber.
       source_creative_brief_id: '',
+      riset: null, // dikirim SELALU; null = dibuat tanpa riset
       total_spend: 8000000,
       total_spend_display: 'Rp. 8.000.000,00',
       total_gmv: 31000000,
