@@ -4,6 +4,12 @@
 
 import { api } from '@/lib/api';
 
+/** Satu batas segmen harga; `max_idr` null = tak terbatas (selalu yang terakhir). */
+export interface PxPriceSegmentBand {
+  segment: string;
+  max_idr: number | null;
+}
+
 /** The calibration value shape, apa adanya (PRD §4.5). */
 export interface PxEligibilityPolicyValue {
   sales_threshold_idr: number;
@@ -12,6 +18,8 @@ export interface PxEligibilityPolicyValue {
   commission_floor_pct: number | null;
   require_stock_in: boolean;
   platforms: string[];
+  /** `null` hanya untuk versi 1 (riwayat); versi baru wajib membawanya. */
+  price_segment_bands: PxPriceSegmentBand[] | null;
 }
 
 /** One versioned Product Exchange eligibility-policy row (Director-only). */
