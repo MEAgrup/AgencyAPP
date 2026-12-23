@@ -76,7 +76,8 @@ Di **Delivery → Ads**, cari Brief di **Antrean Brief Ads**. Brief yang belum p
 1. Pilih Brief-nya. **Budget dari AM** muncul di bawahnya.
 2. Pilih platform. Di kotak **Hasil riset**, centang SKU dan video yang dipakai.
 3. TikTok: klik **Pakai saran budget** untuk mengisi budget harian dari hasil riset.
-4. Isi tanggal mulai dan tipe iklan, lalu klik **Buat Kampanye**.
+4. Isi **Tanggal Mulai**, tipe iklan, dan kolom lain yang masih kosong.
+5. Klik **Buat Kampanye**.
 
 **Kampanye otomatis berjalan** begitu tanggal mulainya tiba. Isi tanggal mulai sesuai tanggal iklan tayang di platform. Kalau iklan dijeda atau dihentikan di platform, klik **Jeda** atau **Selesai Iklan** juga di CDPS.
 
