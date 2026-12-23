@@ -366,7 +366,7 @@ export async function laporanPenahanTutup(sql: Queryable, serviceId: string, now
 }
 
 // ---------------------------------------------------------------------------
-// Pengingat harian (katalog v35)
+// Pengingat harian (katalog v36)
 // ---------------------------------------------------------------------------
 
 const ENTITY_PENGINGAT = 'pdt_laporan_wajib';

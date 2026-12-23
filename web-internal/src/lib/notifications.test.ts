@@ -126,7 +126,23 @@ describe('m12.task.pic_ditugaskan (katalog v32 — Tetapkan PIC)', () => {
   });
 });
 
-describe('pdt.laporan.wajib_* (katalog v35 — pengingat Laporan PDT wajib)', () => {
+describe('pdt.upload.perlu_perbaikan (katalog v35)', () => {
+  const link = '/account/pdt/upload?client=CLI-1&platform=12&batch=175&periode=2026-12-14_2026-12-20&jumlah=3&nama=Toko+Alpha&hal=Modul+yang+dipilih+salah';
+  const n = (deep_link: string) => ({ entity_type: 'pdt_upload_batch', entity_id: '175', deep_link });
+  it('opens the upload page on that batch, never an outside link', () => {
+    expect(eventLabel('pdt.upload.perlu_perbaikan')).toBe('Upload PDT perlu diperbaiki');
+    expect(notificationHref(n(link))).toBe(link);
+    expect(notificationHref(n('https://evil.example/account/pdt/upload?x=1'))).toBe('/account/pdt/upload');
+  });
+  it('says whose data, which period, and what to fix', () => {
+    expect(notificationDetail(n(link))).toBe('Toko Alpha · 2026-12-14 s/d 2026-12-20 · Modul yang dipilih salah (+2 lainnya)');
+    expect(notificationDetail(n('/account/pdt/upload?client=CLI-1&batch=175&periode=2026-12-14_2026-12-20&jumlah=3')))
+      .toBe('CLI-1 · 2026-12-14 s/d 2026-12-20 · 3 hal perlu diperbaiki');
+    expect(notificationDetail(n(''))).toBe('Batch #175');
+  });
+});
+
+describe('pdt.laporan.wajib_* (katalog v36 — pengingat Laporan PDT wajib)', () => {
   const link = '/account/pdt/laporan?wajib=3&periode=2026-12-01&tenggat=2027-01-05';
   const n = (deep_link: string) => ({ entity_type: 'pdt_laporan_wajib', entity_id: 'EMP-1:2026-12:awal', deep_link });
   it('has human labels', () => {

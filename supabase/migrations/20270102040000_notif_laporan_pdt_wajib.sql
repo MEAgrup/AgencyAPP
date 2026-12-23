@@ -1,5 +1,5 @@
 -- ============================================================================
--- Katalog notifikasi v35 (+2 event): 115 → 117. Pengingat Laporan PDT wajib.
+-- Katalog notifikasi v36 (+2 event): 116 → 118. Pengingat Laporan PDT wajib.
 --
 -- Permintaan pemilik 2026-12-23 ("buat notifikasi pengingatnya"). Keputusan:
 -- docs/decisions/2026-12-23-laporan-pdt-wajib-jasa-lama-pengingat.md.
@@ -15,7 +15,7 @@
 -- ============================================================================
 
 INSERT INTO notif_catalog_versions (version, description, event_count, decision_ref) VALUES
-    (35,
+    (36,
      'Pengingat Laporan PDT wajib — 2 event (pdt.laporan.wajib_pengingat → AM pemilik klien, SPV Account bila klien tanpa AM; pdt.laporan.wajib_terlambat → AM pemilik klien + Lead timnya + SPV Account).',
      2,
      'docs/DECISIONS.md 2026-12-23 (Laporan PDT wajib — docs/decisions/2026-12-23-laporan-pdt-wajib-jasa-lama-pengingat.md)');
@@ -23,7 +23,7 @@ INSERT INTO notif_catalog_versions (version, description, event_count, decision_
 INSERT INTO notif_events (event_type, description, resolver, catalog_version) VALUES
     ('pdt.laporan.wajib_pengingat',
      'Laporan PDT wajib bulan lalu belum terbit, sebelum tenggat — ke AM pemilik klien (SPV Account bila klien tanpa AM)',
-     'explicitOrLeads', 35),
+     'explicitOrLeads', 36),
     ('pdt.laporan.wajib_terlambat',
      'Laporan PDT wajib lewat tenggat dan belum terbit — ke AM pemilik klien + Lead timnya + SPV Account',
-     'explicitOrLeads', 35);
+     'explicitOrLeads', 36);

@@ -53,7 +53,7 @@ interface OverrideBody {
  * GET /api/v1/account/pdt/batches — riwayat batch satu toko klien (G1-09
  * sub-langkah 3, bullet 4: status paket). Query: `client_platform_id`
  * (positive integer). `pdt.listRiwayatBatchPdt` menegakkan gerbang izin
- * sendiri (`canUploadBatch`, sama dengan endpoint unggah lain di berkas ini).
+ * sendiri (`canBacaRiwayatUpload`: pengunggah yang sah + Lead Account tim).
  */
 export async function GET(request: Request): Promise<Response> {
   return handle(async () => {

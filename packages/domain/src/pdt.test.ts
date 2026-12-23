@@ -10,7 +10,7 @@
  * sungguhan. Baris di-namespace `ZPDT-`.
  */
 import net from 'node:net';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pdt as pdtCore, permission, tz } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import { createCampaign, type CampaignInput } from './ads';
@@ -76,6 +76,7 @@ import {
   rakitLaporanTiktok,
   reparsePdtBatch,
   siapkanUploadBatch,
+  deepLinkUploadPdt,
   batchHanyaFaktaHarian,
   parseJenisPeriode,
   rakitLaporanShopeeMingguan,
@@ -8183,6 +8184,7 @@ describeDb('listRiwayatBatchPdt (G1-09 sub-langkah 3) — riwayat batch + status
       koreksiIdentitas: null,
       faktaHarianMulai: null,
       faktaHarianSelesai: null,
+      perbaikan: [],
     }]);
   });
 
@@ -8686,6 +8688,202 @@ describeDb('PDT-ADS-BANTU-AM — divisi Ads membantu AM (unggah + sunting, bukan
       await expect(siapkanUploadBatch(sql, creativeActor(), cpId)).rejects.toBeInstanceOf(ForbiddenError);
       await expect(kirimLaporanPdt(sql, creativeActor(), cpId, '2026-07-01')).rejects.toBeInstanceOf(ForbiddenError);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PDT-UPLOAD-PERBAIKAN (katalog v35) — salah unggah ⇒ pengunggah + AM pemilik +
+// Lead Account diberi tahu apa yang harus diperbaiki.
+// ---------------------------------------------------------------------------
+describeDb('PDT-UPLOAD-PERBAIKAN — notifikasi pdt.upload.perlu_perbaikan', () => {
+  const ADS_UP = 'ZPDT-ADS-UP';
+  const adsUp = () => ({ employeeId: ADS_UP, role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
+  const JULI = '01/07/2026 - 31/07/2026';
+  const lengkap = (gmvSku = 1_000_000) => [
+    shopeeAdsCpcBerkas('ads.xlsx', '938284780', JULI),
+    shopeeShopStatsBerkas('shop-stats.xlsx', 1_000_000, 100),
+    shopeeParentSkuBerkas('parent-sku.xlsx', gmvSku),
+  ];
+
+  beforeAll(async () => {
+    if (!sql) return;
+    await sql`
+      insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+      values (${ADS_UP}, 'Ads Uji Upload', 'zpdt-ads-up@mea.co.id', 'Ads', 'Ads Specialist', true, 'SYSTEM')
+      on conflict (employee_id) do nothing`;
+  });
+  afterAll(async () => {
+    if (!sql) return;
+    await sql`delete from employees where employee_id = ${ADS_UP}`;
+  });
+
+  async function toko(shopId: string | null = '938284780'): Promise<{ clientId: string; cpId: number }> {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    return { clientId, cpId: await insertClientPlatform(clientId, 'Shopee', shopId) };
+  }
+  // `clientId` ikut disaring: `pdt_upload_batch.id` tidak pernah dipakai ulang, tapi notifikasi append-only.
+  const notif = (batchId: number) => sql<{ penerima: string; aktor: string; link: string; terbaca: boolean }[]>`
+    select recipient_employee_id as penerima, actor_employee_id as aktor, deep_link as link, read_at is not null as terbaca
+      from notifications
+     where event_type = 'pdt.upload.perlu_perbaikan' and entity_type = 'pdt_upload_batch' and entity_id = ${String(batchId)}
+     order by recipient_employee_id`;
+
+  it('berkas wajib kurang ⇒ Ads (pengunggah) DAN AM pemilik diberi tahu, tautannya menunjuk batch itu', async () => {
+    const { clientId, cpId } = await toko();
+    const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2), []);
+    expect(b.status).toBe('parsing');
+    expect(b.perbaikan.map((p) => [p.kode, p.modulKode])).toEqual([['berkas_wajib_kurang', 'shopee_parent_sku']]);
+
+    const rows = await notif(b.batchId);
+    expect(rows.map((r) => r.penerima)).toEqual([ADS_UP, OWNER_AM].sort());
+    const url = new globalThis.URL(rows[0].link, 'http://x');
+    expect(url.pathname).toBe('/account/pdt/upload');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      client: clientId, platform: String(cpId), batch: String(b.batchId), periode: '2026-07-01_2026-07-31', jumlah: '1',
+    });
+    expect(url.searchParams.get('hal')).toContain('Parent SKU Detail');
+  });
+
+  it('Lead Account dari AM pemilik ikut diberi tahu dan bisa membuka riwayatnya; Lead nonaktif/divisi lain tidak', async () => {
+    const [LA, LA_LEPAS, LC] = ['ZPDT-LA-NOTIF', 'ZPDT-LA-LEPAS', 'ZPDT-LC-NOTIF'];
+    const lead = (id: string, division = 'Account') => ({ employeeId: id, role: permission.makeRole({ division, level: 'lead' }) });
+    await sql`
+      insert into role_mappings (divisi, jabatan, division, level, created_by)
+      values ('ZPDT-DIV', 'ZPDT Lead Account', 'Account', 'lead', 'SYSTEM'), ('ZPDT-DIV', 'ZPDT Lead Creative', 'Creative', 'lead', 'SYSTEM')`;
+    try {
+      await sql`
+        insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+        values (${LA}, 'LA', 'zpdt-la-notif@mea.co.id', 'ZPDT-DIV', 'ZPDT Lead Account', true, 'SYSTEM'),
+               (${LA_LEPAS}, 'LA Lepas', 'zpdt-la-lepas@mea.co.id', 'ZPDT-DIV', 'ZPDT Lead Account', true, 'SYSTEM'),
+               (${LC}, 'LC', 'zpdt-lc-notif@mea.co.id', 'ZPDT-DIV', 'ZPDT Lead Creative', true, 'SYSTEM')`;
+      await sql`
+        insert into lead_team_members (lead_employee_id, member_employee_id, aktif, created_by)
+        values (${LA}, ${OWNER_AM}, true, 'SYSTEM'), (${LA_LEPAS}, ${OWNER_AM}, false, 'SYSTEM'), (${LC}, ${OWNER_AM}, true, 'SYSTEM')`;
+
+      const { cpId } = await toko();
+      const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2), []);
+      expect((await notif(b.batchId)).map((r) => r.penerima)).toEqual([ADS_UP, OWNER_AM, LA].sort());
+
+      const [r] = await listRiwayatBatchPdt(sql, lead(LA), cpId);
+      expect(r.perbaikan).toEqual(b.perbaikan);
+      await expect(listRiwayatBatchPdt(sql, lead(LA_LEPAS), cpId)).rejects.toThrow(ForbiddenError);
+      await expect(listRiwayatBatchPdt(sql, lead(LC, 'Creative'), cpId)).rejects.toThrow(ForbiddenError);
+    } finally {
+      await sql`delete from lead_team_members where lead_employee_id in (${LA}, ${LA_LEPAS}, ${LC})`;
+      await sql`delete from employees where employee_id in (${LA}, ${LA_LEPAS}, ${LC})`;
+      await sql`delete from role_mappings where divisi = 'ZPDT-DIV'`;
+    }
+  });
+
+  it('AM mengunggah sendiri ⇒ satu notifikasi, bukan dua', async () => {
+    const { cpId } = await toko();
+    const b = await commitUploadBatch(sql, ownerActor(), cpId, lengkap(500_000), []);
+    expect(b.status).toBe('ditolak');
+    expect(b.perbaikan[0].kode).toBe('selisih_angka');
+    expect((await notif(b.batchId)).map((r) => r.penerima)).toEqual([OWNER_AM]);
+  });
+
+  it('salah toko ⇒ ditolak dengan instruksi memeriksa toko', async () => {
+    const { cpId } = await toko('111111');
+    const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap(), []);
+    expect(b.status).toBe('ditolak');
+    expect(b.perbaikan[0]).toMatchObject({ kode: 'salah_toko', menghalangi: true });
+  });
+
+  it('modul ditimpa salah ⇒ menyebut modul yang seharusnya', async () => {
+    const { cpId } = await toko();
+    const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap(), [{ nama: 'parent-sku.xlsx', modulKode: 'shopee_voucher' }]);
+    expect(b.status).toBe('parsing');
+    const salah = b.perbaikan.find((p) => p.kode === 'modul_salah');
+    expect(salah).toMatchObject({ berkas: 'parent-sku.xlsx' });
+    expect(salah?.perbaikan).toContain('Shopee — Parent SKU Detail');
+  });
+
+  it('batch terverifikasi tanpa masalah ⇒ nol notifikasi, dan notifikasi periode itu yang belum dibaca ditutup', async () => {
+    const { cpId } = await toko();
+    const gagal = await commitUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2), []);
+    expect((await notif(gagal.batchId)).every((r) => !r.terbaca)).toBe(true);
+
+    const lagi = await commitUploadBatch(sql, adsUp(), cpId, lengkap(500_000), []);
+    expect((await notif(gagal.batchId)).every((r) => r.terbaca)).toBe(true); // digantikan notifikasi yang lebih baru
+    expect((await notif(lagi.batchId)).every((r) => !r.terbaca)).toBe(true);
+
+    const beres = await commitUploadBatch(sql, adsUp(), cpId, lengkap(), []);
+    expect(beres.status).toBe('verified');
+    expect(beres.perbaikan).toEqual([]);
+    expect(await notif(beres.batchId)).toEqual([]);
+    expect((await notif(lagi.batchId)).every((r) => r.terbaca)).toBe(true);
+  });
+
+  it('periode lain di toko yang sama tidak ikut ditutup', async () => {
+    const { cpId } = await toko();
+    const juli = await commitUploadBatch(sql, adsUp(), cpId, [shopeeAdsCpcBerkas('ads.xlsx', '938284780', JULI)], []);
+    await commitUploadBatch(sql, adsUp(), cpId, [shopeeAdsCpcBerkas('ads.xlsx', '938284780', '01/08/2026 - 31/08/2026')], []);
+    expect((await notif(juli.batchId)).every((r) => !r.terbaca)).toBe(true);
+  });
+
+  it('reparse: hanya dikabarkan bila statusnya berubah, ke pengunggah aslinya', async () => {
+    const { cpId } = await toko();
+    const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap(), []);
+    await reparsePdtBatch(sql, b.batchId, lengkap());
+    expect(await notif(b.batchId)).toEqual([]);
+
+    const hasil = await reparsePdtBatch(sql, b.batchId, lengkap(500_000));
+    expect(hasil).toMatchObject({ status: 'ditolak', statusBerubah: true });
+    const rows = await notif(b.batchId);
+    expect(rows.map((r) => [r.penerima, r.aktor])).toEqual([ADS_UP, OWNER_AM].sort().map((p) => [p, 'SISTEM']));
+
+    await reparsePdtBatch(sql, b.batchId, lengkap()); // kembali verified ⇒ ditutup
+    expect((await notif(b.batchId)).every((r) => r.terbaca)).toBe(true);
+    expect((await listRiwayatBatchPdt(sql, adsUp(), cpId))[0].perbaikan).toEqual([]); // hasil reparse, bukan pdt_file lama
+  });
+
+  it('gagal mengirim notifikasi (katalog belum bermigrasi) TIDAK menggagalkan unggahan', async () => {
+    const { cpId } = await toko();
+    await sql`alter table notifications add constraint zz_tolak check (event_type <> 'pdt.upload.perlu_perbaikan') not valid`;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2), []);
+      expect(b.status).toBe('parsing');
+      expect(await notif(b.batchId)).toEqual([]);
+      expect(log).toHaveBeenCalledOnce();
+    } finally {
+      log.mockRestore();
+      await sql`alter table notifications drop constraint zz_tolak`;
+    }
+  });
+
+  it('pratinjau memberi daftar yang sama sebelum disimpan; riwayat menurunkannya untuk batch lama', async () => {
+    const { cpId } = await toko();
+    const pratinjau = await previewUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2));
+    expect(pratinjau.perbaikan.map((p) => p.kode)).toEqual(['berkas_wajib_kurang']);
+
+    const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2), []);
+    const [baru] = await listRiwayatBatchPdt(sql, adsUp(), cpId);
+    expect(baru.perbaikan).toEqual(b.perbaikan);
+
+    // Batch dari sebelum fitur ini: log-nya tidak memuat `perbaikan` ⇒ jatuh ke `pdt_file`.
+    const [lama] = await sql<{ id: number }[]>`
+      insert into pdt_upload_batch (client_id, client_platform_id, platform, periode_mulai, periode_selesai, status, parser_versi, retensi_sampai, retensi_alasan, dibuat_oleh)
+      select client_id, client_platform_id, platform, periode_mulai, periode_selesai, 'parsing', parser_versi, retensi_sampai, retensi_alasan, dibuat_oleh
+        from pdt_upload_batch where id = ${b.batchId} returning id`;
+    await sql`
+      insert into pdt_file (batch_id, modul_kode, nama_entri, sha256, bytes, baris_header, deteksi_oleh, kolom_dipanen, kolom_baru, parse_status, parse_error)
+      values (${lama.id}, null, 'x.xlsx', 's', 1, 0, 'tanda_tangan', 0, '{}', 'gagal', '[berkas ''x.xlsx'' tidak dikenali sebagai modul manapun, pilih modul secara manual]')`;
+    const riwayat = await listRiwayatBatchPdt(sql, adsUp(), cpId);
+    expect(riwayat.find((r) => r.id === Number(lama.id))?.perbaikan.map((p) => p.kode))
+      .toEqual(['berkas_wajib_kurang', 'berkas_wajib_kurang', 'berkas_tidak_dikenali']);
+  });
+});
+
+describe('deepLinkUploadPdt — muat di notifications.deep_link varchar(255)', () => {
+  const dasar = { clientId: 'CLI-202612-0001', clientPlatformId: 12, batchId: 175, periodeMulai: '2026-12-14', periodeSelesai: '2026-12-20', jumlah: 3 };
+  it('membuang keterangan tampilan lebih dulu, tidak pernah klien/toko/batch', () => {
+    expect(deepLinkUploadPdt({ ...dasar, namaKlien: 'Toko A', hal: 'Berkas wajib belum ada' })).toContain('hal=Berkas');
+    const panjang = deepLinkUploadPdt({ ...dasar, namaKlien: 'é'.repeat(60), hal: 'x'.repeat(100) });
+    expect(panjang.length).toBeLessThanOrEqual(255);
+    expect(panjang).toContain('client=CLI-202612-0001&platform=12&batch=175');
   });
 });
 
@@ -9385,7 +9583,6 @@ describeDb('PDT-LEAD-TIM-BACA — Lead Account membaca laporan klien anggota tim
 
   it('Lead Account TIDAK boleh unggah, kirim, menyunting narasi, menerbitkan (ulang), atau mencabut klien anggota timnya', async () => {
     const { cpId, kirimanId } = await fixture();
-    await expect(listRiwayatBatchPdt(sql, leadAccount(), cpId)).rejects.toThrow(ForbiddenError);
     await expect(previewUploadBatch(sql, leadAccount(), cpId, [])).rejects.toThrow(ForbiddenError);
     await expect(kirimLaporanPdt(sql, leadAccount(), cpId, '2026-07-01')).rejects.toThrow(ForbiddenError);
     await expect(simpanInsightKiriman(sql, leadAccount(), kirimanId, {

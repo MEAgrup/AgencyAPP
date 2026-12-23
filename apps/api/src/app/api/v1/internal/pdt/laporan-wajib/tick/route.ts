@@ -1,6 +1,6 @@
 /**
  * /api/v1/internal/pdt/laporan-wajib/tick — pengingat harian Laporan PDT wajib
- * (PDT-WAJIB-STRG, katalog v35). Vercel Cron memanggil GET pukul 08:07 WIB.
+ * (PDT-WAJIB-STRG, katalog v36). Vercel Cron memanggil GET pukul 08:07 WIB.
  *
  * Gerbang secret sama dengan semua tick lain (`@/lib/tick-auth`): secret yang
  * belum disetel = tertutup. Idempoten: `pdtWajib.tickPengingat` mengirim paling

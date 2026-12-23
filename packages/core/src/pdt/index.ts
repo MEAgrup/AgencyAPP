@@ -34,6 +34,7 @@ export * from './zip-pagar';
 export * from './identitas';
 export * from './rekonsiliasi';
 export * from './parsestatus';
+export * from './perbaikan';
 export * from './header';
 export * from './fakta';
 export * from './skor';
