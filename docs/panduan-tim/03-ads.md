@@ -14,19 +14,20 @@
 | Awal bulan | Upload PDT satu bulan penuh, tanggal 1 sampai akhir bulan | Laporan Klien → Upload Data Toko (PDT) | AM tidak bisa menerbitkan laporan wajib sebelum tanggal 5. Showcase, PX, dan ROAS klien tidak bergerak |
 | Klien baru, sebelum pasang iklan | Riset SKU dan video | Alat & Referensi → Shopee Screening SKU atau TikTok Ads Scanner | Budget habis di SKU yang belum layak |
 | Brief baru masuk | Klik Mulai, buat kampanye, Submit | Delivery → Ads | Skor Anda kosong walau iklannya jalan |
+| Saldo iklan menipis | Ajukan Top-up Saldo | Delivery → Ads | Iklan berhenti karena saldo habis |
 | Setiap mengubah iklan | Catat Optimasi | Halaman kampanye | Optimasi dihitung nol |
 
 ## 1. Terima penugasan
 
-Head of Account memilih Anda lewat **Assign Advertiser**. Brief Ads untuk layanan itu otomatis memakai nama Anda sebagai PIC.
+Head of Account atau SPV Ads memilih Anda lewat **Assign Advertiser**. Anda langsung mendapat notifikasi.
 
-- Brief muncul di **Delivery → Ads → Klien saya** setelah AM mengirimnya.
-- Penunjukan saja belum mengirim notifikasi. Kalau sudah diberi tahu tetapi Brief belum ada, tanyakan ke AM.
-- Riset (langkah 2) bisa dimulai sebelum Brief datang.
+1. Buka **Delivery → Ads**. Kliennya ada di tabel **Klien yang Ditugaskan ke Saya**.
+2. Klik **Riset Shopee** atau **Riset TikTok** di baris klien itu. Tidak perlu menunggu Brief.
+3. Setelah AM mengirim Brief, Brief-nya otomatis memakai nama Anda sebagai PIC.
 
 ## 2. Riset SKU dan video
 
-Keduanya ada di menu **Alat & Referensi**. Pilih kliennya dulu. Hasil tersimpan di riwayat klien.
+Buka lewat tombol **Riset** di halaman Ads atau di Brief, supaya kliennya sudah terpilih. Menunya juga ada di **Alat & Referensi**. Hasil tersimpan dan muncul lagi di form kampanye.
 
 **Toko Shopee: Shopee Screening SKU**
 
@@ -60,7 +61,7 @@ Kolom **CPC maks** adalah batas biaya per klik untuk SKU itu.
 | BOROS | Sudah diiklankan padahal video kurang. Turunkan atau hentikan |
 | DIBLOKIR | Jangan pasang budget |
 
-**Memilih video winning:** lihat tabel **Angle konten** dan pilih angle berlabel **lolos benchmark**. Scanner belum menampilkan daftar videonya. Buka ekspor Video Kreator atau Video Toko, urutkan kolom **GPM (Rp)** dari yang tertinggi, lalu pilih video yang GMV-nya sudah ada.
+**Memilih video winning:** lihat tabel **Video winning** di hasil scan. Isinya video yang sudah menghasilkan penjualan dengan GPM di atas benchmark, lengkap dengan tombol **Buka video**. Tabel ini terisi kalau ekspor Video Kreator atau Video Toko ikut diunggah.
 
 **Catat pilihan Anda.** Shopee: klik **keputusan** di baris SKU-nya. TikTok: buka **Shopee Screening SKU → C · Decision Log**, ganti Platform ke TikTok, lalu ketik nama SKU-nya. Pilih **Loloskan ke iklan** atau **Tolak**, isi nilai dan target metriknya, lalu klik **Catat keputusan**.
 
@@ -72,18 +73,24 @@ Di **Delivery → Ads**, cari Brief di **Antrean Brief Ads**. Brief yang belum p
 
 [Perbesar gambar](https://app.meagency.co.id/panduan/ads/01-ads.png)
 
-1. Pilih Brief-nya, lalu isi platform, budget harian, tanggal, dan tipe iklan.
-2. Klik **Buat Kampanye**.
+1. Pilih Brief-nya. **Budget dari AM** muncul di bawahnya.
+2. Pilih platform. Di kotak **Hasil riset**, centang SKU dan video yang dipakai.
+3. TikTok: klik **Pakai saran budget** untuk mengisi budget harian dari hasil riset.
+4. Isi tanggal mulai dan tipe iklan, lalu klik **Buat Kampanye**.
+
+**Kampanye otomatis berjalan** begitu tanggal mulainya tiba. Isi tanggal mulai sesuai tanggal iklan tayang di platform. Kalau iklan dijeda atau dihentikan di platform, klik **Jeda** atau **Selesai Iklan** juga di CDPS.
 
 **Menentukan Budget Harian:**
 
 - TikTok: pakai kolom **Budget/hari** dari hasil scan. SKU yang baru mulai tes disarankan Rp200.000 per hari.
 - Shopee: mulai dari SKU rute SCALE dan KANDIDAT IKLAN, dengan CPC tidak melewati **CPC maks**.
-- Total semua kampanye tidak boleh melewati budget yang disepakati AM dengan klien. Kalau angkanya tidak tertulis di Brief, tanyakan ke AM.
+- Total semua kampanye tidak boleh melewati budget yang disepakati AM dengan klien. Kalau Brief menulis "Belum diisi AM", tanyakan ke AM.
 
 Tulis target dengan angka, contoh **ROAS 4**. Target tanpa angka tidak bisa dinilai.
 
-Setelah itu buka Brief, isi **Link hasil pengerjaan**, klik **Submit**, dan tunggu AM menyetujui. Setelah disetujui, buka kampanye dan klik **Mulai Iklan**. **Tanpa Mulai Iklan, ROAS tidak terhitung.**
+Setelah itu buka Brief, isi **Link hasil pengerjaan**, lalu klik **Submit** supaya AM bisa memeriksa.
+
+**Saldo iklan habis:** di halaman Ads, isi **Ajukan Top-up Saldo Iklan**, lalu klik **Ajukan ke Finance**. Status pengajuannya tampil di bawah form.
 
 ## 4. Catat setiap optimasi
 
@@ -136,7 +143,7 @@ Isi ZIP-nya: satu toko, satu periode, maksimal 50 MB. Berkas yang wajib ada:
 
 Satu upload yang terlewat menghentikan semua baris di atas.
 
-**Syarat ROAS terisi dari PDT:** laporan bulanan sudah diterbitkan AM, dan kampanye di platform yang sama berstatus **[Active]** saat itu. Kampanye yang masih [Setting] atau sudah [Ended] tidak mendapat angka.
+**Syarat ROAS terisi dari PDT:** laporan bulanan sudah diterbitkan AM, dan ada kampanye di platform yang sama yang tayang di bulan itu. Kampanye yang sudah selesai tetap mendapat angka untuk bulan tayangnya. Kalau ada beberapa kampanye, angkanya dibagi rata.
 
 ## Skor Anda
 
@@ -144,6 +151,7 @@ ROAS terhadap target 28,5%. Kecepatan 23,75%. GMV dari iklan 23,75%. Jumlah opti
 
 ## Khusus SPV
 
+- **Assign Advertiser** ada di halaman Ads untuk klien yang sudah punya AM. Centang "Hanya yang belum punya advertiser" untuk melihat yang tertinggal.
 - **Tetapkan PIC** dan **Set SLA** di halaman Brief. Tanpa SLA, kecepatan tim tidak dinilai.
 - Isi **Catatan Divisi** di Rekap Mingguan sebelum AM menutupnya.
 
@@ -155,7 +163,7 @@ ROAS terhadap target 28,5%. Kecepatan 23,75%. GMV dari iklan 23,75%. Jumlah opti
 | `[berkas … belum ikut diunggah …]` | Tambahkan berkas wajib yang disebut |
 | `[berkas dalam batch berasal dari bulan kalender berbeda …]` | Satu ZIP hanya boleh berisi satu bulan |
 | `[ID Toko di berkas … tidak sama …]` | Salah pilih toko, atau Shop ID di data klien salah |
-| `[kampanye belum dapat diluncurkan …]` | Brief belum disetujui AM |
+| `[kampanye belum dapat diluncurkan …]` | Ada materi Creative yang ditautkan tetapi belum disetujui. Tunggu disetujui, atau lepas tautannya |
 | `[ekspor Analitik Produk wajib diunggah …]` | Tambahkan ekspor Analitik Produk, lalu scan ulang |
 | `[berkas ini ekspor "Ringkasan data" …]` | Unduh ulang ekspor per SKU, bukan ringkasan |
 
@@ -164,7 +172,7 @@ ROAS terhadap target 28,5%. Kecepatan 23,75%. GMV dari iklan 23,75%. Jumlah opti
 **Harian**
 
 - Setiap perubahan iklan tercatat di Optimization Log
-- Status Brief sesuai kondisi sebenarnya
+- Status Brief dan kampanye sama dengan kondisi di platform
 
 **Mingguan**
 

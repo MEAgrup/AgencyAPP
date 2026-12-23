@@ -139,6 +139,8 @@ export * as skuscreener from './skuscreener';
 // 20260910010000 (`adsscanner_run`, `adsscanner_benchmark`). Internal Ads tool:
 // deliberately no Client Portal surface — see adsscanner.ts's file header.
 export * as adsscanner from './adsscanner';
+// Riset (SCR-/ASR-) → form Buat Kampanye, 2026-12-23.
+export * as adsriset from './adsriset';
 export * as notification from './notification';
 export * as audit from './audit';
 export * as engine from './engine';

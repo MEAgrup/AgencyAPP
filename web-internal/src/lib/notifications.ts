@@ -55,6 +55,9 @@ const ENTITY_ROUTES: Record<string, string | null> = {
   // per Brief. Pihak Creative & AM membuka halaman Brief Creative; Store Ops
   // tidak punya akses ke sana, jadi dituju ke antreannya sendiri.
   creative_brief: '/creative/briefs/{}',
+  // Satu-satunya notifikasi ber-entity `client` adalah Assign Advertiser (v34);
+  // penerimanya bekerja dari daftar klien di /ads, bukan Client Record.
+  client: '/ads',
   store_ops_qc_brief: '/store-ops/qc-creative?brief={}',
   demo_task: '/demo-tasks/{}',
   // Penugasan Internal — a SECOND task entity, and a separate page from `/tasks`
@@ -118,6 +121,8 @@ const EVENT_LABELS: Record<string, string> = {
   'pdt.laporan.siap_terbit': 'Laporan PDT siap diterbitkan',
   // Katalog v32 — Kelola Task › Tetapkan PIC (keluhan Meryntan 15-12).
   'm12.task.pic_ditugaskan': 'Anda ditetapkan sebagai PIC task',
+  // Katalog v34 — Assign Advertiser (2026-12-23).
+  'm8.advertiser.ditugaskan': 'Anda ditugaskan sebagai advertiser klien',
 };
 
 /**
@@ -155,6 +160,10 @@ export function notificationDetail(n: Pick<NotificationItem, 'entity_type' | 'en
     const bagian = [n.entity_id, link.searchParams.get('klien'), link.searchParams.get('judul')]
       .filter((x): x is string => !!x && x.trim() !== '');
     return bagian.join(' · ');
+  }
+  if (n.entity_type === 'client' && n.deep_link?.startsWith('/ads?')) {
+    const klien = new URL(n.deep_link, 'http://cdps.local').searchParams.get('klien');
+    return klien ? `${klien} · ${n.entity_id}` : n.entity_id;
   }
   return n.entity_id;
 }

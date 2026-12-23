@@ -318,6 +318,12 @@ export const EVENTS = {
   KontrakPerluParafDireksi: 'm0.kontrak.perlu_paraf_direksi', // -> Director
   KontrakFinal: 'm0.kontrak.final', // -> pemilik attempt / Sales PIC
 
+  // ----- catalog v34 (Advertiser ditugaskan) — 1 event -----
+  // Emitter: packages/domain/src/account.ts `assignIntakeAdvertisers`, dalam
+  // transaksi yang sama dengan update + audit `advertiser_assigned`. Satu
+  // notifikasi per advertiser per klien; advertiser yang sama ⇒ nol emisi.
+  AdvertiserDitugaskan: 'm8.advertiser.ditugaskan', // -> advertiser baru
+
 } as const;
 
 /** A cataloged event type. */
@@ -568,6 +574,14 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
       'Draft Kontrak Otomatis — 4 event (m0.kontrak.draft_dibuat → pemilik attempt/Sales PIC + alokasi; m0.kontrak.perlu_review → Sales Head yang dikonfigurasi (Director bila belum diatur); m0.kontrak.perlu_paraf_direksi → Director; m0.kontrak.final → pemilik attempt/Sales PIC).',
     eventCount: 4,
     decisionRef: 'docs/DECISIONS.md 2026-12-15 (Draft Kontrak Otomatis — docs/decisions/2026-12-15-draft-kontrak-otomatis.md)',
+  },
+  {
+    version: 34,
+    description:
+      'Advertiser ditugaskan — 1 event (m8.advertiser.ditugaskan → advertiser yang baru ditetapkan untuk layanan klien).',
+    eventCount: 1,
+    decisionRef:
+      'docs/DECISIONS.md 2026-12-23 (Advertiser ditugaskan — docs/decisions/2026-12-23-alur-advertiser-dan-kampanye-otomatis.md)',
   },
 ] as const;
 
@@ -980,6 +994,12 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Draft kontrak difinalkan dan diberi nomor SPK — ke pemilik attempt / Sales PIC',
     resolver: 'explicit',
     version: 33,
+  },
+  // --- v34 Advertiser ditugaskan, 20270102010000_ads_alur_advertiser.sql. ---
+  [EVENTS.AdvertiserDitugaskan]: {
+    description: 'Advertiser ditetapkan untuk layanan klien (Assign Advertiser) — ke advertiser baru',
+    resolver: 'explicit',
+    version: 34,
   },
 };
 

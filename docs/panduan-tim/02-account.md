@@ -106,10 +106,10 @@ Panduan lengkap PX: [Tutorial Product Exchange](https://jarvis.smarketing.id/doc
 [Perbesar gambar](https://app.meagency.co.id/panduan/account/01-assign-am.png)
 
 1. **Assign AM** di Antrean Intake pada hari klien masuk. Klien tanpa AM tidak dikerjakan siapa pun.
-   **Klik Assign Advertiser lebih dulu.** Begitu AM dipilih, klien hilang dari antrean ini dan tombolnya tidak ada di halaman lain. Beri tahu advertiser-nya, karena belum ada notifikasi otomatis.
-2. Buka **Beranda → Persetujuan** tiap hari: Strategi, Hold, dan Void.
-3. Isi **Catatan Divisi** di Rekap Mingguan untuk divisi yang Anda pegang sebagai SPV, sebelum AM menutup rekap.
-4. Pantau **Delivery → Katalog PX** tiap minggu.
+2. **Assign Advertiser** di antrean yang sama. Kalau AM sudah dipilih lebih dulu, gunakan tabel **Assign Advertiser** di bawah antrean. Advertiser langsung mendapat notifikasi.
+3. Buka **Beranda → Persetujuan** tiap hari: Strategi, Hold, dan Void.
+4. Isi **Catatan Divisi** di Rekap Mingguan untuk divisi yang Anda pegang sebagai SPV, sebelum AM menutup rekap.
+5. Pantau **Delivery → Katalog PX** tiap minggu.
 
 ## Kalau macet
 

@@ -551,6 +551,11 @@ describe('M8 ads wire mappers', () => {
       iklanMulai: '2026-07-03', iklanSelesai: '2026-07-20', hariIklanBerjalan: 18, // ADS-PERIODE-IKLAN-AKTUAL
       hariIklanAktif: 16, estimasiBudgetTerpakai: 128000000, estimasiBudgetTerpakaiDisplay: 'Rp. 128.000.000,00', // ADS-REVISI-UI R1
       sourceCreativeBriefId: 'BRF-202607-0009', // B-5/K-3
+      riset: {
+        runId: 'ASR-202612-0001',
+        sku: [{ kode: 'P1', nama: 'Serum', label: 'SCALE UP', budgetHarian: 100000, cpcMaks: null }],
+        video: [{ url: 'https://www.tiktok.com/@a/video/1', kreator: 'a', caption: 'c', sku: 'P1', gpm: 5000, gmv: 250000 }],
+      },
       totalSpend: 1000000, totalSpendDisplay: 'Rp. 1.000.000,00',
       totalGmv: 4000000, totalGmvDisplay: 'Rp. 4.000.000,00', roas: 4, roasDisplay: '4x', linkedAssetIds: ['AST-1'],
       metricEntryCount: 1, optimizationCount: 0, underperformingStreak: 0, escalationFlagged: false,
@@ -571,6 +576,11 @@ describe('M8 ads wire mappers', () => {
     expect(w.hari_iklan_aktif).toBe(16);
     expect(w.estimasi_budget_terpakai).toBe(128000000);
     expect(w.estimasi_budget_terpakai_display).toBe('Rp. 128.000.000,00');
+    expect(w.riset).toEqual({
+      run_id: 'ASR-202612-0001',
+      sku: [{ kode: 'P1', nama: 'Serum', label: 'SCALE UP', budget_harian: 100000, cpc_maks: null }],
+      video: [{ url: 'https://www.tiktok.com/@a/video/1', kreator: 'a', caption: 'c', sku: 'P1', gpm: 5000, gmv: 250000 }],
+    });
   });
 
   it('metricEntryToWire + optimizationToWire map their records', () => {
