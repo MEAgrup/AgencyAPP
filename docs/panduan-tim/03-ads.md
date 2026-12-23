@@ -9,7 +9,7 @@
 | Kapan | Kerjakan | Menu | Kalau dilewati |
 |---|---|---|---|
 | Tiap minggu | Upload PDT minggu yang baru selesai | Klien → Upload Data Toko (PDT) | AM tidak bisa mengirim laporan mingguan |
-| Awal bulan | Upload PDT satu bulan penuh, tanggal 1 sampai akhir bulan | Klien → Upload Data Toko (PDT) | Showcase, PX, dan ROAS klien tidak bergerak |
+| Awal bulan | Upload PDT satu bulan penuh, tanggal 1 sampai akhir bulan | Klien → Upload Data Toko (PDT) | AM tidak bisa menerbitkan laporan wajib sebelum tanggal 5. Showcase, PX, dan ROAS klien tidak bergerak |
 | Brief baru masuk | Klik Mulai, buat kampanye, Submit | Delivery → Papan Divisi → Ads | Skor Anda kosong walau iklannya jalan |
 | Setiap mengubah iklan | Catat Optimasi | Halaman kampanye | Optimasi dihitung nol |
 
@@ -109,7 +109,7 @@ ROAS terhadap target 28,5%. Kecepatan 23,75%. GMV dari iklan 23,75%. Jumlah opti
 - Laporan Mingguan Ads terkirim dari halaman Brief
 
 **Awal bulan**
-- PDT bulan penuh semua klien Terverifikasi
+- PDT bulan penuh semua klien Terverifikasi, cukup awal supaya AM bisa menerbitkan laporan paling lambat tanggal 5
 
 ## 4 aturan wajib
 

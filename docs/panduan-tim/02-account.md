@@ -12,6 +12,7 @@
 | Tiap hari | Review Brief yang sudah disubmit | Account & Service → Papan Brief (Kanban) | Pekerjaan divisi tertahan, iklan tidak bisa tayang |
 | Tiap minggu | Tutup Rekap Mingguan | Delivery → Rekap Mingguan | Ditutup otomatis dan tercatat permanen sebagai tidak dikerjakan |
 | Setiap PDT masuk | Periksa lalu **Terbitkan** laporan | Klien → Laporan PDT | Klien tidak melihat laporan apa pun |
+| Paling lambat tanggal 5 | Laporan PDT **bulanan** bulan lalu sudah Terbit | Klien → Laporan PDT | Tercatat Terlambat, dan layanannya tidak bisa ditutup |
 | Awal bulan | Izin pitch, Shop ID, kategori PX | Lihat langkah 5 | Klien tidak masuk materi pitch dan Product Exchange |
 
 ## 1. Klien baru: ikuti urutannya
@@ -70,6 +71,8 @@ Data toko diunggah tim Ads. Tugas Anda memeriksa dan menerbitkan. Buka **Klien �
 3. Klik **Simpan**.
 4. Klik **Terbitkan**. Baru di langkah ini laporan sampai ke klien.
 
+**Wajib untuk layanan yang memakai Strategi (STRG-) dan dibuat sejak 23 Desember 2026:** laporan bulanan terbit paling lambat **tanggal 5 bulan berikutnya**. Laporan mingguan tidak menggantikan. Yang belum terbit muncul di daftar **Laporan wajib yang belum terbit** di halaman ini. Klik **Buka** untuk mengerjakannya.
+
 ## 5. Showcase dan Product Exchange (PX)
 
 **Showcase** dipakai Sales untuk mencari klien baru. Klien masuk otomatis kalau punya minimal 3 laporan **bulanan** terbit dan skor terakhir minimal 8,0. Tugas Anda tinggal mencatat izinnya.
@@ -115,6 +118,7 @@ Panduan lengkap PX: [Tutorial Product Exchange](https://jarvis.smarketing.id/doc
 | `[penutupan dibatalkan: …]` | Pesan menyebut bagian yang kosong. Isi atau centang **Tidak tersedia (—)** |
 | `[laporan belum bisa dikirim …]` | PDT belum Terverifikasi. Minta tim Ads mengunggah ulang |
 | `[tidak ada revisi insight baru untuk diterbitkan]` | Sunting narasi, Simpan, baru Terbitkan Ulang |
+| `[layanan belum bisa ditutup — Laporan PDT wajib belum terbit: …]` | Terbitkan laporan bulan yang disebut di pesan |
 
 ## Checklist
 
@@ -127,7 +131,7 @@ Panduan lengkap PX: [Tutorial Product Exchange](https://jarvis.smarketing.id/doc
 - Laporan mingguan diterbitkan
 
 **Awal bulan**
-- Laporan bulanan semua klien berstatus Terbit
+- Laporan bulanan semua klien berstatus Terbit, paling lambat tanggal 5
 - Izin pitch, Shop ID, dan kategori PX sudah dicek
 
 ## 4 aturan wajib
