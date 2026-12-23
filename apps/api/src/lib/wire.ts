@@ -11155,7 +11155,7 @@ export function pdtKirimanRingkasToWire(k: pdt.PdtKirimanRingkas): PdtKirimanRin
 // ---------------------------------------------------------------------------
 
 export interface PdtLaporanWajibWire {
-  client_platform_id: number;
+  client_platform_id: number | null;
   platform: string;
   periode: string;
   tenggat: string;
@@ -11173,7 +11173,7 @@ export interface PdtKewajibanLayananWire {
   owner_am_nama: string;
   wajib: boolean;
   alasan: pdtWajib.AlasanKebutuhan;
-  tanpa_toko: boolean;
+  toko_kurang: string[];
   laporan: PdtLaporanWajibWire[];
 }
 
@@ -11207,7 +11207,7 @@ export function pdtKewajibanLayananToWire(k: pdtWajib.KewajibanLayanan): PdtKewa
     owner_am_nama: k.ownerAmNama,
     wajib: k.wajib,
     alasan: k.alasan,
-    tanpa_toko: k.tanpaToko,
+    toko_kurang: k.tokoKurang,
     laporan: k.laporan.map(pdtLaporanWajibToWire),
   };
 }

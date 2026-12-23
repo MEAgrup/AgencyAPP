@@ -116,6 +116,9 @@ const EVENT_LABELS: Record<string, string> = {
   penugasan_dibatalkan: 'Penugasan dibatalkan',
   // P7 (katalog v22) — kiriman [Draf] menunggu Terbitkan AM pemilik / Lead Account.
   'pdt.laporan.siap_terbit': 'Laporan PDT siap diterbitkan',
+  // Katalog v34 — pengingat harian Laporan PDT wajib (PDT-WAJIB-STRG).
+  'pdt.laporan.wajib_pengingat': 'Laporan PDT wajib belum terbit',
+  'pdt.laporan.wajib_terlambat': 'Laporan PDT wajib lewat tenggat',
   // Katalog v32 — Kelola Task › Tetapkan PIC (keluhan Meryntan 15-12).
   'm12.task.pic_ditugaskan': 'Anda ditetapkan sebagai PIC task',
 };
@@ -145,6 +148,16 @@ export function notificationDetail(n: Pick<NotificationItem, 'entity_type' | 'en
     if (nama && periode) {
       const jenis = link?.searchParams.get('jenis') === 'mingguan' ? 'minggu' : 'periode';
       return `${nama} · ${jenis} ${periode}`;
+    }
+  }
+  if (n.entity_type === 'pdt_laporan_wajib') {
+    // Satu notifikasi per AM per bulan; jumlahnya dihitung saat dikirim.
+    const q = pdtLaporanLink(n.deep_link)?.searchParams;
+    const jumlah = q?.get('wajib');
+    const periode = q?.get('periode');
+    if (jumlah && periode) {
+      return [q?.get('am'), `${jumlah} laporan bulan ${periode.slice(0, 7)}`, `tenggat ${q?.get('tenggat') ?? '—'}`]
+        .filter((x): x is string => !!x).join(' · ');
     }
   }
   if ((n.entity_type === 'brief' || n.entity_type === 'asset') && n.deep_link?.startsWith('/tasks/')) {
@@ -178,7 +191,7 @@ export function notificationHref(
   n: Pick<NotificationItem, 'entity_type' | 'entity_id'> & { deep_link?: string },
   viewerEmployeeId?: string | null,
 ): string | null {
-  if (n.entity_type === 'pdt_laporan_kiriman') {
+  if (n.entity_type === 'pdt_laporan_kiriman' || n.entity_type === 'pdt_laporan_wajib') {
     const link = pdtLaporanLink(n.deep_link);
     return link ? `${link.pathname}${link.search}` : PDT_LAPORAN_PATH;
   }

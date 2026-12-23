@@ -125,3 +125,18 @@ describe('m12.task.pic_ditugaskan (katalog v32 — Tetapkan PIC)', () => {
     expect(notificationHref(a)).toBe('/tasks/AST-202612-0003');
   });
 });
+
+describe('pdt.laporan.wajib_* (katalog v34 — pengingat Laporan PDT wajib)', () => {
+  const link = '/account/pdt/laporan?wajib=3&periode=2026-12-01&tenggat=2027-01-05';
+  const n = (deep_link: string) => ({ entity_type: 'pdt_laporan_wajib', entity_id: 'EMP-1:2026-12:awal', deep_link });
+  it('has human labels', () => {
+    expect(eventLabel('pdt.laporan.wajib_pengingat')).toBe('Laporan PDT wajib belum terbit');
+    expect(eventLabel('pdt.laporan.wajib_terlambat')).toBe('Laporan PDT wajib lewat tenggat');
+  });
+  it('shows count, month and deadline (plus the AM for leads), and opens Laporan PDT', () => {
+    expect(notificationDetail(n(link))).toBe('3 laporan bulan 2026-12 · tenggat 2027-01-05');
+    expect(notificationDetail(n(`${link}&am=Sinta+Rahma`))).toBe('Sinta Rahma · 3 laporan bulan 2026-12 · tenggat 2027-01-05');
+    expect(notificationHref(n(link))).toBe(link);
+    expect(notificationHref(n('https://evil.example/x'))).toBe('/account/pdt/laporan');
+  });
+});
