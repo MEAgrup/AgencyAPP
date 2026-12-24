@@ -321,12 +321,14 @@ jobs:
       # +1 event katalog v34 `m8.advertiser.ditugaskan` (114→115).
       # UPLOAD PDT PERLU DIPERBAIKI (20270102020000_pdt_upload_perlu_perbaikan_notif.sql): +1
       # event katalog v35 `pdt.upload.perlu_perbaikan` (115→116). sm_machines TETAP 42.
-      - name: Verify migration seed counts (42 machines, 116 events, catalog registry consistent)
+      # PENGINGAT LAPORAN PDT WAJIB (20270102040000_notif_laporan_pdt_wajib.sql): +2 event
+      # katalog v36 `pdt.laporan.wajib_*` (116→118). sm_machines TETAP 42.
+      - name: Verify migration seed counts (42 machines, 118 events, catalog registry consistent)
         run: |
           psql -h 127.0.0.1 -U postgres -d cdps -v ON_ERROR_STOP=1 -c \
             "do \$\$ begin
                if (select count(*) from sm_machines) <> 42 then raise exception 'expected 42 machines'; end if;
-               if (select count(*) from notif_events) <> 116 then raise exception 'expected 116 events'; end if;
+               if (select count(*) from notif_events) <> 118 then raise exception 'expected 118 events'; end if;
                if (select count(*) from notif_events)
                   <> (select coalesce(sum(event_count), 0) from notif_catalog_versions)
                  then raise exception 'notif_events does not match the registered catalog versions'; end if;

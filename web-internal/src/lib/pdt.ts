@@ -348,9 +348,10 @@ export function angkaBatchIkutLaporan(b: PdtBatchRingkas): boolean {
 // PDT-WAJIB-STRG (2026-12-23) — layanan ber-STRG wajib Laporan PDT bulanan terbit;
 // layanan tanpa STRG tidak. Dihitung server (`packages/domain/src/pdt-wajib.ts`).
 
-export type PdtStatusLaporanWajib = 'belum_dibuat' | 'draf' | 'dicabut' | 'terbit';
+export type PdtStatusLaporanWajib = 'toko_belum_ada' | 'belum_dibuat' | 'draf' | 'dicabut' | 'terbit';
 
 export const PDT_STATUS_WAJIB_LABEL: Record<PdtStatusLaporanWajib, string> = {
+  toko_belum_ada: 'Toko belum terdaftar',
   belum_dibuat: 'Belum dibuat',
   draf: 'Draf — belum diterbitkan',
   dicabut: 'Dicabut — perlu terbit ulang',
@@ -358,10 +359,10 @@ export const PDT_STATUS_WAJIB_LABEL: Record<PdtStatusLaporanWajib, string> = {
 };
 
 export type PdtAlasanKebutuhan =
-  | 'pakai_strg' | 'tanpa_strg' | 'belum_ditentukan' | 'sebelum_aturan' | 'tagihan_komisi' | 'dibatalkan';
+  | 'pakai_strg' | 'jenis_strg' | 'tanpa_strg' | 'belum_ditentukan' | 'platform_lain' | 'tagihan_komisi' | 'dibatalkan';
 
 export interface PdtLaporanWajib {
-  client_platform_id: number;
+  client_platform_id: number | null; // null = toko seharusnya ada, belum terdaftar
   platform: string;
   periode: string; // YYYY-MM-01
   tenggat: string; // YYYY-MM-DD
@@ -379,7 +380,7 @@ export interface PdtKewajibanLayanan {
   owner_am_nama: string;
   wajib: boolean;
   alasan: PdtAlasanKebutuhan;
-  tanpa_toko: boolean;
+  toko_kurang: string[];
   laporan: PdtLaporanWajib[];
 }
 

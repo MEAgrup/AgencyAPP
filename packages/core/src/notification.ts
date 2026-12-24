@@ -328,6 +328,12 @@ export const EVENTS = {
   // Emitter: packages/domain/src/pdt.ts beritahuPerbaikanUpload().
   PdtUploadPerluPerbaikan: 'pdt.upload.perlu_perbaikan', // -> pengunggah + AM pemilik klien + Lead Account
 
+  // ----- catalog v36 (Pengingat Laporan PDT wajib) — 2 event -----
+  // Emitter: packages/domain/src/pdt-wajib.ts tickPengingat (job harian
+  // /internal/pdt/laporan-wajib/tick). Satu notifikasi per AM per bulan laporan.
+  PdtLaporanWajibPengingat: 'pdt.laporan.wajib_pengingat', // -> AM (SPV Account bila klien tanpa AM)
+  PdtLaporanWajibTerlambat: 'pdt.laporan.wajib_terlambat', // -> AM + Lead timnya + SPV Account
+
 } as const;
 
 /** A cataloged event type. */
@@ -592,6 +598,13 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
     description: 'Upload PDT perlu diperbaiki — 1 event (pdt.upload.perlu_perbaikan → pengunggah + AM pemilik klien + Lead Account).',
     eventCount: 1,
     decisionRef: 'docs/DECISIONS.md 2026-12-23 (docs/decisions/2026-12-23-pdt-notif-upload-perlu-perbaikan.md)',
+  },
+  {
+    version: 36,
+    description:
+      'Pengingat Laporan PDT wajib — 2 event (pdt.laporan.wajib_pengingat → AM pemilik klien, SPV Account bila klien tanpa AM; pdt.laporan.wajib_terlambat → AM pemilik klien + Lead timnya + SPV Account).',
+    eventCount: 2,
+    decisionRef: 'docs/DECISIONS.md 2026-12-23 (Laporan PDT wajib — docs/decisions/2026-12-23-laporan-pdt-wajib-jasa-lama-pengingat.md)',
   },
 ] as const;
 
@@ -1016,6 +1029,17 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Batch Upload PDT berhenti atau memuat berkas yang salah — ke pengunggah + AM pemilik klien + Lead Account',
     resolver: 'explicit',
     version: 35,
+  },
+  // --- v36 Pengingat Laporan PDT wajib, 20270102040000_notif_laporan_pdt_wajib.sql. ---
+  [EVENTS.PdtLaporanWajibPengingat]: {
+    description: 'Laporan PDT wajib bulan lalu belum terbit, sebelum tenggat — ke AM pemilik klien (SPV Account bila klien tanpa AM)',
+    resolver: 'explicitOrLeads',
+    version: 36,
+  },
+  [EVENTS.PdtLaporanWajibTerlambat]: {
+    description: 'Laporan PDT wajib lewat tenggat dan belum terbit — ke AM pemilik klien + Lead timnya + SPV Account',
+    resolver: 'explicitOrLeads',
+    version: 36,
   },
 };
 
