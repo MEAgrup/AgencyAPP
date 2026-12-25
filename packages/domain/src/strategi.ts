@@ -5713,20 +5713,17 @@ export async function setAssumptionStatus(
 }
 
 /**
- * leadsOfDivision resolves the active leads/SPVs of one CDPS division.
+ * Atasan satu divisi untuk notifikasi.
  *
  * `notify_emit` already does this for the `division` argument, but it can only do
  * it for ONE division per emission. D-7 needs two, so the second set is resolved
- * here and passed as explicit recipients. The JOIN mirrors `notify_emit`'s
- * candidate CTE exactly — including `status_aktif`, so an employee deactivated in
- * HRIS stops receiving notifications on the next sync.
+ * here and passed as explicit recipients — through the same SQL function
+ * `notify_emit` uses, so the two can never disagree. The team Lead of the acting
+ * AM comes from `notify_emit` itself.
  */
 async function leadsOfDivision(sql: Queryable, division: string): Promise<string[]> {
-  const rows = await sql<{ employee_id: string }[]>`
-    select e.employee_id from employees e
-      join role_mappings rm on rm.divisi = e.divisi and rm.jabatan = e.jabatan
-     where rm.division = ${division} and rm.level = 'lead' and e.status_aktif = true`;
-  return rows.map((r) => r.employee_id);
+  const rows = await sql<{ id: string }[]>`select id from private.atasan_divisi(${division}, array[]::text[]) as t(id)`;
+  return rows.map((r) => r.id);
 }
 
 /** Section E input. */

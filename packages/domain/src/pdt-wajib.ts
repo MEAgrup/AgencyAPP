@@ -381,33 +381,10 @@ export function tahapPengingat(tenggat: string, hariIni: string): TahapPengingat
 }
 
 /**
- * Atasan yang diberi tahu: SPV Account (termasuk SPV divisi lain yang merangkap
- * Account) dan Lead yang timnya memuat AM itu. Dibaca dari peran berlapis, sebab
- * `notify_emit` mencari lead lewat JABATAN (`role_mappings.level = 'lead'`) dan
- * sejak keputusan 2026-12-15 jabatan Account tidak lagi ber-level lead di
- * produksi, jadi resolver divisi saja tidak menemukan siapa pun.
- */
-async function atasanAm(sql: Queryable, am: string | null): Promise<string[]> {
-  const rows = await sql<{ employee_id: string }[]>`
-    select distinct l.employee_id
-      from employee_layered_roles l
-      join employees e on e.employee_id = l.employee_id and e.status_aktif
-      left join role_mappings rm on rm.divisi = e.divisi and rm.jabatan = e.jabatan
-     where l.enabled
-       and ((l.role = 'spv' and (rm.division = ${ACCOUNT_DIVISION}
-              or exists (select 1 from spv_divisi_tambahan t
-                          where t.employee_id = l.employee_id and t.aktif and t.divisi = ${ACCOUNT_DIVISION})))
-         or (l.role = 'lead' and exists (select 1 from lead_team_members m
-                          where m.lead_employee_id = l.employee_id and m.aktif and m.member_employee_id = ${am})))
-     order by l.employee_id`;
-  return rows.map((r) => r.employee_id);
-}
-
-/**
  * tickPengingat — job harian. Mengirim SATU notifikasi per AM per bulan laporan
  * (bukan per toko, supaya AM dengan banyak klien tidak kebanjiran): dua
  * pengingat ke AM sebelum tenggat, lalu satu "terlambat" ke AM + atasannya
- * (`atasanAm`). Klien tanpa AM langsung ke SPV Account.
+ * (SPV Account + Lead yang timnya memuat AM itu, resolver `notify_emit`). Klien tanpa AM langsung ke SPV Account.
  *
  * Idempoten: `entity_id` memuat AM + bulan + tahap, dan baris `notifications`
  * tidak pernah dihapus, jadi baris yang ada = sudah terkirim. Jalan yang
@@ -443,7 +420,7 @@ export async function tickPengingat(sql: Sql, now: Date = new Date()): Promise<{
         entityId: id,
         actor: 'SYSTEM',
         deepLink: `/account/pdt/laporan?${q.toString()}`,
-        explicitRecipients: [...(g.am === null ? [] : [g.am]), ...(keAtasan ? await atasanAm(tx, g.am) : [])],
+        explicitRecipients: g.am === null ? [] : [g.am],
         division: keAtasan ? ACCOUNT_DIVISION : '',
       });
       if (penerima.length > 0) dikirim += 1;
