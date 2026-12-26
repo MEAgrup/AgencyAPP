@@ -1599,6 +1599,7 @@ export async function resolveWin(
       machine: LEAD_MACHINE,
       entityType: 'lead',
       table: 'leads',
+      statusColumn: 'record_status',
       entityId: leadId,
       to: STATUS_CLOSED_WIN,
       actor: SYSTEM_ACTOR,
