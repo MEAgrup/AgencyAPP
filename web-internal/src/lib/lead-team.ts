@@ -2,11 +2,13 @@
  * Tim Lead (keputusan 2026-12-15) — klien API `/admin/lead-team`.
  *
  * Lead = melihat data sendiri + anggota tim yang ditugaskan kepadanya (lintas
- * divisi). SPV = se-divisi. Direktur, dan SPV sedivisi dengan Lead, mengatur
+ * divisi). SPV = se-divisi. Direktur, OD, HR, dan SPV sedivisi dengan Lead, mengatur
  * anggota tim; Lead sendiri hanya bisa membaca timnya.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
+import { canManageLeadershipRolesUi } from '@/lib/leadership-access';
+import { divisiUtamaUi } from '@/lib/spv-divisi';
 import type { AssignableEmployee, LeadSummary, LeadTeamMember, Role } from '@/lib/types';
 
 export function listLeadTeam(leadEmployeeId: string): Promise<{ data: LeadTeamMember[] }> {
@@ -41,14 +43,33 @@ export function levelAksesLabel(level: string | null | undefined): string {
   }
 }
 
+
 /**
- * canManageLeadTeamUi — cermin `admin.canManageLeadTeam`: Direktur, atau SPV
- * yang sedivisi dengan Lead. Server tetap memvalidasi.
+ * canManageLeadTeamUi — cermin `admin.canManageLeadTeam`: Direktur, OD, HR,
+ * atau SPV yang sedivisi dengan Lead. Server tetap memvalidasi.
  */
 export function canManageLeadTeamUi(role: Role | null, leadDivision: string): boolean {
   if (!role) return false;
-  if (role.director) return true;
+  if (canManageLeadershipRolesUi(role)) return true;
   return role.level === 'spv' && role.division !== '' && role.division === leadDivision;
+}
+
+/** Batas per Lead untuk OD/HR — cermin `admin.setLeadTeamMember`. */
+export function leadTeamBlockReason(
+  role: Role | null,
+  actorEmployeeId: string | undefined,
+  lead: Pick<LeadSummary, 'employee_id' | 'division' | 'akses_director'> | null,
+): string | null {
+  if (!role || !lead || role.director || !canManageLeadershipRolesUi(role)) return null;
+  if (lead.akses_director) return 'Tim milik Direktur hanya dapat diatur oleh Direktur.';
+  const primary = divisiUtamaUi(role);
+  const existingSpv =
+    role.level === 'spv' && primary !== '' && lead.division !== '' &&
+    (primary === lead.division || (role.spv_divisi_tambahan ?? []).includes(lead.division));
+  if (!existingSpv && actorEmployeeId === lead.employee_id) {
+    return 'Anda tidak dapat mengatur tim Lead milik Anda sendiri. Hubungi Direktur.';
+  }
+  return null;
 }
 
 /** Anggota tim AKTIF seorang Lead sebagai daftar pilihan karyawan. */
