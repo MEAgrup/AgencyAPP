@@ -14,6 +14,14 @@ import type { Role } from '@/lib/types';
  * tetap memeriksa keanggotaan dari JWT.
  */
 
+// Divisi utama untuk Role tampilan hasil pergantian divisi aktif. Hanya UI;
+// tidak menambah field pada kontrak /me.
+const divisiUtama = new WeakMap<Role, string>();
+
+export function divisiUtamaUi(role: Role): string {
+  return divisiUtama.get(role) ?? role.division;
+}
+
 /** Divisi yang dicakup SPV (utama dulu). Kosong bila bukan SPV multi-divisi. */
 export function divisiCakupanSpv(role: Role | null): string[] {
   if (!role || role.level !== 'spv' || !role.division) return [];
@@ -30,5 +38,7 @@ export function roleUntukDivisiAktif(role: Role | null, aktif: string | null): R
   if (!role || !aktif) return role;
   const cakupan = divisiCakupanSpv(role);
   if (!cakupan.includes(aktif) || aktif === role.division) return role;
-  return { ...role, division: aktif };
+  const tampil = { ...role, division: aktif };
+  divisiUtama.set(tampil, divisiUtama.get(role) ?? role.division);
+  return tampil;
 }

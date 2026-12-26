@@ -6,7 +6,7 @@
  *      Lead itu sendiri.
  * POST { lead_employee_id, member_employee_id, aktif } → tambah / aktifkan
  *      ulang / nonaktifkan (tidak pernah menghapus). Gerbang
- *      `admin.canManageLeadTeam`: Direktur, atau SPV sedivisi dengan Lead.
+ *      `admin.canManageLeadTeam`: Direktur, OD, HR, atau SPV sedivisi dengan Lead.
  *      Beraudit (`entity_type='lead_team_member'`).
  *
  * Klien istimewa: `lead_team_members` default-deny tulis, dan nama anggota

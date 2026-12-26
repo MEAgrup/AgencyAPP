@@ -105,6 +105,7 @@ export interface LeadSummary {
   jabatan: string;
   division: string;
   jumlah_anggota_tim: number;
+  akses_director?: boolean;
 }
 
 /** Satu anggota tim seorang Lead (`/admin/lead-team`, keputusan 2026-12-15). */

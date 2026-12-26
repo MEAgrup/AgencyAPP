@@ -64,7 +64,7 @@ export function parsePairKey(key: string): { divisi: string; jabatan: string } |
  * Employees with an empty divisi or jabatan are skipped: a mapping on `''` can
  * never match a real person, and offering it would invite exactly that.
  */
-export function rolePairs(employees: AdminEmployee[], mappings: RoleMapping[]): RolePair[] {
+export function rolePairs(employees: Pick<AdminEmployee, 'divisi' | 'jabatan' | 'status_aktif'>[], mappings: RoleMapping[]): RolePair[] {
   const byKey = new Map<string, RolePair>();
   for (const e of employees) {
     const divisi = e.divisi.trim();
@@ -94,7 +94,7 @@ export function rolePairs(employees: AdminEmployee[], mappings: RoleMapping[]): 
  * ones can be cleaned up. A mapping that matches nobody grants nothing and
  * silently keeps its intended holder unassignable.
  */
-export function orphanMappings(employees: AdminEmployee[], mappings: RoleMapping[]): RoleMapping[] {
+export function orphanMappings(employees: Pick<AdminEmployee, 'divisi' | 'jabatan'>[], mappings: RoleMapping[]): RoleMapping[] {
   const present = new Set(employees.map((e) => pairKey(e.divisi.trim(), e.jabatan.trim())));
   return mappings.filter((m) => !present.has(pairKey(m.divisi.trim(), m.jabatan.trim())));
 }

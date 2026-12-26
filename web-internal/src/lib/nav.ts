@@ -23,6 +23,7 @@
  * `[Bermasalah]` transaction, M5-OA-5, without owning the Finance queue).
  */
 import { canUseSkuScreener } from './skuscreener';
+import { canManageLeadershipRolesUi } from './leadership-access';
 import { canUseAdsScanner } from './adsscanner';
 import { canUseGrokBot } from './grokbot';
 import type { Role } from './types';
@@ -513,15 +514,15 @@ const TIM_KINERJA: NavNode[] = [
   // membuat satu-satunya laporan yang diminta pemilik tak bisa dijangkau.
   { href: '/sales/kinerja', label: 'Kinerja Sales', access: ownedBy(SALES, FINANCE) },
   { href: '/marketing/performance', label: 'Performa Marketing', access: ownedBy(MARKETING) },
-  // Tim Lead (keputusan 2026-12-15): Direktur & SPV sedivisi mengatur anggota
-  // tim; OD/HR membaca; Lead melihat timnya sendiri. Server menggerbang.
+  // Tim Lead (keputusan 2026-12-15, 2026-12-26): Direktur, OD, HR & SPV sedivisi
+  // mengatur anggota tim; Lead melihat timnya sendiri. Server menggerbang.
   // v4: PINDAH dari "Admin" — ini menu atasan atas timnya, bukan pengaturan
   // sistem. Alamatnya tetap `/admin/tim-lead`.
   {
     href: '/admin/tim-lead',
     label: 'Tim Lead',
     access: (role) =>
-      Boolean(role.director || role.od) || role.division === 'HR' || role.level === 'spv' || role.level === 'lead',
+      canManageLeadershipRolesUi(role) || role.level === 'spv' || role.level === 'lead',
   },
   // Adopsi Sistem (pemilik 2026-09-10): jam pemakaian, sesi, page view, dan
   // cakupan fitur per anggota per bulan. Cermin `adopsi.canViewAdopsi` —
@@ -626,7 +627,9 @@ const ADMIN: NavNode[] = [
   {
     href: '/admin/role-mappings',
     label: 'Role Mapping',
-    access: (role) => Boolean(role.director || role.od),
+    // 2026-12-26: HR juga membuka halaman ini untuk mengelola Layered Role
+    // SPV/Lead per karyawan. Pemetaan jabatan global tetap khusus Direktur.
+    access: (role) => canManageLeadershipRolesUi(role),
   },
   // Kalender hari libur di balik setiap hitungan "hari kerja" (SLA Kelola Klien).
   // Gerbang yang sama dengan sisa bidang admin: Director menulis, OD membaca.

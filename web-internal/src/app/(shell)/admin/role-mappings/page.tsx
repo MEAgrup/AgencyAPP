@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '@/lib/api';
+import Link from 'next/link';
 import type { AdminEmployee, RoleMapping } from '@/lib/types';
+import { useAuth } from '@/lib/auth-context';
+import { canManageLeadershipRolesUi } from '@/lib/leadership-access';
 import { DIVISIONS, LEVELS } from '@/lib/types';
 import { levelAksesLabel } from '@/lib/lead-team';
 import {
@@ -23,7 +26,16 @@ const LAYERED_BUTTONS: { role: LayeredToggleRole; label: string }[] = [
   { role: 'lead', label: 'Lead' },
 ];
 
+type LeadershipEmployee = Pick<
+  AdminEmployee,
+  'employee_id' | 'nama' | 'divisi' | 'jabatan' | 'status_aktif' | 'resigned_at' |
+  'level_akses' | 'akses_od' | 'akses_director' | 'jumlah_anggota_tim'
+> & { layered_spv: boolean; layered_lead: boolean };
+
 export default function RoleMappingsPage() {
+  const { role: authRole, employee: me } = useAuth();
+  const isDirector = Boolean(authRole?.director);
+  const canManageLeadership = canManageLeadershipRolesUi(authRole);
   const [mappings, setMappings] = useState<RoleMapping[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +52,7 @@ export default function RoleMappingsPage() {
   const [pairQuery, setPairQuery] = useState('');
   const [manualPair, setManualPair] = useState(false);
 
-  const [employees, setEmployees] = useState<AdminEmployee[]>([]);
+  const [employees, setEmployees] = useState<LeadershipEmployee[]>([]);
   const [layeredEmployeeId, setLayeredEmployeeId] = useState('');
   const [layeredError, setLayeredError] = useState<string | null>(null);
   const [layeredMessage, setLayeredMessage] = useState<string | null>(null);
@@ -61,7 +73,7 @@ export default function RoleMappingsPage() {
 
   const loadEmployees = useCallback(async () => {
     try {
-      const res = await api.get<{ data: AdminEmployee[] }>('/admin/employees');
+      const res = await api.get<{ data: LeadershipEmployee[] }>('/admin/layered-roles/employees');
       setEmployees(res.data);
       if (res.data.length > 0) setLayeredEmployeeId((prev) => prev || res.data[0].employee_id);
     } catch {
@@ -71,10 +83,24 @@ export default function RoleMappingsPage() {
 
   useEffect(() => {
     loadMappings();
-    loadEmployees();
-  }, [loadMappings, loadEmployees]);
+  }, [loadMappings]);
+
+  useEffect(() => {
+    if (canManageLeadership) void loadEmployees();
+  }, [canManageLeadership, loadEmployees]);
 
   const selectedLayered = employees.find((e) => e.employee_id === layeredEmployeeId) ?? null;
+  const selectedInactive = Boolean(
+    selectedLayered && (!selectedLayered.status_aktif || selectedLayered.resigned_at),
+  );
+  let delegatedBlock: string | null = null;
+  if (!isDirector && selectedLayered) {
+    if (selectedLayered.akses_director) {
+      delegatedBlock = 'Akun Direktur hanya dapat diubah oleh Direktur.';
+    } else if (me && selectedLayered.employee_id === me.employee_id) {
+      delegatedBlock = 'Anda tidak dapat mengubah akses SPV/Lead milik Anda sendiri. Hubungi Direktur.';
+    }
+  }
 
   // Derived, not fetched: both inputs are already on the page.
   const pairs = useMemo(() => rolePairs(employees, mappings ?? []), [employees, mappings]);
@@ -141,6 +167,7 @@ export default function RoleMappingsPage() {
 
   async function handleLayeredToggle(role: LayeredToggleRole, enabled: boolean) {
     if (!layeredEmployeeId) return;
+    if (!isDirector && (!canManageLeadership || (role !== 'spv' && role !== 'lead') || delegatedBlock)) return;
     setLayeredError(null);
     setLayeredMessage(null);
     setLayeredSubmitting(role);
@@ -170,6 +197,16 @@ export default function RoleMappingsPage() {
         </p>
       </div>
 
+      {!isDirector && (
+        <div className="alert alertInfo" role="note" data-testid="role-mapping-batas-akses">
+          Menambah, mengubah, dan menghapus pemetaan jabatan global (Role Mapping) tetap khusus Direktur.
+          {canManageLeadership
+            ? ' Direktur, OD, dan HR dapat mengaktifkan atau mencabut akses SPV/Lead per karyawan di bagian Layered Roles di bawah.'
+            : ' Mengelola akses SPV/Lead per karyawan hanya dapat dilakukan oleh Direktur, OD, atau HR.'}
+        </div>
+      )}
+
+      {isDirector && (
       <section className="card">
         <div className="cardHeader">
           <h2>Tambah Role Mapping</h2>
@@ -281,6 +318,7 @@ export default function RoleMappingsPage() {
           </div>
         </form>
       </section>
+      )}
 
       <section className="card">
         <div className="cardHeader">
@@ -319,6 +357,7 @@ export default function RoleMappingsPage() {
                     <td>{m.division}</td>
                     <td>{m.level}</td>
                     <td>
+                      {isDirector && (
                       <button
                         type="button"
                         className="btn btnDanger btnSm"
@@ -327,6 +366,7 @@ export default function RoleMappingsPage() {
                       >
                         {deletingId === m.id ? 'Menghapus...' : 'Hapus'}
                       </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -366,14 +406,24 @@ export default function RoleMappingsPage() {
               {selectedLayered.akses_director ? ' · Direktur' : ''}
             </p>
           )}
+          {selectedLayered && (
+            <p className="muted" style={{ fontSize: 12 }} data-testid="layered-status-individu">
+              Layered Role individu: SPV <strong>{selectedLayered.layered_spv ? 'aktif' : 'tidak aktif'}</strong>
+              {' · '}Lead <strong>{selectedLayered.layered_lead ? 'aktif' : 'tidak aktif'}</strong>
+            </p>
+          )}
+          {delegatedBlock && <p className="muted" style={{ fontSize: 12 }}>{delegatedBlock}</p>}
           <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-            {LAYERED_BUTTONS.map((b) => (
+            {LAYERED_BUTTONS.filter((b) => isDirector || b.role === 'spv' || b.role === 'lead').map((b) => (
               <span key={b.role} className="row" style={{ gap: 6 }}>
                 <button
                   type="button"
                   className="btn btnPrimary"
                   data-testid={`layered-aktifkan-${b.role}`}
-                  disabled={!layeredEmployeeId || layeredSubmitting !== null}
+                  disabled={
+                    !layeredEmployeeId || layeredSubmitting !== null || !canManageLeadership ||
+                    delegatedBlock !== null || (!isDirector && selectedInactive)
+                  }
                   onClick={() => handleLayeredToggle(b.role, true)}
                 >
                   {layeredSubmitting === b.role ? 'Memproses...' : `Aktifkan ${b.label}`}
@@ -382,7 +432,7 @@ export default function RoleMappingsPage() {
                   type="button"
                   className="btn btnSecondary"
                   data-testid={`layered-nonaktifkan-${b.role}`}
-                  disabled={!layeredEmployeeId || layeredSubmitting !== null}
+                  disabled={!layeredEmployeeId || layeredSubmitting !== null || !canManageLeadership || delegatedBlock !== null}
                   onClick={() => handleLayeredToggle(b.role, false)}
                 >
                   Nonaktifkan {b.label}
@@ -392,9 +442,12 @@ export default function RoleMappingsPage() {
           </div>
           <p className="muted" style={{ fontSize: 12 }}>
             SPV = melihat data SE-DIVISI. Lead = hanya melihat anggota tim yang ditugaskan kepadanya
-            (lintas divisi). Keputusan 2026-12-15. Bila SPV dan Lead sama-sama aktif, SPV yang berlaku.
-            Anggota tim seorang Lead diatur di Tim &amp; Kinerja › Tim Lead (atau tautan &ldquo;Atur Anggota Tim&rdquo; di Admin › Karyawan).
-            Hanya Direktur yang dapat mengubah layered role.
+            (lintas divisi). Bila SPV dan Lead sama-sama aktif, SPV yang berlaku.
+            Anggota tim seorang Lead diatur di{' '}
+            <Link href="/admin/tim-lead">Tim &amp; Kinerja › Tim Lead</Link> (atau tautan &ldquo;Atur Anggota Tim&rdquo; di Admin › Karyawan).
+            {' '}Direktur, OD, dan HR dapat mengaktifkan dan menonaktifkan Layered Role SPV/Lead per karyawan.
+            SPV/Head divisi tidak dapat mengangkat atau mencabut SPV/Lead.
+            Peran OD dan Direktur tetap hanya dapat diubah oleh Direktur.
           </p>
         </div>
       </section>

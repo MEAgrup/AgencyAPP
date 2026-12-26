@@ -19,9 +19,14 @@
 | Edit auto-computed fields | ❌ nobody — system only | ❌ | ❌ | ❌ | ❌ |
 | Manage OKR | ❌ | ❌ | ❌ | ✅ | ✅ |
 | Manage employees / role mapping | ❌ | ❌ | ❌ (roster: divisi **HR**, lihat catatan) | ❌ | ✅ (+ system admin) |
-| Aktifkan SPV / Lead (layered) | ❌ | ❌ | ❌ | ❌ | ✅ |
-| Atur anggota tim seorang Lead | ❌ | ❌ (baca timnya sendiri) | ✅ hanya Lead sedivisi | baca | ✅ |
+| Aktifkan SPV / Lead (layered) | ❌ (divisi **HR**: ✅) | ❌ (divisi **HR**: ✅) | ❌ (divisi **HR**: ✅) | ✅ | ✅ |
+| Atur anggota tim seorang Lead | ❌ (divisi **HR**: ✅) | ❌ (baca timnya sendiri; divisi **HR**: ✅) | ✅ hanya Lead sedivisi (divisi **HR**: semua) | ✅ | ✅ |
 | Read audit trail | ✅ **own entries only** | ✅ own + entri yang aktornya anggota tim | ✅ own division (by entry's actor) | ✅ read-all | ✅ read-all |
+
+> **2026-12-26** (`docs/decisions/2026-12-26-od-hr-akses-layered-role-lead-spv.md`): Direktur, OD,
+> dan divisi **HR** (semua level) mengelola layered SPV/Lead per karyawan dan anggota Tim Lead.
+> OD/HR tidak mengubah akun Direktur atau akses SPV/Lead dirinya sendiri. Role mapping global dan
+> layered OD/Direktur tetap khusus Direktur.
 
 ### Lead (tim) — tabel & aksi (2026-12-15)
 
