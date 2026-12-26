@@ -5229,7 +5229,8 @@ async function bacaKampanye(sql: Queryable, clientPlatformId: number, periodeAwa
  * Sebelumnya `null` permanen dengan catatan "Shopee tidak punya klasifikator
  * kuadran sama sekali"; sekarang `klasifikasiUlangKuadranSkuShopee` menulisnya
  * SEBELUM fungsi ini dipanggil (`hitungSkorShopee` di dalam `Promise.all`
- * `rakitLaporanShopee`, urutan yang dijamin sama seperti sisi TikTok).
+ * `rakitLaporanShopee`; fungsi ini dipanggil SESUDAH Promise.all itu, sama
+ * seperti sisi TikTok).
  *
  * **`cvr` = `pesanan ÷ pengunjung`, bukan `pesanan ÷ impresi`.** Versi
  * sebelumnya memakai `impresi` dengan alasan tertulis "`impresi` di baris
@@ -5386,14 +5387,13 @@ export async function rakitLaporanShopee(
   opsi: OpsiRakitLaporanPdt = {},
 ): Promise<pdt.PdtLaporanShopee> {
   validasiPeriodeAwalBulan(periodeAwalBulan);
-  const [kpi, harian, kanal, iklan, live, video, produk, afiliasi, kreator, sesiLive, kampanye, promo, layananBaca, kpiDibayar, { hasil: skor, input: skorInput }, videoShopee, metaCpas] = await Promise.all([
+  const [kpi, harian, kanal, iklan, live, video, afiliasi, kreator, sesiLive, kampanye, promo, layananBaca, kpiDibayar, { hasil: skor, input: skorInput }, videoShopee, metaCpas] = await Promise.all([
     bacaKpiShopDaily(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'siap_dikirim'),
     bacaHarian(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'siap_dikirim', 'shopee'),
     bacaKanalShopee(sql, clientPlatformId, periodeAwalBulan),
     bacaIklanShopee(sql, clientPlatformId, periodeAwalBulan),
     bacaLive(sql, clientPlatformId, periodeAwalBulan),
     bacaVideo(sql, clientPlatformId, periodeAwalBulan),
-    bacaProdukShopee(sql, clientPlatformId, periodeAwalBulan),
     bacaAfiliasi(sql, clientPlatformId, periodeAwalBulan),
     bacaKreator(sql, clientPlatformId, periodeAwalBulan),
     bacaSesiLive(sql, clientPlatformId, periodeAwalBulan),
@@ -5408,6 +5408,11 @@ export async function rakitLaporanShopee(
     bacaVideoShopee(sql, clientPlatformId, periodeAwalBulan),
     bacaMetaCpas(sql, clientPlatformId, periodeAwalBulan),
   ]);
+  // `produk` DIBACA SETELAH Promise.all di atas — cermin `rakitLaporanTiktok`.
+  // `hitungSkorShopee` (bagian dari Promise.all) menulis kolom kuadran periode
+  // ini; membaca produk di Promise.all yang sama berlomba dengan tulisan itu
+  // sehingga rakitan pertama sebulan bisa menampilkan kuadran null/lama.
+  const produk = await bacaProdukShopee(sql, clientPlatformId, periodeAwalBulan);
   // G4-03 aksi 1/7 — cancelRate diteruskan dari `rakitInputSkorShopee` (via
   // `hitungSkorShopee`), bukan query kedua; gmvPesananSelesai dari `kpiDibayar`
   // di atas. Digabung ke `layanan` di sini (bukan di dalam `bacaLayanan`) karena

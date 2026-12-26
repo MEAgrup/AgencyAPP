@@ -6206,6 +6206,27 @@ describeDb('rakitLaporanShopee (sesi 34 lanjutan) — KPI basis siap_dikirim (Ru
     expect(hasil.harian?.titik).toEqual([{ tanggal: '2026-07-05', gmv: 800_000, pesanan: 20, pengunjung: 1_000, cvr: 0.016 }]);
   });
 
+  it('rakitan PERTAMA sudah membaca kuadran yang baru ditulis hitungSkorShopee (bukan kuadran lama/null)', async () => {
+    const { cpId, batchId } = await fixture();
+    // Kuadran belum pernah ditulis (null). Sebelum perbaikan, `bacaProdukShopee`
+    // berjalan di Promise.all yang sama dengan `hitungSkorShopee` (penulis
+    // kuadran), sehingga rakitan pertama bisa membaca null — cermin TikTok yang
+    // sudah membaca produk SESUDAH Promise.all.
+    await sql`
+      insert into pdt_fact_sku_period
+        (sku_id, client_platform_id, platform_product_id, periode, basis, batch_id, parser_versi, gmv, pengunjung, pesanan)
+      values
+        (null, ${cpId}, 'PRD-BINTANG', '2026-07-01'::date, 'siap_dikirim', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 500000, 1000, 60),
+        (null, ${cpId}, 'PRD-BOCOR', '2026-07-01'::date, 'siap_dikirim', ${batchId}, ${pdtCore.PDT_PARSER_VERSI}, 100000, 1000, 10)`;
+
+    const hasil = await rakitLaporanShopee(sql, cpId, '2026-07-01');
+    expect(hasil.produk?.distribusi?.bintang.jumlah).toBe(1);
+    expect(hasil.produk?.distribusi?.bocor_traffic.jumlah).toBe(1);
+    expect(hasil.produk?.topAksi.map((x) => [x.platformProductId, x.kuadran])).toEqual([
+      ['PRD-BINTANG', 'bintang'], ['PRD-BOCOR', 'bocor_traffic'],
+    ]);
+  });
+
   it('nol baris basis siap_dikirim ⇒ kpi seluruhnya null (BUKAN 0), insight tetap terisi', async () => {
     const { cpId } = await fixture();
     const hasil = await rakitLaporanShopee(sql, cpId, '2026-07-01');
