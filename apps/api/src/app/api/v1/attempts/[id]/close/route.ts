@@ -29,6 +29,8 @@ interface Body {
   alasan_override?: string | null;
   /** O76 — the contractual monthly GMV floor, locked by Sales here. Optional. */
   target_gmv_bulanan?: string | null;
+  /** Optional Target GMV override at Closing (Registrasi Toko Baru Klien Existing Tahap 2). */
+  target_gmv?: string | null;
   /**
    * "Include PPN" — the one button that decides whether 11% is added to this
    * invoice (D-4). Read strictly as `=== true` so a missing key, `null`, or a
@@ -64,6 +66,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       durasiBulanOverride: b.durasi_bulan_override,
       alasanOverride: b.alasan_override,
       targetGmvBulanan: b.target_gmv_bulanan,
+      targetGmv: b.target_gmv,
       includePPN: b.include_ppn === true,
       contractAttachment: b.contract_attachment ?? '',
       catatanClosing: b.catatan_closing ?? '',
