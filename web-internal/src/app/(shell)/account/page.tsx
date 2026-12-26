@@ -1,27 +1,39 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { LEVEL_STAFF, useAssignableEmployees } from '@/lib/directory';
+import PenugasanAdvertiserPanel from '@/components/ads/PenugasanAdvertiserPanel';
 import EmployeePicker from '@/components/EmployeePicker';
+import { employeeLabel } from '@/lib/employee-picker';
+import { TablePager, TableSearchBox, useTableControls } from '@/components/TablePager';
+import { noSearchMatchMessage, normalizeSearch, paginate } from '@/lib/table-pager';
 import {
   ACCOUNT_DIVISION,
+  ADS_DIVISION,
+  KOL_DIVISION,
   assignAM,
+  assignIntakeAdvertisers,
+  assignIntakeKol,
+  buildAdvertiserAssignments,
+  canAssignIntakeAdvertiser,
+  canAssignIntakeKol,
   canManageAssignment,
   canReadIntake,
-  groupServiceQueueByClient,
+  filterServiceQueueGroups,
   listIntake,
   listServiceQueue,
   listStrategies,
   listWorkload,
-  needsOnboarding,
+  matchesIntakeSearch,
   nextOnboardingStep,
   reassignAM,
   STRATEGY_SUBMITTED,
   type AMWorkload,
+  type ServiceQueueFilter,
   type IntakeClient,
   type ServiceQueueRow,
   type Strategy,
@@ -47,11 +59,15 @@ function formatDate(value: string | null | undefined) {
 }
 
 export default function AccountWorkspacePage() {
-  const { role } = useAuth();
+  const { role, divisiCakupan } = useAuth();
   const router = useRouter();
 
   const showIntake = canReadIntake(role);
   const canManage = canManageAssignment(role);
+  // LSEB-52 — dihitung dari CAKUPAN SPV penuh, bukan "Divisi aktif": SPV Account
+  // yang juga memegang Ads/KOL (mis. Yulianti) langsung melihat tombolnya.
+  const canAssignAdv = canAssignIntakeAdvertiser(role, divisiCakupan);
+  const canAssignKol = canAssignIntakeKol(role, divisiCakupan);
 
   // Intake queue
   const [intake, setIntake] = useState<IntakeClient[] | null>(null);
@@ -62,6 +78,8 @@ export default function AccountWorkspacePage() {
   const [workload, setWorkload] = useState<AMWorkload[] | null>(null);
   const [workloadLoading, setWorkloadLoading] = useState(true);
   const [workloadError, setWorkloadError] = useState<string | null>(null);
+  // AM yang daftar klien aktifnya sedang dibuka (klik angka "Klien Aktif").
+  const [workloadOpenAm, setWorkloadOpenAm] = useState<string | null>(null);
 
   // Service queue (§3 Rule 4) — the AM's own work list, and the ONLY navigable
   // door into §4/§5. Every actor who reaches this page may read it (the endpoint
@@ -69,7 +87,11 @@ export default function AccountWorkspacePage() {
   const [services, setServices] = useState<ServiceQueueRow[] | null>(null);
   const [servicesLoading, setServicesLoading] = useState(true);
   const [servicesError, setServicesError] = useState<string | null>(null);
-  const [serviceFilter, setServiceFilter] = useState<'onboarding' | 'all'>('onboarding');
+  const [serviceFilter, setServiceFilter] = useState<ServiceQueueFilter>('onboarding');
+  // Search + pagination (feedback Yulianti 6 Des 2026) — client-side; kedua
+  // endpoint sudah mengembalikan daftar penuh yang ter-scope per role.
+  const serviceTable = useTableControls('cdps.account.serviceQueue.pageSize');
+  const intakeTable = useTableControls('cdps.account.intake.pageSize');
 
   // Strategies
   const [strategies, setStrategies] = useState<Strategy[] | null>(null);
@@ -87,6 +109,13 @@ export default function AccountWorkspacePage() {
 
   // Assign AM (per-row → a panel with the AM picker; no more window.prompt)
   const [assignTarget, setAssignTarget] = useState<IntakeClient | null>(null);
+  // LSEB-52: panel yang sama melayani tiga penugasan — AM (klien), Advertiser
+  // (per layanan) dan KOL (klien).
+  const [assignKind, setAssignKind] = useState<'am' | 'advertiser' | 'kol'>('am');
+  const [advMode, setAdvMode] = useState<'satu' | 'per_layanan'>('satu');
+  const [advSatuId, setAdvSatuId] = useState('');
+  const [advPerLayanan, setAdvPerLayanan] = useState<Record<string, string>>({});
+  const [kolPicId, setKolPicId] = useState('');
   const [assignAmId, setAssignAmId] = useState('');
   const [assignPendingId, setAssignPendingId] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
@@ -100,6 +129,18 @@ export default function AccountWorkspacePage() {
     loading: amLoading,
     error: amError,
   } = useAssignableEmployees(ACCOUNT_DIVISION, LEVEL_STAFF, canManage);
+  // LSEB-52 — kandidat = staff aktif divisi Ads / KOL, persis yang diterima
+  // validator Kelola Task (task.validatePicForDivision).
+  const {
+    employees: advCandidates,
+    loading: advLoading,
+    error: advError,
+  } = useAssignableEmployees(ADS_DIVISION, LEVEL_STAFF, showIntake && canAssignAdv);
+  const {
+    employees: kolCandidates,
+    loading: kolLoading,
+    error: kolError,
+  } = useAssignableEmployees(KOL_DIVISION, LEVEL_STAFF, showIntake && canAssignKol);
 
   // Reassign AM (form)
   const [reClient, setReClient] = useState('');
@@ -192,15 +233,75 @@ export default function AccountWorkspacePage() {
   }, [loadIntake, loadWorkload, loadServices, loadStrategies, loadStrategiQueue]);
 
   /** Opens the assign panel for one intake row (nothing is sent yet). */
-  function openAssign(client: IntakeClient) {
+  function openAssign(client: IntakeClient, kind: 'am' | 'advertiser' | 'kol' = 'am') {
     setAssignTarget(client);
+    setAssignKind(kind);
     setAssignAmId('');
+    setKolPicId(client.assigned_kol_id || '');
+    // Advertiser: buka dengan penugasan yang sudah ada. Satu orang untuk semua
+    // layanan (atau belum ada sama sekali) → mode "Satu PIC"; selain itu per layanan.
+    const sekarang = client.services.map((sv) => sv.assigned_advertiser_id);
+    const unik = Array.from(new Set(sekarang.filter((x) => x !== '')));
+    const semuaSama = unik.length <= 1 && (unik.length === 0 || sekarang.every((x) => x !== ''));
+    setAdvMode(client.services.length > 1 && !semuaSama ? 'per_layanan' : 'satu');
+    setAdvSatuId(semuaSama ? (unik[0] ?? '') : '');
+    setAdvPerLayanan(
+      Object.fromEntries(client.services.map((sv) => [sv.service_id, sv.assigned_advertiser_id])),
+    );
     setAssignError(null);
     setAssignMessage(null);
   }
 
+  const advPayload = assignTarget
+    ? buildAdvertiserAssignments(assignTarget.services, advMode, advSatuId, advPerLayanan)
+    : [];
+  const assignReady =
+    assignKind === 'am' ? assignAmId !== '' : assignKind === 'kol' ? kolPicId !== '' : advPayload.length > 0;
+
+  async function handleAssignAdvertiser(target: IntakeClient) {
+    const res = await assignIntakeAdvertisers(target.client_id, advPayload);
+    const n = res.assignments.length;
+    setAssignMessage(
+      `Advertiser ditugaskan untuk ${n} layanan ${target.toko || target.client_id}. ` +
+        'Brief Ads layanan tersebut otomatis masuk ke antrean PIC Advertiser terpilih' +
+        (res.briefs_filled > 0 ? `, termasuk ${res.briefs_filled} Brief Ads terbuka yang belum ber-PIC.` : '.'),
+    );
+  }
+
+  async function handleAssignKol(target: IntakeClient) {
+    const res = await assignIntakeKol(target.client_id, kolPicId);
+    const kol = kolCandidates?.find((e) => e.employee_id === res.assigned_kol);
+    setAssignMessage(
+      `KOL ${kol ? `${kol.nama} (${res.assigned_kol})` : res.assigned_kol} ditugaskan untuk ${target.toko || target.client_id}. ` +
+        'Brief KOL klien ini otomatis masuk ke antrean PIC KOL tersebut' +
+        (res.briefs_filled > 0 ? `, termasuk ${res.briefs_filled} Brief KOL terbuka yang belum ber-PIC.` : '.'),
+    );
+  }
+
   async function handleAssign() {
-    if (!assignTarget || assignAmId === '') return;
+    if (!assignTarget || !assignReady) return;
+    if (assignKind !== 'am') {
+      const target = assignTarget;
+      setAssignError(null);
+      setAssignMessage(null);
+      setAssignPendingId(target.client_id);
+      try {
+        if (assignKind === 'advertiser') {
+          await handleAssignAdvertiser(target);
+        } else {
+          await handleAssignKol(target);
+        }
+        setAssignTarget(null);
+        // Klien TETAP di Antrean Intake (yang mengeluarkannya hanya Assign AM);
+        // muat ulang supaya nama PIC barunya tampil di barisnya.
+        await loadIntake();
+      } catch (err) {
+        setAssignError(errorMessage(err));
+      } finally {
+        setAssignPendingId(null);
+      }
+      return;
+    }
     const clientId = assignTarget.client_id;
     setAssignError(null);
     setAssignMessage(null);
@@ -261,8 +362,27 @@ export default function AccountWorkspacePage() {
       ? strategiQueue.filter((s) => s.status === 'Diajukan')
       : strategiQueue;
 
-  const visibleServices =
-    services && serviceFilter === 'onboarding' ? services.filter(needsOnboarding) : services;
+  // Urutan wajib: toggle → search (level klien) → grup → halaman (per GRUP klien,
+  // jadi klien multi-layanan tidak pernah terbelah di dua halaman).
+  const serviceGroups = useMemo(
+    () => (services ? filterServiceQueueGroups(services, serviceFilter, serviceTable.query) : null),
+    [services, serviceFilter, serviceTable.query],
+  );
+  const servicePage = serviceGroups ? paginate(serviceGroups, serviceTable.page, serviceTable.pageSize) : null;
+  const serviceSearching = normalizeSearch(serviceTable.query) !== '';
+
+  const filteredIntake = useMemo(
+    () => (intake ? intake.filter((c) => matchesIntakeSearch(c, intakeTable.query)) : null),
+    [intake, intakeTable.query],
+  );
+  const intakePage = filteredIntake ? paginate(filteredIntake, intakeTable.page, intakeTable.pageSize) : null;
+  const intakeSearching = normalizeSearch(intakeTable.query) !== '';
+
+  /** Ganti toggle ⇒ kembali ke halaman 1; kata kunci tetap dipertahankan. */
+  function changeServiceFilter(next: ServiceQueueFilter) {
+    setServiceFilter(next);
+    serviceTable.resetPage();
+  }
 
   /**
    * Per-AM workload note inside the picker (§3 Rule 5): the count is a REFERENCE,
@@ -310,14 +430,14 @@ export default function AccountWorkspacePage() {
             <button
               type="button"
               className={`btn btnSm ${serviceFilter === 'onboarding' ? 'btnPrimary' : 'btnSecondary'}`}
-              onClick={() => setServiceFilter('onboarding')}
+              onClick={() => changeServiceFilter('onboarding')}
             >
               Perlu Dikelola
             </button>
             <button
               type="button"
               className={`btn btnSm ${serviceFilter === 'all' ? 'btnPrimary' : 'btnSecondary'}`}
-              onClick={() => setServiceFilter('all')}
+              onClick={() => changeServiceFilter('all')}
             >
               Semua
             </button>
@@ -329,16 +449,22 @@ export default function AccountWorkspacePage() {
           wajib punya Strategy &amp; Plan yang disetujui SPV sebelum Brief bisa dibuat (M6 §4 Rule 5),
           layanan <em>Direct</em> langsung ke Brief (§5 Rule 3).
         </p>
+        <div style={{ marginBottom: 8 }}>
+          <TableSearchBox id="service-queue-search" controls={serviceTable} />
+        </div>
         {servicesLoading && <p className="muted">Memuat...</p>}
         {servicesError && <div className="alert alertError" role="alert">{servicesError}</div>}
-        {!servicesLoading && !servicesError && visibleServices && visibleServices.length === 0 && (
+        {!servicesLoading && !servicesError && servicePage && servicePage.total === 0 && (
           <div className="emptyState">
-            {serviceFilter === 'onboarding'
-              ? 'Tidak ada layanan yang menunggu dikelola.'
-              : 'Belum ada layanan klien yang terlihat untuk peran Anda.'}
+            {serviceSearching
+              ? noSearchMatchMessage(serviceTable.query)
+              : serviceFilter === 'onboarding'
+                ? 'Tidak ada layanan yang menunggu dikelola.'
+                : 'Belum ada layanan klien yang terlihat untuk peran Anda.'}
           </div>
         )}
-        {!servicesLoading && !servicesError && visibleServices && visibleServices.length > 0 && (
+        {!servicesLoading && !servicesError && servicePage && servicePage.total > 0 && (
+          <>
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -354,7 +480,7 @@ export default function AccountWorkspacePage() {
                 </tr>
               </thead>
               <tbody>
-                {groupServiceQueueByClient(visibleServices).map((group, groupIdx) => (
+                {servicePage.items.map((group, groupIdx) => (
                   <Fragment key={group.clientId}>
                     {group.rows.map((s, idx) => {
                       const step = nextOnboardingStep(s);
@@ -410,6 +536,14 @@ export default function AccountWorkspacePage() {
               </tbody>
             </table>
           </div>
+          <TablePager
+            id="service-queue-pager"
+            view={servicePage}
+            pageSize={serviceTable.pageSize}
+            onPageChange={serviceTable.setPage}
+            onPageSizeChange={serviceTable.setPageSize}
+          />
+          </>
         )}
       </section>
 
@@ -460,6 +594,7 @@ export default function AccountWorkspacePage() {
         <section className="card">
           <div className="cardHeader">
             <h2>Antrean Intake (Belum Ditugaskan)</h2>
+            {intake && <span className="muted" style={{ fontSize: 12 }}>{intake.length} klien</span>}
           </div>
           {assignError && <div className="alert alertError" role="alert">{assignError}</div>}
           {assignMessage && <div className="alert alertSuccess" role="status">{assignMessage}</div>}
@@ -467,34 +602,147 @@ export default function AccountWorkspacePage() {
           {/* The assign panel. Opened by the row's button, so the dropdown is
               rendered once (not per row) and the client it applies to is named
               in the heading — the old window.prompt named it in the prompt text. */}
-          {canManage && assignTarget && (
+          {assignTarget && (
+            (assignKind === 'am' && canManage) ||
+            (assignKind === 'advertiser' && canAssignAdv) ||
+            (assignKind === 'kol' && canAssignKol)
+          ) && (
             <div className="card" style={{ padding: 12, marginBottom: 12 }}>
-              <div style={{ fontWeight: 600, marginBottom: 8 }}>
-                Tugaskan AM untuk {assignTarget.toko || assignTarget.client_id}
-                <span className="muted" style={{ fontWeight: 400 }}> &middot; {assignTarget.client_id}</span>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
+                <div style={{ fontWeight: 600 }}>
+                  {assignKind === 'am' ? 'Tugaskan AM' : assignKind === 'advertiser' ? 'Tugaskan Advertiser' : 'Tugaskan KOL'}{' '}
+                  untuk {assignTarget.toko || assignTarget.client_id}
+                  <span className="muted" style={{ fontWeight: 400 }}> &middot; {assignTarget.client_id}</span>
+                </div>
+                <span className="badge badge-green">
+                  {assignKind === 'advertiser' ? 'Level: layanan · 1 PIC per layanan' : 'Level: klien · 1 PIC'}
+                </span>
               </div>
-              <EmployeePicker
-                id="assign-am"
-                label="Account Manager / CRO"
-                required
-                employees={amCandidates}
-                loading={amLoading}
-                error={amError}
-                value={assignAmId}
-                onChange={setAssignAmId}
-                hint={(e) => workloadHint(e.employee_id)}
-                note={amPickerNote}
-                emptyHint={
-                  'Belum ada karyawan Account/staff yang aktif. Satu klien hanya bisa dipegang staff ' +
-                  'Account aktif — impor karyawannya di Admin › Karyawan, lalu petakan jabatan HRIS-nya ' +
-                  '(Account Manager, CRO, dst.) ke Account/staff di Admin › Role Mapping.'
-                }
-              />
+              {assignKind === 'am' && (
+                <EmployeePicker
+                  id="assign-am"
+                  label="Account Manager / CRO"
+                  required
+                  employees={amCandidates}
+                  loading={amLoading}
+                  error={amError}
+                  value={assignAmId}
+                  onChange={setAssignAmId}
+                  hint={(e) => workloadHint(e.employee_id)}
+                  note={amPickerNote}
+                  emptyHint={
+                    'Belum ada karyawan Account/staff yang aktif. Satu klien hanya bisa dipegang staff ' +
+                    'Account aktif — impor karyawannya di Admin › Karyawan, lalu petakan jabatan HRIS-nya ' +
+                    '(Account Manager, CRO, dst.) ke Account/staff di Admin › Role Mapping.'
+                  }
+                />
+              )}
+              {assignKind === 'kol' && (
+                <EmployeePicker
+                  id="assign-kol"
+                  label="KOL"
+                  required
+                  employees={kolCandidates}
+                  loading={kolLoading}
+                  error={kolError}
+                  value={kolPicId}
+                  onChange={setKolPicId}
+                  note={
+                    <>
+                      Daftar = karyawan <strong>aktif</strong> yang jabatan HRIS-nya dipetakan ke{' '}
+                      <strong>KOL/staff</strong>. Setelah Tugaskan, Brief KOL klien ini otomatis masuk ke antrean
+                      CDPS PIC tersebut.
+                    </>
+                  }
+                  emptyHint="Belum ada karyawan KOL/staff yang aktif — petakan jabatan HRIS-nya di Admin › Role Mapping."
+                />
+              )}
+              {assignKind === 'advertiser' && (
+                <>
+                  {assignTarget.services.length > 1 && (
+                    <div className="row" style={{ gap: 4, marginBottom: 8 }} role="group" aria-label="Mode penugasan Advertiser">
+                      <button
+                        type="button"
+                        id="assign-adv-mode-satu"
+                        className={`btn btnSm ${advMode === 'satu' ? 'btnPrimary' : 'btnSecondary'}`}
+                        onClick={() => setAdvMode('satu')}
+                      >
+                        Satu PIC untuk semua layanan
+                      </button>
+                      <button
+                        type="button"
+                        id="assign-adv-mode-per-layanan"
+                        className={`btn btnSm ${advMode === 'per_layanan' ? 'btnPrimary' : 'btnSecondary'}`}
+                        onClick={() => setAdvMode('per_layanan')}
+                      >
+                        Per layanan
+                      </button>
+                    </div>
+                  )}
+                  {assignTarget.services.length === 0 && (
+                    <div className="emptyState">Klien ini belum punya layanan yang bisa ditugaskan ke Advertiser.</div>
+                  )}
+                  {assignTarget.services.length > 0 && (advMode === 'satu' || assignTarget.services.length === 1) && (
+                    <EmployeePicker
+                      id="assign-adv-satu"
+                      label={assignTarget.services.length > 1 ? 'Advertiser (semua layanan)' : 'Advertiser'}
+                      required
+                      employees={advCandidates}
+                      loading={advLoading}
+                      error={advError}
+                      value={advSatuId}
+                      onChange={setAdvSatuId}
+                      emptyHint="Belum ada karyawan Ads/staff yang aktif — petakan jabatan HRIS-nya di Admin › Role Mapping."
+                    />
+                  )}
+                  {advMode === 'per_layanan' && assignTarget.services.length > 1 && (
+                    <div className="stack" style={{ gap: 8 }}>
+                      {advError && <div className="alert alertError" role="alert">{advError}</div>}
+                      {assignTarget.services.map((sv, i) => (
+                        <div
+                          key={sv.service_id}
+                          className="card row"
+                          style={{ padding: 10, justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
+                        >
+                          <div>
+                            <strong>{sv.name || '—'}</strong>{' '}
+                            <span className="muted" style={{ fontSize: 11 }}>{sv.service_id}</span>
+                            <div className="muted" style={{ fontSize: 11 }}>
+                              Layanan {i + 1} dari {assignTarget.services.length}
+                            </div>
+                          </div>
+                          <select
+                            id={`assign-adv-${sv.service_id}`}
+                            aria-label={`Advertiser untuk ${sv.name || sv.service_id}`}
+                            style={{ minWidth: 260 }}
+                            value={advPerLayanan[sv.service_id] ?? ''}
+                            disabled={advLoading}
+                            onChange={(e) =>
+                              setAdvPerLayanan((prev) => ({ ...prev, [sv.service_id]: e.target.value }))
+                            }
+                          >
+                            <option value="">— pilih advertiser —</option>
+                            {(advCandidates ?? []).map((e) => (
+                              <option key={e.employee_id} value={e.employee_id}>{employeeLabel(e)}</option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+                    Pilih &ldquo;Satu PIC&rdquo; bila seluruh layanan dipegang advertiser yang sama (level klien). Brief Ads
+                    tiap layanan otomatis diteruskan ke akun CDPS advertiser terpilih; penggantian per Brief tetap bisa
+                    lewat Kelola Task.
+                  </p>
+                </>
+              )}
               <div className="row" style={{ gap: 8, marginTop: 8 }}>
                 <button
                   type="button"
+                  id="assign-submit"
                   className="btn btnPrimary btnSm"
-                  disabled={assignAmId === '' || assignPendingId !== null}
+                  disabled={!assignReady || assignPendingId !== null}
                   onClick={handleAssign}
                 >
                   {assignPendingId === assignTarget.client_id ? 'Memproses...' : 'Tugaskan'}
@@ -510,12 +758,20 @@ export default function AccountWorkspacePage() {
               </div>
             </div>
           )}
+          <div style={{ marginBottom: 8 }}>
+            <TableSearchBox id="intake-search" controls={intakeTable} />
+          </div>
           {intakeLoading && <p className="muted">Memuat...</p>}
           {intakeError && <div className="alert alertError" role="alert">{intakeError}</div>}
-          {!intakeLoading && !intakeError && intake && intake.length === 0 && (
-            <div className="emptyState">Tidak ada klien yang menunggu penunjukan AM.</div>
+          {!intakeLoading && !intakeError && intakePage && intakePage.total === 0 && (
+            <div className="emptyState">
+              {intakeSearching
+                ? noSearchMatchMessage(intakeTable.query)
+                : 'Tidak ada klien yang menunggu penunjukan AM.'}
+            </div>
           )}
-          {!intakeLoading && !intakeError && intake && intake.length > 0 && (
+          {!intakeLoading && !intakeError && intakePage && intakePage.total > 0 && (
+            <>
             <div className="table-wrap">
               <table className="table">
                 <thead>
@@ -526,11 +782,11 @@ export default function AccountWorkspacePage() {
                     <th>Kategori</th>
                     <th>Layanan Dibeli</th>
                     <th>Dirilis ke Account</th>
-                    <th></th>
+                    <th>Aksi Penugasan</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {intake.map((c) => (
+                  {intakePage.items.map((c) => (
                     <tr key={c.client_id}>
                       <td>{c.nama_pic || '—'}</td>
                       <td>{c.toko || '—'}</td>
@@ -545,6 +801,11 @@ export default function AccountWorkspacePage() {
                               <li key={sv.service_id}>
                                 {sv.name || '—'}{' '}
                                 <span className="muted" style={{ fontSize: 11 }}>{sv.service_id}</span>
+                                {sv.assigned_advertiser_id && (
+                                  <div className="muted" style={{ fontSize: 11 }}>
+                                    Advertiser: {sv.assigned_advertiser_nama || sv.assigned_advertiser_id}
+                                  </div>
+                                )}
                               </li>
                             ))}
                           </ul>
@@ -555,15 +816,42 @@ export default function AccountWorkspacePage() {
                       </td>
                       <td>{formatDate(c.released_to_account_at)}</td>
                       <td>
-                        {canManage && (
-                          <button
-                            type="button"
-                            className="btn btnPrimary btnSm"
-                            disabled={assignPendingId !== null}
-                            onClick={() => openAssign(c)}
-                          >
-                            {assignTarget?.client_id === c.client_id ? 'Pilih AM di atas' : 'Assign AM'}
-                          </button>
+                        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          {canManage && (
+                            <button
+                              type="button"
+                              className={`btn btnSm ${assignTarget?.client_id === c.client_id && assignKind === 'am' ? 'btnPrimary' : 'btnSecondary'}`}
+                              disabled={assignPendingId !== null}
+                              onClick={() => openAssign(c, 'am')}
+                            >
+                              Assign AM
+                            </button>
+                          )}
+                          {canAssignAdv && (
+                            <button
+                              type="button"
+                              className={`btn btnSm ${assignTarget?.client_id === c.client_id && assignKind === 'advertiser' ? 'btnPrimary' : 'btnSecondary'}`}
+                              disabled={assignPendingId !== null || c.services.length === 0}
+                              onClick={() => openAssign(c, 'advertiser')}
+                            >
+                              Assign Advertiser
+                            </button>
+                          )}
+                          {canAssignKol && (
+                            <button
+                              type="button"
+                              className={`btn btnSm ${assignTarget?.client_id === c.client_id && assignKind === 'kol' ? 'btnPrimary' : 'btnSecondary'}`}
+                              disabled={assignPendingId !== null}
+                              onClick={() => openAssign(c, 'kol')}
+                            >
+                              Assign KOL
+                            </button>
+                          )}
+                        </div>
+                        {c.assigned_kol_id && (
+                          <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                            KOL: {c.assigned_kol_nama || c.assigned_kol_id}
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -571,9 +859,19 @@ export default function AccountWorkspacePage() {
                 </tbody>
               </table>
             </div>
+            <TablePager
+              id="intake-pager"
+              view={intakePage}
+              pageSize={intakeTable.pageSize}
+              onPageChange={intakeTable.setPage}
+              onPageSizeChange={intakeTable.setPageSize}
+            />
+            </>
           )}
         </section>
       )}
+
+      {canAssignAdv && <PenugasanAdvertiserPanel />}
 
       {showIntake && (
         <section className="card">
@@ -581,7 +879,8 @@ export default function AccountWorkspacePage() {
             <h2>Beban Kerja AM</h2>
           </div>
           <p className="muted" style={{ fontSize: 13 }}>
-            Referensi saat menugaskan &mdash; jumlah klien aktif per AM (bukan batas keras).
+            Referensi saat menugaskan &mdash; jumlah klien aktif per AM (bukan batas keras). Klik angkanya untuk
+            melihat daftar kliennya.
           </p>
           {workloadLoading && <p className="muted">Memuat...</p>}
           {workloadError && <div className="alert alertError" role="alert">{workloadError}</div>}
@@ -602,11 +901,40 @@ export default function AccountWorkspacePage() {
                     // Name from the same directory the picker uses; the endpoint
                     // returns ids only, and an id alone is not who anyone is.
                     const am = amCandidates?.find((e) => e.employee_id === w.am_employee_id);
+                    const open = workloadOpenAm === w.am_employee_id;
+                    const listId = `workload-clients-${w.am_employee_id}`;
                     return (
-                      <tr key={w.am_employee_id}>
-                        <td>{am ? `${am.nama} (${w.am_employee_id})` : w.am_employee_id}</td>
-                        <td>{w.active_client_count}</td>
-                      </tr>
+                      <Fragment key={w.am_employee_id}>
+                        <tr>
+                          <td>{am ? `${am.nama} (${w.am_employee_id})` : w.am_employee_id}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btnGhost btnSm"
+                              aria-expanded={open}
+                              aria-controls={listId}
+                              title={open ? 'Tutup daftar klien aktif' : 'Lihat daftar klien aktif'}
+                              onClick={() => setWorkloadOpenAm(open ? null : w.am_employee_id)}
+                            >
+                              {w.active_client_count} {open ? '▴' : '▾'}
+                            </button>
+                          </td>
+                        </tr>
+                        {open && (
+                          <tr id={listId}>
+                            <td colSpan={2}>
+                              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                                {(w.clients ?? []).map((c) => (
+                                  <li key={c.client_id}>
+                                    <Link href={`/clients/${c.client_id}`}>{c.toko || c.client_id}</Link>{' '}
+                                    <span className="muted" style={{ fontSize: 12 }}>{c.client_id}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
                   })}
                 </tbody>

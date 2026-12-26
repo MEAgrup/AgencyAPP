@@ -118,7 +118,7 @@ export function isStoreOpsDivision(role: Role | null): boolean {
   return role?.division === DIVISION;
 }
 export function isStoreOpsLead(role: Role | null): boolean {
-  return isStoreOpsDivision(role) && role?.level === 'lead';
+  return isStoreOpsDivision(role) && role?.level === 'spv';
 }
 export function isAccountRole(role: Role | null): boolean {
   return role?.division === 'Account';

@@ -42,9 +42,9 @@ import {
 // ---------------------------------------------------------------------------
 
 const adsStaff = (id: string): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-const adsLead = (id = 'ZZ-ADSLEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const adsLead = (id = 'ZZ-ADSLEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const creativeStaff = (id: string): Actor => ({ employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });
-const creativeLead = (id = 'ZZ-CRELEAD'): Actor => ({ employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'lead' }) });
+const creativeLead = (id = 'ZZ-CRELEAD'): Actor => ({ employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }) });
 const director = (id = 'ZZ-DIR'): Actor => ({ employeeId: id, divisi: 'Management', role: permission.makeRole({ director: true }) });
 const odActor = (id = 'ZZ-OD'): Actor => ({ employeeId: id, divisi: 'Management', role: permission.makeRole({ od: true }) });
 
@@ -309,10 +309,10 @@ describeDb('management dashboard (Rule 11)', () => {
 
 // Keputusan 2026-11-06 `portal-tim-progres-layanan-sales` (Yohan ACC, pelapor Cena).
 describeDb('Progres Layanan Klien untuk Head Sales (Portal Tim)', () => {
-  const salesLead = (id = 'ZZ-SLEAD'): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+  const salesLead = (id = 'ZZ-SLEAD'): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
   const salesStaff = (id = 'ZZ-SSTAFF'): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
 
-  it('Head Sales & Director melihat services.status apa adanya (tanpa yang di-void); staff Sales, lead divisi lain, dan OD ditolak', async () => {
+  it('Head Sales & Director melihat services.status apa adanya (tanpa yang di-void); lead divisi lain dan OD ditolak', async () => {
     await insClient('ZZ-CLI-SB', 'ZZ-AM');
     await insService('ZZ-SVC-SB1', 'ZZ-CLI-SB'); // [In Execution]
     await insService('ZZ-SVC-SB2', 'ZZ-CLI-SB');
@@ -326,9 +326,33 @@ describeDb('Progres Layanan Klien untuk Head Sales (Portal Tim)', () => {
     ]);
     expect((await salesServiceBoard(sql, director())).cards.some((c) => c.serviceId === 'ZZ-SVC-SB1')).toBe(true);
 
-    await expect(salesServiceBoard(sql, salesStaff())).rejects.toBeInstanceOf(ForbiddenError);
     await expect(salesServiceBoard(sql, adsLead())).rejects.toBeInstanceOf(ForbiddenError);
     await expect(salesServiceBoard(sql, odActor())).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  // Keputusan 2026-11-27 `sales-pic-delivery-klien-baca`: board dibuka untuk
+  // SEMUA Sales, tapi staff hanya melihat klien yang ia closing (sales_pic_id).
+  it('Sales staff melihat HANYA layanan klien yang ia closing (filter server-side), bukan klien sales lain', async () => {
+    await insClient('ZZ-CLI-SB', 'ZZ-AM'); // sales_pic_id = ZZ-BUDI (fixture)
+    await insClient('ZZ-CLI-SX', 'ZZ-AM');
+    await sql`update clients set sales_pic_id = 'ZZ-LAIN' where id = 'ZZ-CLI-SX'`;
+    await insService('ZZ-SVC-SB1', 'ZZ-CLI-SB');
+    await insService('ZZ-SVC-SX1', 'ZZ-CLI-SX');
+
+    const budi = await salesServiceBoard(sql, salesStaff('ZZ-BUDI'));
+    expect(budi.statuses).toEqual(SALES_BOARD_STATUSES);
+    expect(budi.cards.map((c) => c.serviceId)).toEqual(['ZZ-SVC-SB1']);
+
+    const orangLain = await salesServiceBoard(sql, salesStaff('ZZ-SSTAFF'));
+    expect(orangLain.cards.filter((c) => c.clientId.startsWith('ZZ-CLI-S'))).toEqual([]);
+
+    // Head Sales tetap seluruh divisi.
+    const lead = await salesServiceBoard(sql, salesLead());
+    expect(lead.cards.map((c) => c.serviceId)).toEqual(expect.arrayContaining(['ZZ-SVC-SB1', 'ZZ-SVC-SX1']));
+  });
+
+  it('teamPortal divisi Sales tetap TERTUTUP untuk Sales staff (rollup skor tim bukan data miliknya)', async () => {
+    await expect(teamPortal(sql, salesStaff(), '', '')).rejects.toBeInstanceOf(ForbiddenError);
   });
 
   it('teamPortal divisi Sales kini terbuka untuk Head Sales (rollup M14 Sales), tetap tertutup untuk lead divisi lain', async () => {

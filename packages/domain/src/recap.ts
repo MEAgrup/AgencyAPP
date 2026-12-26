@@ -21,6 +21,7 @@
  */
 import { division, notification, permission, statemachine } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql, type TransactionSql } from '@cdps/db';
+import { withLeadTeam } from './leadteam';
 import {
   ACCOUNT_DIVISION,
   ConflictError,
@@ -69,7 +70,9 @@ export const WRR_TERMINAL: readonly string[] = [WRR_DITUTUP];
  * (Mirror of `canWritePlan` — `isLead(_, 'Account')` already covers Director.)
  */
 export function canCloseRecap(actor: Actor, ownerAm: string | null): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
+  // Lead (tim, 2026-12-15) — cermin `private.jwt_can_write_recap` (jwt_in_team).
+  if (permission.isTeamLeadOf(actor, ownerAm)) return true;
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
@@ -82,7 +85,7 @@ export function canCloseRecap(actor: Actor, ownerAm: string | null): boolean {
  * fails it — which is the intended exclusion.
  */
 export function canReopenRecap(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION);
+  return permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 /**
@@ -98,7 +101,9 @@ export function canReopenRecap(actor: Actor): boolean {
  * RLS `WITH CHECK` cannot compare OLD to NEW.
  */
 export function canWriteRecap(actor: Actor, ownerAm: string | null): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
+  // Lead (tim, 2026-12-15) — cermin `private.jwt_can_write_recap` (jwt_in_team).
+  if (permission.isTeamLeadOf(actor, ownerAm)) return true;
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
@@ -329,9 +334,9 @@ function rowToRecap(r: RecapRow): Recap {
  */
 export function canReadRecap(actor: Actor, ownerAm: string | null, touchedDivisions: readonly string[]): boolean {
   if (permission.canReadAll(actor)) return true;
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
   if (ownerAm !== null && ownerAm === actor.employeeId) return true;
-  return touchedDivisions.some((d) => permission.isLead(actor, d));
+  return touchedDivisions.some((d) => permission.isSpv(actor, d));
 }
 
 /**
@@ -339,8 +344,8 @@ export function canReadRecap(actor: Actor, ownerAm: string | null, touchedDivisi
  * OWN division's note (an Account lead/Head/Director may too, as override).
  */
 export function canWriteRecapDivisiNote(actor: Actor, divisi: string): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
-  return permission.isLead(actor, divisi);
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
+  return permission.isSpv(actor, divisi);
 }
 
 // --- Read loaders ----------------------------------------------------------
@@ -440,7 +445,8 @@ async function keluhanTerkaitMingguIni(sql: Queryable, clientId: string, mulai: 
 }
 
 /** getRecapDetail — the full recap bundle, scope-gated (canReadRecap). */
-export async function getRecapDetail(sql: Queryable, actor: Actor, id: string): Promise<RecapDetail> {
+export async function getRecapDetail(sql: Queryable, actor0: Actor, id: string): Promise<RecapDetail> {
+  const actor = await withLeadTeam(sql, actor0);
   const recap = await loadRecap(sql, id);
   // P-2: the scope check needs two facts about the same recap — who owns the
   // client and which divisions touched it — and neither reads the other's rows.
@@ -506,11 +512,12 @@ export async function getRecapDetail(sql: Queryable, actor: Actor, id: string): 
 }
 
 /** listRecapsForClient — a client's recap chain, newest week first, scope-gated. */
-export async function listRecapsForClient(sql: Queryable, actor: Actor, clientId: string): Promise<Recap[]> {
+export async function listRecapsForClient(sql: Queryable, actor0: Actor, clientId: string): Promise<Recap[]> {
+  const actor = await withLeadTeam(sql, actor0);
   const ownerAm = await ownerAmOfClient(sql, clientId);
   // Division-lead read arm is per-recap (depends on which divisions touched each
   // week); at the client-list level we admit AM-owner / Account-lead / read-all.
-  if (!(permission.canReadAll(actor) || permission.isLead(actor, ACCOUNT_DIVISION)
+  if (!(permission.canReadAll(actor) || permission.isSpv(actor, ACCOUNT_DIVISION)
         || (ownerAm !== null && ownerAm === actor.employeeId))) {
     throw new ForbiddenError(MSG_RECAP_FORBIDDEN);
   }
@@ -521,11 +528,12 @@ export async function listRecapsForClient(sql: Queryable, actor: Actor, clientId
 }
 
 /** getPlanRekapRollup — RM-E read-only rollup (D-08) for a plan period, gated. */
-export async function getPlanRekapRollup(sql: Queryable, actor: Actor, planId: string): Promise<unknown> {
+export async function getPlanRekapRollup(sql: Queryable, actor0: Actor, planId: string): Promise<unknown> {
+  const actor = await withLeadTeam(sql, actor0);
   const planRows = await sql<{ client_id: string }[]>`select client_id from plan where id = ${planId}`;
   if (planRows.length === 0) throw new NotFoundError('[periode plan tidak ditemukan]');
   const ownerAm = await ownerAmOfClient(sql, planRows[0].client_id);
-  if (!(permission.canReadAll(actor) || permission.isLead(actor, ACCOUNT_DIVISION)
+  if (!(permission.canReadAll(actor) || permission.isSpv(actor, ACCOUNT_DIVISION)
         || (ownerAm !== null && ownerAm === actor.employeeId))) {
     throw new ForbiddenError(MSG_RECAP_FORBIDDEN);
   }
@@ -546,7 +554,8 @@ function requireOpen(recap: Recap): void {
 
 // --- RM-A6: opening note ---------------------------------------------------
 /** saveRecapPembuka — RM-A6 «Catatan Pembuka» (AM, while open). */
-export async function saveRecapPembuka(sql: Sql, actor: Actor, id: string, catatanPembuka: string): Promise<Recap> {
+export async function saveRecapPembuka(sql: Sql, actor0: Actor, id: string, catatanPembuka: string): Promise<Recap> {
+  const actor = await withLeadTeam(sql, actor0);
   const teks = (catatanPembuka ?? '').trim();
   return withTransaction(sql, async (tx) => {
     const recap = await loadRecapForUpdate(tx, id);
@@ -577,7 +586,8 @@ function optText(v: string | null | undefined): string | null {
   return t === '' ? null : t;
 }
 /** saveRecapNarasi — RM-D1/2/3/5 + RM-C9 (full replace: omitted → null, not merged). */
-export async function saveRecapNarasi(sql: Sql, actor: Actor, id: string, input: RecapNarasiInput): Promise<RecapCatatan> {
+export async function saveRecapNarasi(sql: Sql, actor0: Actor, id: string, input: RecapNarasiInput): Promise<RecapCatatan> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const recap = await loadRecapForUpdate(tx, id);
     await assertCanWrite(tx, actor, recap);
@@ -623,8 +633,9 @@ export interface RecapMetrikManualInput {
 }
 /** recordRecapMetrikManual — RM-C3/C4/C5 manual fallback or `—` (tidak_tersedia). */
 export async function recordRecapMetrikManual(
-  sql: Sql, actor: Actor, id: string, metrik: string, input: RecapMetrikManualInput,
+  sql: Sql, actor0: Actor, id: string, metrik: string, input: RecapMetrikManualInput,
 ): Promise<RecapMetrik> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!MANUAL_ELIGIBLE_METRICS.includes(metrik)) throw new ValidationError(MSG_METRIK_AUTO_ONLY);
   return withTransaction(sql, async (tx) => {
     const recap = await loadRecapForUpdate(tx, id);
@@ -685,7 +696,8 @@ async function emitSengketa(tx: TransactionSql, actor: Actor, id: string): Promi
   });
 }
 /** fileRecapSengketaMetrik — RM-C dispute on an `otomatis` metric (routes to SPV). */
-export async function fileRecapSengketaMetrik(sql: Sql, actor: Actor, id: string, metrik: string, alasan: string): Promise<void> {
+export async function fileRecapSengketaMetrik(sql: Sql, actor0: Actor, id: string, metrik: string, alasan: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   const teks = (alasan ?? '').trim();
   if (teks === '') throw new ValidationError(MSG_SENGKETA_TARGET);
   return withTransaction(sql, async (tx) => {
@@ -706,7 +718,8 @@ export async function fileRecapSengketaMetrik(sql: Sql, actor: Actor, id: string
   });
 }
 /** fileRecapSengketaDivisi — RM-B6 dispute on a division production figure. */
-export async function fileRecapSengketaDivisi(sql: Sql, actor: Actor, id: string, divisi: string, alasan: string): Promise<void> {
+export async function fileRecapSengketaDivisi(sql: Sql, actor0: Actor, id: string, divisi: string, alasan: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   const teks = (alasan ?? '').trim();
   if (teks === '') throw new ValidationError(MSG_SENGKETA_TARGET);
   return withTransaction(sql, async (tx) => {
@@ -729,8 +742,9 @@ export async function fileRecapSengketaDivisi(sql: Sql, actor: Actor, id: string
 // --- RM-D6: division note (append-only) ------------------------------------
 /** addRecapCatatanDivisi — RM-D6 weekly note owed by a touching division. */
 export async function addRecapCatatanDivisi(
-  sql: Sql, actor: Actor, id: string, divisi: string, catatan: string,
+  sql: Sql, actor0: Actor, id: string, divisi: string, catatan: string,
 ): Promise<RecapCatatanDivisi> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!DIVISIONS.includes(divisi)) throw new ValidationError(MSG_DIVISI_NOT_TOUCHED);
   const teks = (catatan ?? '').trim();
   if (teks === '') throw new ValidationError('[catatan divisi tidak boleh kosong]');
@@ -769,7 +783,8 @@ export async function addRecapCatatanDivisi(
  * transition as the ultimate wall. On close, fires catatan_divisi_belum_diisi for
  * every touching division that owes a note but has not filed (RM-8 / job c).
  */
-export async function closeRecap(sql: Sql, actor: Actor, id: string): Promise<Recap> {
+export async function closeRecap(sql: Sql, actor0: Actor, id: string): Promise<Recap> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const recap = await loadRecapForUpdate(tx, id);
     const ownerAm = await ownerAmOfClient(tx, recap.clientId);
@@ -819,7 +834,8 @@ export async function closeRecap(sql: Sql, actor: Actor, id: string): Promise<Re
 
 /** reopenRecap — `Ditutup Otomatis → Terbuka` (Head only, RM-5). Reason logged; the
  * permanent pernah_ditutup_otomatis flag is never cleared (DB guard). */
-export async function reopenRecap(sql: Sql, actor: Actor, id: string, alasan: string): Promise<Recap> {
+export async function reopenRecap(sql: Sql, actor0: Actor, id: string, alasan: string): Promise<Recap> {
+  const actor = await withLeadTeam(sql, actor0);
   const teks = (alasan ?? '').trim();
   if (teks === '') throw new ValidationError(MSG_REOPEN_REASON);
   if (!canReopenRecap(actor)) throw new ForbiddenError(MSG_RECAP_FORBIDDEN);

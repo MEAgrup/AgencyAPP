@@ -13,7 +13,7 @@
  * The unit half (parseId) runs without a DB; the rest is skipped unless
  * DATABASE_URL is set.
  */
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { notification as core, permission } from '@cdps/core';
 import { createClient, executors, withClaims, type Sql } from '@cdps/db';
 import {
@@ -194,9 +194,92 @@ describeDb('notification inbox under real RLS (O37 read path)', () => {
     await emitTo(owner, `${RUN}-E10`);
 
     const directorClaims = JSON.stringify({
-      app_metadata: { employee_id: `${RUN}-DIR`, division: 'Sales', level: 'lead', od: false, director: true },
+      app_metadata: { employee_id: `${RUN}-DIR`, division: 'Sales', level: 'spv', od: false, director: true },
     });
     const seen = await withClaims(sql, directorClaims, (tx) => list(tx, staff(owner)));
     expect(seen).toEqual([]);
+  });
+});
+
+/**
+ * NOTIF-ATASAN (keputusan 2026-12-25): atasan divisi = SPV divisi (termasuk yang
+ * merangkap) + Lead yang timnya terlibat. Divisi uji dibuat per jalan supaya
+ * seed dan berkas tes lain tidak ikut menjadi penerima; semua baris orang/peran
+ * dihapus lagi, notifikasinya tidak (tidak boleh).
+ */
+describeDb('notify_emit — penerima atasan divisi', () => {
+  const D = `${RUN}-DIV`;
+  const D2 = `${RUN}-DIV2`;
+  const id = (x: string) => `${RUN}-${x}`;
+  const ORANG = ['STAF', 'SPV', 'RANGKAP', 'LEAD', 'LEADLAIN', 'NONAKTIF', 'JABLEAD'].map(id);
+
+  beforeAll(async () => {
+    await sql`insert into role_mappings (divisi, jabatan, division, level, created_by) values
+      (${D}, 'Staf', ${D}, 'staff', 'SYSTEM'), (${D}, 'Kepala', ${D}, 'lead', 'SYSTEM'), (${D2}, 'Staf', ${D2}, 'staff', 'SYSTEM')`;
+    const orang = (x: string, divisi: string, jabatan = 'Staf', aktif = true) => sql`
+      insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+      values (${id(x)}, ${x}, ${`${id(x).toLowerCase()}@mea.co.id`}, ${divisi}, ${jabatan}, ${aktif}, 'SYSTEM')`;
+    await orang('STAF', D);
+    await orang('SPV', D);
+    await orang('RANGKAP', D2);
+    await orang('LEAD', D2); // tim lintas divisi
+    await orang('LEADLAIN', D);
+    await orang('NONAKTIF', D, 'Staf', false);
+    await orang('JABLEAD', D, 'Kepala');
+    await sql`insert into employee_layered_roles (employee_id, role) values
+      (${id('SPV')}, 'spv'), (${id('RANGKAP')}, 'spv'), (${id('NONAKTIF')}, 'spv'), (${id('LEAD')}, 'lead'), (${id('LEADLAIN')}, 'lead')`;
+    await sql`insert into spv_divisi_tambahan (employee_id, divisi, created_by) values (${id('RANGKAP')}, ${D}, 'SYSTEM')`;
+    await sql`insert into lead_team_members (lead_employee_id, member_employee_id, created_by) values (${id('LEAD')}, ${id('STAF')}, 'SYSTEM')`;
+  });
+
+  afterAll(async () => {
+    await sql`delete from lead_team_members where lead_employee_id = any(${ORANG})`;
+    await sql`delete from spv_divisi_tambahan where employee_id = any(${ORANG})`;
+    await sql`delete from employee_layered_roles where employee_id = any(${ORANG})`;
+    await sql`delete from employees where employee_id = any(${ORANG})`;
+    await sql`delete from role_mappings where divisi in (${D}, ${D2})`;
+  });
+
+  const kirim = async (event: core.EventType, o: { actor?: string; explicit?: string[]; division?: string }) =>
+    (await core.emit(executors(sql).notify, {
+      event, entityType: 'uji', entityId: `${RUN}-ATASAN`, actor: o.actor ?? 'SYSTEM',
+      division: o.division ?? D, explicitRecipients: o.explicit ?? [],
+    })).slice().sort();
+  const sama = (...x: string[]) => x.map(id).sort();
+
+  it('pengajuan staf → SPV, SPV yang merangkap, Lead timnya, jabatan lead; bukan Lead lain atau yang nonaktif', async () => {
+    expect(await kirim(core.EVENTS.StrategiDiajukan, { actor: id('STAF') })).toEqual(sama('SPV', 'RANGKAP', 'LEAD', 'JABLEAD'));
+  });
+
+  it('Lead juga dikenali dari penerima eksplisit; tanpa anggota tim yang terlibat ia tidak menerima', async () => {
+    expect(await kirim(core.EVENTS.ComplaintLogged, { explicit: [id('STAF')] })).toEqual(sama('STAF', 'SPV', 'RANGKAP', 'LEAD', 'JABLEAD'));
+    expect(await kirim(core.EVENTS.StrategiDiajukan, { actor: id('LEADLAIN') })).toEqual(sama('SPV', 'RANGKAP', 'JABLEAD'));
+  });
+
+  it('SPV yang mengajukan sendiri tidak diberi tahu', async () => {
+    expect(await kirim(core.EVENTS.StrategiDiajukan, { actor: id('SPV') })).toEqual(sama('RANGKAP', 'JABLEAD'));
+  });
+
+  it('peran yang dinonaktifkan berhenti menerima', async () => {
+    await sql`update employee_layered_roles set enabled = false where employee_id = ${id('SPV')}`;
+    await sql`update lead_team_members set aktif = false where lead_employee_id = ${id('LEAD')}`;
+    await sql`update spv_divisi_tambahan set aktif = false where employee_id = ${id('RANGKAP')}`;
+    try {
+      expect(await kirim(core.EVENTS.StrategiDiajukan, { actor: id('STAF') })).toEqual(sama('JABLEAD'));
+    } finally {
+      await sql`update employee_layered_roles set enabled = true where employee_id = ${id('SPV')}`;
+      await sql`update lead_team_members set aktif = true where lead_employee_id = ${id('LEAD')}`;
+      await sql`update spv_divisi_tambahan set aktif = true where employee_id = ${id('RANGKAP')}`;
+    }
+  });
+
+  it('pengingat rutin tidak diperluas; event explicit dan divisi kosong tidak mencari atasan', async () => {
+    expect(await kirim(core.EVENTS.BookingJatuhTempo, { explicit: [id('STAF')] })).toEqual(sama('STAF', 'JABLEAD'));
+    expect(await kirim(core.EVENTS.NegotiationDecision, { explicit: [id('STAF')] })).toEqual(sama('STAF'));
+    expect(await kirim(core.EVENTS.ComplaintLogged, { explicit: [id('STAF')], division: '' })).toEqual(sama('STAF'));
+  });
+
+  it('divisi tanpa atasan: nol penerima, bukan error', async () => {
+    expect(await kirim(core.EVENTS.StrategiDiajukan, { division: `${RUN}-KOSONG` })).toEqual([]);
   });
 });

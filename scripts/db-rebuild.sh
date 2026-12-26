@@ -183,9 +183,9 @@ check() { # nama · sql · harapan
   if [[ "$got" == "$3" ]]; then printf '   ✓ %-28s %s\n' "$1" "$got"
   else printf '   ✗ %-28s %s (harusnya %s)\n' "$1" "$got" "$3"; fail=1; fi
 }
-check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "202"
-check "entity_prefix"    "select count(*) from entity_prefix"    "47"
-check "sm_machines"      "select count(*) from sm_machines"      "38"
+check "tabel public"     "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" "225"
+check "entity_prefix"    "select count(*) from entity_prefix"    "52"
+check "sm_machines"      "select count(*) from sm_machines"      "42"
 # --- BRIEF-KEMBALI-SIKLUS (20261213010000): +1 tabel brief_kirim_ulang (186→187),
 #     +1 event katalog v21 m16.brief.dikirim_ulang (82→83). ADS-PERIODE-IKLAN-AKTUAL
 #     (20261213020000) hanya kolom — gate tetap.
@@ -207,7 +207,36 @@ check "sm_machines"      "select count(*) from sm_machines"      "38"
 # TAHAP CREATIVE PR-B (20261230040000): +1 tabel creative_tahap_tugas (201→202),
 #     +1 prefix CTT (46→47), +1 mesin #38 creative_tahap_tugas (37→38),
 #     +5 event katalog v26 m7.tahap.* (93→98).
-check "notif_events"     "select count(*) from notif_events"     "98"
+# PAYMENT HISTORY (20261231080000): +1 tabel client_payment_adjustments (208→209),
+#     +1 prefix PAD (48→49), +1 mesin #40 payment_adjustment (39→40).
+# PAYMENT HISTORY notif (20261231090000): +1 event katalog v29 (103→104).
+# M22 BRAND DECK (20261231010000): +6 tabel brand_deck* (202→208), +1 prefix BDK
+#     (47→48), +1 mesin #39 brand_deck (38→39), +3 event katalog v27 branddeck.* (98→101).
+# M22 FASE 6 NOTIF TENGGAT (20261231030000): +2 event katalog v28
+#     branddeck.tenggat_mendekat / branddeck.lewat_tenggat (101→103). Nol tabel/prefix/mesin baru.
+# LSEB-28 (20261231150000): +1 tabel script_review_langkah (209→210), +2 event
+#     katalog v30 m7.script.* (104→106). Nol prefix/mesin baru (posisi review = log).
+# REFUND LAYANAN (20261231160000): +1 tabel service_refund_requests (210→211),
+#     +1 prefix RFD (49→50), +1 mesin #41 service_refund (40→41), +3 event katalog v31 m5.refund.* (106→109).
+# LEAD TIM / SPV DIVISI (20261231180000): +1 tabel lead_team_members (211→212).
+#     Nol prefix/mesin/event baru (penugasan tim beraudit lewat audit_log).
+# NOTIF PIC TASK (20261231200000): +1 event katalog v32 m12.task.pic_ditugaskan (109→110).
+#     Nol tabel/prefix/mesin baru.
+# SPV MULTI-DIVISI (20270101100000): +1 tabel spv_divisi_tambahan (212→213).
+#     Nol prefix/mesin/event baru.
+# DRAFT KONTRAK OTOMATIS (20270101110000): +9 tabel kontrak_data, kontrak_paket(+_isian, +_peta_jasa, +_pilihan),
+#     kontrak_draft, kontrak_draft_versi, kontrak_penyimpangan, kontrak_pengaturan (213→222), +1 prefix KTR (50→51),
+#     +1 mesin #42 kontrak_draft (41→42), +4 event katalog v33 m0.kontrak.* (110→114).
+#     +1 event katalog v34 m8.advertiser.ditugaskan (114→115).
+# M23 MASTER DECK AM (20270101170000): +2 tabel master_deck, master_deck_revisi (222→224), +1 prefix MDK (51→52).
+#     Nol mesin (deck tanpa status), nol event baru.
+# PENSIUN BRAND DECK (20270101200000): nol perubahan hitungan — tabel/prefix/mesin/event
+#     brand_deck* tetap terdaftar sebagai arsip; hanya job, fungsi, dan bobot skor yang dicabut.
+# M23 MASTER DECK LITE (20270101210000): +1 tabel master_deck_gambar (224→225). Nol prefix, mesin, event baru.
+# UPLOAD PDT PERLU DIPERBAIKI (20270102020000): +1 event katalog v35 pdt.upload.perlu_perbaikan (115→116).
+# PENGINGAT LAPORAN PDT WAJIB (20270102040000): +2 event katalog v36 pdt.laporan.wajib_* (116→118).
+#     Nol tabel/prefix/mesin baru.
+check "notif_events"     "select count(*) from notif_events"     "118"
 # --- T-2d Void Service two-step (20261211010000_t2d_void_twostep.sql) -------
 # notif_events 79→82: +3 event katalog v20 (service_void_requested/
 #       service_voided/service_void_rejected). Nol tabel baru, nol mesin baru

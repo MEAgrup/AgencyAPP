@@ -80,6 +80,7 @@
 export * as auth from './auth';
 export * as employees from './employees';
 export * as admin from './admin';
+export * as leadteam from './leadteam';
 export * as directory from './directory';
 export * as demo from './demo';
 export * as leads from './leads';
@@ -138,6 +139,8 @@ export * as skuscreener from './skuscreener';
 // 20260910010000 (`adsscanner_run`, `adsscanner_benchmark`). Internal Ads tool:
 // deliberately no Client Portal surface — see adsscanner.ts's file header.
 export * as adsscanner from './adsscanner';
+// Riset (SCR-/ASR-) → form Buat Kampanye, 2026-12-23.
+export * as adsriset from './adsriset';
 export * as notification from './notification';
 export * as audit from './audit';
 export * as engine from './engine';
@@ -164,6 +167,11 @@ export * as adopsi from './adopsi';
 // Parallel to `sales.ts`'s attempt-anchored negotiation/closing, not a reuse
 // of it (nol LEAD-/PRSP- palsu). See renewal.ts's header + STATE_MACHINES §20.
 export * as renewal from './renewal';
+// Payment History per klien (Yulianti 2026-11-25) — riwayat turunan + refund/alih jasa (PAD-).
+export * as paymenthistory from './paymenthistory';
+// Refund layanan (Yulianti 2026-12-06): RFD- Delivery Klien → Antrean Refund
+// Finance → Payment History (PAD- refund) + [Cancelled — Service Refunded].
+export * as refund from './refund';
 // D-3 (Gelombang D) — kunci tutup buku per bulan: angka beku BERVERSI, dua
 // gerbang peran yang sengaja asimetris (menutup = Finance lead ATAU Director,
 // membuka = Director SAJA), dan jurnal koreksi sebagai satu-satunya jalan sah
@@ -215,6 +223,9 @@ export * as pdt from './pdt';
 // dipakai ulang oleh G3-02..G3-06. Modul terpisah dari `pdt.ts` per catatan backlog
 // (`docs/backlog/PDT_BACKLOG.md` §3): bukan perluasan `strategi.ts`.
 export * as pdtPrefill from './pdt-prefill';
+// PDT-WAJIB-STRG (2026-12-23) — Laporan PDT wajib untuk layanan ber-STRG; juga gerbang
+// tutup layanan di `client.ts`.
+export * as pdtWajib from './pdt-wajib';
 // G4-03 Tahap 1 — mesin verdict Shopee (Rule 26-32, Flow C), dipanggil `pdt.ts`
 // commitUploadBatch/reparsePdtBatch di dalam transaksi yang sama saat batch
 // verified. Modul terpisah (pola sama pdt-prefill) — bukan perluasan pdt.ts.
@@ -223,3 +234,10 @@ export * as pdtVerdict from './pdt-verdict';
 // harian karyawan (keluaran kerja, bukan absensi), nyambung M14 Team
 // Performance. Lihat docs/DECISIONS.md 2026-09-14 (F-6).
 export * as dailyactivity from './dailyactivity';
+// Draft Kontrak (SPK) Otomatis (Yohan 2026-12-15) — Data Kontrak per attempt →
+// draft SPK dari template `docs/legal/templates/`, mesin #42 `kontrak_draft`.
+export * as kontrak from './kontrak';
+// M23 Master Deck AM (docs/prd/CDPS_Module23_Master_Deck_AM.md) — deck Onboarding /
+// Weekly / Monthly per toko: isi awal dari Laporan PDT + Strategi, semua teks
+// bisa disunting, riwayat append-only. Tanpa mesin status.
+export * as masterdeck from './masterdeck';

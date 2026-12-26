@@ -22,6 +22,7 @@
 
 import { bi, grokbot as core, ident, notification, page, permission, statemachine } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql, type TransactionSql } from '@cdps/db';
+import * as keyset from './keyset';
 
 export type Actor = permission.Actor;
 export type GrokConfig = core.GrokConfig;
@@ -125,7 +126,7 @@ export function canAccept(a: Actor, t: Scope): boolean {
 export function canCancel(a: Actor, t: Scope): boolean {
   if (isExternal(a) || !permission.canWrite(a)) return false;
   if (a.employeeId === t.createdBy) return true;
-  return t.division !== '' ? permission.isLead(a, t.division) : a.role.director;
+  return t.division !== '' ? permission.isSpv(a, t.division) : a.role.director;
 }
 
 /** canManageMembers: pembuat saja. */
@@ -483,19 +484,20 @@ export async function list(
   if (isExternal(actor)) throw new ForbiddenError();
   const me = actor.employeeId;
   const readAll = permission.canReadAll(actor);
-  const lead = actor.role.level === permission.LevelLead && actor.role.division !== '';
+  const lead = actor.role.level === permission.LevelSpv && actor.role.division !== '';
   const own = sql`(t.created_by = ${me} or exists (select 1 from grok_task_members m where m.task_id = t.id and m.employee_id = ${me}))`;
-  const scope = filter.mine ? own : readAll ? sql`true` : lead ? sql`(t.division = ${actor.role.division} or ${own})` : own;
+  const scope = filter.mine ? own : readAll ? sql`true` : lead ? sql`(t.division = any(${permission.spvDivisions(actor)}::text[]) or ${own})` : own;
   const status = (filter.status ?? '').trim();
   const b = page.sqlBounds(req);
-  const rows = await sql<Row[]>`
-    select ${sql.unsafe(TASK_COLS)} from grok_tasks t left join employees e on e.employee_id = t.created_by
+  const rows = await sql<(Row & page.CursorRow)[]>`
+    select ${sql.unsafe(TASK_COLS)}, ${keyset.cursorAt(sql, 't')}
+      from grok_tasks t left join employees e on e.employee_id = t.created_by
      where ${scope}
        and ${status === '' ? sql`true` : sql`t.status = ${status}`}
-       and (t.created_at, t.id) < (${b.at}, ${b.id})
+       and ${keyset.after(sql, 't', b)}
      order by t.created_at desc, t.id desc
      limit ${b.limit}::bigint`;
-  return page.paginate(rows.map(toTask), req, (t) => ({ createdAt: t.createdAt, id: t.id }));
+  return page.paginate(rows, req, toTask);
 }
 
 /** get: detail + izin aktor. */

@@ -27,9 +27,10 @@
 
 import { bi, money, notification, permission, statemachine } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import { withLeadTeam } from './leadteam';
 import { onBriefLeavesToDo } from './account';
 import { ConflictError as BoardConflictError, onBriefReachedTerminal, validateBriefApproval } from './board';
-import { computeMetrics, notifyAmOnRollupEdge, STATUS_APPROVED, STATUS_BLOCKED, STATUS_IN_PROGRESS, STATUS_IN_REVIEW, STATUS_REVISION_REQ, STATUS_SUBMITTED, type Transition } from './task';
+import { computeMetrics, isiPicBriefBilaKosong, notifyAmOnRollupEdge, STATUS_APPROVED, STATUS_BLOCKED, STATUS_IN_PROGRESS, STATUS_IN_REVIEW, STATUS_REVISION_REQ, STATUS_SUBMITTED, type Transition } from './task';
 
 /** Authenticated employee + resolved role. */
 export type Actor = permission.Actor;
@@ -147,8 +148,8 @@ export function canCreateBooking(actor: Actor): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === KOL_DIVISION &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead);
+  return permission.inDivision(actor, KOL_DIVISION) &&
+    (permission.hasDivisionLevel(actor));
 }
 
 /** canExecute is the §10.1 execution/QC gate (claim model). */
@@ -156,12 +157,13 @@ export function canExecute(actor: Actor, r: { division: string; coordinator: str
   if (actor.role.director) {
     return true;
   }
-  if (actor.role.division !== KOL_DIVISION ||
-    (actor.role.level !== permission.LevelStaff && actor.role.level !== permission.LevelLead)) {
+  if (!permission.inDivision(actor, KOL_DIVISION) ||
+    (!permission.hasDivisionLevel(actor))) {
     return false;
   }
   if (r.coordinator !== '') {
-    return actor.employeeId === r.coordinator || actor.role.level === permission.LevelLead;
+    return actor.employeeId === r.coordinator || actor.role.level === permission.LevelSpv
+      || permission.isTeamLeadOf(actor, r.coordinator); // Lead (tim, 2026-12-15)
   }
   return true;
 }
@@ -180,12 +182,12 @@ export function canEscalate(actor: Actor, r: { division: string; coordinator: st
 /** escalationTier annotates who an escalation surfaces to (audit-only, §10.1 / M9-OA-6):
  * a Coordinator escalates to the SPV (KOL Team Leader); a Lead/Director takes it to the Director. */
 function escalationTier(actor: Actor): string {
-  return permission.isLead(actor, KOL_DIVISION) || actor.role.director ? 'Director' : 'SPV';
+  return permission.isSpv(actor, KOL_DIVISION) || actor.role.director ? 'Director' : 'SPV';
 }
 
 /** canDrop: KOL Team Leader, Account lead (SPV tie-breaker, M9-OA-6), or Director. */
 export function canDrop(actor: Actor): boolean {
-  return permission.isLead(actor, KOL_DIVISION) || permission.isLead(actor, ACCOUNT_DIVISION);
+  return permission.isSpv(actor, KOL_DIVISION) || permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 /** canContinueEscalation: the owning AM, the Booking's Coordinator/lead, or Director. */
@@ -195,7 +197,7 @@ export function canContinueEscalation(actor: Actor, r: { division: string; coord
 
 /** canManageBooking is the §3 Rule 3 assign/SLA gate: the KOL Team Leader or Director. */
 export function canManageBooking(actor: Actor): boolean {
-  return permission.isLead(actor, KOL_DIVISION);
+  return permission.isSpv(actor, KOL_DIVISION);
 }
 
 /** One Booking sitting in [Escalated - Creator Unresponsive], waiting on continue/drop. */
@@ -253,7 +255,7 @@ export function canLogHours(actor: Actor, r: { coordinator: string }): boolean {
   if (actor.role.director) {
     return true;
   }
-  if (permission.isLead(actor, KOL_DIVISION)) {
+  if (permission.isSpv(actor, KOL_DIVISION)) {
     return true;
   }
   return r.coordinator !== '' && actor.employeeId === r.coordinator;
@@ -261,7 +263,7 @@ export function canLogHours(actor: Actor, r: { coordinator: string }): boolean {
 
 /** canFinance: Admin & Finance (any level) or Director (§8 Rule 1). */
 export function canFinance(actor: Actor): boolean {
-  return actor.role.director || actor.role.division === FINANCE_DIVISION;
+  return actor.role.director || permission.inDivision(actor, FINANCE_DIVISION);
 }
 
 /** canSeeBooking is the §10.1 read predicate. */
@@ -275,8 +277,8 @@ export function canSeeBooking(actor: Actor, ownerAm: string, division: string): 
   if (actor.employeeId === ownerAm) {
     return true;
   }
-  return actor.role.division === division &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead);
+  return permission.inDivision(actor, division) &&
+    (permission.hasDivisionLevel(actor));
 }
 
 /**
@@ -288,11 +290,11 @@ export function canSeeMonthlyReport(actor: Actor, coordinatorId: string): boolea
   if (permission.canReadAll(actor)) {
     return true; // OD / Director
   }
-  if (permission.isLead(actor, KOL_DIVISION)) {
+  if (permission.isSpv(actor, KOL_DIVISION)) {
     return true; // KOL Team Leader / SPV
   }
-  return actor.role.division === KOL_DIVISION &&
-    actor.role.level === permission.LevelStaff && actor.employeeId === coordinatorId; // own
+  return permission.inDivision(actor, KOL_DIVISION) &&
+    permission.isStaffOrTeamLead(actor) && actor.employeeId === coordinatorId; // own
 }
 
 /** canManageCreatorList: the Brief's KOL staff/lead, the owning AM, or Director (§6). */
@@ -303,8 +305,8 @@ export function canManageCreatorList(actor: Actor, ownerAm: string): boolean {
   if (actor.employeeId === ownerAm) {
     return true;
   }
-  return actor.role.division === KOL_DIVISION &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead);
+  return permission.inDivision(actor, KOL_DIVISION) &&
+    (permission.hasDivisionLevel(actor));
 }
 
 /**
@@ -398,7 +400,8 @@ export interface PaymentRequest {
  * by the Brief's KOL staff/lead (self-claim / Team Leader) or Director while the
  * Brief is live. Born [Sourcing].
  */
-export async function createBooking(sql: Sql, actor: Actor, briefId: string, input: BookingInput): Promise<Booking> {
+export async function createBooking(sql: Sql, actor0: Actor, briefId: string, input: BookingInput): Promise<Booking> {
+  const actor = await withLeadTeam(sql, actor0);
   const now = new Date();
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
@@ -438,7 +441,7 @@ export async function createBooking(sql: Sql, actor: Actor, briefId: string, inp
     const qtyVideo = normQty(input.qtyVideo);
     const qtyLive = normQty(input.qtyLive);
     let coord = (input.assignedCoordinator ?? '').trim();
-    if (coord === '' && actor.role.division === KOL_DIVISION && actor.role.level === permission.LevelStaff) {
+    if (coord === '' && permission.inDivision(actor, KOL_DIVISION) && permission.isStaffOrTeamLead(actor)) {
       coord = actor.employeeId; // self-claim (§3)
     }
     if (coord !== '') {
@@ -457,6 +460,10 @@ export async function createBooking(sql: Sql, actor: Actor, briefId: string, inp
       beforeJson: null, afterJson: { status: BKG_SOURCING, brief_id: briefId, source_pool: pool, agreed_rate: money.decimal(rate) },
       createdBy: actor.employeeId,
     });
+    // PIC Brief KOL = Coordinator booking pertama, hanya bila Brief belum ber-PIC
+    // (Yulianti 14-12; DECISIONS 2026-12-15). Brief KOL maju lewat roll-up
+    // booking, bukan edge Mulai/Terima, jadi `klaimPicBilaKosong` tak pernah jalan.
+    await isiPicBriefBilaKosong(tx, briefId, coord, actor, 'coordinator_booking');
     return {
       id, briefId, creatorName, creatorHandle: (input.creatorHandle ?? '').trim(), platform,
       niche: (input.niche ?? '').trim(), sourcePool: pool, poolReference: (input.poolReference ?? '').trim(),
@@ -568,7 +575,8 @@ export function continueFromEscalation(sql: Sql, actor: Actor, id: string, conte
  * unresponsiveness creator is recorded to the blacklist (manual Google-Sheet
  * for now — no CDPS table yet); the drop reason stays in the immutable log.
  */
-export async function drop(sql: Sql, actor: Actor, id: string, reason: string): Promise<statemachine.TransitionResult> {
+export async function drop(sql: Sql, actor0: Actor, id: string, reason: string): Promise<statemachine.TransitionResult> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const r = await lockBooking(tx, id);
@@ -670,7 +678,8 @@ async function setQcNotes(tx: Queryable, id: string, notes: string): Promise<voi
  * Leader/Director only; the Coordinator must be active KOL staff. A reassignment
  * (already assigned to a different Coordinator) requires a mandatory reason.
  */
-export async function assignCoordinator(sql: Sql, actor: Actor, bookingId: string, coordId: string, reason: string): Promise<void> {
+export async function assignCoordinator(sql: Sql, actor0: Actor, bookingId: string, coordId: string, reason: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   const coord = (coordId ?? '').trim();
   if (coord === '') {
     throw new ValidationError(MSG_INVALID_COORDINATOR);
@@ -696,11 +705,14 @@ export async function assignCoordinator(sql: Sql, actor: Actor, bookingId: strin
       action: reassign ? 'coordinator_reassigned' : 'coordinator_assigned',
       beforeJson: { assigned_coordinator: r.coordinator || null }, afterJson: after, createdBy: actor.employeeId,
     });
+    // Isi PIC Brief hanya bila masih kosong — tidak pernah menimpa (DECISIONS 2026-12-15).
+    await isiPicBriefBilaKosong(tx, r.briefId, coord, actor, 'coordinator_booking');
   });
 }
 
 /** setSlaTarget sets the Booking-level SLA Target in hours (DATA_MODEL §3). KOL lead/Director; > 0. */
-export async function setSlaTarget(sql: Sql, actor: Actor, bookingId: string, hours: number): Promise<void> {
+export async function setSlaTarget(sql: Sql, actor0: Actor, bookingId: string, hours: number): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!(hours > 0)) {
     throw new ValidationError(MSG_INVALID_SLA);
   }
@@ -720,7 +732,8 @@ export async function setSlaTarget(sql: Sql, actor: Actor, bookingId: string, ho
 }
 
 /** logHours sets the Booking's Hours Logged (§7 Rule 2, non-punitive). Coordinator/lead/Director; > 0. */
-export async function logHours(sql: Sql, actor: Actor, bookingId: string, hours: number): Promise<void> {
+export async function logHours(sql: Sql, actor0: Actor, bookingId: string, hours: number): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!(hours > 0)) {
     throw new ValidationError(MSG_INVALID_SLA);
   }
@@ -744,7 +757,8 @@ export async function logHours(sql: Sql, actor: Actor, bookingId: string, hours:
  * Coordinator/lead/Director; only once [QC Passed]. Zero is legitimate; negative/
  * unparseable rejected. Returns the stored rupiah value + house display.
  */
-export async function recordAttributedGmv(sql: Sql, actor: Actor, bookingId: string, gmvStr: string): Promise<{ value: number; display: string }> {
+export async function recordAttributedGmv(sql: Sql, actor0: Actor, bookingId: string, gmvStr: string): Promise<{ value: number; display: string }> {
+  const actor = await withLeadTeam(sql, actor0);
   let gmv: money.Money;
   try {
     gmv = money.parse(gmvStr);
@@ -781,7 +795,8 @@ export async function recordAttributedGmv(sql: Sql, actor: Actor, bookingId: str
  * Director. Blocks if an active (non-[Rejected]) request already exists, and for a
  * barter Booking (Agreed Rate 0) — nothing to pay.
  */
-export async function createPaymentRequest(sql: Sql, actor: Actor, bookingId: string, amountStr: string, paymentDetails: string): Promise<PaymentRequest> {
+export async function createPaymentRequest(sql: Sql, actor0: Actor, bookingId: string, amountStr: string, paymentDetails: string): Promise<PaymentRequest> {
+  const actor = await withLeadTeam(sql, actor0);
   const now = new Date();
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
@@ -841,7 +856,8 @@ export function markPaid(sql: Sql, actor: Actor, requestId: string): Promise<sta
   return driveCpr(sql, actor, requestId, CPR_PAID, '');
 }
 /** reject: [Received by Finance] → [Rejected] (§8 Rule 3). Finance/Director; reason mandatory. */
-export async function reject(sql: Sql, actor: Actor, requestId: string, reason: string): Promise<statemachine.TransitionResult> {
+export async function reject(sql: Sql, actor0: Actor, requestId: string, reason: string): Promise<statemachine.TransitionResult> {
+  const actor = await withLeadTeam(sql, actor0);
   if ((reason ?? '').trim() === '') {
     throw new ValidationError(MSG_REJECTION_REASON_REQUIRED);
   }
@@ -989,7 +1005,8 @@ function bkgResolved(st: string): boolean {
 // --- Reads (§10.1) ---
 
 /** getBooking returns one Booking with its derived Revision Count + Payment Status reflection. */
-export async function getBooking(sql: Queryable, actor: Actor, bookingId: string): Promise<Booking> {
+export async function getBooking(sql: Queryable, actor0: Actor, bookingId: string): Promise<Booking> {
+  const actor = await withLeadTeam(sql, actor0);
   const rows = await sql<BookingDbRow[]>`${bookingSelect(sql)} where bk.id = ${bookingId}`;
   if (rows.length === 0) {
     throw new NotFoundError(MSG_BOOKING_NOT_FOUND);
@@ -1004,7 +1021,8 @@ export async function getBooking(sql: Queryable, actor: Actor, bookingId: string
 }
 
 /** listBriefBookings returns all Bookings of a KOL Brief in id order, view-gated. */
-export async function listBriefBookings(sql: Queryable, actor: Actor, briefId: string): Promise<Booking[]> {
+export async function listBriefBookings(sql: Queryable, actor0: Actor, briefId: string): Promise<Booking[]> {
+  const actor = await withLeadTeam(sql, actor0);
   const owner = await sql<{ assigned_division: string; assigned_am_id: string | null }[]>`
     select b.assigned_division, private.brief_owner_am(b.id) as assigned_am_id from briefs b where b.id = ${briefId}`;
   if (owner.length === 0) {
@@ -1069,7 +1087,8 @@ function monthWindow(year: number, month: number): { start: string; nextStart: s
  * month. Scope-gated (canSeeMonthlyReport): own (Coordinator) / KOL lead / OD /
  * Director. Division-by-zero renders '—' (house rule #7), never an error.
  */
-export async function monthlyKolReport(sql: Queryable, actor: Actor, coordinatorId: string, year: number, month: number): Promise<MonthlyKolReport> {
+export async function monthlyKolReport(sql: Queryable, actor0: Actor, coordinatorId: string, year: number, month: number): Promise<MonthlyKolReport> {
+  const actor = await withLeadTeam(sql, actor0);
   const coord = (coordinatorId ?? '').trim();
   if (coord === '' || !Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
     throw new ValidationError(bi.INCOMPLETE_DATA);
@@ -1132,7 +1151,8 @@ export async function monthlyKolReport(sql: Queryable, actor: Actor, coordinator
 }
 
 /** getPaymentRequest returns one CPR if the actor is Finance or may see the parent Booking. */
-export async function getPaymentRequest(sql: Queryable, actor: Actor, requestId: string): Promise<PaymentRequest> {
+export async function getPaymentRequest(sql: Queryable, actor0: Actor, requestId: string): Promise<PaymentRequest> {
+  const actor = await withLeadTeam(sql, actor0);
   const rows = await sql<
     { id: string; booking_id: string; amount: string; payment_details: string; status: string; rejection_reason: string | null; requested_by: string; paid_by: string | null; created_by: string; created_at: Date; assigned_division: string; assigned_am_id: string | null }[]
   >`
@@ -1190,7 +1210,8 @@ export interface CreatorList {
  * eligible ([QC Passed]) Bookings + records the compile time. KOL staff/lead / owning
  * AM / Director. Upserts the single per-Brief row.
  */
-export async function generateCreatorList(sql: Sql, actor: Actor, briefId: string, link: string): Promise<CreatorList> {
+export async function generateCreatorList(sql: Sql, actor0: Actor, briefId: string, link: string): Promise<CreatorList> {
+  const actor = await withLeadTeam(sql, actor0);
   if ((link ?? '').trim() === '') {
     throw new ValidationError(MSG_CREATOR_LIST_LINK_REQUIRED);
   }
@@ -1224,7 +1245,8 @@ export async function generateCreatorList(sql: Sql, actor: Actor, briefId: strin
 }
 
 /** getCreatorList returns the compiled list + the LIVE eligible set, view-gated. */
-export async function getCreatorList(sql: Queryable, actor: Actor, briefId: string): Promise<CreatorList> {
+export async function getCreatorList(sql: Queryable, actor0: Actor, briefId: string): Promise<CreatorList> {
+  const actor = await withLeadTeam(sql, actor0);
   const owner = await sql<{ assigned_division: string; assigned_am_id: string | null }[]>`
     select b.assigned_division, private.brief_owner_am(b.id) as assigned_am_id from briefs b where b.id = ${briefId}`;
   if (owner.length === 0) {
@@ -1279,7 +1301,8 @@ export interface BookingMetrics {
 }
 
 /** bookingMetrics returns a Booking's recomputed-from-log metrics, view-gated. */
-export async function bookingMetrics(sql: Queryable, actor: Actor, bookingId: string): Promise<BookingMetrics> {
+export async function bookingMetrics(sql: Queryable, actor0: Actor, bookingId: string): Promise<BookingMetrics> {
+  const actor = await withLeadTeam(sql, actor0);
   const rows = await sql<{ assigned_division: string; status: string; created_at: Date; sla_target_hours: string | null; assigned_am_id: string | null }[]>`
     select b.assigned_division, bk.status, bk.created_at, bk.sla_target_hours,
            private.brief_owner_am(bk.brief_id) as assigned_am_id

@@ -16,6 +16,7 @@ import { money, notification, pdt, permission, pilarkatalog, statemachine, tz } 
 import { executors, withTransaction, type Queryable, type Sql, type TransactionSql } from '@cdps/db';
 import { ACCOUNT_DIVISION, type Actor } from './account';
 import * as ads from './ads';
+import { withLeadTeam } from './leadteam';
 import * as pdtVerdict from './pdt-verdict';
 
 /**
@@ -46,7 +47,7 @@ export interface PdtLingkupKlien {
  * `clients_select`/`client_platforms_select` (migrasi 20261218010000).
  */
 function bantuanAds(actor: Actor): boolean {
-  return actor.role.division === ads.ADS_DIVISION;
+  return permission.inDivision(actor, ads.ADS_DIVISION);
 }
 
 /**
@@ -55,9 +56,21 @@ function bantuanAds(actor: Actor): boolean {
  * divisi Ads (PDT-ADS-BANTU-AM, PDT-ADS-SEMUA-KLIEN).
  */
 export function canUploadBatch(actor: Actor, lingkup: PdtLingkupKlien): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true; // Director membawa lead di mana pun
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true; // Director membawa lead di mana pun
   if (lingkup.ownerAm !== null && lingkup.ownerAm === actor.employeeId) return true;
   return bantuanAds(actor);
+}
+
+/**
+ * canBacaRiwayatUpload — siapa yang boleh MEMBACA Riwayat Batch: semua yang
+ * boleh mengunggah, ditambah Lead Account untuk klien AM anggota timnya
+ * (keputusan pemilik 2026-12-23: Lead Account menerima notifikasi salah
+ * unggah, jadi tautannya harus bisa dibuka). Hak mengunggah TIDAK ikut terbuka.
+ * `teamMemberIds` wajib dimuat pemanggil (`withLeadTeam`); belum = fail-closed.
+ */
+export function canBacaRiwayatUpload(actor: Actor, lingkup: PdtLingkupKlien): boolean {
+  if (canUploadBatch(actor, lingkup)) return true;
+  return permission.inDivision(actor, ACCOUNT_DIVISION) && permission.isTeamLeadOf(actor, lingkup.ownerAm);
 }
 
 /**
@@ -97,11 +110,34 @@ const SALES_DIVISION_PDT = 'Sales';
  *
  * Cermin arm RLS `jwt_is_sales_pic_client_platform` (migrasi 20261228010000)
  * di `pdt_laporan_kiriman_sel`/`pdt_laporan_insight_sel`/`pdt_laporan_publikasi_sel`.
+ *
+ * Sejak 2026-12-17: SPV Sales (se-divisi, termasuk SPV multi-divisi) dan Sales
+ * Admin membaca SEMUA klien (migrasi 20270101120000); staf Sales biasa tetap
+ * hanya klien yang ia pegang sebagai Sales PIC.
+ *
+ * Sejak 2026-12-18 (PDT-LEAD-TIM-BACA): Lead Account (level `lead`, cakupan
+ * TIM `lead_team_members`) MEMBACA laporan klien yang AM pemiliknya
+ * (`clients.assigned_am_id`) anggota timnya — cermin lengan tim
+ * `clients_select`/`client_platforms_select` yang sudah menampilkan klien itu
+ * di dropdown. `teamMemberIds` wajib dimuat pemanggil (`withLeadTeam`);
+ * belum dimuat = fail-closed. Unggah/kirim/sunting/terbit/cabut TIDAK ikut
+ * terbuka: `canUploadBatch`/`canKirimLaporan`/`canTerbitkanLaporan` tetap
+ * hanya AM pemilik (dirinya sendiri), SPV Account/Director, atau Ads.
  */
 export function canBacaLaporanPdt(actor: Actor, lingkup: PdtLingkupKlien): boolean {
   if (canKirimLaporan(actor, lingkup)) return true;
+  // PDT-LEAD-TIM-BACA (2026-12-18) — Lead Account, klien milik AM anggota timnya. Read-only.
+  if (
+    permission.inDivision(actor, ACCOUNT_DIVISION)
+    && permission.isTeamLeadOf(actor, lingkup.ownerAm)
+  ) return true;
+  // PDT-SALES-BACA-SPV (keputusan pemilik 2026-12-17, feedback Cucu & tim Sales):
+  // SPV Sales dan Sales Admin membaca laporan SEMUA klien — cermin policy
+  // clients_select, yang sudah menampilkan seluruh klien kepada keduanya, jadi
+  // memilih klien di halaman tidak lagi berujung 403. Tetap hanya BACA.
+  if (permission.isSpv(actor, SALES_DIVISION_PDT) || permission.isSalesAdmin(actor)) return true;
   return (
-    actor.role.division === SALES_DIVISION_PDT
+    permission.inDivision(actor, SALES_DIVISION_PDT)
     && lingkup.salesPic != null
     && lingkup.salesPic === actor.employeeId
   );
@@ -116,7 +152,7 @@ export function canBacaLaporanPdt(actor: Actor, lingkup: PdtLingkupKlien): boole
  * klien (PDT-ADS-BANTU-AM).
  */
 export function canTerbitkanLaporan(actor: Actor, ownerAm: string | null): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
@@ -239,7 +275,8 @@ export interface PdtPreviewBerkasHasil {
 }
 
 export type PdtPreviewIdentitas =
-  | { status: 'cocok' }
+  /** `peringatan` = catatan NON-blocking (TikTok: kreator terbanyak bukan akun toko / akun toko belum diisi, 2026-12-11). */
+  | { status: 'cocok'; peringatan?: string }
   | { status: 'usulkan_ikat'; usulan: string }
   | { status: 'tolak'; pesan: string }
   /** Belum ada berkas ber-status 'ok' yang membawa sinyal identitas platform ini (preamble Shopee / ID Kreator TikTok). */
@@ -254,6 +291,10 @@ export interface PdtPreviewBatchHasil {
   periode: pdt.PdtPeriodeBatchHasil | null;
   /** Seluruh modul platform ini — bahan dropdown override AM (Rule G1-09 bullet 3, PRD Flow A langkah 4). Sub-langkah berikutnya yang menegakkan overridenya; di sini hanya daftarnya. */
   moduleOptions: readonly { kode: string; namaTampilan: string }[];
+  /** Pasangan berkas rekonsiliasi yang belum ikut/gagal diparse (2026-12-11) — kosong bila lengkap. */
+  berkasKurang: readonly PdtBerkasKurang[];
+  /** PDT-UPLOAD-PERBAIKAN — apa yang salah + apa yang harus diperbaiki (`pdt.susunPerbaikan`). */
+  perbaikan: readonly pdt.PdtPerbaikan[];
 }
 
 /** `pdt_kolom_alias` dikelompokkan per modul → per kolom kanonik (bentuk yang `validasiKolomWajib`/`hitungKolomDipanenBaru` terima). Dihitung sekali — `PDT_KOLOM_ALIAS` statis. */
@@ -391,8 +432,16 @@ function bangunSatuPreviewBerkas(input: PdtPreviewBerkasInput): { hasil: PdtPrev
   }
 
   const aliasPerKolom = ALIAS_PER_MODUL.get(modul.kode) ?? {};
-  const barisHeader = pdt.temukanBarisHeader(input.aoa, modul.kolomDipanen, modul.barisHeaderHint);
-  const header = input.aoa[barisHeader - 1] ?? [];
+  // 2026-12-11 — header dikanonkan SEKALI di sini (spasi/NBSP/kurung longgar + alias Rule 9),
+  // supaya validasi, rekonsiliasi DAN ekstraktor fakta yang memakai ejaan kanonik persis
+  // melihat berkas ekspor versi baru sama seperti versi lama (docblock `kanonkanHeaderAoa`).
+  const namaKanonik = [...modul.kolomDipanen, ...(modul.tandaTanganKolom.must ?? [])];
+  const aoa = pdt.kanonkanHeaderAoa(input.aoa, namaKanonik, aliasPerKolom);
+  const sheets = input.sheets == null
+    ? null
+    : new Map([...input.sheets].map(([nama, isi]) => [nama, pdt.kanonkanHeaderAoa(isi, namaKanonik, aliasPerKolom)] as const));
+  const barisHeader = pdt.temukanBarisHeader(aoa, modul.kolomDipanen, modul.barisHeaderHint);
+  const header = aoa[barisHeader - 1] ?? [];
   const { jumlahDipanen, kolomBaru } = pdt.hitungKolomDipanenBaru(header, modul.kolomDipanen, aliasPerKolom);
   // G1-08-SEBAGIAN: kolomOpsional (bila ada) DIKELUARKAN dari daftar wajib — kehilangannya
   // menurunkan status ke 'sebagian', bukan 'gagal' (docs/DECISIONS.md, opsi (a) diketok pemilik).
@@ -407,7 +456,7 @@ function bangunSatuPreviewBerkas(input: PdtPreviewBerkasInput): { hasil: PdtPrev
     // 'gagal'/status pra-deteksi yang mengeluarkan berkas dari `terparse`.
     terparse:
       parseStatus.status === 'ok' || parseStatus.status === 'sebagian'
-        ? { nama: input.nama, aoa: input.aoa, sheets: input.sheets, modul, barisHeader }
+        ? { nama: input.nama, aoa, sheets, modul, barisHeader }
         : null,
     hasil: {
       ...dasar,
@@ -460,10 +509,153 @@ function resolveIdentitasDanSumber(
     // `akun_konten_toko` dari batch yang ditolak (`konfirmasiIdentitasBatch` mode tambah/ganti).
     return {
       verdict,
-      sumber: { id_kreator: terbanyak.nilai, jumlah_baris: terbanyak.jumlahBaris, jumlah_berkas: terbanyak.jumlahBerkas },
+      sumber: {
+        id_kreator: terbanyak.nilai, jumlah_baris: terbanyak.jumlahBaris, jumlah_berkas: terbanyak.jumlahBerkas,
+        ...(verdict.status === 'cocok' && verdict.peringatan ? { peringatan: verdict.peringatan } : {}),
+        atribusi_resmi: atribusiResmiTiktok(terparse),
+      },
     };
   }
-  return { verdict: { status: 'tidak_dapat_divalidasi', pesan: "[tidak ada berkas TikTok yang membawa kolom 'ID Kreator' terparse untuk validasi identitas toko]" }, sumber: null };
+  const atribusi = atribusiResmiTiktok(terparse);
+  return {
+    verdict: { status: 'tidak_dapat_divalidasi', pesan: "[tidak ada berkas TikTok yang membawa kolom 'ID Kreator' terparse untuk validasi identitas toko]" },
+    sumber: atribusi == null ? null : { atribusi_resmi: atribusi },
+  };
+}
+
+/**
+ * Official vs Afiliasi LEVEL TOKO dari kolom atribusi `tt_shop_analytics` (2026-12-11) —
+ * disimpan di `identitas_sumber.atribusi_resmi` (snake_case, jsonb) supaya angka resmi tidak
+ * bergantung penuh pada pendaftaran manual `akun_konten_toko`. `null` bila berkas
+ * `tt_shop_analytics` tidak ikut/tidak membawa kolom atribusi.
+ */
+function atribusiResmiTiktok(terparse: readonly BerkasTerparse[]): Record<string, number | null> | null {
+  const b = terparse.find((x) => x.modul.kode === 'tt_shop_analytics');
+  if (!b) return null;
+  const a = pdt.ekstrakAtribusiResmiTiktok(b.aoa, b.barisHeader);
+  if (!a) return null;
+  return {
+    gmv_live_resmi: a.gmvLiveResmi, gmv_video_resmi: a.gmvVideoResmi,
+    gmv_live_afiliasi: a.gmvLiveAfiliasi, gmv_video_afiliasi: a.gmvVideoAfiliasi,
+    gmv_resmi: a.gmvResmi, gmv_afiliasi: a.gmvAfiliasi,
+  };
+}
+
+/** Pasangan berkas yang WAJIB ada bersama agar rekonsiliasi (Rule 13-16) bisa jalan — tanpa salah satunya batch berhenti di `parsing`. */
+const PASANGAN_REKONSILIASI: Record<pdt.PdtPlatform, readonly string[]> = {
+  shopee: ['shopee_shop_stats', 'shopee_parent_sku'],
+  tiktok: ['tt_shop_analytics', 'tt_product_analytics'],
+  meta: [],
+};
+
+/**
+ * Berkas pasangan rekonsiliasi yang BELUM ikut/gagal diparse (2026-12-11) — ditampilkan di
+ * preview/commit supaya AM tahu kenapa batch akan berhenti di `parsing`, bukan diam-diam macet.
+ */
+export function berkasKurangUntukRekonsiliasi(
+  platform: pdt.PdtPlatform,
+  hasilBerkas: readonly Pick<PdtPreviewBerkasHasil, 'nama' | 'modulKode' | 'status' | 'pesan'>[],
+): PdtBerkasKurang[] {
+  const siap = new Set(hasilBerkas.filter((b) => b.modulKode != null && (b.status === 'ok' || b.status === 'sebagian')).map((b) => b.modulKode as string));
+  const adaTapiGagal = new Map(hasilBerkas.filter((b) => b.modulKode != null && !siap.has(b.modulKode)).map((b) => [b.modulKode as string, b] as const));
+  return (PASANGAN_REKONSILIASI[platform] ?? []).filter((k) => !siap.has(k)).map((kode) => {
+    const nama = modulPlatform(kode)?.namaTampilan ?? kode;
+    const gagal = adaTapiGagal.get(kode);
+    return {
+      modulKode: kode,
+      modulNama: nama,
+      pesan: gagal
+        ? `[berkas '${gagal.nama}' (${nama}) ada tapi gagal diparse — ${gagal.pesan ?? 'periksa kolom wajib'}; batch akan berhenti di status Parsing sampai berkas ini benar]`
+        : `[berkas ${nama} belum ikut diunggah — dibutuhkan untuk rekonsiliasi; tanpa berkas ini batch berhenti di status Parsing (tidak bisa verified)]`,
+    };
+  });
+}
+
+export interface PdtBerkasKurang {
+  modulKode: string;
+  modulNama: string;
+  pesan: string;
+}
+
+/**
+ * PDT-UPLOAD-PERBAIKAN — satu jembatan dari hasil baca berkas ke
+ * `pdt.susunPerbaikan`, dipakai pratinjau, commit, reparse, dan riwayat.
+ * `modulOtomatis` (nama berkas → modul hasil deteksi sebelum ditimpa) hanya
+ * tersedia saat berkasnya benar-benar dibaca, jadi opsional untuk batch lama.
+ */
+function susunPerbaikanBatch(
+  platform: pdt.PdtPlatform,
+  status: PdtCommitStatus | null,
+  alasanDitolak: string | null,
+  berkas: readonly Pick<PdtPreviewBerkasHasil, 'nama' | 'modulKode' | 'status' | 'pesan'>[],
+  opsi: { modulOtomatis?: ReadonlyMap<string, string | null>; periode?: pdt.PdtPeriodeBatchHasil | null } = {},
+): pdt.PdtPerbaikan[] {
+  return pdt.susunPerbaikan({
+    platform,
+    status,
+    alasanDitolak,
+    berkas: berkas.map((b) => ({
+      nama: b.nama, modulKode: b.modulKode, status: b.status, pesan: b.pesan, modulOtomatis: opsi.modulOtomatis?.get(b.nama) ?? null,
+    })),
+    modulWajibKurang: berkasKurangUntukRekonsiliasi(platform, berkas).map((k) => k.modulKode),
+    ...('periode' in opsi ? { periode: opsi.periode } : {}),
+  });
+}
+
+/**
+ * Pengaman salah-toko TikTok (2026-12-11, pengganti tolak "ID Kreator terbanyak"). Batch
+ * DITOLAK bila (a) `platform_product_id` di `tt_product_analytics` sudah tercatat di
+ * `pdt_sku_master` milik `client_platform` aktif LAIN, atau (b) hash paket ZIP (`sha256`)
+ * yang sama persis sudah pernah diunggah untuk `client_platform` aktif LAIN (batch yang
+ * sendirinya `ditolak` tidak dihitung — kalau tidak, salah unggah pertama akan memblokir
+ * unggahan yang benar ke toko yang benar). `null` = aman.
+ */
+async function periksaPengamanSalahTokoTiktok(
+  sql: Queryable,
+  clientPlatformId: number,
+  terparse: readonly BerkasTerparse[],
+  rawSha256: string | null,
+  kecualiBatchId: number | null = null,
+): Promise<string | null> {
+  const idProduk = new Set<string>();
+  for (const b of terparse) {
+    if (b.modul.kode !== 'tt_product_analytics') continue;
+    for (const r of pdt.ekstrakBarisTtProductAnalytics(b.aoa, b.barisHeader)) idProduk.add(r.platformProductId);
+  }
+  if (idProduk.size > 0) {
+    const bentrok = await sql<{ platform_product_id: string; client_id: string; client_platform_id: number }[]>`
+      select distinct m.platform_product_id, cp.client_id, cp.id::int as client_platform_id
+        from pdt_sku_master m
+        join client_platforms cp on cp.id = m.client_platform_id
+       where m.platform_product_id = any(${[...idProduk]})
+         and m.client_platform_id <> ${clientPlatformId}
+         and cp.active
+         and cp.platform = 'TikTok Shop'
+       order by m.platform_product_id
+       limit 5`;
+    if (bentrok.length > 0) {
+      const ids = bentrok.map((r) => r.platform_product_id).join(', ');
+      const pemilik = [...new Set(bentrok.map((r) => `${r.client_id} (toko #${r.client_platform_id})`))].join(', ');
+      return `[ID produk di berkas Product Analytics (${ids}) sudah terdaftar milik toko lain: ${pemilik} — kemungkinan salah toko, periksa kembali paket ZIP]`;
+    }
+  }
+  if (rawSha256 != null) {
+    const [dup] = await sql<{ id: number; client_id: string; client_platform_id: number }[]>`
+      select b.id::int as id, cp.client_id, cp.id::int as client_platform_id
+        from pdt_upload_batch b
+        join client_platforms cp on cp.id = b.client_platform_id
+       where b.raw_sha256 = ${rawSha256}
+         and b.client_platform_id <> ${clientPlatformId}
+         and b.status <> 'ditolak'
+         and cp.active
+         and (${kecualiBatchId}::bigint is null or b.id <> ${kecualiBatchId}::bigint)
+       order by b.id
+       limit 1`;
+    if (dup) {
+      return `[paket ZIP yang sama persis sudah pernah diunggah untuk toko lain: ${dup.client_id} (toko #${dup.client_platform_id}, batch #${dup.id}) — kemungkinan salah toko, periksa kembali paket ZIP]`;
+    }
+  }
+  return null;
 }
 
 /** Wrapper preview — hanya verdict, `pdt_upload_batch` belum ada untuk ditulisi `identitas_sumber` di sub-langkah ini. */
@@ -558,13 +750,24 @@ export async function previewUploadBatch(
     if (t) terparse.push(t);
   }
 
+  let identitas = resolveIdentitasPreview(platform, terparse, row.shop_id, row.akun_konten_toko);
+  // Pengaman salah-toko TikTok (ID produk) ikut dinilai di preview supaya AM tahu SEBELUM menyimpan.
+  // Hash ZIP baru dinilai saat commit (preview tidak membawa hash paket).
+  if (platform === 'tiktok' && identitas.status !== 'tolak') {
+    const pesan = await periksaPengamanSalahTokoTiktok(sql, clientPlatformId, terparse, null);
+    if (pesan) identitas = { status: 'tolak', pesan };
+  }
+
+  const periode = resolvePeriodePreview(platform, terparse);
   return {
     clientPlatformId,
     platform,
     berkas: hasilBerkas,
-    identitas: resolveIdentitasPreview(platform, terparse, row.shop_id, row.akun_konten_toko),
-    periode: resolvePeriodePreview(platform, terparse),
+    identitas,
+    periode,
     moduleOptions,
+    berkasKurang: berkasKurangUntukRekonsiliasi(platform, hasilBerkas),
+    perbaikan: susunPerbaikanBatch(platform, null, identitas.status === 'tolak' ? identitas.pesan : null, hasilBerkas, { periode }),
   };
 }
 
@@ -727,6 +930,10 @@ export interface PdtCommitPersiapan {
   identitas: PdtPreviewIdentitas;
   /** `pdt_upload_batch.menggantikan_batch_id` (G1-12, Rule 36) — batch `verified` LAMA yang baru saja digantikan ditandai `digantikan` (lihat docblock `commitUploadBatch`), `null` bila commit ini bukan penggantian (batch pertama untuk periode ini, atau hasilnya bukan `verified`). */
   menggantikanBatchId: number | null;
+  /** Pasangan berkas rekonsiliasi yang belum ikut/gagal diparse — alasan batch berhenti di `parsing` (2026-12-11). */
+  berkasKurang: readonly PdtBerkasKurang[];
+  /** PDT-UPLOAD-PERBAIKAN — kosong bila tidak ada yang perlu diperbaiki. */
+  perbaikan: readonly pdt.PdtPerbaikan[];
   /**
    * Path final Rule 44 (`{client_id}/{client_platform_id}/{periode_selesai}/{batch_id}.zip`).
    * Domain TIDAK mengunggah byte ke sini (tidak boleh menyentuh Storage) —
@@ -849,8 +1056,15 @@ function resolveStatusIdentitasRekonsiliasi(
   hasilBerkas: readonly PdtPreviewBerkasHasil[],
   shopId: string | null,
   akunKontenToko: readonly string[] | null,
+  pesanSalahToko: string | null = null,
 ): PdtStatusRekonsiliasiHasil {
-  const { verdict: identitas, sumber: identitasSumber } = resolveIdentitasDanSumber(platform, terparse, shopId, akunKontenToko);
+  const resolusi = resolveIdentitasDanSumber(platform, terparse, shopId, akunKontenToko);
+  const identitasSumber = resolusi.sumber;
+  // Pengaman salah-toko TikTok (ID produk/hash ZIP, 2026-12-11) mengalahkan verdict identitas
+  // non-blocking — ini satu-satunya jalan TikTok `ditolak` karena identitas sekarang.
+  const identitas: PdtPreviewIdentitas = pesanSalahToko != null && resolusi.verdict.status !== 'tolak'
+    ? { status: 'tolak', pesan: pesanSalahToko }
+    : resolusi.verdict;
 
   let status: PdtCommitStatus = 'parsing';
   let alasanDitolak: string | null = null;
@@ -941,6 +1155,7 @@ export async function commitUploadBatch(
   berkasInput: readonly PdtPreviewBerkasInput[],
   overrides: readonly PdtCommitOverride[],
   now: Date = new Date(),
+  opsi: { rawSha256?: string | null } = {},
 ): Promise<PdtCommitPersiapan> {
   const row = await loadClientPlatformUntukPdt(sql, clientPlatformId);
   if (!canUploadBatch(actor, lingkupDari(row))) throw new ForbiddenError();
@@ -987,109 +1202,124 @@ export async function commitUploadBatch(
     throw new ValidationError(periode.pesan);
   }
 
+  const pesanSalahToko = platform === 'tiktok'
+    ? await periksaPengamanSalahTokoTiktok(sql, clientPlatformId, terparse, opsi.rawSha256 ?? null)
+    : null;
   const { status, alasanDitolak, reconcileDeltaPct, identitas, identitasSumber } =
-    resolveStatusIdentitasRekonsiliasi(platform, terparse, hasilBerkas, row.shop_id, row.akun_konten_toko);
+    resolveStatusIdentitasRekonsiliasi(platform, terparse, hasilBerkas, row.shop_id, row.akun_konten_toko, pesanSalahToko);
+  const perbaikan = susunPerbaikanBatch(platform, status, alasanDitolak, hasilBerkas, {
+    modulOtomatis: new Map(berkasInput.map((b) => [b.nama, b.modulTerdeteksi])),
+  });
+
+  // 2026-12-11 — batch `ditolak` (identitas/pengaman salah-toko ATAU rekonsiliasi gagal) TIDAK
+  // PERNAH menulis baris fakta. Baris `pdt_fact_*` ber-kunci (toko, periode) dan di-upsert —
+  // sebelumnya batch yang ditolak rekonsiliasi tetap menulis fakta dan bisa MENIMPA fakta batch
+  // verified untuk periode yang sama, lalu terbaca laporan/Master Deck.
+  const terparseFakta = status === 'ditolak' ? [] : terparse;
 
   // Q-3 (docs/DECISIONS.md 2026-09-13): pdt_fact_ads.periode adalah AWAL BULAN, bukan
   // periode.mulai apa adanya (yang bisa jatuh di tengah bulan bila berkas tidak membawa
   // preamble tanggal presisi) — supaya partisi bulanan nanti (bila diperlukan) = DDL murni.
   const periodeAwalBulan = `${periode.mulai.slice(0, 7)}-01`;
 
-  const berkasAdsLive = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_ads_live');
+  const berkasAdsLive = terparseFakta.filter((b) => b.modul.kode === 'shopee_ads_live');
   // G1-09 sub-langkah 2b-ii — modul KEENAM, `shopee_ads_cpc` → `pdt_fact_ads`
   // (lihat docblock `ekstrakBarisShopeeAdsCpc`, `@cdps/core` `pdt/fakta.ts`, untuk
   // kenapa blocker grain `G1-09-2BII-ADS-CPC` — terbuka sejak sesi 13 — akhirnya
   // terjawab sesi ini: sample asli Fim Motor).
-  const berkasAdsCpc = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_ads_cpc');
+  const berkasAdsCpc = terparseFakta.filter((b) => b.modul.kode === 'shopee_ads_cpc');
   // G1-09 sub-langkah 2b-ii — modul KETUJUH (sesi 22), `shopee_ads_search` → `pdt_fact_ads`
   // (lihat docblock `ekstrakBarisShopeeAdsSearch`, `@cdps/core` `pdt/fakta.ts`, untuk kenapa
   // blocker `G1-09-2BII-ADS-SEARCH` — "nol kolom biaya/identitas" — ditutup sesi ini).
-  const berkasAdsSearch = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_ads_search');
-  const berkasTtVideo = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_video');
+  const berkasAdsSearch = terparseFakta.filter((b) => b.modul.kode === 'shopee_ads_search');
+  const berkasTtVideo = terparseFakta.filter((b) => b.modul.kode === 'tt_video');
   // M9-OA-4 (`docs/DECISIONS.md` 2026-09-17) — `tt_affiliate_video` → `pdt_fact_content`
   // (lihat docblock `ekstrakBarisTtAffiliateVideo`, `@cdps/core` `pdt/fakta.ts`).
-  const berkasTtAffiliateVideo = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_affiliate_video');
+  const berkasTtAffiliateVideo = terparseFakta.filter((b) => b.modul.kode === 'tt_affiliate_video');
   // G1-09 sub-langkah 2b-ii — modul KETIGA, `shopee_parent_sku`/`tt_orders` → `pdt_sku_master`
   // (lihat docblock `ekstrakBarisSkuMasterShopeeParentSku`/`ekstrakBarisSkuMasterTtOrders`,
   // `@cdps/core` `pdt/fakta.ts`, untuk kenapa modul ini — bukan `shopee_live`/`shopee_video`
   // seperti rekomendasi sesi lalu — dan kenapa `tt_orders` SENDIRIAN, bukan digabung
   // `tt_transaction_product` seperti Rule 18 harfiah).
-  const berkasParentSkuUntukMaster = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_parent_sku');
-  const berkasTtOrders = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_orders');
+  const berkasParentSkuUntukMaster = terparseFakta.filter((b) => b.modul.kode === 'shopee_parent_sku');
+  const berkasTtOrders = terparseFakta.filter((b) => b.modul.kode === 'tt_orders');
   // G1-09 sub-langkah 2b-ii — modul KEEMPAT, `tt_transaction_creator` → `pdt_fact_creator_period`
   // (lihat docblock `ekstrakBarisKreatorTtTransactionCreator`, `@cdps/core` `pdt/fakta.ts`).
-  const berkasTtTransactionCreator = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_transaction_creator');
+  const berkasTtTransactionCreator = terparseFakta.filter((b) => b.modul.kode === 'tt_transaction_creator');
   // G1-09 sub-langkah 2b-ii — modul KELIMA, `shopee_ams_afiliasi` → `pdt_fact_creator_period`
   // (lihat docblock `ekstrakBarisKreatorShopeeAmsAfiliasi`, `@cdps/core` `pdt/fakta.ts`) — sisi
   // Shopee untuk tabel yang modul KEEMPAT (TikTok) baru mengisi.
-  const berkasShopeeAmsAfiliasi = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_ams_afiliasi');
+  const berkasShopeeAmsAfiliasi = terparseFakta.filter((b) => b.modul.kode === 'shopee_ams_afiliasi');
   // G1-09 sub-langkah 2b-ii — modul KEDELAPAN (sesi 23), `shopee_ams_produk` → `pdt_fact_sku_period`
   // (lihat docblock `ekstrakBarisShopeeAmsProduk`, `@cdps/core` `pdt/fakta.ts`) — `G1-09-2BII-
   // ADS-CPC-SKU` DITUTUP sesi ini membuka blocker `sku_id NOT NULL` yang menahan modul ini sejak
   // lahir (HANDOFF_PDT_SESI21.md §1: "BLOCKED TOTAL").
-  const berkasShopeeAmsProduk = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_ams_produk');
+  const berkasShopeeAmsProduk = terparseFakta.filter((b) => b.modul.kode === 'shopee_ams_produk');
   // G1-09 sub-langkah 2b-ii — modul KESEMBILAN (sesi 24), `shopee_live` → `pdt_fact_content`
   // (lihat docblock `ekstrakBarisShopeeLive`, `@cdps/core` `pdt/fakta.ts`) — `G1-09-2BII-
   // SHOPEELIVE` DITUTUP sesi ini (`Waktu Mulai` sebagai identitas, bukan `Informasi Streaming`).
-  const berkasShopeeLive = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_live');
+  const berkasShopeeLive = terparseFakta.filter((b) => b.modul.kode === 'shopee_live');
   // G1-09 sub-langkah 2b-ii — modul KESEPULUH, `tt_live` → `pdt_fact_content` (lihat
   // docblock `ekstrakBarisTtLive`, `@cdps/core` `pdt/fakta.ts`) — `G1-09-2BII-TTLIVE`
   // DITUTUP (sample asli "Tiktok - Avitaskin.zip": `ID Kreator` + `Waktu Live` menit
   // presisi TERBUKTI 100% unik, pola sama `shopee_live`/`Waktu Mulai`).
-  const berkasTtLive = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_live');
+  const berkasTtLive = terparseFakta.filter((b) => b.modul.kode === 'tt_live');
   // Sesi 34 (riset G2-01) — `tt_shop_analytics` → `pdt_fact_shop_daily` (lihat docblock
   // `ekstrakBarisShopDailyTiktok`, `@cdps/core` `pdt/fakta.ts`).
-  const berkasShopStatsTiktok = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_shop_analytics');
+  const berkasShopStatsTiktok = terparseFakta.filter((b) => b.modul.kode === 'tt_shop_analytics');
   // F-01 (M20 R8) — `tt_shop_analytics_tokopedia` → `pdt_fact_shop_daily`, `kanal = 'tokopedia'`
   // (lihat docblock `ekstrakBarisShopDailyTokopedia`, `@cdps/core` `pdt/fakta.ts`). Berkas ini
   // menumpang batch TikTok Shop yang sama (`identitas.status`/gerbang penerimaan TIDAK
   // memeriksanya — nol reconciliation Tokopedia, R8 tidak memintanya), jadi filter di sini
   // SAMA gerbang `identitas.status === 'tolak'` yang dipakai seluruh modul lain.
-  const berkasShopStatsTokopedia = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_shop_analytics_tokopedia');
+  const berkasShopStatsTokopedia = terparseFakta.filter((b) => b.modul.kode === 'tt_shop_analytics_tokopedia');
   // Sesi 34 lanjutan (G1-09-2BII-SHOPDAILY-SHOPEE) — `shopee_shop_stats` → `pdt_fact_shop_daily`,
   // TIGA basis sekaligus lewat `b.sheets` (lihat docblock `ekstrakBarisShopDailyShopee`).
-  const berkasShopStatsShopee = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_shop_stats');
+  const berkasShopStatsShopee = terparseFakta.filter((b) => b.modul.kode === 'shopee_shop_stats');
   // 2026-09-16 — `tt_ads_product`/`tt_ads_live` → `pdt_fact_ads` (lihat docblock
   // `ekstrakBarisTtAdsProduct`/`ekstrakBarisTtAdsLive`, `@cdps/core` `pdt/fakta.ts`,
   // untuk kenapa dibangun KONSERVATIF tanpa sample asli — keputusan pemilik via
   // `AskUserQuestion`, docs/DECISIONS.md).
   // TT-ADS-GMVMAX-KAMPANYE (2026-09-30): format ringkasan per kampanye ikut jalur yang sama.
-  const berkasTtAdsProduct = identitas.status === 'tolak' ? [] : terparse.filter((b) => MODUL_TT_ADS_PRODUCT.has(b.modul.kode));
-  const berkasTtAdsLive = identitas.status === 'tolak' ? [] : terparse.filter((b) => MODUL_TT_ADS_LIVE.has(b.modul.kode));
+  const berkasTtAdsProduct = terparseFakta.filter((b) => MODUL_TT_ADS_PRODUCT.has(b.modul.kode));
+  const berkasTtAdsLive = terparseFakta.filter((b) => MODUL_TT_ADS_LIVE.has(b.modul.kode));
   // F-03 (M20 R9) — empat modul TTAM → `pdt_fact_ads` (lihat docblock
   // `ekstrakBarisTtamVideoViews`/`ekstrakBarisTtamConsideration`/`_Follows`/
   // `_Showcase`, `@cdps/core` `pdt/fakta.ts`).
-  const berkasTtamVideoViews = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_ads_manager_videoviews');
-  const berkasTtamConsideration = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_ads_manager_consideration');
-  const berkasTtamFollows = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_ads_manager_follows');
-  const berkasTtamShowcase = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_ads_manager_showcase');
+  const berkasTtamVideoViews = terparseFakta.filter((b) => b.modul.kode === 'tt_ads_manager_videoviews');
+  const berkasTtamConsideration = terparseFakta.filter((b) => b.modul.kode === 'tt_ads_manager_consideration');
+  const berkasTtamFollows = terparseFakta.filter((b) => b.modul.kode === 'tt_ads_manager_follows');
+  const berkasTtamShowcase = terparseFakta.filter((b) => b.modul.kode === 'tt_ads_manager_showcase');
   // G2-01-KUADRAN-SKU langkah 1 — `tt_product_analytics` → `pdt_fact_sku_period` (lihat
   // docblock `ekstrakBarisTtProductAnalytics`, `@cdps/core` `pdt/fakta.ts`) — sisi TikTok
   // untuk tabel yang sebelumnya hanya diisi Shopee (`shopee_ams_produk`, modul KEDELAPAN).
-  const berkasTtProductAnalytics = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'tt_product_analytics');
+  const berkasTtProductAnalytics = terparseFakta.filter((b) => b.modul.kode === 'tt_product_analytics');
   // G2-01-SHOPEE-KESEHATAN-WRITER — `shopee_kesehatan` → `pdt_fact_kesehatan_penalti`
   // (lihat docblock `ekstrakBarisKesehatanShopee`, `@cdps/core` `pdt/fakta.ts`) — modul
   // ini terdaftar+terdeteksi sejak awal, tapi belum pernah punya penulis fakta sama sekali.
-  const berkasShopeeKesehatan = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_kesehatan');
+  const berkasShopeeKesehatan = terparseFakta.filter((b) => b.modul.kode === 'shopee_kesehatan');
   // G3-02a — `shopee_chat` → `pdt_fact_layanan_chat` (lihat docblock
   // `ekstrakBarisLayananChatShopee`, `@cdps/core` `pdt/fakta.ts`) — modul ini
   // terdaftar+terdeteksi sejak G1-09 sub-2b-ii, tapi belum pernah punya
   // penulis fakta sama sekali sampai tiket ini.
-  const berkasShopeeChat = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_chat');
+  const berkasShopeeChat = terparseFakta.filter((b) => b.modul.kode === 'shopee_chat');
   // G4-03 aksi 4 — `shopee_diskon`/`shopee_flash_sale` → `pdt_fact_promo` (lihat
   // docblock `ekstrakBarisPromoDiskonShopee`/`ekstrakBarisPromoFlashSaleShopee`,
   // `@cdps/core` `pdt/fakta.ts`). Dua modul terakhir yang terdaftar+terdeteksi sejak
   // G1-02 tapi nol penulis fakta — pola sama `shopee_kesehatan` (G2-01) dan
   // `shopee_chat` (G3-02a) sebelumnya.
-  const berkasShopeeDiskon = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_diskon');
-  const berkasShopeeFlashSale = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_flash_sale');
+  const berkasShopeeDiskon = terparseFakta.filter((b) => b.modul.kode === 'shopee_diskon');
+  const berkasShopeeFlashSale = terparseFakta.filter((b) => b.modul.kode === 'shopee_flash_sale');
   // 2026-11-12 (`docs/decisions/2026-11-12-pdt-video-shopee-meta-cpas-afiliasi.md`) —
   // `meta_ads` → `pdt_fact_ads` sumber `meta_ads`; `shopee_video_ringkasan` →
   // `pdt_fact_video_periode`. Gerbang identitas SAMA modul lain.
-  const berkasMetaAds = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'meta_ads');
-  const berkasShopeeVideoRingkasan = identitas.status === 'tolak' ? [] : terparse.filter((b) => b.modul.kode === 'shopee_video_ringkasan');
+  const berkasMetaAds = terparseFakta.filter((b) => b.modul.kode === 'meta_ads');
+  const berkasShopeeVideoRingkasan = terparseFakta.filter((b) => b.modul.kode === 'shopee_video_ringkasan');
 
-  const retensiHari = status === 'ditolak' ? 30 : 120; // Rule 45 — default/ditolak; diperpanjang belakangan (G1-10/2b-ii), tidak pernah diperpendek
+  // Rule 45 — 120 hari untuk SEMUA status (2026-12-11: batch `ditolak` dulu 30 hari; disamakan supaya
+  // batch yang ditolak masih bisa diproses ulang sesudah perbaikan). `retensi_alasan` tetap
+  // membedakan 'ditolak'. Diperpanjang belakangan (G1-10/2b-ii), tidak pernah diperpendek.
+  const retensiHari = 120;
   const retensiSampai = tz.addDaysToDate(tz.dateString(now), retensiHari);
   const retensiAlasan = status === 'ditolak' ? 'ditolak' : 'default';
 
@@ -1198,7 +1428,7 @@ export async function commitUploadBatch(
         afterJson: {
           status, platform, periode_mulai: periode.mulai, periode_selesai: periode.selesai,
           jumlah_berkas: hasilBerkas.length, identitas_status: identitas.status, reconcile_delta_pct: reconcileDeltaPct,
-          menggantikan_batch_id: menggantikanBatchId,
+          menggantikan_batch_id: menggantikanBatchId, perbaikan,
         },
         createdBy: actor.employeeId,
       });
@@ -1221,6 +1451,10 @@ export async function commitUploadBatch(
     throw e;
   }
 
+  await beritahuPerbaikanUpload(sql, {
+    batchId, status, perbaikan, actor: actor.employeeId, pengunggah: actor.employeeId,
+  });
+
   return {
     batchId,
     clientPlatformId,
@@ -1233,8 +1467,106 @@ export async function commitUploadBatch(
     periodeSelesai: periode.selesai,
     berkas: hasilBerkas,
     identitas,
+    berkasKurang: berkasKurangUntukRekonsiliasi(platform, hasilBerkas),
+    perbaikan,
     rawPath: `${row.client_id}/${clientPlatformId}/${periode.selesai}/${batchId}.zip`,
   };
+}
+
+/**
+ * Tautan notifikasi `pdt.upload.perlu_perbaikan`: halaman Upload PDT dengan toko
+ * dan batch-nya sudah terpilih. `nama`/`periode`/`hal`/`jumlah` hanya ditampilkan
+ * inbox — `hal` lalu `nama` dibuang bila tautan melewati varchar(255).
+ */
+export function deepLinkUploadPdt(input: {
+  clientId: string; clientPlatformId: number; batchId: number; namaKlien: string;
+  periodeMulai: string; periodeSelesai: string; hal: string; jumlah: number;
+}): string {
+  const q = new URLSearchParams({
+    client: input.clientId, platform: String(input.clientPlatformId), batch: String(input.batchId),
+    periode: `${input.periodeMulai}_${input.periodeSelesai}`, jumlah: String(input.jumlah),
+    nama: input.namaKlien, hal: input.hal,
+  });
+  const tautan = () => `/account/pdt/upload?${q.toString()}`;
+  for (const k of ['hal', 'nama']) {
+    if (tautan().length <= 255) break;
+    q.delete(k);
+  }
+  return tautan();
+}
+
+/**
+ * beritahuPerbaikanUpload (PDT-UPLOAD-PERBAIKAN, katalog v35) — memberi tahu
+ * pengunggah, AM pemilik klien, dan Lead Account (Lead yang timnya memuat AM
+ * itu) bahwa batch ini harus diperbaiki.
+ *
+ * Notifikasi lama yang belum dibaca untuk toko + periode yang SAMA ditandai
+ * terbaca lebih dulu: unggahan terbaru yang berlaku, jadi inbox memuat paling
+ * banyak satu notifikasi per toko + periode, dan hilang sendiri begitu unggahan
+ * pengganti beres.
+ *
+ * Dijalankan SESUDAH transaksi batch, dan kegagalannya hanya dicatat di log:
+ * unggahan yang sudah tersimpan tidak boleh gagal karena notifikasi (preseden
+ * evaluasi Product Exchange di route commit). Alasan lengkapnya tetap terbaca
+ * di Riwayat Batch.
+ */
+async function beritahuPerbaikanUpload(
+  sql: Sql,
+  input: { batchId: number; status: PdtCommitStatus; perbaikan: readonly pdt.PdtPerbaikan[]; actor: string; pengunggah: string },
+): Promise<void> {
+  try {
+    await withTransaction(sql, async (tx) => {
+      const [b] = await tx<{ client_id: string; client_platform_id: string; toko: string; assigned_am_id: string | null; mulai: string; selesai: string }[]>`
+        select b.client_id, b.client_platform_id, c.toko, c.assigned_am_id,
+               to_char(b.periode_mulai, 'YYYY-MM-DD') as mulai, to_char(b.periode_selesai, 'YYYY-MM-DD') as selesai
+          from pdt_upload_batch b
+          join clients c on c.id = b.client_id
+         where b.id = ${input.batchId}`;
+      await tx`
+        select mark_notification_read(n.id, n.recipient_employee_id)
+          from pdt_upload_batch b
+          join notifications n on n.entity_type = 'pdt_upload_batch' and n.entity_id = b.id::text
+         where b.client_platform_id = ${b.client_platform_id}
+           and b.periode_mulai = ${b.mulai}::date and b.periode_selesai = ${b.selesai}::date
+           and n.event_type = ${notification.EVENTS.PdtUploadPerluPerbaikan}
+           and n.read_at is null`;
+      if (!pdt.perluNotifPerbaikan(input.status, input.perbaikan)) return;
+      const leads = await leadAccountDari(tx, b.assigned_am_id);
+      await notification.emit(executors(tx).notify, {
+        event: notification.EVENTS.PdtUploadPerluPerbaikan,
+        entityType: 'pdt_upload_batch',
+        entityId: String(input.batchId),
+        actor: input.actor,
+        // Pengunggah justru penerima utamanya, jadi aktor TIDAK dikecualikan.
+        notifyActor: true,
+        explicitRecipients: [input.pengunggah, ...(b.assigned_am_id ? [b.assigned_am_id] : []), ...leads],
+        deepLink: deepLinkUploadPdt({
+          clientId: b.client_id, clientPlatformId: Number(b.client_platform_id), batchId: Number(input.batchId), namaKlien: b.toko,
+          periodeMulai: b.mulai, periodeSelesai: b.selesai, hal: input.perbaikan[0].judul, jumlah: input.perbaikan.length,
+        }),
+      });
+    });
+  } catch (e) {
+    console.error(`[pdt] notifikasi perbaikan batch ${input.batchId} gagal dikirim`, e);
+  }
+}
+
+/**
+ * Lead Account aktif yang tim aktifnya memuat AM ini — cakupan yang sama dengan
+ * `permission.isTeamLeadOf`. Level dibaca dari `employee_claims()` karena Lead
+ * bisa berasal dari layered role, bukan jabatan. AM tanpa Lead ⇒ kosong.
+ */
+async function leadAccountDari(sql: Queryable, ownerAm: string | null): Promise<string[]> {
+  if (!ownerAm) return [];
+  const rows = await sql<{ lead: string }[]>`
+    select t.lead_employee_id as lead
+      from lead_team_members t
+      join employees e on e.employee_id = t.lead_employee_id and e.status_aktif
+     where t.member_employee_id = ${ownerAm} and t.aktif
+       and public.employee_claims(t.lead_employee_id)->>'level' = ${permission.LevelLead}
+       and public.employee_claims(t.lead_employee_id)->>'division' = ${ACCOUNT_DIVISION}
+     order by 1`;
+  return rows.map((r) => r.lead);
 }
 
 /** True untuk Postgres unique-violation (SQLSTATE 23505) — pola sama `report.ts`/`vendor.ts`/`client-portal-auth.ts`. */
@@ -1557,7 +1889,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
           creator_platform_id: baris.creatorPlatformId, creator_handle: baris.creatorHandle,
           is_akun_toko: baris.isAkunToko, waktu_posting: null, sku_id: null, vv: baris.vv, likes: baris.likes,
           komentar: null, dibagikan: baris.dibagikan, pengikut_baru: null, produk_dilihat: null,
-          klik_produk: baris.klikProduk, gmv: baris.gmv, durasi_detik: null,
+          klik_produk: baris.klikProduk, gmv: baris.gmv, durasi_detik: null, judul: baris.judul, pesanan: null,
         });
       }
     }
@@ -1568,7 +1900,8 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
       batch_id = excluded.batch_id, parser_versi = excluded.parser_versi,
       creator_platform_id = excluded.creator_platform_id, creator_handle = excluded.creator_handle,
       is_akun_toko = excluded.is_akun_toko, vv = excluded.vv, likes = excluded.likes,
-      dibagikan = excluded.dibagikan, klik_produk = excluded.klik_produk, gmv = excluded.gmv`);
+      dibagikan = excluded.dibagikan, klik_produk = excluded.klik_produk, gmv = excluded.gmv,
+      judul = excluded.judul`);
 
   // M9-OA-4 (`docs/DECISIONS.md` 2026-09-17) — `tt_affiliate_video` → `pdt_fact_content`
   // (lihat docblock `ekstrakBarisTtAffiliateVideo`, `@cdps/core` `pdt/fakta.ts`): sumber
@@ -1595,16 +1928,20 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
           creator_platform_id: null, creator_handle: baris.creatorHandle, is_akun_toko: false, waktu_posting: null,
           sku_id: null, vv: baris.vv, likes: baris.likes, komentar: null, dibagikan: null, pengikut_baru: null,
           produk_dilihat: null, klik_produk: null, gmv: baris.gmv, durasi_detik: baris.durasiDetik,
+          judul: baris.judul, pesanan: null,
         });
       }
     }
   }
+  // `judul`: `Video name` hanya MENGISI yang kosong — bila video yang sama juga ada di
+  // `tt_video` (ditulis lebih dulu di atas), caption dari Seller Center yang dipertahankan.
   await insertMassal(satuPerKunci(barisTtAffiliateVideo, (r) => [r.client_platform_id, r.platform_content_id, r.periode]), (p) => tx`
     insert into pdt_fact_content ${tx(p)}
     on conflict (client_platform_id, platform_content_id, periode) do update set
       batch_id = excluded.batch_id, parser_versi = excluded.parser_versi,
       creator_handle = excluded.creator_handle, vv = excluded.vv, likes = excluded.likes,
-      gmv = excluded.gmv, durasi_detik = excluded.durasi_detik`);
+      gmv = excluded.gmv, durasi_detik = excluded.durasi_detik,
+      judul = coalesce(pdt_fact_content.judul, excluded.judul)`);
 
   // G1-09 sub-langkah 2b-ii — modul KESEMBILAN (sesi 24), `shopee_live` → `pdt_fact_content`
   // (lihat docblock `ekstrakBarisShopeeLive`, `@cdps/core` `pdt/fakta.ts`). Sama pola
@@ -1641,8 +1978,9 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
   // presisi TERBUKTI 100% unik, sama pola `shopee_live`). BEDA dari `shopee_live`:
   // `creator_platform_id`/`creator_handle` TERISI (laporan ini campuran toko+afiliasi,
   // `is_akun_toko` per baris membedakannya — pola sama `tt_video`), `waktu_posting`
-  // SELALU NULL (zona waktu dashboard TikTok belum terverifikasi, lihat docblock
-  // `ekstrakBarisTtLive`), `durasi_detik` TERISI (`Durasi` "Xh Ymin" → detik). `periode`
+  // TERISI sejak parser versi 11 (`Waktu Live` dianggap WIB — disetujui pemilik
+  // 2026-12-19, lihat docblock `ekstrakBarisTtLive`), `klik_produk` + `pesanan` TERISI
+  // (dua penyusun CTOR), `durasi_detik` TERISI (`Durasi` "Xh Ymin" → detik). `periode`
   // — AWAL BULAN batch (sama pola dua modul di atas, migrasi sesi 34).
   const barisTtLive: BarisInsert[] = [];
   if (berkasTtLive.length > 0) {
@@ -1652,9 +1990,9 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
           client_platform_id: clientPlatformId, platform_content_id: baris.platformContentId,
           periode: periodeAwalBulan, batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI, jenis: 'live',
           creator_platform_id: baris.creatorPlatformId, creator_handle: baris.creatorHandle,
-          is_akun_toko: baris.isAkunToko, waktu_posting: null, sku_id: null, vv: baris.vv, likes: null, komentar: null,
-          dibagikan: null, pengikut_baru: null, produk_dilihat: null, klik_produk: null, gmv: baris.gmv,
-          durasi_detik: baris.durasiDetik,
+          is_akun_toko: baris.isAkunToko, waktu_posting: baris.waktuPosting, sku_id: null, vv: baris.vv, likes: null,
+          komentar: null, dibagikan: null, pengikut_baru: null, produk_dilihat: null, klik_produk: baris.klikProduk,
+          gmv: baris.gmv, durasi_detik: baris.durasiDetik, judul: null, pesanan: baris.pesanan,
         });
       }
     }
@@ -1665,7 +2003,8 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
       batch_id = excluded.batch_id, parser_versi = excluded.parser_versi,
       creator_platform_id = excluded.creator_platform_id, creator_handle = excluded.creator_handle,
       is_akun_toko = excluded.is_akun_toko, vv = excluded.vv, gmv = excluded.gmv,
-      durasi_detik = excluded.durasi_detik`);
+      durasi_detik = excluded.durasi_detik, waktu_posting = excluded.waktu_posting,
+      klik_produk = excluded.klik_produk, pesanan = excluded.pesanan`);
 
   // Sesi 34 (riset G2-01) — `tt_shop_analytics` → `pdt_fact_shop_daily`, basis 'net'
   // (lihat docblock `ekstrakBarisShopDailyTiktok`, `@cdps/core` `pdt/fakta.ts`, untuk
@@ -1866,7 +2205,8 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
   // kesetaraan yang sudah dibuktikan G1-07-SHOPEE-DOBEL-HITUNG ke sample asli
   // (Σ baris parent Siap Dikirim = Rp1.515.002.476 = shop-level PERSIS).
   //
-  // `impresi`/`klik`/`pengunjung` ditulis pada KEDUA basis: ketiganya trafik per produk yang
+  // `impresi`/`klik`/`pengunjung` (dan empat kolom funnel versi 11: `impresi_unik`/
+  // `klik_unik`/`pengunjung_atc`/`atc`) ditulis pada KEDUA basis: ketiganya trafik per produk yang
   // memang tidak berbasis pesanan, jadi ia sama untuk kedua pandangan. Basis
   // adalah pandangan ALTERNATIF atas periode yang sama, tidak pernah dijumlah
   // silang — jadi ini bukan dobel hitung.
@@ -1894,6 +2234,8 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
             nama_produk: baris.namaProduk, periode: periodeAwalBulan, basis: basis, batch_id: id,
             parser_versi: pdt.PDT_PARSER_VERSI, gmv: gmv, produk_terjual: produkTerjual, pesanan: pesanan,
             impresi: baris.dilihat, klik: baris.klik, pengunjung: baris.pengunjung,
+            impresi_unik: baris.impresiUnik, klik_unik: baris.klikUnik,
+            pengunjung_atc: baris.pengunjungAtc, atc: baris.atc,
           });
         }
       }
@@ -1921,7 +2263,7 @@ async function tulisFaktaModulTerparse(tx: Queryable, inputAsli: TulisFaktaModul
         barisShopeeAmsProduk.push({
           sku_id: null, client_platform_id: clientPlatformId, platform_product_id: baris.platformProductId,
           periode: periodeAwalBulan, basis: 'dibayar', batch_id: id, parser_versi: pdt.PDT_PARSER_VERSI,
-          gmv: baris.gmv, produk_terjual: baris.produkTerjual, pesanan: baris.pesanan,
+          gmv: baris.gmv, produk_terjual: baris.produkTerjual, pesanan: baris.pesanan, harga_satuan: baris.hargaSatuan,
         });
       }
     }
@@ -2516,7 +2858,7 @@ async function koreksiAkunKontenToko(
   cpRow: ClientPlatformRow,
   koreksi: PdtKoreksiAkunKontenInput,
 ): Promise<PdtKonfirmasiIdentitasHasil> {
-  if (!permission.isLead(actor, ACCOUNT_DIVISION)) throw new ForbiddenError();
+  if (!permission.isSpv(actor, ACCOUNT_DIVISION)) throw new ForbiddenError();
   if (koreksi.mode !== 'tambah' && koreksi.mode !== 'ganti') {
     throw new ValidationError("[mode koreksi harus 'tambah' atau 'ganti']");
   }
@@ -2573,6 +2915,11 @@ export interface PdtBatchRingkas {
   menggantikanBatchId: number | null;
   /** Usulan koreksi `akun_konten_toko` (batch TikTok ditolak karena identitas) + nilai tersimpan sekarang; `null` bila batch ini tidak bisa dikoreksi. */
   koreksiIdentitas: { usulan: string; akunKontenToko: string[] } | null;
+  /** Tanggal pertama/terakhir `pdt_fact_shop_daily` yang MASIH milik batch ini; `null` = nol fakta harian (gagal diparse, atau sudah ditimpa batch lain). */
+  faktaHarianMulai: string | null;
+  faktaHarianSelesai: string | null;
+  /** PDT-UPLOAD-PERBAIKAN — kosong untuk batch tanpa masalah dan batch `digantikan`. */
+  perbaikan: readonly pdt.PdtPerbaikan[];
 }
 
 /**
@@ -2585,13 +2932,13 @@ export interface PdtBatchRingkas {
  * langsung). `paketStatus` diturunkan dari tiga kolom yang SUDAH ada
  * (`legal_hold`/`raw_dihapus_pada`/`retensi_sampai`, migrasi G1-01) — bukan
  * kolom/state machine baru (pagar #5 PDT_BACKLOG.md §0, PDT tetap nol
- * lifecycle). Gerbang izin sama dengan unggah (`canUploadBatch`) — siapa yang
- * boleh mengunggah data toko itu juga siapa yang boleh melihat riwayatnya,
- * pola sama `riwayatKirimanPdt`/`canKirimLaporan`.
+ * lifecycle). Gerbang izin: `canBacaRiwayatUpload` (pengunggah yang sah, plus
+ * Lead Account untuk klien anggota timnya).
  */
-export async function listRiwayatBatchPdt(sql: Sql, actor: Actor, clientPlatformId: number): Promise<PdtBatchRingkas[]> {
+export async function listRiwayatBatchPdt(sql: Sql, actor0: Actor, clientPlatformId: number): Promise<PdtBatchRingkas[]> {
+  const actor = await withLeadTeam(sql, actor0);
   const row = await loadClientPlatformUntukPdt(sql, clientPlatformId);
-  if (!canUploadBatch(actor, lingkupDari(row))) throw new ForbiddenError();
+  if (!canBacaRiwayatUpload(actor, lingkupDari(row))) throw new ForbiddenError();
 
   const rows = await sql<{
     // `bigint` (int8, OID 20) — driver mengembalikan STRING (pencegahan
@@ -2615,15 +2962,42 @@ export async function listRiwayatBatchPdt(sql: Sql, actor: Actor, clientPlatform
     retensi_sampai: string | null;
     menggantikan_batch_id: string | null;
     identitas_sumber: Record<string, unknown> | null;
+    fakta_harian_mulai: string | null;
+    fakta_harian_selesai: string | null;
+    perbaikan: pdt.PdtPerbaikan[] | null;
   }[]>`
     select id, client_platform_id, platform, status, alasan_ditolak, reconcile_delta_pct, identitas_sumber,
            to_char(periode_mulai, 'YYYY-MM-DD') as periode_mulai,
            to_char(periode_selesai, 'YYYY-MM-DD') as periode_selesai,
            dibuat_pada::text as dibuat_pada, dibuat_oleh, legal_hold, raw_dihapus_pada,
-           to_char(retensi_sampai, 'YYYY-MM-DD') as retensi_sampai, menggantikan_batch_id
+           to_char(retensi_sampai, 'YYYY-MM-DD') as retensi_sampai, menggantikan_batch_id,
+           h.fakta_harian_mulai, h.fakta_harian_selesai,
+           -- PDT-UPLOAD-PERBAIKAN: hasil baca TERAKHIR (commit atau reparse) dari log-nya.
+           (select a.after_json -> 'perbaikan' from audit_log a
+             where a.entity_type = 'pdt_upload_batch' and a.entity_id = pdt_upload_batch.id::text
+               and a.action in ('pdt_batch_committed', 'pdt_reparse')
+             order by a.id desc limit 1) as perbaikan
       from pdt_upload_batch
+      left join (
+        select batch_id, to_char(min(tanggal), 'YYYY-MM-DD') as fakta_harian_mulai,
+               to_char(max(tanggal), 'YYYY-MM-DD') as fakta_harian_selesai
+          from pdt_fact_shop_daily
+         where client_platform_id = ${clientPlatformId}
+         group by batch_id
+      ) h on h.batch_id = pdt_upload_batch.id
      where client_platform_id = ${clientPlatformId}
      order by id desc`;
+
+  // Batch dari sebelum PDT-UPLOAD-PERBAIKAN belum menyimpan daftarnya — diturunkan
+  // dari `pdt_file` (hasil baca saat diunggah) lewat fungsi yang sama.
+  const lama = rows.filter((r) => r.perbaikan == null && r.status !== 'digantikan').map((r) => r.id);
+  const berkasLama = lama.length === 0 ? [] : await sql<{
+    batch_id: string; nama: string; modulKode: string | null; status: 'ok' | 'sebagian' | 'gagal'; pesan: string | null;
+  }[]>`
+    select batch_id::text as batch_id, nama_entri as nama, modul_kode as "modulKode", parse_status as status, parse_error as pesan
+      from pdt_file
+     where batch_id = any(${lama}::bigint[])
+     order by id`;
 
   return rows.map((r) => {
     const usulan = usulanKoreksiAkunKonten(r);
@@ -2642,6 +3016,11 @@ export async function listRiwayatBatchPdt(sql: Sql, actor: Actor, clientPlatform
       retensiSampai: r.raw_dihapus_pada != null ? null : r.retensi_sampai,
       menggantikanBatchId: r.menggantikan_batch_id == null ? null : Number(r.menggantikan_batch_id),
       koreksiIdentitas: usulan == null ? null : { usulan, akunKontenToko: row.akun_konten_toko ?? [] },
+      faktaHarianMulai: r.fakta_harian_mulai,
+      faktaHarianSelesai: r.fakta_harian_selesai,
+      perbaikan: r.status === 'digantikan' ? [] : r.perbaikan ?? susunPerbaikanBatch(
+        r.platform as pdt.PdtPlatform, r.status, r.alasan_ditolak, berkasLama.filter((b) => b.batch_id === String(r.id)),
+      ),
     };
   });
 }
@@ -3064,13 +3443,21 @@ export interface PdtReparseTickPlan {
  * dilaporkan sebagai daftar, bukan digagalkan diam-diam". Murni baca — nol
  * tulis, nol keputusan (beda dari `planPdtPurgeTick` yang punya pagar 5%;
  * Flow D tidak menyebut pagar volume untuk reparse).
+ *
+ * URUTAN (PDT-REPARSE-ANGGARAN, `docs/decisions/2026-12-22-*.md`): tick punya
+ * anggaran waktu, jadi yang di depan antrean yang selesai malam itu. Batch
+ * yang angkanya DIPAKAI laporan lebih dulu, periode terbaru dulu; batch
+ * `ditolak`/`digantikan` (tidak dibaca laporan mana pun, dan sering gagal
+ * direparse karena terbentur `uq_pdt_upload_batch_verified`) paling belakang.
+ * Urut `id` naik — bentuk aslinya — membuat batch gagal yang sama dicoba ulang
+ * PALING DULU tiap malam dan menghabiskan jatah batch yang sehat.
  */
 export async function planPdtReparseTick(sql: Sql): Promise<PdtReparseTickPlan> {
   const rows = await sql<{ id: number; client_platform_id: number; raw_path: string; raw_dihapus_pada: Date | string | null }[]>`
     select id, client_platform_id, raw_path, raw_dihapus_pada
       from pdt_upload_batch
      where parser_versi < ${pdt.PDT_PARSER_VERSI} and raw_path is not null
-     order by id`;
+     order by (status in ('ditolak', 'digantikan')), periode_mulai desc, id desc`;
 
   const kandidat: PdtReparseCandidate[] = [];
   const perluUploadUlang: PdtReparseSkipped[] = [];
@@ -3143,8 +3530,10 @@ export async function reparsePdtBatch(
     periode_selesai: string;
     periode_awal_bulan: string;
     parser_versi: number;
+    raw_sha256: string | null;
+    dibuat_oleh: string;
   }[]>`
-    select id, client_platform_id, platform, status, raw_dihapus_pada, parser_versi,
+    select id, client_platform_id, platform, status, raw_dihapus_pada, parser_versi, raw_sha256, dibuat_oleh,
            to_char(periode_mulai, 'YYYY-MM-DD') as periode_mulai,
            to_char(periode_selesai, 'YYYY-MM-DD') as periode_selesai,
            to_char(date_trunc('month', periode_mulai), 'YYYY-MM-DD') as periode_awal_bulan
@@ -3189,15 +3578,23 @@ export async function reparsePdtBatch(
     if (t) terparse.push(t);
   }
 
+  const pesanSalahToko = platform === 'tiktok'
+    ? await periksaPengamanSalahTokoTiktok(sql, clientPlatformId, terparse, batch.raw_sha256, batchId)
+    : null;
   const { status, alasanDitolak, reconcileDeltaPct, identitas, identitasSumber } =
-    resolveStatusIdentitasRekonsiliasi(platform, terparse, hasilBerkas, cpRow.shop_id, cpRow.akun_konten_toko);
+    resolveStatusIdentitasRekonsiliasi(platform, terparse, hasilBerkas, cpRow.shop_id, cpRow.akun_konten_toko, pesanSalahToko);
+  const perbaikan = susunPerbaikanBatch(platform, status, alasanDitolak, hasilBerkas, {
+    modulOtomatis: new Map(berkasInput.map((b) => [b.nama, b.modulTerdeteksi])),
+  });
 
   // Identitas `tolak` ⇒ nol berkas menyumbang baris fakta BARU (Rule 2-4, pola
   // sama `commitUploadBatch`) — baris fakta LAMA batch ini (ditulis sebelum
   // reparse) TIDAK ikut terhapus, lihat docblock seksi G1-11 di atas untuk
   // kenapa (delete `tulisFaktaModulTerparse` dijaga `if (arr.length > 0)`,
   // jadi array kosong = delete-nya tidak pernah berjalan).
-  const terparseUntukFakta = identitas.status === 'tolak' ? [] : terparse;
+  // 2026-12-11 — sama `commitUploadBatch`: batch hasil recompute `ditolak` (identitas, pengaman
+  // salah-toko, ATAU rekonsiliasi) tidak menulis fakta baru.
+  const terparseUntukFakta = status === 'ditolak' ? [] : terparse;
 
   let hasilUpdate: { statusBerubah: boolean };
   try {
@@ -3262,7 +3659,7 @@ export async function reparsePdtBatch(
         beforeJson: { parser_versi: batch.parser_versi, status: batch.status },
         afterJson: {
           parser_versi: pdt.PDT_PARSER_VERSI, jumlah_berkas_terparse: terparseUntukFakta.length,
-          status, identitas_status: identitas.status, reconcile_delta_pct: reconcileDeltaPct,
+          status, identitas_status: identitas.status, reconcile_delta_pct: reconcileDeltaPct, perbaikan,
         },
         createdBy: PDT_REPARSE_ACTOR,
       });
@@ -3280,6 +3677,14 @@ export async function reparsePdtBatch(
     }
     if (isNumericOutOfRange(e)) throw new ValidationError(PESAN_ANGKA_DI_LUAR_JANGKAUAN);
     throw e;
+  }
+
+  // Hanya saat statusnya BERUBAH: kenaikan `PDT_PARSER_VERSI` mereparse semua batch
+  // sekaligus, dan batch yang keadaannya sama tidak perlu dikabarkan ulang.
+  if (hasilUpdate.statusBerubah) {
+    await beritahuPerbaikanUpload(sql, {
+      batchId, status, perbaikan, actor: PDT_REPARSE_ACTOR, pengunggah: batch.dibuat_oleh,
+    });
   }
 
   return { batchId, direparse: true, alasanDilewati: null, rawDihapusPada: null, status, statusBerubah: hasilUpdate.statusBerubah };
@@ -3402,6 +3807,12 @@ export async function klasifikasiUlangKuadranSkuShopee(
  * sama sekali ⇒ `null` (Rule 12 ditegakkan di `computeSkorTiktok` yang
  * menerima hasil ini — bukan ditebak angka netral di sini).
  */
+// 2026-12-11 (`docs/decisions/2026-12-11-pdt-identitas-tiktok-non-blocking.md` §4) — SETIAP
+// pembaca `pdt_fact_*` di bawah (skor, laporan, verdict, kampanye) mengecualikan baris yang
+// `batch_id`-nya menunjuk batch `ditolak`: `and batch_id not in (... status = 'ditolak')`.
+// Penulis (`commitUploadBatch`/`reparsePdtBatch`) sudah tidak menulis fakta untuk batch ditolak;
+// saringan ini menutup baris LAMA yang ditulis sebelum perbaikan (batch ditolak rekonsiliasi).
+// Prefill Strategi lebih ketat lagi: hanya batch `verified` (pdt-prefill.ts).
 export async function rakitInputSkorTiktok(
   sql: Queryable,
   clientPlatformId: number,
@@ -3419,7 +3830,7 @@ export async function rakitInputSkorTiktok(
            coalesce(sum(case when sumber = 'tt_ads_product' and biaya > 0 and coalesce(gmv, 0) <= 0 then biaya else 0 end), 0) as burn_spend,
            coalesce(sum(case when sumber = 'tt_ads_product' then biaya else 0 end), 0) as biaya_produk
       from pdt_fact_ads
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and sumber in ('tt_ads_product', 'tt_ads_live')`;
   const ads: pdt.PdtSkorInputAdsTiktok | null = adsRow.n === 0 ? null : {
@@ -3436,7 +3847,7 @@ export async function rakitInputSkorTiktok(
            coalesce(sum(gmv), 0) as gmv,
            coalesce(sum(case when coalesce(gmv, 0) <= 0 then 1 else 0 end), 0)::int as sesi_nol
       from pdt_fact_content
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and jenis = 'live'
        and is_akun_toko = true`;
@@ -3453,7 +3864,7 @@ export async function rakitInputSkorTiktok(
            coalesce(sum(gmv), 0) as gmv,
            coalesce(sum(vv), 0) as vv
       from pdt_fact_content
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and jenis = 'video'`;
   const video: pdt.PdtSkorInputVideoTiktok | null = videoRow.total === 0 ? null : {
@@ -3466,7 +3877,7 @@ export async function rakitInputSkorTiktok(
   const [contentGmvRow] = await sql<{ gmv: string }[]>`
     select coalesce(sum(gmv), 0) as gmv
       from pdt_fact_content
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and jenis in ('live', 'video')`;
   const gmvKontenTotal = Number(contentGmvRow.gmv);
@@ -3477,7 +3888,7 @@ export async function rakitInputSkorTiktok(
            coalesce(sum(pesanan), 0) as pesanan,
            coalesce(sum(pengunjung), 0) as pengunjung
       from pdt_fact_shop_daily
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and basis = 'net'
        and kanal = 'tiktok'
        and tanggal >= ${periodeAwalBulan}::date
@@ -3496,7 +3907,7 @@ export async function rakitInputSkorTiktok(
            coalesce(sum(case when coalesce(gmv, 0) > 0 then 1 else 0 end), 0)::int as produktif,
            coalesce(sum(gmv), 0) as gmv
       from pdt_fact_creator_period
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date`;
   const affiliate: pdt.PdtSkorInputAffiliateTiktok | null = affRow.total === 0 ? null : {
     produktif: affRow.produktif,
@@ -3518,7 +3929,7 @@ export async function rakitInputSkorTiktok(
       coalesce(sum(gmv) filter (where kuadran = 'bocor_traffic'), 0) as gmv_bocor,
       coalesce(sum(gmv) filter (where kuadran in ('bintang', 'hidden_gem', 'bocor_traffic', 'evaluasi')), 0) as gmv_aktif
       from pdt_fact_sku_period
-     where client_platform_id = ${clientPlatformId} and sku_id is null and basis = 'net'
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak') and sku_id is null and basis = 'net'
        and periode = ${periodeAwalBulan}::date`;
   const produk: pdt.PdtSkorInputProdukTiktok | null = produkRow.n === 0 ? null : {
     gmvBintangHiddenGem: Number(produkRow.gmv_bintang_hg),
@@ -3619,9 +4030,10 @@ export async function hitungSkorTiktok(
   sql: Queryable,
   clientPlatformId: number,
   periodeAwalBulan: string,
+  opsi: OpsiRakitLaporanPdt = {},
 ): Promise<{ hasil: pdt.PdtSkorHasilTiktok; benchmarkVersi: number; bench: pdt.PdtBenchmarkTiktok }> {
   const { versi: benchmarkVersi, bench, kuadran } = await bacaBenchmarkAktifTiktok(sql);
-  await klasifikasiUlangKuadranSkuTiktok(sql, clientPlatformId, periodeAwalBulan, kuadran);
+  if (opsi.tulisKuadran !== false) await klasifikasiUlangKuadranSkuTiktok(sql, clientPlatformId, periodeAwalBulan, kuadran);
   const input = await rakitInputSkorTiktok(sql, clientPlatformId, periodeAwalBulan);
   return { hasil: pdt.computeSkorTiktok(input, bench), benchmarkVersi, bench };
 }
@@ -3841,7 +4253,7 @@ async function bacaPesananDibuatShopee(
            sum(pesanan_dibatalkan) as pesanan_dibatalkan,
            count(*) filter (where pesanan_dibatalkan is not null)::int as n_batal
       from pdt_fact_shop_daily
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and basis = 'dibuat'
        and tanggal >= ${rentang.mulai}::date
        and tanggal <= ${rentang.selesai}::date`;
@@ -3905,7 +4317,7 @@ export async function rakitInputSkorShopee(
   const [liveSesiRow] = await sql<{ sesi: number }[]>`
     select count(*)::int as sesi
       from pdt_fact_content
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and jenis = 'live'`;
   const live: pdt.PdtSkorInputLiveShopee | null = liveDiunggahRow.diunggah
@@ -3931,7 +4343,7 @@ export async function rakitInputSkorShopee(
   const [kesehatanPoinRow] = await sql<{ poin_total: string }[]>`
     select coalesce(sum(poin), 0) as poin_total
       from pdt_fact_kesehatan_penalti
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date`;
   const kesehatan: pdt.PdtSkorInputKesehatanShopee | null = kesehatanDiunggahRow.diunggah
     ? { poinTotal: Number(kesehatanPoinRow.poin_total) }
@@ -3955,6 +4367,7 @@ export async function hitungSkorShopee(
   sql: Queryable,
   clientPlatformId: number,
   periodeAwalBulan: string,
+  opsi: OpsiRakitLaporanPdt = {},
 ): Promise<{ hasil: pdt.PdtSkorHasilShopee; input: pdt.PdtSkorInputShopee }> {
   // KUADRAN-SHOPEE — kolom `kuadran` ditulis SEBELUM apa pun membacanya, pola
   // dan alasan yang sama dengan `hitungSkorTiktok` (Rule 4: field turunan,
@@ -3962,7 +4375,7 @@ export async function hitungSkorShopee(
   // sendiri belum membacanya — `computeSkorShopee` tidak punya dimensi
   // Portfolio Produk seperti TikTok — tapi `bacaProdukShopee` (laporan) iya,
   // dan ia dipanggil SETELAH fungsi ini.
-  await klasifikasiUlangKuadranSkuShopee(sql, clientPlatformId, periodeAwalBulan);
+  if (opsi.tulisKuadran !== false) await klasifikasiUlangKuadranSkuShopee(sql, clientPlatformId, periodeAwalBulan);
   const input = await rakitInputSkorShopee(sql, clientPlatformId, periodeAwalBulan);
   return { hasil: pdt.computeSkorShopee(input), input };
 }
@@ -4019,7 +4432,7 @@ async function bacaKpiShopDaily(sql: Queryable, clientPlatformId: number, rentan
            count(pembeli)::int as pembeli_n, coalesce(sum(pembeli), 0) as pembeli,
            count(produk_diklik)::int as diklik_n, coalesce(sum(produk_diklik), 0) as diklik
       from pdt_fact_shop_daily
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and basis = ${basis}
        and tanggal >= ${rentang.mulai}::date
        and tanggal <= ${rentang.selesai}::date`;
@@ -4045,7 +4458,7 @@ async function bacaKpiTiktok(sql: Queryable, clientPlatformId: number, rentang: 
            count(pembeli)::int as pembeli_n, coalesce(sum(pembeli), 0) as pembeli,
            count(produk_diklik)::int as diklik_n, coalesce(sum(produk_diklik), 0) as diklik
       from pdt_fact_shop_daily
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and basis = 'net'
        and kanal = 'tiktok'
        and tanggal >= ${rentang.mulai}::date
@@ -4088,7 +4501,7 @@ async function bacaHarian(
   const rows = await sql<{ tanggal: string; gmv: string | null; pesanan: number | null; pengunjung: number | null; pembeli: number | null }[]>`
     select to_char(tanggal, 'YYYY-MM-DD') as tanggal, gmv, pesanan, pengunjung, pembeli
       from pdt_fact_shop_daily
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and basis = ${basis}
        -- Toko TikTok juga menyimpan baris kanal 'tokopedia' basis 'net' (F-01). Tanpa
        -- filter ini tren harian TikTok mencampur Tokopedia (dua titik per tanggal) dan
@@ -4124,7 +4537,7 @@ async function bacaKanalTiktok(sql: Queryable, clientPlatformId: number, periode
   const [shopRow] = await sql<{ n: number; gmv: string }[]>`
     select count(*)::int as n, coalesce(sum(gmv), 0) as gmv
       from pdt_fact_shop_daily
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and basis = 'net'
        and kanal = 'tiktok'
        and tanggal >= ${periodeAwalBulan}::date
@@ -4134,13 +4547,13 @@ async function bacaKanalTiktok(sql: Queryable, clientPlatformId: number, periode
   const [liveRow] = await sql<{ n: number; gmv: string }[]>`
     select count(*)::int as n, coalesce(sum(gmv), 0) as gmv
       from pdt_fact_content
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and jenis = 'live'`;
   const [videoRow] = await sql<{ n: number; gmv: string }[]>`
     select count(*)::int as n, coalesce(sum(gmv), 0) as gmv
       from pdt_fact_content
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and jenis = 'video'`;
 
@@ -4166,7 +4579,7 @@ async function bacaKanalShopee(sql: Queryable, clientPlatformId: number, periode
   const [shopRow] = await sql<{ n: number; gmv: string }[]>`
     select count(*)::int as n, coalesce(sum(gmv), 0) as gmv
       from pdt_fact_shop_daily
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and basis = 'dibuat'
        and tanggal >= ${periodeAwalBulan}::date
        and tanggal < (${periodeAwalBulan}::date + interval '1 month')`;
@@ -4178,20 +4591,20 @@ async function bacaKanalShopee(sql: Queryable, clientPlatformId: number, periode
   const [affRow] = await sql<{ n: number; gmv: string }[]>`
     select count(*)::int as n, coalesce(sum(gmv), 0) as gmv
       from pdt_fact_creator_period
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date`;
   // 2026-11-12 — Meta CPAS (nilai konversi pembelian) + Shopee Video (penjualan pesanan
   // dibuat, basis SAMA penyebut kanal ini). `count(gmv)` — kolom null ⇒ tidak diketahui.
   const [metaRow] = await sql<{ n: number; gmv: string }[]>`
     select count(gmv)::int as n, coalesce(sum(gmv), 0) as gmv
       from pdt_fact_ads
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and sumber = 'meta_ads'`;
   const [videoRow] = await sql<{ n: number; gmv: string }[]>`
     select count(gmv_dibuat)::int as n, coalesce(sum(gmv_dibuat), 0) as gmv
       from pdt_fact_video_periode
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date`;
 
   return {
@@ -4226,7 +4639,7 @@ async function bacaLive(sql: Queryable, clientPlatformId: number, periodeAwalBul
            count(vv)::int as vv_n, coalesce(sum(vv), 0) as vv,
            count(durasi_detik)::int as jam_n, coalesce(sum(durasi_detik), 0) as durasi_detik
       from pdt_fact_content
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and jenis = 'live'`;
   if (row.sesi === 0) return null;
@@ -4268,7 +4681,7 @@ async function bacaVideo(sql: Queryable, clientPlatformId: number, periodeAwalBu
            count(dibagikan)::int as dibagikan_n, coalesce(sum(dibagikan), 0) as dibagikan,
            count(klik_produk)::int as klik_produk_n, coalesce(sum(klik_produk), 0) as klik_produk
       from pdt_fact_content
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and jenis = 'video'`;
   if (row.total === 0) return null;
@@ -4299,7 +4712,7 @@ async function bacaIklanTiktok(sql: Queryable, clientPlatformId: number, periode
            coalesce(sum(biaya), 0) as biaya,
            count(gmv)::int as gmv_n, coalesce(sum(gmv), 0) as gmv
       from pdt_fact_ads
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and sumber in ('tt_ads_product', 'tt_ads_live')
      group by sumber`;
@@ -4348,7 +4761,7 @@ async function bacaBarisIklanShopee(sql: Queryable, clientPlatformId: number, pe
            count(klik)::int as klik_n, coalesce(sum(klik), 0) as klik,
            count(tayangan)::int as tayangan_n, coalesce(sum(tayangan), 0) as tayangan
       from pdt_fact_ads
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and sumber in ('shopee_ads_cpc', 'shopee_ads_search', 'shopee_ads_live')
      group by sumber, kampanye_id`;
@@ -4392,7 +4805,7 @@ async function bacaAfiliasi(sql: Queryable, clientPlatformId: number, periodeAwa
            count(jumlah_video)::int as video_n, coalesce(sum(jumlah_video), 0) as video,
            count(komisi)::int as komisi_n, coalesce(sum(komisi), 0) as komisi
       from pdt_fact_creator_period
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date`;
   if (row.total === 0) return null;
 
@@ -4439,7 +4852,7 @@ async function bacaTahapTiktok(sql: Queryable, clientPlatformId: number, periode
     sql<{ n: number; klik: string }[]>`
       select count(produk_diklik)::int as n, coalesce(sum(produk_diklik), 0) as klik
         from pdt_fact_shop_daily
-       where client_platform_id = ${clientPlatformId}
+       where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
          and basis = 'net'
          and kanal = 'tiktok'
          and tanggal >= ${periodeAwalBulan}::date
@@ -4448,14 +4861,14 @@ async function bacaTahapTiktok(sql: Queryable, clientPlatformId: number, periode
       select count(*)::int as n, coalesce(sum(biaya), 0) as biaya,
              count(pesanan_sku)::int as pesanan_n, coalesce(sum(pesanan_sku), 0) as pesanan
         from pdt_fact_ads
-       where client_platform_id = ${clientPlatformId}
+       where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
          and periode = ${periodeAwalBulan}::date
          and sumber in ('tt_ads_product', 'tt_ads_live')`,
     sql<{ total: number; posting: number }[]>`
       select count(*)::int as total,
              coalesce(sum(case when coalesce(jumlah_live, 0) > 0 or coalesce(jumlah_video, 0) > 0 then 1 else 0 end), 0)::int as posting
         from pdt_fact_creator_period
-       where client_platform_id = ${clientPlatformId}
+       where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
          and periode = ${periodeAwalBulan}::date`,
     // `count(...)` per kolom karena `sum()` atas nol baris non-null tetap 0,
     // dan 0 di funnel berarti "nol tayangan/hasil" sementara yang benar
@@ -4465,14 +4878,14 @@ async function bacaTahapTiktok(sql: Queryable, clientPlatformId: number, periode
              count(tayangan)::int as tayangan_n, coalesce(sum(tayangan), 0) as tayangan,
              count(hasil)::int as hasil_n, coalesce(sum(hasil), 0) as hasil
         from pdt_fact_ads
-       where client_platform_id = ${clientPlatformId}
+       where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
          and periode = ${periodeAwalBulan}::date
          and sumber = 'tt_ads_manager_videoviews'`,
     sql<{ n: number; biaya: string; hasil_n: number; hasil: string }[]>`
       select count(*)::int as n, coalesce(sum(biaya), 0) as biaya,
              count(hasil)::int as hasil_n, coalesce(sum(hasil), 0) as hasil
         from pdt_fact_ads
-       where client_platform_id = ${clientPlatformId}
+       where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
          and periode = ${periodeAwalBulan}::date
          and sumber = 'tt_ads_manager_follows'`,
     sql<{ n: number; biaya: string; tayangan_n: number; tayangan: string; klik_n: number; klik: string; hasil_n: number; hasil: string }[]>`
@@ -4481,7 +4894,7 @@ async function bacaTahapTiktok(sql: Queryable, clientPlatformId: number, periode
              count(klik)::int as klik_n, coalesce(sum(klik), 0) as klik,
              count(hasil)::int as hasil_n, coalesce(sum(hasil), 0) as hasil
         from pdt_fact_ads
-       where client_platform_id = ${clientPlatformId}
+       where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
          and periode = ${periodeAwalBulan}::date
          and sumber = 'tt_ads_manager_showcase'`,
   ]);
@@ -4528,7 +4941,7 @@ async function bacaAgregatTokopedia(
            count(produk_terjual)::int as terjual_n, coalesce(sum(produk_terjual), 0) as terjual,
            count(pembeli)::int as pembeli_n, coalesce(sum(pembeli), 0) as pembeli
       from pdt_fact_shop_daily
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and basis = 'net'
        and kanal = 'tokopedia'
        and tanggal >= ${rentang.mulai}::date
@@ -4565,7 +4978,7 @@ async function bacaProdukTiktok(sql: Queryable, clientPlatformId: number, period
   const rows = await sql<{ kuadran: string | null; nama_produk: string | null; platform_product_id: string | null; gmv: string | null; klik: number | null; ctor: string | null; pesanan_sku: number | null; impresi: number | null }[]>`
     select kuadran, nama_produk, platform_product_id, gmv, klik, ctor, pesanan_sku, impresi
       from pdt_fact_sku_period
-     where client_platform_id = ${clientPlatformId} and sku_id is null and basis = 'net'
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak') and sku_id is null and basis = 'net'
        and periode = ${periodeAwalBulan}::date`;
   if (rows.length === 0) return null;
   return rows.map((r) => {
@@ -4606,7 +5019,7 @@ async function bacaPromo(sql: Queryable, clientPlatformId: number, periodeAwalBu
     select jenis, tipe_promosi, penjualan_dibuat, penjualan_siap_dikirim,
            pesanan_dibuat, pesanan_siap_dikirim, produk_dilihat, produk_diklik
       from pdt_fact_promo
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date`;
   if (rows.length === 0) return null;
   return rows.map((r) => ({
@@ -4654,12 +5067,12 @@ async function bacaLayanan(sql: Queryable, clientPlatformId: number, periodeAwal
              avg(csat_persen) as csat,
              avg(tingkat_konversi_chat_dibalas) as konversi
         from pdt_fact_layanan_chat
-       where client_platform_id = ${clientPlatformId}
+       where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
          and periode = ${periodeAwalBulan}::date`,
     sql<{ poin: string; deskripsi: string; durasi: string }[]>`
       select poin, deskripsi, durasi
         from pdt_fact_kesehatan_penalti
-       where client_platform_id = ${clientPlatformId}
+       where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
          and periode = ${periodeAwalBulan}::date`,
   ]);
 
@@ -4704,7 +5117,7 @@ async function bacaKreator(sql: Queryable, clientPlatformId: number, periodeAwal
   }[]>`
     select creator_handle, gmv, gmv_live, gmv_video, pesanan_teratribusi, jumlah_live, jumlah_video, komisi
       from pdt_fact_creator_period
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date`;
   if (rows.length === 0) return null;
   return rows.map((r) => ({
@@ -4727,6 +5140,12 @@ async function bacaKreator(sql: Queryable, clientPlatformId: number, periodeAwal
  * tabel ini punya — ia ber-key konten, bukan ber-key periode seperti
  * `pdt_fact_creator_period`), memakai batas bulan yang SAMA dengan
  * `bacaLive` supaya kedua bagian tidak pernah menghitung sesi yang berbeda.
+ *
+ * Batas bulannya batas bulan WIB (`at time zone 'Asia/Jakarta'`), bukan batas
+ * bulan zona sesi DB: `waktu_posting` adalah instant dari jam WIB, jadi sesi
+ * tanggal 1 pukul 00.00–06.59 WIB tersimpan sebagai tanggal terakhir bulan
+ * sebelumnya dalam UTC dan akan jatuh ke bulan yang salah. Sejak parser versi 11
+ * sesi LIVE TikTok ikut membawa `waktu_posting`, dan sesi dini hari umum di sana.
  */
 async function bacaSesiLive(sql: Queryable, clientPlatformId: number, periodeAwalBulan: string): Promise<pdt.PdtLaporanSesiLiveInput> {
   const rows = await sql<{
@@ -4737,10 +5156,10 @@ async function bacaSesiLive(sql: Queryable, clientPlatformId: number, periodeAwa
     select platform_content_id, creator_handle, is_akun_toko, waktu_posting,
            durasi_detik, vv, gmv, pengikut_baru, klik_produk
       from pdt_fact_content
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and jenis = 'live'
-       and waktu_posting >= ${periodeAwalBulan}::date
-       and waktu_posting < (${periodeAwalBulan}::date + interval '1 month')`;
+       and waktu_posting >= (${periodeAwalBulan}::date)::timestamp at time zone 'Asia/Jakarta'
+       and waktu_posting < (${periodeAwalBulan}::date + interval '1 month') at time zone 'Asia/Jakarta'`;
   if (rows.length === 0) return null;
   return rows.map((r) => ({
     platformContentId: r.platform_content_id,
@@ -4783,7 +5202,7 @@ async function bacaKampanye(sql: Queryable, clientPlatformId: number, periodeAwa
            count(klik)::int as klik_n, coalesce(sum(klik), 0) as klik,
            count(pesanan_sku)::int as pesanan_n, coalesce(sum(pesanan_sku), 0) as pesanan
       from pdt_fact_ads
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and sumber <> 'meta_ads' -- 2026-11-12: Meta CPAS punya bagian sendiri (bacaMetaCpas)
      group by sumber, kampanye_id`;
@@ -4835,7 +5254,7 @@ async function bacaProdukShopee(sql: Queryable, clientPlatformId: number, period
   }[]>`
     select nama_produk, platform_product_id, kuadran, gmv, pengunjung, klik, pesanan, impresi
       from pdt_fact_sku_period
-     where client_platform_id = ${clientPlatformId} and sku_id is null and basis = 'siap_dikirim'
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak') and sku_id is null and basis = 'siap_dikirim'
        and periode = ${periodeAwalBulan}::date`;
   if (rows.length === 0) return null;
   return rows.map((r) => ({
@@ -4867,7 +5286,7 @@ async function bacaMetaCpas(sql: Queryable, clientPlatformId: number, periodeAwa
            count(tayangan)::int as tayangan_n, coalesce(sum(tayangan), 0) as tayangan,
            count(klik)::int as klik_n, coalesce(sum(klik), 0) as klik
       from pdt_fact_ads
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date
        and sumber = 'meta_ads'
      group by kampanye_id`;
@@ -4898,7 +5317,7 @@ async function bacaVideoShopee(sql: Queryable, clientPlatformId: number, periode
            penonton, ditonton, penonton_efektif, ctr, atc, klik_produk, suka, dibagikan, komentar,
            pengikut_baru, tingkat_selesai, sumber_penonton
       from pdt_fact_video_periode
-     where client_platform_id = ${clientPlatformId}
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak')
        and periode = ${periodeAwalBulan}::date`;
   if (!r) return null;
   const n = (v: string | number | null): number | null => (v == null ? null : Number(v));
@@ -4914,12 +5333,23 @@ async function bacaVideoShopee(sql: Queryable, clientPlatformId: number, periode
   };
 }
 
+/**
+ * M22 K13 — opsi perakit Laporan PDT. `tulisKuadran: false` =
+ * baca `pdt_fact_sku_period.kuadran` yang TERSIMPAN, tanpa `UPDATE` (dipakai
+ * Master Deck, yang hanya membaca). Bawaan `true`: perilaku Laporan PDT tidak
+ * berubah. Skor tetap dihitung.
+ */
+export interface OpsiRakitLaporanPdt {
+  tulisKuadran?: boolean;
+}
+
 /** Rakit payload laporan TikTok v1: KPI ringkas basis `'net'` (GMV kotor + CVR pembeli, keputusan pemilik 2026-11-11) + harian + kanal + iklan + live + video + produk + afiliasi + tahap + `hitungSkorTiktok`. */
 export async function rakitLaporanTiktok(
   sql: Queryable,
   clientPlatformId: number,
   periodeAwalBulan: string,
   now: Date = new Date(),
+  opsi: OpsiRakitLaporanPdt = {},
 ): Promise<pdt.PdtLaporanTiktok> {
   validasiPeriodeAwalBulan(periodeAwalBulan);
   const [kpi, harian, kanal, iklan, live, video, afiliasi, kreator, sesiLive, kampanye, tahap, tokopedia, { hasil: skor, benchmarkVersi, bench }] = await Promise.all([
@@ -4935,7 +5365,7 @@ export async function rakitLaporanTiktok(
     bacaKampanye(sql, clientPlatformId, periodeAwalBulan),
     bacaTahapTiktok(sql, clientPlatformId, periodeAwalBulan),
     bacaTokopedia(sql, clientPlatformId, rentangBulan(periodeAwalBulan), rentangBulan(tz.addMonthsToDate(periodeAwalBulan, -1))),
-    hitungSkorTiktok(sql, clientPlatformId, periodeAwalBulan),
+    hitungSkorTiktok(sql, clientPlatformId, periodeAwalBulan, opsi),
   ]);
   // `produk` DIBACA SETELAH Promise.all di atas — hitungSkorTiktok (bagian dari
   // Promise.all) sudah menulis kolom kuadran periode ini, membacanya SEBELUM itu
@@ -4954,6 +5384,7 @@ export async function rakitLaporanShopee(
   clientPlatformId: number,
   periodeAwalBulan: string,
   now: Date = new Date(),
+  opsi: OpsiRakitLaporanPdt = {},
 ): Promise<pdt.PdtLaporanShopee> {
   validasiPeriodeAwalBulan(periodeAwalBulan);
   const [kpi, harian, kanal, iklan, live, video, afiliasi, kreator, sesiLive, kampanye, promo, layananBaca, kpiDibayar, { hasil: skor, input: skorInput }, videoShopee, metaCpas] = await Promise.all([
@@ -4973,7 +5404,7 @@ export async function rakitLaporanShopee(
     // (itu 'siap_dikirim', Rule 16); `bacaKpiShopDaily` dipakai ulang apa adanya,
     // hanya `.gmv`-nya yang dipakai `layanan.gmvPesananSelesai` di bawah.
     bacaKpiShopDaily(sql, clientPlatformId, rentangBulan(periodeAwalBulan), 'dibayar'),
-    hitungSkorShopee(sql, clientPlatformId, periodeAwalBulan),
+    hitungSkorShopee(sql, clientPlatformId, periodeAwalBulan, opsi),
     bacaVideoShopee(sql, clientPlatformId, periodeAwalBulan),
     bacaMetaCpas(sql, clientPlatformId, periodeAwalBulan),
   ]);
@@ -5099,12 +5530,13 @@ export async function rakitLaporanShopeeMingguan(
  */
 export async function bacaLaporanPdt(
   sql: Sql,
-  actor: Actor,
+  actor0: Actor,
   clientPlatformId: number,
   periodeAwalBulan: string,
   now: Date = new Date(),
   jenis: PdtJenisPeriode = 'bulanan',
 ): Promise<pdt.PdtLaporanTiktok | pdt.PdtLaporanShopee> {
+  const actor = await withLeadTeam(sql, actor0); // PDT-LEAD-TIM-BACA
   const row = await loadClientPlatformUntukPdt(sql, clientPlatformId);
   // PDT-SALES-BACA — membaca terbuka juga untuk Sales PIC klien (read-only).
   if (!canBacaLaporanPdt(actor, lingkupDari(row))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
@@ -5162,18 +5594,36 @@ export const msgKirimBatchBelumTerverifikasi = (status: string): string =>
  *
  * Nol batch sama sekali TIDAK diblokir di sini — perilaku lama dipertahankan
  * (laporan kosong + bagian "Kelengkapan Data" internal yang menyebutnya).
+ *
+ * Laporan BULANAN mengabaikan batch mingguan yang tidak menyumbang satu pun
+ * fakta harian ke bulan itu (2026-12-22): batch 30 Nov–6 Des yang gagal diparse
+ * dulu mengunci laporan November yang batch bulanannya sudah Terverifikasi,
+ * padahal nol angkanya ada di sana. Batch mingguan yang fakta hariannya MEMANG
+ * masuk bulan itu tetap menentukan. Bila hanya batch mingguan semacam itu yang
+ * ada, yang terbaru tetap dipakai — bulan tanpa data sah tidak jadi terbuka.
+ * Cermin FE: `batchPenentuKirim` (`web-internal/src/lib/pdt.ts`).
  */
-async function requireBatchTerverifikasiUntukKirim(sql: Queryable, clientPlatformId: number, rentang: PdtRentangTanggal): Promise<void> {
-  const [terbaru] = await sql<{ status: string }[]>`
-    select status from pdt_upload_batch
-     where client_platform_id = ${clientPlatformId}
-       and status <> 'digantikan'
-       and periode_mulai <= ${rentang.selesai}::date
-       and periode_selesai >= ${rentang.mulai}::date
-     order by dibuat_pada desc, id desc
-     limit 1`;
-  if (terbaru && terbaru.status !== 'verified') {
-    throw new ValidationError(msgKirimBatchBelumTerverifikasi(terbaru.status));
+async function requireBatchTerverifikasiUntukKirim(
+  sql: Queryable, clientPlatformId: number, rentang: PdtRentangTanggal, jenis: PdtJenisPeriode,
+): Promise<void> {
+  const kandidat = await sql<{ status: string; periode_mulai: string; periode_selesai: string; punya_fakta_harian: boolean }[]>`
+    select b.status,
+           to_char(b.periode_mulai, 'YYYY-MM-DD') as periode_mulai,
+           to_char(b.periode_selesai, 'YYYY-MM-DD') as periode_selesai,
+           exists (select 1 from pdt_fact_shop_daily f
+                    where f.client_platform_id = b.client_platform_id and f.batch_id = b.id
+                      and f.tanggal between ${rentang.mulai}::date and ${rentang.selesai}::date) as punya_fakta_harian
+      from pdt_upload_batch b
+     where b.client_platform_id = ${clientPlatformId}
+       and b.status <> 'digantikan'
+       and b.periode_mulai <= ${rentang.selesai}::date
+       and b.periode_selesai >= ${rentang.mulai}::date
+     order by b.dibuat_pada desc, b.id desc`;
+  const penentu = kandidat.find(
+    (b) => jenis !== 'bulanan' || b.punya_fakta_harian || !batchHanyaFaktaHarian(b.periode_mulai, b.periode_selesai),
+  ) ?? kandidat[0];
+  if (penentu && penentu.status !== 'verified') {
+    throw new ValidationError(msgKirimBatchBelumTerverifikasi(penentu.status));
   }
 }
 
@@ -5267,7 +5717,7 @@ export async function kirimLaporanPdt(
   if (!canKirimLaporan(actor, lingkupDari(cpGerbang))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
   const laporan = await bacaLaporanPdt(sql, actor, clientPlatformId, periodeAwalBulan, now, jenis);
   const rentang = rentangLaporan(jenis, periodeAwalBulan);
-  await requireBatchTerverifikasiUntukKirim(sql, clientPlatformId, rentang);
+  await requireBatchTerverifikasiUntukKirim(sql, clientPlatformId, rentang, jenis);
   if (insightDraft !== undefined) {
     try {
       laporan.insight = pdt.normalizePdtInsightDraft(insightDraft);
@@ -5412,7 +5862,8 @@ export type PdtKirimanRingkas = Omit<PdtLaporanKirimanHasil, 'laporan'>;
  * Melihat isi snapshot yang sudah dibekukan adalah kebutuhan TERPISAH — belum
  * ada endpoint/fungsi untuk itu, di luar cakupan di sini.
  */
-export async function riwayatKirimanPdt(sql: Sql, actor: Actor, clientPlatformId: number): Promise<PdtKirimanRingkas[]> {
+export async function riwayatKirimanPdt(sql: Sql, actor0: Actor, clientPlatformId: number): Promise<PdtKirimanRingkas[]> {
+  const actor = await withLeadTeam(sql, actor0); // PDT-LEAD-TIM-BACA
   const row = await loadClientPlatformUntukPdt(sql, clientPlatformId);
   if (!canBacaLaporanPdt(actor, lingkupDari(row))) throw new ForbiddenError(MSG_LAPORAN_FORBIDDEN);
 
@@ -5476,7 +5927,8 @@ export interface PdtKirimanUntukRender {
  * SESUNGGUHNYA — klien hanya boleh baca laporan TOKONYA SENDIRI — hidup di
  * jalur portal terpisah (R10, Gelombang D), bukan di sini.
  */
-export async function bacaKirimanLaporanPdt(sql: Sql, actor: Actor, kirimanId: number): Promise<PdtKirimanUntukRender> {
+export async function bacaKirimanLaporanPdt(sql: Sql, actor0: Actor, kirimanId: number): Promise<PdtKirimanUntukRender> {
+  const actor = await withLeadTeam(sql, actor0); // PDT-LEAD-TIM-BACA
   const [row] = await sql<{ id: number; client_platform_id: number; payload: unknown }[]>`
     select id, client_platform_id, payload
       from pdt_laporan_kiriman
@@ -5684,7 +6136,8 @@ export interface PdtInsightState {
  * read-only. Lazy-seed (revisi 0 + publikasi `[Draf]`) kalau kiriman ini
  * belum pernah disentuh Gelombang C — jadi berlaku untuk kiriman LAMA sekalipun.
  */
-export async function bacaInsightKiriman(sql: Sql, actor: Actor, kirimanId: number): Promise<PdtInsightState> {
+export async function bacaInsightKiriman(sql: Sql, actor0: Actor, kirimanId: number): Promise<PdtInsightState> {
+  const actor = await withLeadTeam(sql, actor0); // PDT-LEAD-TIM-BACA
   const { lingkup } = await loadKirimanScope(sql, kirimanId);
   if (!canBacaLaporanPdt(actor, lingkup) && !actor.role.od) throw new ForbiddenError(MSG_FORBIDDEN);
   const bolehTerbitkan = canTerbitkanLaporan(actor, lingkup.ownerAm);
@@ -5936,9 +6389,9 @@ async function recomputeTotalSalesPdt(tx: TransactionSql, actor: Actor, clientId
  * 2026-09-03): Σ every PDT ads source for this toko+bulan into ONE combined
  * spend/GMV figure (`pdt_fact_ads.kampanye_id` is often free-text, not a
  * stable id — no reliable 1:1 crosswalk to `ad_campaigns.id` exists), then
- * flat EVEN-SPLIT across every `ad_campaigns` row of this client whose
- * platform (crosswalk `ads.pdtPlatformKeAdsPlatform`) is `[Active]` and
- * overlaps this calendar month. Owner decision + the "why not per-kampanye
+ * flat EVEN-SPLIT across every `ad_campaigns` row of this client on that
+ * platform (crosswalk `ads.pdtPlatformKeAdsPlatform`) that really ran during
+ * this calendar month (`ads.findOverlappingAdCampaignsPdt`). Owner decision + the "why not per-kampanye
  * matching" reasoning: `docs/DECISIONS.md` M20-E03-ADS-METRIC-ENTRIES.
  *
  * Scoped to ONE (client_platform_id, periode) — unlike `recomputeTotalSalesPdt`
@@ -5979,10 +6432,39 @@ async function recomputeTotalSalesPdt(tx: TransactionSql, actor: Actor, clientId
 async function recomputeAdsMetricEntriesPdt(
   tx: TransactionSql, actor: Actor, clientPlatformId: number, clientId: string, platform: string, periodeMulai: string,
 ): Promise<void> {
+  // Satu toko satu penulis: hapus-tulis-ulang ini kini juga dipanggil cron
+  // (`rekonsiliasiMetrikAdsPdt`), dan dua putaran bersamaan sama-sama akan
+  // "menghapus nol, lalu menulis" = angka dobel.
+  await tx`select 1 from client_platforms where id = ${clientPlatformId} for update`;
   await ads.deletePdtAdsMetricEntries(tx, clientPlatformId, periodeMulai);
 
+  const rencana = await rencanaMetrikAdsPdt(tx, clientPlatformId, clientId, platform, periodeMulai);
+  if (!rencana) return;
+  const { candidates, spendVal, gmvVal, periodeAkhir } = rencana;
+
+  const n = BigInt(candidates.length);
+  const spendShare = money.decimal(money.parse(spendVal.toFixed(2)) / n);
+  const gmvShare = money.decimal(money.parse(gmvVal.toFixed(2)) / n);
+
+  for (const target of candidates) {
+    await ads.insertAdsMetricEntryFromPdt(
+      tx, actor.employeeId, target.id,
+      { periodStart: periodeMulai, periodEnd: periodeAkhir, spend: spendShare, gmv: gmvShare },
+      {
+        source: 'pdt', client_platform_id: clientPlatformId, periode: periodeMulai,
+        split_of: candidates.length, split_campaign_ids: candidates.map((c) => c.id),
+      },
+      { clientPlatformId, periode: periodeMulai },
+    );
+  }
+}
+
+/** Apa yang SEHARUSNYA ditulis untuk satu (toko, bulan); `null` = tidak ada. */
+async function rencanaMetrikAdsPdt(
+  tx: Queryable, clientPlatformId: number, clientId: string, platform: string, periodeMulai: string,
+): Promise<{ candidates: { id: string }[]; spendVal: number; gmvVal: number; periodeAkhir: string } | null> {
   const adsPlatform = ads.pdtPlatformKeAdsPlatform(platform);
-  if (!adsPlatform) return; // nol padanan platform Ads (Tokopedia/Lazada/Others) — secara struktur tidak berlaku, bukan pertanyaan terbuka
+  if (!adsPlatform) return null; // nol padanan platform Ads (Tokopedia/Lazada/Others) — secara struktur tidak berlaku, bukan pertanyaan terbuka
 
   const [current] = await tx<{ ada: boolean }[]>`
     select exists (
@@ -5992,37 +6474,72 @@ async function recomputeAdsMetricEntriesPdt(
          and k.jenis_periode = 'bulanan'
          and pub.status = ${PDT_LAPORAN_STATES.terbit}
     ) as ada`;
-  if (!current.ada) return; // nol kiriman terbit untuk periode ini — nol entri PDT
+  if (!current.ada) return null; // nol kiriman terbit untuk periode ini — nol entri PDT
 
   const [agg] = await tx<{ spend: string; gmv: string; periode_akhir: string }[]>`
     select coalesce(sum(biaya), 0) as spend, coalesce(sum(gmv), 0) as gmv,
            (${periodeMulai}::date + interval '1 month' - interval '1 day')::date::text as periode_akhir
       from pdt_fact_ads
-     where client_platform_id = ${clientPlatformId} and periode = ${periodeMulai}::date
+     where client_platform_id = ${clientPlatformId} and batch_id not in (select id from pdt_upload_batch where status = 'ditolak') and periode = ${periodeMulai}::date
        and tujuan = 'lower'
        and sumber <> 'meta_ads'`; // 2026-11-12: biaya Meta CPAS bukan belanja iklan marketplace (ad_campaigns)
   const spendVal = Number(agg.spend);
   const gmvVal = Number(agg.gmv);
-  if (!(spendVal > 0 || gmvVal > 0)) return; // pola sama gerbang SH-06 — nol yang bisa diatribusikan
+  if (!(spendVal > 0 || gmvVal > 0)) return null; // pola sama gerbang SH-06 — nol yang bisa diatribusikan
 
   const candidates = await ads.findOverlappingAdCampaignsPdt(tx, clientId, adsPlatform, periodeMulai);
-  if (candidates.length === 0) return;
+  if (candidates.length === 0) return null;
+  return { candidates, spendVal, gmvVal, periodeAkhir: agg.periode_akhir };
+}
 
-  const n = BigInt(candidates.length);
-  const spendShare = money.decimal(money.parse(spendVal.toFixed(2)) / n);
-  const gmvShare = money.decimal(money.parse(gmvVal.toFixed(2)) / n);
+/** Pelaku cron (preseden `finance.SYSTEM_ACTOR`). */
+const SYSTEM_ACTOR_METRIK_ADS: Actor = { employeeId: 'SYSTEM', role: permission.makeRole({ director: true }) };
 
-  for (const target of candidates) {
-    await ads.insertAdsMetricEntryFromPdt(
-      tx, actor.employeeId, target.id,
-      { periodStart: periodeMulai, periodEnd: agg.periode_akhir, spend: spendShare, gmv: gmvShare },
-      {
-        source: 'pdt', client_platform_id: clientPlatformId, periode: periodeMulai,
-        split_of: candidates.length, split_campaign_ids: candidates.map((c) => c.id),
-      },
-      { clientPlatformId, periode: periodeMulai },
-    );
+/** Hasil satu putaran `rekonsiliasiMetrikAdsPdt`. */
+export interface RekonsiliasiMetrikAdsResult {
+  diperiksa: number;
+  ditulisUlang: { clientPlatformId: number; periode: string }[];
+  gagal: { clientPlatformId: number; periode: string; alasan: string }[];
+}
+
+/**
+ * rekonsiliasiMetrikAdsPdt (ADS-ROAS-BULAN-TAYANG, 2026-12-23) — menyamakan entri
+ * metrik Ads dari PDT dengan kampanye yang benar-benar tayang di tiap bulan yang
+ * laporannya terbit.
+ *
+ * Perlu karena penulisan aslinya hanya terjadi saat laporan DITERBITKAN: kampanye
+ * yang baru tercatat jalan sesudah itu (mulai otomatis dengan tanggal mundur,
+ * atau yang sudah selesai) tidak pernah mendapat ROAS bulan tayangnya. Menulis
+ * ulang HANYA bila himpunan kampanyenya berbeda, jadi putaran biasa nol tulis.
+ */
+export async function rekonsiliasiMetrikAdsPdt(sql: Sql): Promise<RekonsiliasiMetrikAdsResult> {
+  const out: RekonsiliasiMetrikAdsResult = { diperiksa: 0, ditulisUlang: [], gagal: [] };
+  const scope = await sql<{ cp_id: number; client_id: string; platform: string; periode: string }[]>`
+    select distinct cp.id as cp_id, cp.client_id, cp.platform, k.periode_mulai::text as periode
+      from pdt_laporan_kiriman k
+      join pdt_laporan_publikasi pub on pub.kiriman_id = k.id
+      join client_platforms cp on cp.id = k.client_platform_id
+     where k.jenis_periode = 'bulanan' and pub.status = ${PDT_LAPORAN_STATES.terbit}
+     order by 1, 4`;
+  for (const s of scope) {
+    const cpId = Number(s.cp_id);
+    out.diperiksa += 1;
+    try {
+      const rencana = await rencanaMetrikAdsPdt(sql, cpId, s.client_id, s.platform, s.periode);
+      const ada = await sql<{ campaign_id: string }[]>`
+        select campaign_id from metric_entries
+         where source = 'pdt' and pdt_client_platform_id = ${cpId} and pdt_periode = ${s.periode}::date
+         order by campaign_id`;
+      const harus = (rencana?.candidates ?? []).map((c) => c.id).sort();
+      if (harus.join(',') === ada.map((a) => a.campaign_id).sort().join(',')) continue;
+      await withTransaction(sql, (tx) =>
+        recomputeAdsMetricEntriesPdt(tx, SYSTEM_ACTOR_METRIK_ADS, cpId, s.client_id, s.platform, s.periode));
+      out.ditulisUlang.push({ clientPlatformId: cpId, periode: s.periode });
+    } catch (e) {
+      out.gagal.push({ clientPlatformId: cpId, periode: s.periode, alasan: e instanceof Error ? e.message : String(e) });
+    }
   }
+  return out;
 }
 
 /**

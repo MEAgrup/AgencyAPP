@@ -8,7 +8,7 @@
  * lewat `requireActor` (JWT HS256 yang di-mint tes ini), lewat `wire.ts`, lewat
  * domain, ke Postgres hasil `db-rebuild`:
  *
- *   1. **`client_reports` sungguhan → read model Showcase.** Laporannya ditulis
+ *   1. **Laporan PDT terbit → read model Showcase.** Laporannya ditulis
  *      `POST /clients/{id}/reports` — mesin laporan yang sungguhan, bukan
  *      fixture baris `client_reports`.
  *   2. **ledger izin (C-5) → daftar yang Sales lihat.** Izin diberikan lewat
@@ -32,6 +32,7 @@ import { showcase as coreShowcase } from '@cdps/core';
 import { GET as showcaseGet } from '../app/api/v1/showcase/route';
 import { GET as izinGet, POST as izinPost } from '../app/api/v1/clients/[id]/izin-pitch/route';
 import { POST as izinCabut } from '../app/api/v1/clients/[id]/izin-pitch/cabut/route';
+import { GET as pitchGet } from '../app/api/v1/showcase/pitch/route';
 import type { IzinPanelWire, IzinStatusWire, ShowcaseViewWire } from '../lib/wire';
 
 const SECRET = 'uat-gelombang-c-secret';
@@ -124,16 +125,26 @@ async function seedLaporan(clientId: string, skor: number, bulan: number, gmv: n
       do update set created_by = excluded.created_by
     returning id`;
   const mm = String(bulan).padStart(2, '0');
+  const akhir = new Date(Date.UTC(2026, bulan, 0)).getUTCDate();
+  // LSEB-56: Showcase membaca Laporan PDT yang sudah TERBIT ke klien.
+  const payload = {
+    schema: 'cdps.pdt.laporan.tiktok.v1',
+    kpi: { gmv },
+    skor: { total: skor, label: skor >= 8 ? 'SEHAT' : skor >= 6 ? 'PERLU PERHATIAN' : 'KRITIS' },
+  };
+  const [k] = await sql<{ id: number }[]>`
+    insert into pdt_laporan_kiriman (client_platform_id, jenis_periode, periode_mulai, periode_selesai, payload,
+                                     parser_versi, benchmark_versi, dikirim_oleh)
+    values (${cp.id}, 'bulanan', ${`2026-${mm}-01`}::date, ${`2026-${mm}-${akhir}`}::date,
+            ${sql.json(payload as never)}, 1, null, 'EMP-0002')
+    returning id`;
   await sql`
-    insert into client_reports (client_id, client_platform_id, platform, periode_tipe,
-                                periode_mulai, periode_akhir, hari_periode, payload,
-                                skor, skor_label, gmv_net, gmv_kotor, gmv_runrate_bulanan,
-                                engine_versi, payload_schema, created_by, benchmark_versi)
-    values (${clientId}, ${cp.id}, 'TikTok Shop', 'bulanan',
-            ${`2026-${mm}-01`}, ${`2026-${mm}-28`}, 28, '{}'::jsonb,
-            ${skor}, ${skor >= 8 ? 'SEHAT' : skor >= 6 ? 'PERLU PERHATIAN' : 'KRITIS'},
-            ${gmv}, ${gmv}, ${gmv}, 'cdps.report.tiktok.v1', 'cdps.report.tiktok.v1', ${AM},
-            (select max(versi) from report_benchmark))`;
+    insert into pdt_laporan_insight (kiriman_id, revisi, sumber, ringkasan, poin, rekomendasi_tinggi,
+                                     rekomendasi_sedang, outlook, indikator, ditulis_oleh)
+    values (${k.id}, 0, 'mesin', 'ringkasan', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'outlook', '[]'::jsonb, 'EMP-0002')`;
+  await sql`
+    insert into pdt_laporan_publikasi (kiriman_id, status, insight_revisi, diterbitkan_pada, diterbitkan_oleh)
+    values (${k.id}, '[Terbit]', 0, now(), 'EMP-0002')`;
 }
 
 beforeAll(async () => {
@@ -161,6 +172,16 @@ async function bersihkan(): Promise<void> {
     await sql`delete from client_report_insight where report_id in (
       select id from client_reports where client_id like 'ZZ-UATC-%')`;
     await sql`delete from client_reports where client_id like 'ZZ-UATC-%'`;
+    await sql`delete from pdt_laporan_publikasi where kiriman_id in (
+      select k.id from pdt_laporan_kiriman k join client_platforms cp on cp.id = k.client_platform_id
+       where cp.client_id like 'ZZ-UATC-%')`;
+    await sql`alter table pdt_laporan_insight disable trigger trg_pdt_laporan_insight_frozen`;
+    await sql`delete from pdt_laporan_insight where kiriman_id in (
+      select k.id from pdt_laporan_kiriman k join client_platforms cp on cp.id = k.client_platform_id
+       where cp.client_id like 'ZZ-UATC-%')`;
+    await sql`alter table pdt_laporan_insight enable trigger trg_pdt_laporan_insight_frozen`;
+    await sql`delete from pdt_laporan_kiriman where client_platform_id in (
+      select id from client_platforms where client_id like 'ZZ-UATC-%')`;
   } finally {
     await sql`alter table client_report_insight enable trigger trg_cri_no_delete`;
     await sql`alter table client_pitch_consents enable trigger trg_client_pitch_consents_frozen`;
@@ -223,15 +244,29 @@ dDb('§C butir 2 — empat pagar C-1 berdiri di lapis rute', () => {
     expect(res.status).toBe(403);
   });
 
-  it('pagar (b): Sales membuka Showcase dan TIDAK melihat klien yang belum berizin', async () => {
+  it('pemilik 2026-12-19: Sales membuka Showcase dan MELIHAT klien lolos ambang yang belum berizin', async () => {
     const res = await showcaseGet(get('/showcase', salesToken));
     expect(res.status).toBe(200);
     const v = await body<ShowcaseViewWire>(res);
-    expect(v.disaring_izin).toBe(true);
-    expect(v.klien.map((k) => k.client_id)).not.toContain(CLIENT);
-    expect(v.disembunyikan_tanpa_izin).toBeGreaterThanOrEqual(1);
+    expect(v.disaring_izin).toBe(true); // versi Sales: tanpa daftar tersisih
+    const k = v.klien.find((x) => x.client_id === CLIENT);
+    expect(k).toBeDefined();
+    expect(k!.berizin).toBe(false);
+    expect(v.disembunyikan_tanpa_izin).toBe(0);
+    // Klien yang TIDAK lolos ambang tetap tidak tampil bagi Sales.
+    expect(v.klien.map((x) => x.client_id)).not.toContain(CLIENT_RENDAH);
+    expect(v.klien.map((x) => x.client_id)).not.toContain(CLIENT_KOSONG);
     // Sales juga tidak menerima daftar klien yang performanya belum cukup.
     expect(v.tersisih).toEqual([]);
+  });
+
+  it('pemilik 2026-12-19: unduh materi pitch oleh Sales TIDAK memuat klien yang belum berizin', async () => {
+    const res = await pitchGet(get('/showcase/pitch?download=1', salesToken));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toContain('attachment');
+    const html = await res.text();
+    expect(html).not.toContain(CLIENT);
+    expect(html).not.toContain('Toko ' + CLIENT);
   });
 
   it('pagar (a): Sales ditolak 403 di endpoint izin — aksesnya read-only', async () => {
@@ -266,7 +301,12 @@ dDb('§C butir 2 — empat pagar C-1 berdiri di lapis rute', () => {
     expect(audit[0].after_json.klien_terlihat).toContain(CLIENT);
   });
 
-  it('pagar (b): izin dicabut ⇒ klien hilang lagi dari pandangan Sales', async () => {
+  it('izin diberikan ⇒ materi pitch Sales memuat klien itu', async () => {
+    const html = await (await pitchGet(get('/showcase/pitch', salesToken))).text();
+    expect(html).toContain('Toko ' + CLIENT);
+  });
+
+  it('pagar (b) baru: izin dicabut ⇒ klien TETAP tampil di halaman Sales (Belum berizin), tetapi keluar dari materi pitch', async () => {
     const cabut = await izinCabut(
       post(`/clients/${CLIENT}/izin-pitch/cabut`, dirToken, { alasan: 'klien menarik izin' }),
       ctx(CLIENT),
@@ -275,7 +315,14 @@ dDb('§C butir 2 — empat pagar C-1 berdiri di lapis rute', () => {
     expect((await body<IzinStatusWire>(cabut)).berizin).toBe(false);
 
     const v = await body<ShowcaseViewWire>(await showcaseGet(get('/showcase', salesToken)));
-    expect(v.klien.map((k) => k.client_id)).not.toContain(CLIENT);
+    const k = v.klien.find((x) => x.client_id === CLIENT);
+    expect(k).toBeDefined();
+    expect(k!.berizin).toBe(false);
+
+    for (const tok of [salesToken, amToken, dirToken]) {
+      const html = await (await pitchGet(get('/showcase/pitch?download=1', tok))).text();
+      expect(html).not.toContain('Toko ' + CLIENT);
+    }
   });
 });
 
@@ -315,5 +362,64 @@ dDb('§C butir 3 — riwayat izin utuh dan tak bisa diubah (C-5, aturan rumah #3
     const res = await izinPost(post(`/clients/${CLIENT}/izin-pitch`, amToken, {}), ctx(CLIENT));
     expect(res.status).toBe(400);
     expect((await body<{ error: string }>(res)).error).toMatch(/^\[.*\]$/);
+  });
+});
+
+dDb('urutan dari poin tertinggi (pemilik 2026-12-19, t282u)', () => {
+  const P = 'ZZ-UATC-URUT-';
+  const TINGGI = P + '1-TINGGI';
+  const SERI_GMV = P + '2-SERI-GMV';
+  const SERI = P + '3-SERI';
+  const RENDAH = P + '4-RENDAH';
+  const TENGAH_TAK_BERIZIN = P + '5-TENGAH';
+  const TERSISIH_HAMPIR = P + '6-HAMPIR';
+
+  async function tiga(id: string, akhir: number, gmvAkhir: number): Promise<void> {
+    await seedKlien(id);
+    await seedLaporan(id, 8.2, 1, 100_000_000);
+    await seedLaporan(id, 8.3, 2, 100_000_000);
+    await seedLaporan(id, akhir, 3, gmvAkhir);
+  }
+
+  beforeAll(async () => {
+    if (!sql) return;
+    // Dibuat dalam urutan id yang BUKAN urutan skor.
+    await tiga(TINGGI, 9.7, 10_000_000);
+    await tiga(SERI_GMV, 8.6, 800_000_000);
+    await tiga(SERI, 8.6, 300_000_000);
+    await tiga(RENDAH, 8.1, 900_000_000);
+    await tiga(TENGAH_TAK_BERIZIN, 9.1, 100_000_000);
+    await seedKlien(TERSISIH_HAMPIR);
+    await seedLaporan(TERSISIH_HAMPIR, 7.0, 1, 10_000_000);
+    await seedLaporan(TERSISIH_HAMPIR, 7.2, 2, 10_000_000);
+    await seedLaporan(TERSISIH_HAMPIR, 7.6, 3, 10_000_000);
+    for (const id of [TINGGI, SERI_GMV, SERI, RENDAH]) {
+      expect((await izinPost(post('/clients/' + id + '/izin-pitch', amToken, {}), ctx(id))).status).toBe(200);
+    }
+  });
+
+  const milik = [TINGGI, SERI_GMV, SERI, RENDAH, TENGAH_TAK_BERIZIN];
+  const harap = [TINGGI, TENGAH_TAK_BERIZIN, SERI_GMV, SERI, RENDAH];
+
+  it('GET /showcase: Klien Terbaik dari skor terakhir tertinggi, skor sama ⇒ GMV terakhir tertinggi (AM dan Sales)', async () => {
+    for (const tok of [amToken, salesToken]) {
+      const v = await body<ShowcaseViewWire>(await showcaseGet(get('/showcase', tok)));
+      expect(v.klien.map((k) => k.client_id).filter((x) => milik.includes(x))).toEqual(harap);
+    }
+  });
+
+  it('GET /showcase: Belum memenuhi ambang dari skor terakhir tertinggi, tanpa skor paling bawah', async () => {
+    const v = await body<ShowcaseViewWire>(await showcaseGet(get('/showcase', amToken)));
+    const t = [TERSISIH_HAMPIR, CLIENT_RENDAH, CLIENT_KOSONG];
+    expect(v.tersisih.map((x) => x.client_id).filter((x) => t.includes(x))).toEqual([TERSISIH_HAMPIR, CLIENT_RENDAH, CLIENT_KOSONG]);
+  });
+
+  it('GET /showcase/pitch: materi pitch memakai urutan yang sama, hanya klien berizin', async () => {
+    const html = await (await pitchGet(get('/showcase/pitch', salesToken))).text();
+    const pos = (id: string) => html.indexOf('<strong>Toko ' + id + '</strong>');
+    const urutPitch = [TINGGI, SERI_GMV, SERI, RENDAH];
+    for (const id of urutPitch) expect(pos(id)).toBeGreaterThan(-1);
+    for (let i = 1; i < urutPitch.length; i += 1) expect(pos(urutPitch[i - 1])).toBeLessThan(pos(urutPitch[i]));
+    expect(html).not.toContain('Toko ' + TENGAH_TAK_BERIZIN);
   });
 });

@@ -23,6 +23,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { createEligibilityPolicy, listEligibilityPolicy, type PxEligibilityPolicy } from '@/lib/px';
+import { cekBands, formDariNilai, nilaiDariForm, versiAktif, type PolicyForm } from '@/lib/px-policy-form';
 
 function formatTanggal(iso: string): string {
   const d = new Date(iso);
@@ -42,12 +43,8 @@ export default function EligibilityPolicyPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [salesThresholdIdr, setSalesThresholdIdr] = useState('200000000');
-  const [thresholdBasis, setThresholdBasis] = useState('per_sku');
-  const [thresholdWindowDays, setThresholdWindowDays] = useState('30');
-  const [commissionFloorPct, setCommissionFloorPct] = useState('');
-  const [requireStockIn, setRequireStockIn] = useState(true);
-  const [platforms, setPlatforms] = useState('tiktok');
+  // Diisi dari versi aktif begitu termuat; `null` = belum ada dasar, form belum tampil.
+  const [form, setForm] = useState<PolicyForm | null>(null);
   const [catatan, setCatatan] = useState('');
   const [aktif, setAktif] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
@@ -59,6 +56,8 @@ export default function EligibilityPolicyPage() {
     try {
       const res = await listEligibilityPolicy();
       setRows(res.data);
+      const aktifKini = versiAktif(res.data);
+      setForm(aktifKini ? formDariNilai(aktifKini.nilai) : null);
     } catch (err) {
       setLoadError(errorMessage(err));
     } finally {
@@ -70,9 +69,23 @@ export default function EligibilityPolicyPage() {
     load();
   }, [load]);
 
+  function ubah(patch: Partial<PolicyForm>) {
+    setForm((f) => (f === null ? f : { ...f, ...patch }));
+  }
+
+  function ubahBatas(i: number, max: string) {
+    setForm((f) => (f === null ? f : { ...f, bands: f.bands.map((b, k) => (k === i ? { ...b, max } : b)) }));
+  }
+
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
+    if (form === null) return;
     setFormError(null);
+    const errBand = cekBands(form.bands);
+    if (errBand !== null) {
+      setFormError(errBand);
+      return;
+    }
     if (catatan.trim() === '') {
       setFormError('[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]');
       return;
@@ -80,14 +93,7 @@ export default function EligibilityPolicyPage() {
     setSubmitting(true);
     try {
       await createEligibilityPolicy({
-        nilai: {
-          sales_threshold_idr: Number(salesThresholdIdr),
-          threshold_basis: thresholdBasis.trim(),
-          threshold_window_days: Number(thresholdWindowDays),
-          commission_floor_pct: commissionFloorPct.trim() === '' ? null : Number(commissionFloorPct),
-          require_stock_in: requireStockIn,
-          platforms: platforms.split(',').map((p) => p.trim()).filter((p) => p !== ''),
-        },
+        nilai: nilaiDariForm(form),
         catatan: catatan.trim(),
         aktif,
       });
@@ -113,10 +119,13 @@ export default function EligibilityPolicyPage() {
 
       {loadError && <div className="alert alertError" role="alert">{loadError}</div>}
 
-      {canWrite && (
+      {canWrite && form !== null && (
         <section className="card">
           <div className="cardHeader">Buat versi baru</div>
           <form className="form" onSubmit={handleCreate}>
+            <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+              Isian di bawah disalin dari versi yang sedang aktif. Ubah bagian yang perlu saja.
+            </p>
             {formError && <div className="alert alertError" role="alert">{formError}</div>}
             <div className="formRow">
               <div className="field">
@@ -126,8 +135,8 @@ export default function EligibilityPolicyPage() {
                   type="number"
                   min={0}
                   required
-                  value={salesThresholdIdr}
-                  onChange={(e) => setSalesThresholdIdr(e.target.value)}
+                  value={form.salesThresholdIdr}
+                  onChange={(e) => ubah({ salesThresholdIdr: e.target.value })}
                 />
               </div>
               <div className="field">
@@ -135,8 +144,8 @@ export default function EligibilityPolicyPage() {
                 <input
                   id="ep-basis"
                   required
-                  value={thresholdBasis}
-                  onChange={(e) => setThresholdBasis(e.target.value)}
+                  value={form.thresholdBasis}
+                  onChange={(e) => ubah({ thresholdBasis: e.target.value })}
                 />
               </div>
               <div className="field">
@@ -146,8 +155,8 @@ export default function EligibilityPolicyPage() {
                   type="number"
                   min={1}
                   required
-                  value={thresholdWindowDays}
-                  onChange={(e) => setThresholdWindowDays(e.target.value)}
+                  value={form.thresholdWindowDays}
+                  onChange={(e) => ubah({ thresholdWindowDays: e.target.value })}
                 />
               </div>
             </div>
@@ -160,8 +169,8 @@ export default function EligibilityPolicyPage() {
                   min={0}
                   max={100}
                   step="0.01"
-                  value={commissionFloorPct}
-                  onChange={(e) => setCommissionFloorPct(e.target.value)}
+                  value={form.commissionFloorPct}
+                  onChange={(e) => ubah({ commissionFloorPct: e.target.value })}
                 />
               </div>
               <div className="field">
@@ -169,20 +178,39 @@ export default function EligibilityPolicyPage() {
                 <input
                   id="ep-platforms"
                   required
-                  value={platforms}
-                  onChange={(e) => setPlatforms(e.target.value)}
+                  value={form.platforms}
+                  onChange={(e) => ubah({ platforms: e.target.value })}
                 />
               </div>
               <div className="field">
                 <label>
                   <input
                     type="checkbox"
-                    checked={requireStockIn}
-                    onChange={(e) => setRequireStockIn(e.target.checked)}
+                    checked={form.requireStockIn}
+                    onChange={(e) => ubah({ requireStockIn: e.target.checked })}
                   />{' '}
                   Wajib Stok Masuk
                 </label>
               </div>
+            </div>
+            <div className="formRow">
+              {form.bands.map((b, i) => {
+                const terakhir = i === form.bands.length - 1;
+                return (
+                  <div className="field" key={b.segment}>
+                    <label htmlFor={`ep-band-${b.segment}`}>Harga maks. segmen {b.segment} (Rp)</label>
+                    <input
+                      id={`ep-band-${b.segment}`}
+                      type={terakhir ? 'text' : 'number'}
+                      min={terakhir ? undefined : 1}
+                      required={!terakhir}
+                      disabled={terakhir}
+                      value={terakhir ? 'Tanpa batas' : b.max}
+                      onChange={(e) => ubahBatas(i, e.target.value)}
+                    />
+                  </div>
+                );
+              })}
             </div>
             <div className="field">
               <label htmlFor="ep-catatan">Catatan (wajib)</label>
@@ -228,6 +256,7 @@ export default function EligibilityPolicyPage() {
                   <th>Commission Floor</th>
                   <th>Stok Wajib</th>
                   <th>Platform</th>
+                  <th>Segmen Harga</th>
                   <th>Aktif</th>
                   <th>Catatan</th>
                   <th>Dibuat</th>
@@ -243,6 +272,13 @@ export default function EligibilityPolicyPage() {
                     <td>{r.nilai.commission_floor_pct === null ? 'Tanpa floor' : `${r.nilai.commission_floor_pct}%`}</td>
                     <td>{r.nilai.require_stock_in ? 'Ya' : 'Tidak'}</td>
                     <td>{r.nilai.platforms.join(', ')}</td>
+                    <td>
+                      {r.nilai.price_segment_bands === null
+                        ? '—'
+                        : r.nilai.price_segment_bands
+                            .map((b) => `${b.segment} ${b.max_idr === null ? 'tanpa batas' : `≤ ${formatIdr(b.max_idr)}`}`)
+                            .join(' · ')}
+                    </td>
                     <td>{r.aktif ? 'Aktif' : 'Nonaktif'}</td>
                     <td>{r.catatan || '—'}</td>
                     <td className="muted">

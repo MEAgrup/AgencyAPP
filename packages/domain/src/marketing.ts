@@ -160,7 +160,7 @@ export function canManageRecord(a: Actor, campaignOwner: string): boolean {
   if (a.role.director) {
     return true;
   }
-  if (a.role.division !== MARKETING_DIVISION) {
+  if (!permission.inDivision(a, MARKETING_DIVISION)) {
     return false;
   }
   return a.employeeId === campaignOwner;

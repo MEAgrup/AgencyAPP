@@ -303,12 +303,32 @@ jobs:
       # (88→93). sm_machines TETAP 37 — posisi QC adalah log, bukan state baru.
       # TAHAP CREATIVE PR-B (20261230040000): +1 mesin #38 `creative_tahap_tugas`
       # (37→38) + 5 event katalog v26 `m7.tahap.*` (93→98).
-      - name: Verify migration seed counts (38 machines, 98 events, catalog registry consistent)
+      # M22 BRAND DECK (20261231010000_m22_brand_deck.sql): +1 mesin #39 `brand_deck`
+      # (38→39) + 3 event katalog v27 `branddeck.*` (98→101).
+      # M22 FASE 6 (20261231030000_m22_notif_tenggat.sql): +2 event katalog v28
+      # `branddeck.tenggat_mendekat` / `branddeck.lewat_tenggat` (101→103).
+      # PAYMENT HISTORY (20261231080000_payment_history_penyesuaian.sql): +1 mesin #40
+      # `payment_adjustment` (39→40). 20261231090000_payment_history_notif.sql: +1
+      # event katalog v29 `m5.penyesuaian.menunggu_verifikasi` (103→104).
+      # LSEB-28 (20261231150000_lseb28_*.sql): +2 event katalog v30 `m7.script.*`
+      # (104→106). sm_machines TETAP 40 — posisi review script adalah log.
+      # REFUND LAYANAN (20261231160000_refund_layanan.sql): +1 mesin #41
+      # `service_refund` (40→41) + 3 event katalog v31 `m5.refund.*` (106→109).
+      # NOTIF PIC TASK (20261231200000_notif_pic_task_ditetapkan.sql): +1 event
+      # katalog v32 `m12.task.pic_ditugaskan` (109→110). sm_machines TETAP 41.
+      # DRAFT KONTRAK OTOMATIS (20270101110000_draft_kontrak_otomatis.sql): +1 mesin #42
+      # `kontrak_draft` (41→42) + 4 event katalog v33 `m0.kontrak.*` (110→114).
+      # +1 event katalog v34 `m8.advertiser.ditugaskan` (114→115).
+      # UPLOAD PDT PERLU DIPERBAIKI (20270102020000_pdt_upload_perlu_perbaikan_notif.sql): +1
+      # event katalog v35 `pdt.upload.perlu_perbaikan` (115→116). sm_machines TETAP 42.
+      # PENGINGAT LAPORAN PDT WAJIB (20270102040000_notif_laporan_pdt_wajib.sql): +2 event
+      # katalog v36 `pdt.laporan.wajib_*` (116→118). sm_machines TETAP 42.
+      - name: Verify migration seed counts (42 machines, 118 events, catalog registry consistent)
         run: |
           psql -h 127.0.0.1 -U postgres -d cdps -v ON_ERROR_STOP=1 -c \
             "do \$\$ begin
-               if (select count(*) from sm_machines) <> 38 then raise exception 'expected 38 machines'; end if;
-               if (select count(*) from notif_events) <> 98 then raise exception 'expected 98 events'; end if;
+               if (select count(*) from sm_machines) <> 42 then raise exception 'expected 42 machines'; end if;
+               if (select count(*) from notif_events) <> 118 then raise exception 'expected 118 events'; end if;
                if (select count(*) from notif_events)
                   <> (select coalesce(sum(event_count), 0) from notif_catalog_versions)
                  then raise exception 'notif_events does not match the registered catalog versions'; end if;
@@ -586,12 +606,26 @@ jobs:
       #       append-only keputusan QC) + `creative_peran_pic` (peran SMO/CS/CC per
       #       karyawan). View v_asset_qc_posisi BUKAN base table. Nol prefix/mesin baru.
       # TAHAP CREATIVE PR-B (20261230040000): 202 = 201 + `creative_tahap_tugas`.
-      - name: Verify table count (expect 202)
+      # M22 BRAND DECK (20261231010000): 208 = 202 + brand_deck, brand_deck_konfig,
+      #       brand_deck_kiriman, brand_deck_narasi, brand_deck_isian, brand_deck_publikasi.
+      # PAYMENT HISTORY (20261231080000): 209 = 208 + client_payment_adjustments.
+      # LSEB-28 (20261231150000): 210 = 209 + script_review_langkah (log append-only
+      #       review script Account/Store Ops). View v_script_review_posisi BUKAN base table.
+      # REFUND LAYANAN (20261231160000): 211 = 210 + service_refund_requests.
+      # LEAD TIM / SPV DIVISI (20261231180000): 212 = 211 + lead_team_members.
+      # SPV MULTI-DIVISI (20270101100000): 213 = 212 + spv_divisi_tambahan.
+      # DRAFT KONTRAK OTOMATIS (20270101110000): 222 = 213 + kontrak_data, kontrak_paket, kontrak_paket_isian,
+      #       kontrak_paket_peta_jasa, kontrak_paket_pilihan, kontrak_draft, kontrak_draft_versi,
+      #       kontrak_penyimpangan, kontrak_pengaturan.
+      # M23 MASTER DECK AM (20270101170000): 224 = 222 + master_deck, master_deck_revisi.
+      # PENSIUN BRAND DECK (20270101200000): TETAP 224 — enam tabel brand_deck* jadi arsip.
+      # M23 MASTER DECK LITE (20270101210000): 225 = 224 + master_deck_gambar.
+      - name: Verify table count (expect 225)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc \
             "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE';")
           echo "public base tables: $n"
-          test "$n" -eq 202
+          test "$n" -eq 225
       # M6A §7: the prefix registry is the DB half of a two-mechanism guarantee —
       # 26 as-built prefixes + STRG/PLAN/VND + CTR (O57) + ITV (Interview). The TS
       # half (PREFIXES in packages/core/src/ident.ts) is asserted against this
@@ -626,7 +660,12 @@ jobs:
       # Prospect activity).
       # M21 Tugas Grok Bot: 46 = 45 + GBT (20261224010000_m21_tugas_grok_bot.sql).
       # TAHAP CREATIVE PR-B: 47 = 46 + CTT (20261230040000_creative_tahap_tugas.sql).
-      - name: Verify entity_prefix registry (expect 47)
+      # M22 BRAND DECK: 48 = 47 + BDK (20261231010000_m22_brand_deck.sql).
+      # PAYMENT HISTORY: 49 = 48 + PAD (20261231080000_payment_history_penyesuaian.sql).
+      # REFUND LAYANAN: 50 = 49 + RFD. DRAFT KONTRAK OTOMATIS: 51 = 50 + KTR
+      #      (20270101110000_draft_kontrak_otomatis.sql).
+      # M23 MASTER DECK AM: 52 = 51 + MDK (20270101170000_m23_master_deck.sql).
+      - name: Verify entity_prefix registry (expect 52)
         run: |
           n=$(psql -h 127.0.0.1 -U postgres -d cdps -tAc "select count(*) from entity_prefix;")
           echo "entity_prefix rows: $n"
@@ -635,7 +674,7 @@ jobs:
           # sejak F-6 Daily Activity (DACT) di atas.
           # Naikkan KEDUA gate (di sini dan di scripts/db-rebuild.sh) dalam
           # satu commit — persis pelajaran PR #170/#335. 46 sejak M21 (GBT).
-          test "$n" -eq 47
+          test "$n" -eq 52
       - name: Invariant — ID generator (gap-free, WIB period)
         run: psql -h 127.0.0.1 -U postgres -d cdps -v ON_ERROR_STOP=1 -q -f supabase/tests/ident_checks.sql
       - name: Invariant — append-only history (immutability)

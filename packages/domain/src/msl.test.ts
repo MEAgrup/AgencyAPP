@@ -34,13 +34,13 @@ import {
 } from './msl';
 
 const salesLead = (): Actor => ({
-  employeeId: 'ZZ-SLEAD', role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  employeeId: 'ZZ-SLEAD', role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 const salesStaff = (): Actor => ({
   employeeId: 'ZZ-SSTAFF', role: permission.makeRole({ division: 'Sales', level: 'staff' }),
 });
 const director = (): Actor => ({
-  employeeId: 'ZZ-DIR', role: permission.makeRole({ division: 'OD', level: 'lead', director: true }),
+  employeeId: 'ZZ-DIR', role: permission.makeRole({ division: 'OD', level: 'spv', director: true }),
 });
 
 // ---------------------------------------------------------------------------
@@ -52,7 +52,7 @@ describe('canEditMasterServices', () => {
     expect(canEditMasterServices(director())).toBe(true);
     expect(canEditMasterServices(salesStaff())).toBe(false);
     expect(canEditMasterServices({
-      employeeId: 'ZZ-CLEAD', role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+      employeeId: 'ZZ-CLEAD', role: permission.makeRole({ division: 'Creative', level: 'spv' }),
     })).toBe(false);
   });
 });
@@ -429,6 +429,25 @@ describeDb('createService', () => {
     expect(v.planTier).toBe('plan_wajib');
     expect(v.requiresStrategyPlan).toBe(true);
   });
+
+  it('LSEB-48: layanan baru tanpa pilihan tier = plan_wajib (wajib Riset Awal & Strategi)', async () => {
+    const id = await createService(sql, salesLead(), {
+      name: 'Jasa Baru Default', standardPrice: '1000000',
+      commissionRule: '0% of standard price', effectiveFrom: '2020-01-01', active: true,
+    });
+    const v = await effectiveAt(sql, id, TODAY);
+    expect(v.planTier).toBe('plan_wajib');
+    expect(v.requiresStrategyPlan).toBe(true);
+  });
+
+  it('LSEB-48: tanpa_plan yang dipilih eksplisit tetap tanpa_plan', async () => {
+    const id = await createService(sql, salesLead(), {
+      name: 'Jasa Baru Tanpa Plan', standardPrice: '1000000',
+      commissionRule: '0% of standard price', effectiveFrom: '2020-01-01',
+      planTier: 'tanpa_plan', active: true,
+    });
+    expect((await effectiveAt(sql, id, TODAY)).planTier).toBe('tanpa_plan');
+  });
 });
 
 describeDb('updateService', () => {
@@ -487,12 +506,17 @@ describeDb('updateService — re-pin tier Service yang belum mulai', () => {
                            sales_pic_id, commission_payment_pic_id, created_by)
       values ('ZZ-CLI-RP', 'PIC', 'Toko', 'Jakarta', 'https://x.id', 'Fashion', 0, 0,
               'ZZ-SLEAD', 'ZZ-SLEAD', 'ZZ-SLEAD')`;
-    // One contract per Service, so B's STRG- Draft scopes to B alone.
+    // One contract per Service, so B's STRG- Draft scopes to B alone. The
+    // windows are already ENDED on purpose: since amandemen O57 (2026-12-11) a
+    // second ACTIVE contract of the same client is born as a child of the
+    // client payung (`trg_contracts_payung`), which would fold all five under
+    // one Strategi — the opposite of what this fixture isolates. Re-pinning
+    // never reads the window, so its date is irrelevant to the assertion.
     for (const id of svcIds) {
       const ctr = `ZZ-CTR-${id.slice(-1)}`;
       await sql`
         insert into contracts (id, client_id, durasi_bulan, tanggal_mulai, tanggal_akhir, created_by)
-        values (${ctr}, 'ZZ-CLI-RP', 6, '2026-09-01', '2027-03-01', 'ZZ-SLEAD')`;
+        values (${ctr}, 'ZZ-CLI-RP', 6, '2025-09-01', '2026-03-01', 'ZZ-SLEAD')`;
       await sql`
         insert into services (id, client_id, contract_id, master_service_id, master_version_no, name,
                               standard_price, commission_rule, status, requires_strategy_plan, plan_tier,

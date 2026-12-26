@@ -26,7 +26,7 @@ function brief(id: string, status: string): AdsBrief {
     client_nama: 'Alpha Digital Store',
     assigned_pic_nama: 'Kenny Wijaya',
     deliverable_type: 'Ads spent (Rp)',
-    due_date: '2026-09-05',
+    due_date: '2026-09-05', budget: null,
     priority: 'Medium',
     title: `Ads — ${id}`,
     status,

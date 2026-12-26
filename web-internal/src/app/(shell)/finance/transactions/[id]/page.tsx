@@ -11,6 +11,7 @@ import {
   flagBermasalah,
   getBermasalah,
   getTransaction,
+  idrToAmount,
   idrToInput,
   listSchemeChangeRequests,
   rejectSchemeChange,
@@ -24,6 +25,7 @@ import {
 } from '@/lib/finance';
 import { useAuth } from '@/lib/auth-context';
 import StatusBadge from '@/components/StatusBadge';
+import { formatIDR } from '@/lib/money';
 
 function formatDate(value: string | null | undefined) {
   if (!value) return '—';
@@ -71,6 +73,10 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
   const [verifyAmount, setVerifyAmount] = useState('');
   const [verifyDate, setVerifyDate] = useState(today());
   const [verifyProof, setVerifyProof] = useState('');
+  // "Apakah transaksi ini perlu ditagihkan kembali?" (Syifa, 2026-12-01). Tidak
+  // ada jawaban bawaan: pertanyaan wajib harus dijawab sadar, bukan lolos karena
+  // radio yang sudah tercentang.
+  const [verifyTagihKembali, setVerifyTagihKembali] = useState<'ya' | 'tidak' | ''>('');
   const [verifySubmitting, setVerifySubmitting] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
@@ -161,6 +167,22 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
     loadChangeRequests();
   }, [load, loadBermasalah, loadChangeRequests]);
 
+  // Selisih pembayaran (Syifa, 2026-12-01). "Tagihan" = sisa termin yang sedang
+  // diverifikasi, atau sisa transaksi bila tanpa termin — cermin aturan server
+  // (`finance.verifyPayment`), yang tetap menjadi penentu akhirnya.
+  const verifyInstallment = trx?.installments.find(
+    (i) => i.id === verifyInstallmentId && i.status !== INST_TERVERIFIKASI,
+  );
+  const verifyTagihan = !trx
+    ? 0
+    : verifyInstallment
+      ? idrToAmount(verifyInstallment.amount) - idrToAmount(verifyInstallment.amount_verified)
+      : idrToAmount(trx.amount_outstanding);
+  const verifyNominal = Number(verifyAmount);
+  const verifyKurang =
+    verifyAmount.trim() !== '' && verifyNominal > 0 && verifyTagihan > 0 && verifyNominal < verifyTagihan;
+  const verifySelisih = verifyKurang ? verifyTagihan - verifyNominal : 0;
+
   /**
    * Verifikasi pembayaran saja. SPK tidak menjadi syarat verifikasi (2026-11-06),
    * dan sejak 2026-11-12 link kontrak adalah input Sales (Closing Form / Client
@@ -177,10 +199,16 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
         amount: verifyAmount,
         received_date: verifyDate,
         proof_of_payment: verifyProof,
+        perlu_ditagih_kembali: verifyKurang ? verifyTagihKembali === 'ya' : null,
       });
-      setVerifyMessage('Verifikasi berhasil disimpan.');
+      setVerifyMessage(
+        verifyKurang && verifyTagihKembali === 'tidak'
+          ? `Verifikasi berhasil disimpan. Selisih ${formatIDR(verifySelisih)} dicatat sebagai selisih pembayaran dan tidak ditagih ulang.`
+          : 'Verifikasi berhasil disimpan.',
+      );
       setVerifyAmount('');
       setVerifyProof('');
+      setVerifyTagihKembali('');
       // Re-read instead of trusting the response body: a partial payment can
       // leave an installment open, change which row is next, and change what the
       // shortfall card should prefill.
@@ -370,7 +398,7 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
   // the server owns the gate, and a hidden button is not a permission.
   const pendingChange = changeRequests.find((r) => r.status === 'pending') ?? null;
   const decidedChanges = changeRequests.filter((r) => r.status !== 'pending');
-  const canRequestChange = !!role && (role.director || (role.division === 'Finance' && role.level === 'lead'));
+  const canRequestChange = !!role && (role.director || (role.division === 'Finance' && role.level === 'spv'));
   const canDecide = !!role?.director;
   const canCancelChange =
     !!pendingChange && !!employee && pendingChange.requested_by === employee.employee_id;
@@ -416,6 +444,12 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
             <div className="muted" style={{ fontSize: 12 }}>Amount Outstanding</div>
             <div>{trx.amount_outstanding}</div>
           </div>
+          {idrToAmount(trx.selisih_tidak_ditagih) > 0 && (
+            <div>
+              <div className="muted" style={{ fontSize: 12 }}>Selisih Tidak Ditagih</div>
+              <div>{trx.selisih_tidak_ditagih}</div>
+            </div>
+          )}
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Kontrak</div>
             <div>
@@ -545,6 +579,39 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
               />
             </div>
           </div>
+          {verifyKurang && (
+            <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+              <legend>
+                Apakah transaksi ini perlu ditagihkan kembali? <span aria-hidden="true">*</span>
+              </legend>
+              <p className="muted" style={{ fontSize: 13, margin: '4px 0' }}>
+                Tagihan {formatIDR(verifyTagihan)} · diterima {formatIDR(verifyNominal)} · selisih{' '}
+                <strong>{formatIDR(verifySelisih)}</strong>
+              </p>
+              <label style={{ display: 'block' }}>
+                <input
+                  type="radio"
+                  name="verify-tagih-kembali"
+                  value="ya"
+                  required
+                  checked={verifyTagihKembali === 'ya'}
+                  onChange={() => setVerifyTagihKembali('ya')}
+                />{' '}
+                Ya — sisa tetap ditagih, transaksi tetap di antrean belum lunas
+              </label>
+              <label style={{ display: 'block' }}>
+                <input
+                  type="radio"
+                  name="verify-tagih-kembali"
+                  value="tidak"
+                  required
+                  checked={verifyTagihKembali === 'tidak'}
+                  onChange={() => setVerifyTagihKembali('tidak')}
+                />{' '}
+                Tidak — selisih dicatat sebagai selisih pembayaran, tidak ditagih ulang
+              </label>
+            </fieldset>
+          )}
           {/* Link kontrak SPK/MoU: baca-saja untuk Finance (2026-11-12). Sales
               mengisinya wajib di Closing Form; transaksi lama yang masih Belum SPK
               dilengkapi Sales dari Client Record. */}
@@ -565,8 +632,9 @@ export default function TransactionDetailPage({ params }: { params: Promise<{ id
             </button>
           </div>
           <p className="muted" style={{ fontSize: 13 }}>
-            Pembayaran sebagian tetap tercatat: sisa tagihan muncul sebagai Amount Outstanding dan
-            transaksi tetap ada di antrean Finance sampai [Lunas].
+            Pembayaran sebagian tetap tercatat. Bila nominal kurang dari tagihan, Finance wajib
+            memilih: ditagih kembali (sisa tetap Amount Outstanding, transaksi tetap di antrean sampai
+            [Lunas]) atau tidak (selisih dicatat sebagai selisih pembayaran dan tidak ditagih ulang).
           </p>
         </form>
       </section>

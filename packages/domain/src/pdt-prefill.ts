@@ -80,6 +80,11 @@ export interface PdtFaktaShopDailyAgregat {
  * (riwayat GMV 6 bulan). `basis` WAJIB eksplisit (Rule 15/16: `net`/`dibuat`/
  * `siap_dikirim`/`dibayar` TIDAK PERNAH dijumlah lintas basis).
  */
+/*
+ * 2026-12-11 — SETIAP pembaca fakta di berkas ini hanya membaca baris yang `batch_id`-nya
+ * menunjuk batch `status = 'verified'` (decisions/2026-12-11-pdt-identitas-tiktok-non-blocking.md §4):
+ * baris fakta dari batch `ditolak`/`parsing`/`digantikan` tidak pernah jadi sumber Strategi.
+ */
 export async function bacaFaktaShopDaily(
   sql: Queryable,
   clientPlatformId: number,
@@ -116,6 +121,7 @@ export async function bacaFaktaShopDaily(
            count(refund)::int as refund_n, coalesce(sum(refund), 0) as refund
       from pdt_fact_shop_daily
      where client_platform_id = ${clientPlatformId}
+         and batch_id in (select id from pdt_upload_batch where status = 'verified')
        and basis = ${basis}
        and kanal = ${kanalUntukBasis(basis)}
        and tanggal >= ${periodeAwalBulan}::date
@@ -126,6 +132,7 @@ export async function bacaFaktaShopDaily(
     select distinct batch_id as "batchId", parser_versi as "parserVersi"
       from pdt_fact_shop_daily
      where client_platform_id = ${clientPlatformId}
+         and batch_id in (select id from pdt_upload_batch where status = 'verified')
        and basis = ${basis}
        and kanal = ${kanalUntukBasis(basis)}
        and tanggal >= ${periodeAwalBulan}::date
@@ -197,6 +204,7 @@ export async function bacaFaktaBatalBulan(
                              then coalesce(pesanan_penyebut_batal, pesanan) end), 0) as penyebut
       from pdt_fact_shop_daily
      where client_platform_id = ${clientPlatformId}
+         and batch_id in (select id from pdt_upload_batch where status = 'verified')
        and basis = ${basis}
        and kanal = ${kanalUntukBasis(basis)}
        and tanggal >= ${periodeAwalBulan}::date
@@ -273,6 +281,7 @@ export async function bacaFaktaSkuPeriode(
            atc, cr, refund, kuadran, batch_id, parser_versi
       from pdt_fact_sku_period
      where client_platform_id = ${clientPlatformId}
+         and batch_id in (select id from pdt_upload_batch where status = 'verified')
        and periode = ${periodeAwalBulan}::date
        and basis = ${basis}
      order by sku_id`;
@@ -353,6 +362,7 @@ export async function bacaFaktaContent(
            gmv, durasi_detik, batch_id, parser_versi
       from pdt_fact_content
      where client_platform_id = ${clientPlatformId}
+         and batch_id in (select id from pdt_upload_batch where status = 'verified')
        and periode = ${periodeAwalBulan}::date
        and jenis = ${jenis}
        ${isAkunToko === undefined ? sql`` : sql`and is_akun_toko = ${isAkunToko}`}
@@ -418,6 +428,7 @@ export async function bacaFaktaCreatorPeriode(
            jumlah_live, jumlah_video, sampel_terkirim, batch_id, parser_versi
       from pdt_fact_creator_period
      where client_platform_id = ${clientPlatformId}
+         and batch_id in (select id from pdt_upload_batch where status = 'verified')
        and periode = ${periodeAwalBulan}::date
      order by creator_handle`;
 
@@ -495,6 +506,7 @@ export async function bacaFaktaAds(
            tipe_kampanye_sumber, batch_id, parser_versi
       from pdt_fact_ads
      where client_platform_id = ${clientPlatformId}
+         and batch_id in (select id from pdt_upload_batch where status = 'verified')
        and periode = ${periodeAwalBulan}::date
        ${sumber && sumber.length > 0 ? sql`and sumber = any(${sumber})` : sql`and sumber <> 'meta_ads'`}
      order by sumber, kampanye_id`;
@@ -534,6 +546,7 @@ export async function bacaFaktaKesehatanPenalti(
     select poin, deskripsi, durasi, batch_id, parser_versi
       from pdt_fact_kesehatan_penalti
      where client_platform_id = ${clientPlatformId}
+         and batch_id in (select id from pdt_upload_batch where status = 'verified')
        and periode = ${periodeAwalBulan}::date
      order by poin desc`;
 
@@ -573,6 +586,7 @@ export async function bacaFaktaLayananChat(
     select chat_masuk, chat_dibalas, waktu_respon_detik, batch_id, parser_versi
       from pdt_fact_layanan_chat
      where client_platform_id = ${clientPlatformId}
+         and batch_id in (select id from pdt_upload_batch where status = 'verified')
        and periode = ${periodeAwalBulan}::date`;
 
   return rows.map((r) => ({

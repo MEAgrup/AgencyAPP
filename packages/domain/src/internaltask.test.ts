@@ -50,9 +50,9 @@ const DIR = 'ZZT-DIR';
 const OD = 'ZZT-OD';
 
 const creStaff = (id = CRE_STAFF): Actor => ({ employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });
-const creLead = (): Actor => ({ employeeId: CRE_LEAD, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'lead' }) });
+const creLead = (): Actor => ({ employeeId: CRE_LEAD, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }) });
 const adsStaff = (): Actor => ({ employeeId: ADS_STAFF, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-const adsLead = (): Actor => ({ employeeId: ADS_LEAD, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const adsLead = (): Actor => ({ employeeId: ADS_LEAD, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const director = (): Actor => ({ employeeId: DIR, divisi: 'Management', role: permission.makeRole({ director: true }) });
 const od = (): Actor => ({ employeeId: OD, divisi: 'Management', role: permission.makeRole({ od: true }) });
 

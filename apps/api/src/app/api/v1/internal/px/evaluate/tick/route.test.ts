@@ -4,9 +4,8 @@
  * need no DATABASE_URL — pola sama `pdt/purge/tick/route.test.ts`, secret
  * SAMA `PLAN_TICK_SECRET`/`CRON_SECRET` yang tick lain pakai.
  *
- * AKTIVASI DITUNDA (lihat docblock route.ts): tidak ada cron yang memanggil
- * route ini hari ini, tapi gerbangnya tetap harus fail-closed sejak hari
- * pertama — sama seperti seluruh tick lain sebelum diaktifkan.
+ * Dipanggil cron harian (`apps/api/vercel.json`); gerbangnya fail-closed
+ * sama seperti seluruh tick lain.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GET, POST } from './route';

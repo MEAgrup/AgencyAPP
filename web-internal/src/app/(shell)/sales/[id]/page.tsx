@@ -46,6 +46,8 @@ import { ACTIVITY_TYPES, type ActivityRow, type EffortSummary } from '@/lib/lead
 import { PLATFORM_OPTIONS } from '@/lib/clients';
 import StatusBadge from '@/components/StatusBadge';
 import WaButton from '@/components/WaButton';
+import KontrakPanel from '@/components/kontrak/KontrakPanel';
+import { labelSkemaBayar, skemaBayarDariClosing, tautanDraft, type KontrakPanel as KontrakPanelData } from '@/lib/kontrak';
 
 // Status literals mirrored from ATTEMPT_STATUSES (module0_sales/sales.go).
 const S_NEW = 'New Lead';
@@ -452,6 +454,11 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
   // Link Kontrak SPK/MoU — WAJIB, diisi Sales sebelum transaksi dikirim ke
   // Finance (keputusan pemilik 2026-11-12). Finance hanya membacanya.
   const [contractLink, setContractLink] = useState('');
+  // Catatan Closing — WAJIB; tampil di Identitas & Baseline untuk tim operasional.
+  const [catatanClosing, setCatatanClosing] = useState('');
+  // Draft Kontrak Otomatis (2026-12-15): panel Kontrak memberi tahu draft Final
+  // terbaru → tawarkan isi otomatis Link Kontrak + peringatan skema bayar beda.
+  const [kontrakPanel, setKontrakPanel] = useState<KontrakPanelData | null>(null);
   const [installments, setInstallments] = useState<InstallmentRow[]>([]);
   const [closeSubmitting, setCloseSubmitting] = useState(false);
   const [closeError, setCloseError] = useState<string | null>(null);
@@ -707,7 +714,7 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
 
   // ---- Permission gating (UX only; server is the final authority) ----
   const odOnly = Boolean(role?.od) && !role?.director;
-  const isSalesLead = role?.division === 'Sales' && role?.level === 'lead';
+  const isSalesLead = role?.division === 'Sales' && role?.level === 'spv';
   const isOwner = Boolean(
     detail && employee && employee.employee_id === detail.attempt.owner_employee_id && role?.division === 'Sales',
   );
@@ -1018,6 +1025,7 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
         payment_scheme: paymentScheme,
         include_ppn: includePPN,
         contract_attachment: contractLink.trim(),
+        catatan_closing: catatanClosing.trim(),
         ...(managedSince ? { managed_since: managedSince } : {}),
         // Omitted entirely when blank — the server reads "absent" as "derive
         // from the catalog", so sending 0 or null here would be a different
@@ -1949,6 +1957,12 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
         </section>
       )}
 
+      {/* Draft Kontrak (SPK) Otomatis — keputusan 2026-12-15. Data Kontrak boleh
+          diisi sejak Qualified; draft lahir otomatis saat Approved + data lengkap. */}
+      {[S_QUALIFIED, S_PENDING, S_AUTO, S_APPROVED, S_REVISION, 'Closed-Success'].includes(status) && (
+        <KontrakPanel attemptId={attempt.id} onPanel={setKontrakPanel} />
+      )}
+
       {/* Negotiation - Approved / Auto Approved → Closing Form */}
       {showLostAtClosing && canAct && (
         <section className="card">
@@ -2185,7 +2199,49 @@ export default function AttemptDetailPage({ params }: { params: Promise<{ id: st
                     Wajib diisi sebelum Submit Closing. Link ini ikut ke transaksi yang dikirim ke
                     Finance &mdash; Finance hanya melihatnya, tidak lagi mengisinya.
                   </p>
+                  {kontrakPanel?.final_terbaru ? (
+                    <div className="alert alertSuccess" role="status" style={{ marginTop: 6 }}>
+                      Draft kontrak Final tersedia: <strong>{kontrakPanel.final_terbaru.nomor_spk}</strong>.{' '}
+                      <button
+                        type="button"
+                        className="btn btnSm btnSecondary"
+                        onClick={() => setContractLink(tautanDraft(kontrakPanel.final_terbaru!.id, window.location.origin))}
+                      >
+                        Pakai link draft Final
+                      </button>
+                      {kontrakPanel.final_terbaru.skema_bayar &&
+                        kontrakPanel.final_terbaru.skema_bayar !== skemaBayarDariClosing(paymentScheme) && (
+                          <div style={{ marginTop: 6 }}>
+                            ⚠ Skema bayar di kontrak ({labelSkemaBayar(kontrakPanel.final_terbaru.skema_bayar)}) berbeda
+                            dengan skema yang dipilih di Closing Form ({paymentScheme}). Periksa lagi sebelum Submit.
+                          </div>
+                        )}
+                    </div>
+                  ) : kontrakPanel && kontrakPanel.draft.length > 0 ? (
+                    <p className="muted" style={{ fontSize: 12 }}>
+                      Draft kontrak otomatis sudah ada tetapi belum Final — lihat panel Kontrak (SPK) di atas.
+                    </p>
+                  ) : null}
                 </div>
+              </div>
+
+              {/* Catatan Closing — WAJIB (permintaan Sales 2026-11-23). Ikut ke
+                  Client Record › Identitas & Baseline untuk tim operasional. */}
+              <div className="field">
+                <label htmlFor="close-catatan">Catatan *</label>
+                <textarea
+                  id="close-catatan"
+                  required
+                  maxLength={2000}
+                  rows={4}
+                  placeholder="Konteks deal untuk tim operasional: permintaan khusus klien, janji Sales, hal yang perlu diperhatikan..."
+                  value={catatanClosing}
+                  onChange={(e) => setCatatanClosing(e.target.value)}
+                />
+                <p className="muted" style={{ fontSize: 12 }}>
+                  Wajib diisi. Catatan ini tampil di halaman klien (Identitas &amp; Baseline) dan dibaca tim
+                  operasional.
+                </p>
               </div>
 
               {(paymentScheme === '[Termin]' || paymentScheme === '[Bayar di Belakang]') && (

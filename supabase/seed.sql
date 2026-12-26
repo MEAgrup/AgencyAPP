@@ -74,6 +74,8 @@ ON CONFLICT (employee_id, role) DO UPDATE SET enabled = true;
 --    Setiap service: master_services + master_service_versions v1 + audit 'create'.
 --    Kolom pricing kalkulator memakai default (pricing_mode 'flat', apply_ppn false,
 --    requires_strategy_plan false) — persis ServiceInput minimal seed.go.
+--    plan_tier ditulis eksplisit 'tanpa_plan': sejak LSEB-48 default kolomnya
+--    'plan_wajib', sedangkan katalog demo tetap jalur langsung Brief.
 -- ============================================================================
 DO $$
 DECLARE
@@ -96,8 +98,8 @@ BEGIN
             v_id := ident_next('MSV', now());
             INSERT INTO master_services (id, created_by) VALUES (v_id, 'SYSTEM');
             INSERT INTO master_service_versions
-                (service_id, version_no, name, standard_price, commission_rule, active, effective_from, created_by)
-                VALUES (v_id, 1, r.name, r.price, r.rule, true, DATE '2026-01-01', 'SYSTEM');
+                (service_id, version_no, name, standard_price, commission_rule, active, effective_from, created_by, plan_tier)
+                VALUES (v_id, 1, r.name, r.price, r.rule, true, DATE '2026-01-01', 'SYSTEM', 'tanpa_plan');
             INSERT INTO audit_log (entity_type, entity_id, actor_employee_id, action, after_json, created_by)
                 VALUES ('master_service', v_id, 'SYSTEM', 'create',
                         jsonb_build_object('version_no', 1, 'name', r.name,

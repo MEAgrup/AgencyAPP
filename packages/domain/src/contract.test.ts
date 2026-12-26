@@ -23,6 +23,7 @@
 // Rule 7 / item (b) — the floor approval path is asserted in `strategi.test.ts`,
 // where the fixture that can actually reach `Aktif` already lives.
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { deleteRisetAwalFixtures, seedRisetAwalSelesai } from './__fixtures__/riset-awal';
 import { ident, permission } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from './account';
@@ -44,6 +45,7 @@ import {
   getContract,
   listContractsForClient,
   listServicesOfContract,
+  targetGmvBulananOfContract,
   updateContract,
 } from './contract';
 import {
@@ -61,7 +63,7 @@ const am = (id = 'ZZ-AM') => ({
 const otherAm = () => am('ZZ-AM2');
 const spv = () => ({
   employeeId: 'ZZ-SPV',
-  role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const director = () => ({
   employeeId: 'ZZ-DIR',
@@ -105,7 +107,7 @@ describe('permission predicates', () => {
   });
   const salesHead = () => ({
     employeeId: 'ZZ-SALESHEAD',
-    role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+    role: permission.makeRole({ division: 'Sales', level: 'spv' }),
   });
   const owners = (o: Partial<ClientOwnership> = {}): ClientOwnership => ({
     assignedAmId: 'ZZ-AM',
@@ -132,7 +134,7 @@ describe('permission predicates', () => {
     // leader-nya, yang di modul lain justru punya scope divisi.
     const creativeLead = {
       employeeId: 'ZZ-CRE',
-      role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+      role: permission.makeRole({ division: 'Creative', level: 'spv' }),
     };
     expect(canReadContract(creativeLead, 'ZZ-AM', owners({ salesPicId: 'ZZ-SALES' }))).toBe(false);
   });
@@ -168,7 +170,7 @@ describe('permission predicates', () => {
     // yang divisinya diambil dari `sales.SALES_DIVISION` harus lolos.
     const leadDariSumberAsli = {
       employeeId: 'ZZ-SALESHEAD',
-      role: permission.makeRole({ division: SALES_DIVISION, level: 'lead' }),
+      role: permission.makeRole({ division: SALES_DIVISION, level: 'spv' }),
     };
     expect(canReadContract(leadDariSumberAsli, 'ZZ-AM', owners())).toBe(true);
   });
@@ -189,7 +191,7 @@ const salesStaffBiasa = () => ({
 });
 const salesLeadTanpaFlag = () => ({
   employeeId: 'ZZ-SALESLEAD',
-  role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 
 describe('sales_admin (DECISIONS 2026-11-24)', () => {
@@ -229,7 +231,7 @@ describe('sales_admin (DECISIONS 2026-11-24)', () => {
 
   it('bukan lead dan bukan read-all: gerbang lain tidak ikut melebar', () => {
     const a = salesAdmin();
-    expect(permission.isLead(a, SALES_DIVISION)).toBe(false);
+    expect(permission.isSpv(a, SALES_DIVISION)).toBe(false);
     expect(permission.canReadAll(a)).toBe(false);
     expect(permission.canReadDivision(a, SALES_DIVISION)).toBe(false);
     expect(permission.canManageAdmin(a)).toBe(false);
@@ -254,6 +256,7 @@ afterEach(async () => {
   await sql`delete from strategi where created_by like 'ZZ-%'`;
   await sql`delete from services where created_by like 'ZZ-%'`;
   await sql`delete from contracts where created_by like 'ZZ-%'`;
+  await deleteRisetAwalFixtures(sql);
   await sql`delete from clients where created_by like 'ZZ-%'`;
 });
 
@@ -269,6 +272,7 @@ async function seedClient(amId = 'ZZ-AM'): Promise<string> {
        sales_pic_id, commission_payment_pic_id, assigned_am_id, released_to_account_at, created_by)
     values (${clientId}, 'Rani', 'Alpha Digital', 'Bandung', 'https://shopee.co.id/alpha',
             'Home Living', 0, 0, 0, 'ZZ-SALES', 'ZZ-SALES', ${amId}, now(), 'ZZ-AM')`;
+  await seedRisetAwalSelesai(sql, clientId);
   return clientId;
 }
 
@@ -395,19 +399,95 @@ describeDb('one agreement, several Services (the point of O57)', () => {
     expect((await listStrategiForService(sql, am(), b)).map((v) => v.id)).toEqual([s.id]);
   });
 
-  it('still lets two SEPARATE agreements of one client hold a Strategi each', async () => {
+  /**
+   * Amandemen O57 (Yohan, 2026-12-11) — Kontrak Payung. Dua deal = dua `CTR-`
+   * (salesperf/renewal utuh), tetapi kontrak kedua otomatis menjadi ANAK
+   * payung klien, jadi klien tetap SATU Strategi. Jendela 2098 supaya "aktif"
+   * tidak bergantung pada tanggal test dijalankan.
+   */
+  const WIN_PAYUNG = { durasiBulan: 12, tanggalMulai: '2098-01-01', tanggalAkhir: '2098-12-31' };
+  const WIN_ANAK = { durasiBulan: 6, tanggalMulai: '2098-03-01', tanggalAkhir: '2098-08-31' };
+  const HDR = (w: typeof WIN_PAYUNG) => ({
+    durasiKontrakBulan: w.durasiBulan,
+    tanggalMulaiKontrak: w.tanggalMulai,
+    tanggalAkhirKontrak: w.tanggalAkhir,
+    tanggalMulaiSiklus: w.tanggalMulai,
+  });
+
+  it('payung: a second deal of the same client becomes a child, and the client keeps ONE Strategi', async () => {
     const clientId = await seedClient();
     const a = await seedService(clientId);
     const b = await seedService(clientId);
-    const c1 = await createContract(sql, am(), clientId, WINDOW);
-    const c2 = await createContract(sql, am(), clientId, WINDOW);
+    const c1 = await createContract(sql, am(), clientId, WIN_PAYUNG);
+    const c2 = await createContract(sql, am(), clientId, WIN_ANAK);
+    expect(c1.payungContractId).toBeNull();
+    expect(c2.payungContractId).toBe(c1.id);
     await attachService(sql, am(), a, c1.id);
     await attachService(sql, am(), b, c2.id);
 
-    const s1 = await createStrategi(sql, am(), a, HEADER);
-    const s2 = await createStrategi(sql, am(), b, HEADER);
+    const s1 = await createStrategi(sql, am(), a, HDR(WIN_PAYUNG));
     expect(s1.contractId).toBe(c1.id);
-    expect(s2.contractId).toBe(c2.id);
+    // The child deal's Service opens the SAME Strategi — the hub sends the
+    // child's own window, which is accepted, and Rule 2 now refuses a second.
+    await expect(createStrategi(sql, am(), b, HDR(WIN_ANAK))).rejects.toThrow(
+      new ConflictError(MSG_STRATEGI_EXISTS),
+    );
+    const viaB = await listStrategiForService(sql, am(), b);
+    expect(viaB.map((x) => x.id)).toEqual([s1.id]);
+    // A window that matches neither the deal nor the payung is still refused.
+    await expect(
+      createStrategi(sql, am(), b, { ...HDR(WIN_ANAK), durasiKontrakBulan: 7 }),
+    ).rejects.toThrow(new ConflictError(MSG_WINDOW_MISMATCH));
+  });
+
+  it('payung: a Service with no contract joins the client payung instead of minting a 1:1 CTR-', async () => {
+    const clientId = await seedClient();
+    const c1 = await createContract(sql, am(), clientId, WIN_PAYUNG);
+    const loose = await seedService(clientId);
+    const s = await createStrategi(sql, am(), loose, HEADER);
+    expect(s.contractId).toBe(c1.id);
+    const svc = await sql<{ contract_id: string | null }[]>`
+      select contract_id from services where id = ${loose}`;
+    expect(svc[0].contract_id).toBe(c1.id);
+    const kontrak = await listContractsForClient(sql, am(), clientId);
+    expect(kontrak.map((k) => k.id)).toEqual([c1.id]);
+  });
+
+  it('payung: perpanjangan of the anchor starts a new root; cross_sell joins; nesting is refused', async () => {
+    const clientId = await seedClient();
+    const c1 = await createContract(sql, am(), clientId, WIN_PAYUNG);
+    const insert = async (jenis: string, sebelumnya: string | null) => {
+      const [{ id }] = await sql<{ id: string }[]>`select ident_next('CTR', now()) as id`;
+      await sql`
+        insert into contracts (id, client_id, durasi_bulan, tanggal_mulai, tanggal_akhir, jenis,
+                               contract_sebelumnya_id, created_by)
+        values (${id}, ${clientId}, 12, '2098-06-01', '2099-05-31', ${jenis}, ${sebelumnya}, 'ZZ-AM')`;
+      const r = await sql<{ payung_contract_id: string | null }[]>`
+        select payung_contract_id from contracts where id = ${id}`;
+      return { id, payung: r[0].payung_contract_id };
+    };
+    const cross = await insert('cross_sell', null);
+    expect(cross.payung).toBe(c1.id);
+    const lanjut = await insert('perpanjangan', c1.id);
+    expect(lanjut.payung).toBeNull();
+    // Flat shape: a payung cannot become a child, a child cannot be a payung.
+    await expect(sql`update contracts set payung_contract_id = ${lanjut.id} where id = ${c1.id}`)
+      .rejects.toThrow(/sudah memayungi/);
+    await expect(sql`update contracts set payung_contract_id = ${cross.id} where id = ${lanjut.id}`)
+      .rejects.toThrow(/kontrak akar/);
+    const self = await sql<{ p: string }[]>`select payung_contract_of(${cross.id}) as p`;
+    expect(self[0].p).toBe(c1.id);
+  });
+
+  it('payung: the Strategi GMV floor is the SUM of the active contracts under the payung', async () => {
+    const clientId = await seedClient();
+    const c1 = await createContract(sql, am(), clientId, WIN_PAYUNG);
+    const c2 = await createContract(sql, am(), clientId, WIN_ANAK);
+    expect(await targetGmvBulananOfContract(sql, c1.id)).toBeNull();
+    await sql`update contracts set target_gmv_bulanan = 100000000 where id = ${c1.id}`;
+    await sql`update contracts set target_gmv_bulanan = 50000000 where id = ${c2.id}`;
+    expect(Number(await targetGmvBulananOfContract(sql, c1.id))).toBe(150000000);
+    expect(Number(await targetGmvBulananOfContract(sql, c2.id))).toBe(150000000);
   });
 
   it('refuses to attach across clients, or to steal a Service from another agreement', async () => {

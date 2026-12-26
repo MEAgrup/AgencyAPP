@@ -30,6 +30,7 @@
 
 import { bi, money, notification, page, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import * as keyset from './keyset';
 import { effectiveAt, sellableAt, type DurasiOption, type ServiceView } from './msl';
 import { resolveWin } from './leads';
 import { allowedTransitions } from './engine';
@@ -758,13 +759,13 @@ export function canWriteAttempt(actor: Actor, ownerId: string): boolean {
   if (actor.role.director) {
     return true;
   }
-  if (actor.role.division !== SALES_DIVISION) {
+  if (!permission.inDivision(actor, SALES_DIVISION)) {
     return false;
   }
-  if (actor.role.level === permission.LevelLead) {
+  if (actor.role.level === permission.LevelSpv) {
     return true;
   }
-  return actor.role.level === permission.LevelStaff && actor.employeeId === ownerId;
+  return permission.isStaffOrTeamLead(actor) && actor.employeeId === ownerId;
 }
 
 /** loadAttempt reads an attempt joined to its lead (FOR UPDATE inside a tx). */
@@ -1782,6 +1783,30 @@ export interface ClosingInput {
    * parties/payment check — `close` itself rejects an empty value.
    */
   contractAttachment?: string;
+  /**
+   * Catatan Closing — WAJIB (permintaan Sales/Cena 2026-11-23, keputusan
+   * docs/decisions/2026-11-27-catatan-closing-wajib.md). Ditulis ke
+   * `clients.catatan_closing` dan tampil di Client Record › Identitas & Baseline
+   * untuk tim operasional. Optional in the type only because `renewal.ts`
+   * reuses this shape — `close` itself rejects an empty value.
+   */
+  catatanClosing?: string;
+}
+
+/** Max length of `clients.catatan_closing` (CHECK ck_clients_catatan_closing_len). */
+export const CATATAN_CLOSING_MAX = 2000;
+
+/**
+ * normalizeCatatanClosing trims the Closing Form's Catatan and enforces that it
+ * is present and fits the column. Empty / whitespace-only / oversize ⇒
+ * IncompleteError (the default BI message), mirroring `normalizeContractLink`.
+ */
+export function normalizeCatatanClosing(catatan: string | undefined | null): string {
+  const t = (catatan ?? '').trim();
+  if (t === '' || t.length > CATATAN_CLOSING_MAX) {
+    throw new IncompleteError();
+  }
+  return t;
 }
 
 /** Max length of `transactions.contract_attachment` (varchar(255)). */
@@ -2094,6 +2119,7 @@ export async function close(
 ): Promise<ClosingResult> {
   validateShape(input);
   const contractLink = normalizeContractLink(input.contractAttachment);
+  const catatanClosing = normalizeCatatanClosing(input.catatanClosing);
 
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
@@ -2141,11 +2167,11 @@ export async function close(
       insert into clients
         (id, lead_id, winning_attempt_id, nama_pic, toko, kota, link_toko, kategori,
          gmv_baseline, target_gmv, marketing_budget, origin_campaign_id,
-         sales_pic_id, commission_payment_pic_id, created_by)
+         sales_pic_id, commission_payment_pic_id, catatan_closing, created_by)
       values
         (${clientId}, ${a.leadId}, ${attemptId}, ${qf.nama_pic}, ${qf.toko}, ${qf.kota}, ${qf.link_toko},
          ${qf.kategori}, ${qf.gmv_baseline}, ${qf.target_gmv}, ${qf.marketing_budget}, ${a.originCampaignId},
-         ${primary}, ${pic}, ${actor.employeeId})`;
+         ${primary}, ${pic}, ${catatanClosing}, ${actor.employeeId})`;
 
     // 2) Platform snapshot — one client_platforms row PER selected platform
     //    (M4-OA-2: "each entry carries its own sub-data"), not the Platform
@@ -2312,6 +2338,8 @@ export async function close(
         durasi_bulan: window === null ? null : window.durasiBulan,
         // 2026-11-12 — SPK/MoU link captured by Sales at closing (wajib).
         contract_attachment: contractLink,
+        // 2026-11-27 — Catatan Closing from Sales (wajib), shown on Identitas & Baseline.
+        catatan_closing: catatanClosing,
       },
       createdBy: actor.employeeId,
     });
@@ -2554,17 +2582,17 @@ export async function listAttempts(
 ): Promise<page.Page<AttemptListRow>> {
   const status = filter.status?.trim() ?? '';
   const b = page.sqlBounds(filter.page);
-  const rows = await sql<AttemptRow[]>`
+  const rows = await sql<(AttemptRow & page.CursorRow)[]>`
     select pa.id, pa.lead_id, l.lead_name, l.phone_number, l.source, pa.owner_employee_id,
            private.employee_display_name(pa.owner_employee_id) as owner_nama,
-           pa.status, pa.claimed_at, pa.created_at
+           pa.status, pa.claimed_at, pa.created_at, ${keyset.cursorAt(sql, 'pa')}
     from prospect_attempts pa
     join leads l on l.id = pa.lead_id
     where (${status} = '' or pa.status = ${status})
-      and (pa.created_at, pa.id) < (${b.at}, ${b.id})
+      and ${keyset.after(sql, 'pa', b)}
     order by pa.created_at desc, pa.id desc
     limit ${b.limit}::bigint`;
-  return page.paginate(rows.map(toAttemptRow), filter.page, (r) => ({ createdAt: r.createdAt, id: r.id }));
+  return page.paginate(rows, filter.page, toAttemptRow);
 }
 
 /** The attempt block of the detail view — Go's AttemptCore. */
@@ -2961,6 +2989,8 @@ export interface ClientDetail {
   /** Nama tampilan Commission & Payment PIC (`private.employee_display_name`, jatuh ke id) — Tim OD 2026-11-16. */
   commissionPaymentPicNama: string;
   paymentIntent: string | null;
+  /** Catatan Closing dari Sales (wajib sejak 2026-11-27). null = klien lahir sebelum aturan itu. */
+  catatanClosing: string | null;
   /** Σ of the closed Service prices, system-computed at closing (raw decimal). */
   totalSales: string;
   /** The linked payment Transaction's ID as stored on the client row (M4 §2). */
@@ -2971,6 +3001,12 @@ export interface ClientDetail {
   allocations: ClientAllocationRow[];
   services: ClientServiceRow[];
   transaction: ClientTransaction | null;
+  /**
+   * Link Riset Awal (2026-11-27) dari riset awal TERBARU klien yang membawa
+   * link. Dibaca di bawah RLS `interview_riset_awal_sel` (OD/Director, Account
+   * lead, AM pemilik) — pembaca klien di luar itu mendapat null, bukan error.
+   */
+  linkRisetAwal: string | null;
 }
 
 /**
@@ -2986,7 +3022,7 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
       gmv_baseline: string; target_gmv: string; marketing_budget: string | null;
       origin_campaign_id: string | null; sales_pic_id: string; sales_pic_nama: string;
       commission_payment_pic_id: string; commission_payment_pic_nama: string; payment_intent: string | null;
-      total_sales: string; transaction_id: string | null;
+      total_sales: string; transaction_id: string | null; catatan_closing: string | null;
       released_to_account_at: Date | null; created_at: Date;
     }[]
   >`
@@ -2995,7 +3031,7 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
            c.sales_pic_id, private.employee_display_name(c.sales_pic_id) as sales_pic_nama,
            c.commission_payment_pic_id,
            private.employee_display_name(c.commission_payment_pic_id) as commission_payment_pic_nama,
-           c.payment_intent, c.total_sales, c.transaction_id,
+           c.payment_intent, c.total_sales, c.transaction_id, c.catatan_closing,
            c.released_to_account_at, c.created_at
     from clients c
     where c.id = ${id}`;
@@ -3009,7 +3045,7 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
   // hasil query lain, jadi keempatnya berangkat bersama. Hanya `installments`
   // yang tersisa berurutan di bawah, karena ia memang butuh id transaksi yang
   // baru diketahui di sini.
-  const [platRows, allocRows, svcRows, trxRows] = await Promise.all([
+  const [platRows, allocRows, svcRows, trxRows, risetRows] = await Promise.all([
     sql<
       {
         id: string; platform: string; store_link: string | null; managed_since: Date | null; active: boolean;
@@ -3043,6 +3079,14 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
       select id, payment_intent_scheme, total_agreed_value, payment_status, bermasalah, released_to_account_at,
              contract_attachment
       from transactions where client_id = ${id} order by created_at desc, id desc limit 1`,
+
+    sql<{ link_riset_awal: string }[]>`
+      select ra.link_riset_awal
+      from interview_riset_awal ra
+      join interview i on i.id = ra.interview_id
+      where i.client_id = ${id} and ra.link_riset_awal is not null
+      order by ra.disubmit_pada desc nulls last, ra.interview_id desc
+      limit 1`,
   ]);
 
   let transaction: ClientTransaction | null = null;
@@ -3071,7 +3115,7 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
     gmvBaseline: c.gmv_baseline, targetGmv: c.target_gmv, marketingBudget: c.marketing_budget,
     originCampaignId: c.origin_campaign_id, salesPicId: c.sales_pic_id, salesPicNama: c.sales_pic_nama,
     commissionPaymentPicId: c.commission_payment_pic_id, commissionPaymentPicNama: c.commission_payment_pic_nama,
-    paymentIntent: c.payment_intent,
+    paymentIntent: c.payment_intent, catatanClosing: c.catatan_closing,
     totalSales: c.total_sales, transactionId: c.transaction_id,
     releasedToAccountAt: c.released_to_account_at, createdAt: c.created_at,
     platforms: platRows.map((p) => ({
@@ -3087,6 +3131,7 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
       status: s.status, requiresStrategyPlan: s.requires_strategy_plan,
     })),
     transaction,
+    linkRisetAwal: risetRows[0]?.link_riset_awal ?? null,
   };
 }
 

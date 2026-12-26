@@ -1,7 +1,8 @@
 /**
  * POST /api/v1/creative/tahap-tugas/aksi — satu aksi atas banyak tugas tahap
  * (PR-B), all-or-nothing. Body `{ aksi, rows: [{ tugas_id, catatan?, output_link? }] }`.
- * aksi: mulai | submit | qc_lolos | qc_revisi | am_approve | am_revisi | kerjakan_ulang.
+ * aksi: mulai | submit | qc_lolos | qc_revisi | am_approve | am_revisi | kerjakan_ulang |
+ * am_teruskan_store_ops | store_ops_lolos | store_ops_revisi (LSEB-28).
  * Catatan wajib untuk revisi; link wajib saat submit (posting = link publikasi).
  */
 import { creativeTahap } from '@cdps/domain';

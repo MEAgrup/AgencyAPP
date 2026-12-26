@@ -47,10 +47,10 @@ if (RUN) sql = createClient(URL!);
 // --- Actors (one account per pilot role) --------------------------------------
 const budi = (): Actor => ({ employeeId: 'ZZ-BUDI', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
 const andi = (): Actor => ({ employeeId: 'ZZ-ANDI', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
-const salesLead = (): Actor => ({ employeeId: 'ZZ-SLEAD', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+const salesLead = (): Actor => ({ employeeId: 'ZZ-SLEAD', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
 const finance = (): Actor => ({ employeeId: 'ZZ-FIN', divisi: 'Finance', role: permission.makeRole({ division: 'Finance', level: 'staff' }) });
-const financeLead = (): Actor => ({ employeeId: 'ZZ-FINSPV', divisi: 'Finance', role: permission.makeRole({ division: 'Finance', level: 'lead' }) });
-const accountLead = (): Actor => ({ employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const financeLead = (): Actor => ({ employeeId: 'ZZ-FINSPV', divisi: 'Finance', role: permission.makeRole({ division: 'Finance', level: 'spv' }) });
+const accountLead = (): Actor => ({ employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 
 const rp = (s: string): bigint => money.parse(s);
 const fmt = (s: string): string => money.format(money.parse(s));
@@ -197,6 +197,7 @@ describeDb('Wave 1 exit — end-to-end money-path UAT', () => {
     catch (e) { pass('B7 Σ≠100% blocked', 'Sales Budi', e instanceof AllocationTotalError ? '[total alokasi sales harus 100%]' : (e as Error).message); }
     const closed = await close(sql, budi(), reg.attempt.id, {
       contractAttachment: 'https://drive/spk-test.pdf',
+      catatanClosing: 'Catatan closing test',
       parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
       paymentScheme: PAYMENT_SCHEME_TERMIN,
       installments: [{ amount: '10000000', dueDate: '2026-07-01' }, { amount: '11900000', dueDate: '2026-12-01' }],

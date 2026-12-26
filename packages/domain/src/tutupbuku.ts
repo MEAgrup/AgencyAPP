@@ -119,7 +119,7 @@ const PERIODE_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 /**
  * Boleh menutup buku: Finance level lead ATAU Director.
  *
- * Ditulis dari `role` mentah alih-alih memakai `permission.isLead(actor, ...)`
+ * Ditulis dari `role` mentah alih-alih memakai `permission.isSpv(actor, ...)`
  * supaya bacaannya sejajar dengan baris `sm_edges` yang menegakkannya —
  * `require_lead = true, require_division = 'Finance'`. Kalau dua tempat ini
  * berbeda pendapat, yang menang DB, dan pengguna akan melihat penolakan yang
@@ -127,7 +127,7 @@ const PERIODE_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
  */
 export function bolehTutupBuku(actor: permission.Actor): boolean {
   if (actor.role.director) return true;
-  return actor.role.level === permission.LevelLead && actor.role.division === DIVISI_FINANCE;
+  return actor.role.level === permission.LevelSpv && permission.inDivision(actor, DIVISI_FINANCE);
 }
 
 /** Boleh membuka kembali: Director SAJA (`sm_edges.require_director`). */
@@ -228,6 +228,12 @@ const SVC_IN_EXECUTION = '[In Execution]';
 const SVC_ON_HOLD = '[On Hold]';
 const SVC_DONE = 'Done';
 const SVC_VOID = '[Cancelled — Service Voided]';
+/**
+ * Refund (keputusan 2026-12-11 `refund-layanan`) — layanan berhenti diakui
+ * pendapatannya sejak tanggal refund disetujui, sama seperti Void. Uang yang
+ * dikembalikan tercatat di Payment History, bukan di skedul accrual.
+ */
+const SVC_REFUNDED = '[Cancelled — Service Refunded]';
 
 interface BarisLayanan {
   id: string;
@@ -370,7 +376,7 @@ export async function hitungAngkaPeriode(sql: Queryable, periode: string): Promi
         tanggalSelesai: pertamaKe(t, SVC_DONE),
         bulanPenjualan: tz.dateString(l.created_at).slice(0, 7),
         holds: turunkanHold(t),
-        tanggalVoid: pertamaKe(t, SVC_VOID),
+        tanggalVoid: pertamaKe(t, SVC_VOID) ?? pertamaKe(t, SVC_REFUNDED),
       });
     } catch (e) {
       // Masukan yang MUSTAHIL, bukan yang kosong — mesin membedakan keduanya.

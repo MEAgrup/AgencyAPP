@@ -10,6 +10,7 @@
  *   (audit_log is append-only, so client ids are made unique per test instead).
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { deleteRisetAwalFixtures, seedRisetAwalSelesai } from './__fixtures__/riset-awal';
 import { permission, statemachine } from '@cdps/core';
 import { createClient, executors, withClaims, type Sql } from '@cdps/db';
 import {
@@ -75,16 +76,16 @@ import { MSG_TIER_LOCKED } from './plangate_rules';
 import { assignPic } from './task';
 
 const accountLead = (): Actor => ({
-  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const accountStaff = (id = 'ZZ-AM'): Actor => ({
   employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }),
 });
 const salesLead = (): Actor => ({
-  employeeId: 'ZZ-SL', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  employeeId: 'ZZ-SL', divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 const creativeLead = (): Actor => ({
-  employeeId: 'ZZ-CLEAD', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+  employeeId: 'ZZ-CLEAD', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }),
 });
 const od = (): Actor => ({ employeeId: 'ZZ-OD', divisi: 'Management', role: permission.makeRole({ od: true }) });
 const director = (): Actor => ({ employeeId: 'ZZ-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) });
@@ -199,6 +200,7 @@ afterEach(async () => {
   await sql`delete from service_plan_gate where created_by like 'ZZ-%'`;
   await sql`delete from services where created_by like 'ZZ-%'`;
   await sql`delete from contracts where created_by like 'ZZ-%'`;
+  await deleteRisetAwalFixtures(sql);
   await sql`delete from clients where created_by like 'ZZ-%'`;
   await sql`delete from employees where created_by like 'ZZ-%'`;
   await sql`delete from role_mappings where created_by like 'ZZ-%'`;
@@ -251,7 +253,7 @@ const divisionStaff = (division: string, id: string): Actor => ({
 
 const goodBrief = (): BriefInput => ({
   title: 'Konten Promo Lebaran', assignedDivision: 'Creative', deliverableType: 'Video',
-  quantityTarget: 12, dueDate: '2026-08-15', priority: 'High',
+  quantityTarget: 12, dueDate: '2026-08-15', priority: 'High', creativeNeedType: 'script',
 });
 
 /** released client + owner AM + Direct awaiting service (no plan gate). */
@@ -414,8 +416,8 @@ describeDb('intakeQueue + workload (§3 Rule 1 / Rule 5)', () => {
     const row = (await intakeQueue(sql, accountLead())).find((r) => r.clientId === q1);
     expect(row?.serviceCount).toBe(2);
     expect(row?.services).toEqual([
-      { serviceId: svcA, name: 'TikTok Shop Full Management' },
-      { serviceId: svcB, name: 'TikTok Shop Full Management' },
+      { serviceId: svcA, name: 'TikTok Shop Full Management', assignedAdvertiserId: '', assignedAdvertiserNama: '' },
+      { serviceId: svcB, name: 'TikTok Shop Full Management', assignedAdvertiserId: '', assignedAdvertiserNama: '' },
     ]);
 
     for (const a of [od(), director()]) {
@@ -448,7 +450,37 @@ describeDb('intakeQueue + workload (§3 Rule 1 / Rule 5)', () => {
     expect(wl.findIndex((w) => w.amEmployeeId === 'ZZ-SINTA'))
       .toBeLessThan(wl.findIndex((w) => w.amEmployeeId === 'ZZ-RANI'));
 
+    // 2026-11-27 — the count opens a list: the clients behind it, same predicate.
+    expect(sinta?.clients.map((c) => c.clientId)).toEqual(expect.arrayContaining([c1, c2]));
+    expect(rani?.clients.map((c) => c.clientId)).toContain(c3);
+    expect(rani?.clients.map((c) => c.clientId)).not.toContain(c1);
+    for (const w of wl) expect(w.clients.length).toBe(w.activeClientCount);
+    expect(sinta?.clients.find((c) => c.clientId === c1)?.toko).toBe(c1); // insertClient: toko = id
+
     await expect(workload(sql, accountStaff('ZZ-SINTA'))).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('workload client list: dormant / not-released clients are excluded, exactly like the count', async () => {
+    const aktif = nextClientId();
+    const dormant = nextClientId();
+    await insertClient(aktif, true);
+    await insertClient(dormant, true);
+    await registerAM('ZZ-DINA');
+    await assignAM(sql, accountLead(), aktif, 'ZZ-DINA');
+    await assignAM(sql, accountLead(), dormant, 'ZZ-DINA');
+    await sql`update clients set dormant_at = now() where id = ${dormant}`;
+
+    const dina = (await workload(sql, accountLead())).find((w) => w.amEmployeeId === 'ZZ-DINA');
+    expect(dina?.clients.map((c) => c.clientId)).toEqual([aktif]);
+    expect(dina?.activeClientCount).toBe(1);
+
+    // Same read gate as the count — OD/Director read, a staff AM / Sales lead do not.
+    for (const a of [od(), director()]) {
+      await expect(workload(sql, a)).resolves.toBeTruthy();
+    }
+    for (const a of [accountStaff('ZZ-DINA'), salesLead()]) {
+      await expect(workload(sql, a)).rejects.toBeInstanceOf(ForbiddenError);
+    }
   });
 });
 
@@ -989,13 +1021,35 @@ describeDb('setStrategyRequirement — Ubah Jalur Eksekusi (B1–B3)', () => {
     await expect(setStrategyRequirement(sql, director(), a.svcId, false, 'cukup brief')).resolves.toBeTruthy();
   });
 
-  it('ZZ-SVC-H: a plan_wajib Service cannot be switched to Direct (M6C S4, MSG_TIER_LOCKED)', async () => {
+  it('ZZ-SVC-H: AM/staf tetap tidak bisa melepas plan_wajib ke Direct (M6C S4, MSG_TIER_LOCKED)', async () => {
     const h = await tieredService('plan_wajib');
-    await expect(setStrategyRequirement(sql, director(), h.svcId, false, 'direct saja')).rejects.toThrow(
+    await expect(setStrategyRequirement(sql, accountStaff('ZZ-SINTA'), h.svcId, false, 'direct saja')).rejects.toThrow(
       MSG_TIER_LOCKED,
     );
     // Confirming the locked-on path stays allowed (no-op on the effective gate).
     await expect(setStrategyRequirement(sql, director(), h.svcId, true, 'tetap plan')).resolves.toBeTruthy();
+  });
+
+  it('LSEB-48: baca Service membawa risetAwalSelesai (sumber tombol Buat Strategi di UI)', async () => {
+    const h = await tieredService('plan_wajib');
+    expect((await getService(sql, director(), h.svcId)).risetAwalSelesai).toBe(false);
+    await seedRisetAwalSelesai(sql, h.clientId);
+    expect((await getService(sql, director(), h.svcId)).risetAwalSelesai).toBe(true);
+  });
+
+  it('LSEB-48: SPV Account / Director boleh override plan_wajib → Direct dengan alasan + audit; Brief lalu terbuka', async () => {
+    const h = await tieredService('plan_wajib');
+    await expect(guardBriefCreation(sql, h.svcId)).rejects.toThrow(MSG_STRATEGY_REQUIRED);
+    const r = await setStrategyRequirement(sql, accountLead(), h.svcId, false, 'kasus khusus: klien lama, cukup brief');
+    expect(r.requiresStrategyPlan).toBe(false);
+    const audit = await overrideAudit(h.svcId);
+    expect(audit.before_json.requires_strategy_plan).toBe(true);
+    expect(audit.after_json.requires_strategy_plan).toBe(false);
+    expect(audit.after_json.reason).toBe('kasus khusus: klien lama, cukup brief');
+    await expect(guardBriefCreation(sql, h.svcId)).resolves.toBeUndefined();
+
+    const d = await tieredService('plan_wajib');
+    await expect(setStrategyRequirement(sql, director(), d.svcId, false, 'keputusan direksi')).resolves.toBeTruthy();
   });
 
   it('ZZ-SVC-G: Rule 1a service without STRG- switches to Direct; audit before = effective gate; Brief unblocked', async () => {
@@ -1043,13 +1097,13 @@ describeDb('createBrief (§5)', () => {
       select action from audit_log where entity_type='brief' and entity_id=${b.id}`).map((r) => r.action);
     expect(actions).toEqual(['create']);
     // A second Brief leaves the service already [Briefed] (idempotent §5 Flow 2).
-    await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), assignedDivision: 'Ads' });
+    await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads' });
     expect(await svcStatus(svcId)).toBe('[Briefed]');
   });
 
   it('a Live Stream Brief is born off-machine ([Dispatched to Vendor], §6 Rule 2)', async () => {
     const { svcId, amId } = await directFixture();
-    const b = await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), assignedDivision: 'Live Stream' });
+    const b = await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Live Stream' });
     expect(b.status).toBe('[Dispatched to Vendor]');
   });
 
@@ -1077,7 +1131,7 @@ describeDb('createBrief (§5)', () => {
     const staff = accountStaff(amId);
     await expect(createBrief(sql, staff, svcId, { ...goodBrief(), title: '  ' })).rejects.toBeInstanceOf(ValidationError);
     await expect(createBrief(sql, staff, svcId, { ...goodBrief(), quantityTarget: 0 })).rejects.toBeInstanceOf(ValidationError);
-    await expect(createBrief(sql, staff, svcId, { ...goodBrief(), assignedDivision: 'Finance' })).rejects.toBeInstanceOf(ValidationError);
+    await expect(createBrief(sql, staff, svcId, { ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Finance' })).rejects.toBeInstanceOf(ValidationError);
     await expect(createBrief(sql, staff, svcId, { ...goodBrief(), priority: 'Urgent' })).rejects.toBeInstanceOf(ValidationError);
     await expect(createBrief(sql, staff, svcId, { ...goodBrief(), recurring: true })).rejects.toBeInstanceOf(ValidationError);
   });
@@ -1217,7 +1271,7 @@ describeDb('brief review edges (§6/§7)', () => {
    */
   it('approveBrief is unaffected on a non-Creative division (Ads) with zero Assets', async () => {
     const { svcId, amId } = await directFixture();
-    const b = await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), assignedDivision: 'Ads' });
+    const b = await createBrief(sql, accountStaff(amId), svcId, { ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads' });
     await driveBrief(b.id, '[In Progress]', divisionStaff('Ads', 'ZZ-ADS'));
     await driveBrief(b.id, '[Submitted]', divisionStaff('Ads', 'ZZ-ADS'));
     await reviewBrief(sql, accountStaff(amId), b.id);
@@ -1471,7 +1525,7 @@ describeDb('A-req-1/A-req-2 — jendela, budget, dan Brief Creative sumber', () 
       ...goodBrief(), title: 'Aset Lebaran', assignedDivision: 'Creative',
     });
     const ads = await createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), title: 'GMV Max Lebaran', assignedDivision: 'Ads',
+      ...goodBrief(), creativeNeedType: undefined, title: 'GMV Max Lebaran', assignedDivision: 'Ads',
       sourceCreativeBriefId: creative.id,
     });
     expect(ads.sourceCreativeBriefId).toBe(creative.id);
@@ -1487,17 +1541,17 @@ describeDb('A-req-1/A-req-2 — jendela, budget, dan Brief Creative sumber', () 
   it('menolak Brief sumber yang tidak ada', async () => {
     const { svcId, amId } = await directFixture();
     await expect(createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), assignedDivision: 'Ads', sourceCreativeBriefId: 'BRF-000000-9999',
+      ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads', sourceCreativeBriefId: 'BRF-000000-9999',
     })).rejects.toThrow(MSG_BRIEF_SUMBER_TIDAK_ADA);
   });
 
   it('menolak Brief sumber yang bukan divisi Creative', async () => {
     const { svcId, amId } = await directFixture();
     const kol = await createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), title: 'Nano KOL', assignedDivision: 'KOL',
+      ...goodBrief(), creativeNeedType: undefined, title: 'Nano KOL', assignedDivision: 'KOL',
     });
     await expect(createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), assignedDivision: 'Ads', sourceCreativeBriefId: kol.id,
+      ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads', sourceCreativeBriefId: kol.id,
     })).rejects.toThrow(MSG_BRIEF_SUMBER_BUKAN_CREATIVE);
   });
 
@@ -1514,7 +1568,7 @@ describeDb('A-req-1/A-req-2 — jendela, budget, dan Brief Creative sumber', () 
       ...goodBrief(), title: 'Aset klien lain', assignedDivision: 'Creative',
     });
     await expect(createBrief(sql, accountStaff(a.amId), a.svcId, {
-      ...goodBrief(), assignedDivision: 'Ads', sourceCreativeBriefId: creativeMilikB.id,
+      ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads', sourceCreativeBriefId: creativeMilikB.id,
     })).rejects.toThrow(MSG_BRIEF_SUMBER_KLIEN_LAIN);
   });
 
@@ -1523,7 +1577,7 @@ describeDb('A-req-1/A-req-2 — jendela, budget, dan Brief Creative sumber', () 
     const sebelum = await sql<{ n: number }[]>`
       select count(*)::int as n from briefs where service_id = ${svcId}`;
     await expect(createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), assignedDivision: 'Ads', sourceCreativeBriefId: 'BRF-000000-9999',
+      ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Ads', sourceCreativeBriefId: 'BRF-000000-9999',
     })).rejects.toThrow(MSG_BRIEF_SUMBER_TIDAK_ADA);
     const sesudah = await sql<{ n: number }[]>`
       select count(*)::int as n from briefs where service_id = ${svcId}`;
@@ -1570,7 +1624,7 @@ describeDb('A-req-3 — jumlah unit kerja anak di baris antrean', () => {
   it('nol untuk divisi tanpa tabel anak (Store Operation) — bukan null', async () => {
     const { svcId, amId } = await directFixture();
     const b = await createBrief(sql, accountStaff(amId), svcId, {
-      ...goodBrief(), assignedDivision: 'Store Operation', deliverableType: 'SKU',
+      ...goodBrief(), creativeNeedType: undefined, assignedDivision: 'Store Operation', deliverableType: 'SKU',
     });
     const read = await getBrief(sql, accountStaff(amId), b.id);
     // `0` supaya pemanggil tidak perlu menebak antara "belum dipecah" dan

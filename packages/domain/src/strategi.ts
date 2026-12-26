@@ -89,6 +89,7 @@ import {
   type Actor,
 } from './account';
 import * as contract from './contract';
+import { withLeadTeam } from './leadteam';
 import { getInterview, listInterviewsByClient, type Answer, type InterviewListRow } from './interview';
 import * as pdt from './pdt';
 import * as pdtPrefill from './pdt-prefill';
@@ -452,6 +453,22 @@ export const COMPETITOR_EDGES = [
 export type CompetitorEdge = (typeof COMPETITOR_EDGES)[number];
 
 /**
+ * B-9.1 — aktivitas yang teramati di toko kompetitor (M22-K6, keputusan
+ * 2026-11-26 m22-k06-field-tanpa-rumah; `CDPS_Module22_Brand_Deck.md` §6.1).
+ * Kunci jsonb opsional `aktivitas[]` per elemen `kompetitor`; tidak ada CHECK DB
+ * (jsonb), jadi validator `sa` di bawah adalah satu-satunya pagar.
+ */
+export const KOMPETITOR_AKTIVITAS = [
+  'live',
+  'affiliate',
+  'voucher',
+  'bundling',
+  'iklan',
+  'konten',
+] as const;
+export type KompetitorAktivitas = (typeof KOMPETITOR_AKTIVITAS)[number];
+
+/**
  * B-3.3 / B-9.1 caps.
  *
  * The PRD writes "Top 5 SKU … Repeatable struct (5)" and "Top 3 toko kompetitor
@@ -461,7 +478,8 @@ export type CompetitorEdge = (typeof COMPETITOR_EDGES)[number];
  * required (see `checkCompleteness`); more than the cap is refused.
  */
 export const TOP_SKU_MAX = 5;
-export const KOMPETITOR_MAX = 3;
+/** ⟳ 2026-11-26 (M22-K6, `CDPS_Module22_Brand_Deck.md` §6.1): was 3. */
+export const KOMPETITOR_MAX = 5;
 
 /**
  * B-1.5 — the band inside which a baseline trend counts as `stabil`.
@@ -493,6 +511,13 @@ export const MSG_APPROVE_FORBIDDEN =
   '[anda tidak memiliki akses untuk menyetujui atau mengembalikan Strategi]';
 /** M6A Rule 1: only a plan-gated Service has a Strategi. */
 export const MSG_NOT_PLAN_GATED = '[layanan ini tidak memerlukan Strategi]';
+/**
+ * LSEB-48 (keputusan pemilik 2026-12-17): untuk layanan yang wajib Strategi,
+ * Riset Awal klien (langkah 1 "Mulai Riset & Interview") wajib sudah disubmit
+ * sebelum Strategi BARU boleh dibuat. Riset Awal → Strategi Aktif → Buat Brief.
+ */
+export const MSG_RISET_AWAL_BELUM_SELESAI =
+  '[Riset Awal klien ini belum selesai — selesaikan dan submit Riset Awal lewat tombol "Mulai Riset & Interview" sebelum membuat Strategi]';
 /** Rule 2 + the in-flight partial index. */
 export const MSG_STRATEGI_EXISTS = '[Strategi untuk layanan ini sudah ada]';
 /** Edits are Draft-only (§7 permissions: AM writes A–I on Draft / Draft Revisi). */
@@ -696,6 +721,10 @@ export const BOTTLENECK_KINDS = [
   'konten',
   'harga',
   'listing',
+  // ⟳ 2026-11-26 (M22-K17, `CDPS_Module22_Brand_Deck.md` §6.1). CHECK DB
+  // `ck_strdiag_bottleneck` ditulis ulang di migrasi terpisah.
+  'efisiensi_iklan',
+  'creator',
 ] as const;
 export type BottleneckKind = (typeof BOTTLENECK_KINDS)[number];
 
@@ -905,6 +934,19 @@ export interface StrategiKompetitor {
   url: string;
   hargaSebanding: string;
   estimasiPenjualanBulan: string;
+  // --- Kunci opsional M22-K6 (keputusan 2026-11-26 m22-k06-field-tanpa-rumah,
+  // `CDPS_Module22_Brand_Deck.md` §6.1). Opsional di input supaya baris lama dan
+  // pemanggil lama tetap sah; pembaca (`kompetitorsOf`) selalu mengisinya —
+  // `null`/`[]` bila tidak ada.
+  /** Jumlah satuan per kemasan, angka > 0 (string, seperti angka lain di struct ini). */
+  isiKemasan?: string | null;
+  /** Satuan isi kemasan, mis. `lembar`, `kapsul`, `ml`. */
+  satuan?: string | null;
+  /** Rating toko/produk kompetitor, 0–5, maksimal dua desimal. */
+  rating?: string | null;
+  aktivitas?: KompetitorAktivitas[];
+  /** Tanggal pengamatan `YYYY-MM-DD`. */
+  tanggalPengamatan?: string | null;
 }
 
 /**
@@ -1502,7 +1544,7 @@ export function canWriteStrategi(actor: Actor, ownerAm: string | null): boolean 
 
 /** canApproveStrategi: SPV / Head of Account (Rule 12). Never the author's own. */
 export function canApproveStrategi(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION);
+  return permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 /** canReadStrategi: the write set, plus Account lead and every read-all role. */
@@ -1510,7 +1552,7 @@ export function canReadStrategi(actor: Actor, ownerAm: string | null): boolean {
   return (
     canWriteStrategi(actor, ownerAm) ||
     permission.canReadAll(actor) ||
-    permission.isLead(actor, ACCOUNT_DIVISION)
+    permission.isSpv(actor, ACCOUNT_DIVISION)
   );
 }
 
@@ -1725,13 +1767,34 @@ function vouchersOf(v: unknown): StrategiVoucher[] {
   }));
 }
 
-function kompetitorsOf(v: unknown): StrategiKompetitor[] {
+/** Diekspor untuk tes round-trip jsonb (M22-K6). */
+export function kompetitorsOf(v: unknown): StrategiKompetitor[] {
   return objArray(v).map((k) => ({
     nama: String(k.nama ?? ''),
     url: String(k.url ?? ''),
     hargaSebanding: String(k.harga_sebanding ?? '0'),
     estimasiPenjualanBulan: String(k.estimasi_penjualan_bulan ?? '0'),
+    // M22-K6: baris yang disimpan sebelum 2026-11-26 tidak punya kunci ini.
+    isiKemasan: jsonStrOrNull(k.isi_kemasan),
+    satuan: jsonStrOrNull(k.satuan),
+    rating: jsonStrOrNull(k.rating),
+    aktivitas: Array.isArray(k.aktivitas)
+      ? (k.aktivitas.map((a) => String(a)) as KompetitorAktivitas[])
+      : [],
+    tanggalPengamatan: jsonStrOrNull(k.tanggal_pengamatan),
   }));
+}
+
+/** Kunci jsonb opsional → string, atau `null` bila tidak ada/kosong. */
+function jsonStrOrNull(v: unknown): string | null {
+  return v === undefined || v === null || v === '' ? null : String(v);
+}
+
+/** `YYYY-MM-DD` yang benar-benar ada di kalender (menolak mis. `2026-02-30`). */
+function tanggalKalenderSah(s: string): boolean {
+  const [y, m, d] = s.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
 
 /**
@@ -2219,6 +2282,8 @@ export interface ChannelBaselineSuggestion {
 
 export interface StrategiBaselinePrefill {
   interviewId: string;
+  /** LSEB-53: sesi Interview sumber baseline ditandai "Toko Baru". */
+  tokoBaru: boolean;
   channels: ChannelBaselineSuggestion[];
 }
 
@@ -2656,7 +2721,8 @@ export async function getBaselinePrefill(
     };
   }));
 
-  return { interviewId: chosen.id, channels };
+  const tb = await sql<{ toko_baru: boolean | null }[]>`select toko_baru from interview where id = ${chosen.id}`;
+  return { interviewId: chosen.id, tokoBaru: tb[0]?.toko_baru === true, channels };
 }
 
 async function loadDetail(sql: Queryable, head: Strategi): Promise<StrategiDetail> {
@@ -3266,7 +3332,7 @@ export async function listStrategiForService(
            ct.target_gmv_bulanan as target_gmv_kontrak_bulanan
       from strategi s
       join contracts ct on ct.id = s.contract_id
-      join services sv on sv.contract_id = s.contract_id
+      join services sv on payung_contract_of(sv.contract_id) = s.contract_id
      where sv.id = ${serviceId}
      order by s.versi_no desc`;
   return rows.map(rowToStrategi);
@@ -3281,7 +3347,7 @@ export async function activeStrategi(sql: Queryable, serviceId: string): Promise
            ct.target_gmv_bulanan as target_gmv_kontrak_bulanan
       from strategi s
       join contracts ct on ct.id = s.contract_id
-      join services sv on sv.contract_id = s.contract_id
+      join services sv on payung_contract_of(sv.contract_id) = s.contract_id
      where sv.id = ${serviceId} and s.status = ${STRATEGI_AKTIF}`;
   return rows.length === 0 ? null : rowToStrategi(rows[0]);
 }
@@ -3376,9 +3442,12 @@ export interface StrategiQueueOptions {
  */
 export async function listStrategiQueue(
   sql: Queryable,
-  actor: Actor,
+  actor0: Actor,
   opts: StrategiQueueOptions = {},
 ): Promise<StrategiQueueRow[]> {
+  const actor = await withLeadTeam(sql, actor0);
+  // Lead (tim, 2026-12-15): AM pemilik = diri sendiri + anggota tim aktif.
+  const ownerIds = [actor.employeeId, ...(actor.teamMemberIds ?? [])];
   const status = (opts.status ?? '').trim();
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
     const rows = await sql<StrategiQueueDbRow[]>`
@@ -3393,7 +3462,7 @@ export async function listStrategiQueue(
        order by s.id desc`;
     return rows.map(rowToStrategiQueue);
   }
-  if (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelStaff) {
+  if ((permission.inDivision(actor, ACCOUNT_DIVISION) && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
     const rows = await sql<StrategiQueueDbRow[]>`
       select s.id, s.contract_id, s.client_id, c.toko as client_toko, s.versi_no, s.status,
              s.growth_thesis, ct.tanggal_mulai as tanggal_mulai_kontrak,
@@ -3402,7 +3471,7 @@ export async function listStrategiQueue(
         from strategi s
         join contracts ct on ct.id = s.contract_id
         join clients c on c.id = s.client_id
-       where c.assigned_am_id = ${actor.employeeId}
+       where c.assigned_am_id = any(${ownerIds}::text[])
          and (${status} = '' or s.status = ${status})
        order by s.id desc`;
     return rows.map(rowToStrategiQueue);
@@ -3459,6 +3528,27 @@ function normalizeHeader(input: StrategiHeaderInput): Required<StrategiHeaderInp
 // ---------------------------------------------------------------------------
 
 /**
+ * risetAwalSelesai — apakah klien sudah punya Riset Awal yang disubmit
+ * (`interview_riset_awal.status = 'Selesai'`) pada sesi Interview mana pun.
+ *
+ * Tingkat KLIEN, bukan layanan: sejak O57 (2026-12-11) satu sesi Riset Awal &
+ * Interview menaungi semua layanan klien. Sesi yang kemudian dibatalkan tetap
+ * dihitung — riset toko yang sudah disubmit tidak hilang karena jadwal
+ * interviewnya batal. Kembaran SQL-nya ada di `account.serviceQueueCols`
+ * (`riset_awal_selesai`), supaya tombol di UI dan gerbang server membaca
+ * definisi yang sama.
+ */
+export async function risetAwalSelesai(sql: Queryable, clientId: string): Promise<boolean> {
+  const rows = await sql<{ ok: boolean }[]>`
+    select exists (
+      select 1 from interview i
+        join interview_riset_awal ra on ra.interview_id = i.id
+       where i.client_id = ${clientId} and ra.status = 'Selesai'
+    ) as ok`;
+  return rows[0]?.ok === true;
+}
+
+/**
  * createStrategi opens version 1 in `Draft` for a plan-gated Service (Rule 1).
  *
  * "Plan-gated" is resolved through the M6C precedence (`effectiveGate`), not by
@@ -3497,13 +3587,20 @@ export async function createStrategi(
       override: svc.override,
       keputusanAm: (svc.gateDecision as 'butuh_plan' | 'tanpa_plan' | null) ?? null,
     });
+    if (!eff.requiresPlan && !eff.perluPenentuan) {
+      throw new ConflictError(MSG_NOT_PLAN_GATED);
+    }
+    // LSEB-48 (2026-12-17): Riset Awal → Strategi. Diperiksa SEBELUM catatan
+    // override Rule 1a di bawah, supaya penolakan tidak meninggalkan apa pun.
+    // Strategi yang sudah ada (Draft/Aktif/revisi) tidak lewat pintu ini, jadi
+    // tidak terdampak.
+    if (!(await risetAwalSelesai(tx, svc.clientId))) {
+      throw new ConflictError(MSG_RISET_AWAL_BELUM_SELESAI);
+    }
+    // Conclusively no-Plan (locked `tanpa_plan` with no escalation, or an
+    // explicit `tanpa_plan` G-B decision already on record) was rejected above —
+    // this Service really does not need a Strategi, Rule 1a does not apply.
     if (!eff.requiresPlan) {
-      // Conclusively no-Plan (locked `tanpa_plan` with no escalation, or an
-      // explicit `tanpa_plan` G-B decision already on record) — this Service
-      // really does not need a Strategi, Rule 1a does not apply.
-      if (!eff.perluPenentuan) {
-        throw new ConflictError(MSG_NOT_PLAN_GATED);
-      }
       // `ditentukan_am`, never answered: the act of creating a Strategi is the
       // decision. Record it exactly like a manual M6-OA-1 override so the
       // audit trail names what happened and `effectiveGate` reads `butuh_plan`
@@ -3775,13 +3872,25 @@ function voucherToJson(v: StrategiVoucher): Record<string, unknown> {
   return { tipe: v.tipe, nilai: v.nilai, syarat: v.syarat };
 }
 
-function kompetitorToJson(k: StrategiKompetitor): Record<string, unknown> {
+/** Diekspor untuk tes round-trip jsonb (M22-K6). */
+export function kompetitorToJson(k: StrategiKompetitor): Record<string, unknown> {
   return {
     nama: k.nama,
     url: k.url,
     harga_sebanding: k.hargaSebanding,
     estimasi_penjualan_bulan: k.estimasiPenjualanBulan,
+    // M22-K6 — kunci opsional; kosong disimpan `null`/`[]`, bukan dihilangkan.
+    isi_kemasan: opsionalTrim(k.isiKemasan),
+    satuan: opsionalTrim(k.satuan),
+    rating: opsionalTrim(k.rating),
+    aktivitas: k.aktivitas ?? [],
+    tanggal_pengamatan: opsionalTrim(k.tanggalPengamatan),
   };
+}
+
+/** Kunci opsional M22-K6 → string ter-trim, atau `null` bila kosong. */
+function opsionalTrim(v: string | null | undefined): string | null {
+  return jsonStrOrNull(typeof v === 'string' ? v.trim() : v);
 }
 
 function dmToJson(d: StrategiDecisionMaker): Record<string, unknown> {
@@ -4756,7 +4865,8 @@ export async function saveChannels(
  * dropped in `20260822020000_b0_partial_save.sql`; what remains here — and in the
  * surviving CHECKs — is shape: valid enums, a 1–6 window, well-formed dates.
  */
-function validateChannel(c: ChannelInput): void {
+/** Diekspor supaya bentuk Section B bisa dites tanpa DB (M22-K6). */
+export function validateChannel(c: ChannelInput): void {
   if (!CHANNELS.includes(c.channel) || !CHANNEL_STATES.includes(c.statusChannel)) {
     throw new ValidationError(MSG_INCOMPLETE);
   }
@@ -4930,6 +5040,28 @@ function validateChannelBaselineShape(c: ChannelInput): void {
       throw new ValidationError('[nama kompetitor wajib diisi pada setiap baris (B-9.1)]');
     nonNeg(k.hargaSebanding, `Harga produk sebanding kompetitor "${k.nama}" (B-9.1)`);
     nonNeg(k.estimasiPenjualanBulan, `Estimasi penjualan/bulan kompetitor "${k.nama}" (B-9.1)`);
+    // M22-K6 (keputusan 2026-11-26 m22-k06-field-tanpa-rumah, PRD M22 §6.1):
+    // kunci opsional baru. Kosong selalu sah; terisi harus benar.
+    const isiKemasan = k.isiKemasan;
+    if (isiKemasan !== null && isiKemasan !== undefined && String(isiKemasan).trim() !== '') {
+      const label = `Isi kemasan kompetitor "${k.nama}" (B-9.1)`;
+      const n = Number(isiKemasan);
+      if (Number.isNaN(n)) throw new ValidationError(msgFieldNotNumber(label));
+      if (!(n > 0)) throw new ValidationError(`[${label} harus lebih dari 0]`);
+    }
+    const rating = k.rating;
+    if (rating !== null && rating !== undefined && String(rating).trim() !== '') {
+      const label = `Rating kompetitor "${k.nama}" (B-9.1)`;
+      const n = Number(rating);
+      if (Number.isNaN(n)) throw new ValidationError(msgFieldNotNumber(label));
+      if (n < 0 || n > 5) throw new ValidationError(msgFieldRange(label, 0, 5));
+      if (!/^\d+(\.\d{1,2})?$/.test(String(rating).trim()))
+        throw new ValidationError(`[${label} maksimal dua desimal]`);
+    }
+    subset(k.aktivitas, KOMPETITOR_AKTIVITAS, `Aktivitas kompetitor "${k.nama}" (B-9.1)`);
+    const tgl = (k.tanggalPengamatan ?? '').trim();
+    if (tgl !== '' && (!RE_DATE.test(tgl) || !tanggalKalenderSah(tgl)))
+      throw new ValidationError(msgFieldInvalid(`Tanggal pengamatan kompetitor "${k.nama}" (B-9.1)`));
   }
   for (const v of c.voucherAktif ?? []) {
     if (String(v.tipe ?? '').trim() === '')
@@ -5581,20 +5713,17 @@ export async function setAssumptionStatus(
 }
 
 /**
- * leadsOfDivision resolves the active leads/SPVs of one CDPS division.
+ * Atasan satu divisi untuk notifikasi.
  *
  * `notify_emit` already does this for the `division` argument, but it can only do
  * it for ONE division per emission. D-7 needs two, so the second set is resolved
- * here and passed as explicit recipients. The JOIN mirrors `notify_emit`'s
- * candidate CTE exactly — including `status_aktif`, so an employee deactivated in
- * HRIS stops receiving notifications on the next sync.
+ * here and passed as explicit recipients — through the same SQL function
+ * `notify_emit` uses, so the two can never disagree. The team Lead of the acting
+ * AM comes from `notify_emit` itself.
  */
 async function leadsOfDivision(sql: Queryable, division: string): Promise<string[]> {
-  const rows = await sql<{ employee_id: string }[]>`
-    select e.employee_id from employees e
-      join role_mappings rm on rm.divisi = e.divisi and rm.jabatan = e.jabatan
-     where rm.division = ${division} and rm.level = 'lead' and e.status_aktif = true`;
-  return rows.map((r) => r.employee_id);
+  const rows = await sql<{ id: string }[]>`select id from private.atasan_divisi(${division}, array[]::text[]) as t(id)`;
+  return rows.map((r) => r.id);
 }
 
 /** Section E input. */
@@ -7094,6 +7223,7 @@ export async function checkCompleteness(sql: Queryable, id: string): Promise<Kek
     tanggalBesarCount,
     triggerCount,
     dispatchCount,
+    tbRows,
   ] = await Promise.all([
     sql<
       {
@@ -7205,10 +7335,19 @@ export async function checkCompleteness(sql: Queryable, id: string): Promise<Kek
 
     sql<{ n: number }[]>`
       select count(*)::int as n from strategi_dispatch where strategi_id = ${id}`,
+
+    // LSEB-53: sesi Interview terakhir klien ditandai "Toko Baru"? Bulan baseline
+    // yang tidak ada dianggap 0 karena toko baru, jadi baris bulanan yang kurang
+    // dari periode dan alasan periode <3 bulan tidak menahan submit.
+    sql<{ toko_baru: boolean | null }[]>`
+      select toko_baru from interview
+       where client_id = ${head.clientId} and status <> 'Dibatalkan'
+       order by created_at desc, id desc limit 1`,
   ]);
   if (channels.length === 0) {
     out.push({ kode: 'B-0', pesan: MSG_NO_CHANNEL });
   }
+  const klienTokoBaru = tbRows[0]?.toko_baru === true;
 
   // B-0 identity + baseline window (Rule 4/5/5a). Since 2026-08-22 a Draft may
   // save a channel half-filled (owner QA), so what used to be a save-time throw
@@ -7239,7 +7378,8 @@ export async function checkCompleteness(sql: Queryable, id: string): Promise<Kek
       if (
         c.periode_baseline_bulan !== null &&
         c.periode_baseline_bulan < 3 &&
-        (c.alasan_periode_pendek ?? '').trim() === ''
+        (c.alasan_periode_pendek ?? '').trim() === '' &&
+        !klienTokoBaru
       ) {
         out.push({ kode: `B-0.8/${c.channel}`, pesan: MSG_ALASAN_PENDEK_REQUIRED });
       }
@@ -7257,7 +7397,7 @@ export async function checkCompleteness(sql: Queryable, id: string): Promise<Kek
     if (c.status_channel !== 'Eksisting') continue;
     const want = c.periode_baseline_bulan ?? 0;
     const got = baselineCountOf.get(String(c.id)) ?? 0;
-    if (got !== want || want === 0) {
+    if ((got !== want || want === 0) && !(klienTokoBaru && got < want)) {
       out.push({ kode: `B-1/${c.channel}`, pesan: MSG_BASELINE_INCOMPLETE });
     }
     out.push(...kekuranganSectionB(c));
@@ -7738,7 +7878,7 @@ async function driveServicesToStrategyApproved(
            sv.plan_tier, g.keputusan_am
       from services sv
       left join service_plan_gate g on g.service_id = sv.id
-     where sv.contract_id = ${contractId}
+     where payung_contract_of(sv.contract_id) = ${contractId}
        and sv.status = ${SERVICE_STATUS_AWAITING_ONBOARDING}
      order by sv.id asc
        for update of sv`;

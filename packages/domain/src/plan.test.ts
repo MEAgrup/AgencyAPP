@@ -21,6 +21,7 @@
  * §9) — these are meaningless unless they reach Postgres.
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { deleteRisetAwalFixtures, seedRisetAwalSelesai } from './__fixtures__/riset-awal';
 import { permission } from '@cdps/core';
 import { createClient, withTransaction, type Sql } from '@cdps/db';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from './account';
@@ -127,7 +128,7 @@ const am = (id = 'ZZ-AM') => ({
 const otherAm = () => am('ZZ-AM2');
 const spv = () => ({
   employeeId: 'ZZ-SPV',
-  role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const director = () => ({
   employeeId: 'ZZ-DIR',
@@ -452,6 +453,7 @@ afterEach(async () => {
   await sql`delete from strategi where created_by like 'ZZ-%'`;
   await sql`delete from services where created_by like 'ZZ-%'`;
   await sql`delete from contracts where created_by like 'ZZ-%'`;
+  await deleteRisetAwalFixtures(sql);
   await sql`delete from clients where created_by like 'ZZ-%'`;
 });
 
@@ -467,6 +469,7 @@ async function seedClient(amId = 'ZZ-AM'): Promise<string> {
        sales_pic_id, commission_payment_pic_id, assigned_am_id, released_to_account_at, created_by)
     values (${clientId}, 'Rani', 'Alpha Digital', 'Bandung', 'https://shopee.co.id/alpha',
             'Home Living', 0, 0, 0, 'ZZ-SALES', 'ZZ-SALES', ${amId}, now(), 'ZZ-AM')`;
+  await seedRisetAwalSelesai(sql, clientId);
   return clientId;
 }
 

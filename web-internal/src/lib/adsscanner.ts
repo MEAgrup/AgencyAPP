@@ -160,6 +160,20 @@ export interface AdsScanRingkasan {
   medCtor: number;
 }
 
+/** Satu video winning (GMV > 0 dan GPM di atas benchmark), maksimal 10 per SKU. */
+export interface AdsScanWinner {
+  pid: string;
+  kind: string;
+  kreator: string;
+  angle: string;
+  caption: string;
+  url: string;
+  gpm: number | null;
+  vv: number;
+  gmv: number;
+  finish: number;
+}
+
 export interface AdsScanPayload {
   schema: string;
   generated_at: string;
@@ -174,6 +188,7 @@ export interface AdsScanPayload {
   orphan: AdsScanOrphan[];
   realokasi: { pool: number; rows: AdsScanRealokasiRow[] };
   angles: { kreator: AdsScanAngleRow[]; toko: AdsScanAngleRow[] };
+  winners: AdsScanWinner[];
   kelengkapan_file: Partial<Record<string, boolean>>;
 }
 
@@ -361,7 +376,7 @@ export function adsScanHtmlUrl(id: string): string {
 export function canUseAdsScanner(role: Role | null): boolean {
   if (!role) return false;
   if (role.director || role.od) return true;
-  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead');
+  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv');
 }
 
 /** Can this role RUN a scan? Mirrors `canWriteAdsScan` exactly — OD is read-only. */
@@ -369,5 +384,5 @@ export function canRunAdsScan(role: Role | null): boolean {
   if (!role) return false;
   if (role.director) return true;
   if (role.od) return false;
-  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead');
+  return role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv');
 }

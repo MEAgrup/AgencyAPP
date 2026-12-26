@@ -1,0 +1,5 @@
+<!-- Decided -->
+
+| Date | Decision | Reason / trade-off | Approved by |
+|---|---|---|---|
+| 2026-11-26 | **M22-K1 — Jalur Brand Deck ke klien v1 = PDF unduh; nol permukaan portal, nol tautan token.** AM mencetak render `klien` dari kiriman `[Terbit]` lewat pola cetak browser (`PRINT_BOOT`) dan mengirimnya sendiri. Render `klien` kiriman yang belum terbit hanya pratinjau berpita "PRATINJAU — BELUM TERBIT" dan nama berkas berakhiran `-PRATINJAU`. Kontak klien tidak punya akses apa pun ke deck. `docs/prd/CDPS_Module22_Brand_Deck.md` §2.10.2. | Portal klien dikunci tepat satu permukaan laporan (M20 R11, `2026-09-22-m20-satu-laporan-portal.md`; `apps/api/src/lib/route-parity.test.ts:169-193`, `web-client-portal/src/lib/nav.test.ts`). `/s/{token}` terikat `contract_id` dan selalu me-resolve Strategi Aktif (`2026-08-09-a-11-mendarat.md`). Ongkos yang diterima: tidak ada jejak "sudah dibuka klien" dan PDF bisa diteruskan tanpa batas waktu. Opsi tautan atau portal dibahas lagi setelah ada pemakaian nyata. | Yohan (pemilik), 2026-11-26 — "Setuju semua rekomendasi K1–K19" atas `docs/brand-deck/AUDIT_FASE0.md` §7 |

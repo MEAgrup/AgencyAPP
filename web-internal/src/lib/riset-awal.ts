@@ -87,6 +87,8 @@ export interface ManualBaselineWire {
   periode_mulai?: string | null;
   periode_akhir?: string | null;
   tanggal_ambil?: string | null;
+  /** LSEB-53: riwayat GMV per bulan (opsional) — Toko Baru: bulan tanpa data = 0. */
+  hist?: HistRowWire[];
 }
 
 export interface ConfirmIsianItemWire {

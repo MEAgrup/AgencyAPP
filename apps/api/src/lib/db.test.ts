@@ -33,10 +33,10 @@ describe('actorClaims', () => {
   });
 
   it('carries employee_id, division and level verbatim', () => {
-    const m = appMetadata(actor({ division: 'Marketing', level: 'lead' }, 'EMP-77'));
+    const m = appMetadata(actor({ division: 'Marketing', level: 'spv' }, 'EMP-77'));
     expect(m.employee_id).toBe('EMP-77');
     expect(m.division).toBe('Marketing');
-    expect(m.level).toBe('lead');
+    expect(m.level).toBe('spv');
   });
 
   it('emits od/director as JSON booleans — jwt_is_od() casts with ::boolean', () => {
@@ -47,7 +47,7 @@ describe('actorClaims', () => {
   });
 
   it('round-trips through actorFromClaims unchanged (no drift with the API side)', () => {
-    const original = actor({ division: 'Finance', level: 'lead', od: true, director: true }, 'EMP-9');
+    const original = actor({ division: 'Finance', level: 'spv', od: true, director: true }, 'EMP-9');
     const back = permission.actorFromClaims(appMetadata(original));
     expect(back).toEqual(original);
   });
@@ -98,7 +98,7 @@ describe('actorClaims — layered sales_admin (DECISIONS 2026-11-24)', () => {
   });
 
   it('omits the key for everyone else, so the five-key envelope is unchanged', () => {
-    const m = appMetadata(actor({ division: 'Sales', level: 'lead' }));
+    const m = appMetadata(actor({ division: 'Sales', level: 'spv' }));
     expect('sales_admin' in m).toBe(false);
   });
 });

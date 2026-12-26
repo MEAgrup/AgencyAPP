@@ -85,7 +85,7 @@ export default function ClientHealthDetailPage({ params }: { params: Promise<{ c
 
   // canToggleROAS backend: Director menang dulu, lalu Account staff/lead; OD layered
   // hanya memblokir jalur non-Director. Division dari /me berkapital 'Account'.
-  const isAccount = role && role.division === 'Account' && (role.level === 'staff' || role.level === 'lead');
+  const isAccount = role && role.division === 'Account' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv');
   const canToggleROAS = role?.director || (isAccount && !role?.od);
 
   // Load main snapshot

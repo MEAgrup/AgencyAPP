@@ -209,7 +209,7 @@ async function contractSoleService(
   clientId: string,
 ): Promise<{ serviceId: string | null; ambiguous: boolean }> {
   const rows = await tx<{ id: string }[]>`
-    select id from services where contract_id = ${contractId} and client_id = ${clientId} order by id asc`;
+    select id from services where payung_contract_of(contract_id) = ${contractId} and client_id = ${clientId} order by id asc`;
   if (rows.length === 1) return { serviceId: rows[0].id, ambiguous: false };
   return { serviceId: null, ambiguous: rows.length > 1 };
 }

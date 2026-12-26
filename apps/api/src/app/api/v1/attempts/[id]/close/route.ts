@@ -7,6 +7,7 @@
 import { sales } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { pemicuKontrak } from '@/lib/kontrak-storage';
 import { handle, json, readJson } from '@/lib/http';
 
 interface AllocationBody {
@@ -36,6 +37,8 @@ interface Body {
   include_ppn?: boolean;
   /** Link Kontrak SPK/MoU — WAJIB (Sales mengisi di Closing, keputusan 2026-11-12). */
   contract_attachment?: string;
+  /** Catatan Closing — WAJIB (permintaan Sales 2026-11-23); tampil di Identitas & Baseline. */
+  catatan_closing?: string;
 }
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -63,7 +66,12 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       targetGmvBulanan: b.target_gmv_bulanan,
       includePPN: b.include_ppn === true,
       contractAttachment: b.contract_attachment ?? '',
+      catatanClosing: b.catatan_closing ?? '',
     });
+    // Cadangan Draft Kontrak (2026-12-15): closing tanpa draft ⇒ draft dari data
+    // yang ada (kurung siku kuning). Berjalan SETELAH closing commit dan tidak
+    // pernah menggagalkan closing.
+    await pemicuKontrak(db(), id, { cadangan: true });
     return json({ client_id: result.clientId, transaction_id: result.transactionId }, 201);
   });
 }

@@ -32,7 +32,7 @@
  *     komisinya ikut terkontaminasi. Setiap `SVC-` yang dibuat di sini
  *     WAJIB `sumber='meago'`.
  *
- * **D10 dibaca ulang** — gerbang tulis di sini adalah `permission.isLead(actor,
+ * **D10 dibaca ulang** — gerbang tulis di sini adalah `permission.isSpv(actor,
  * ACCOUNT_DIVISION)` (lead Account ATAU Director), BUKAN "Head Account saja":
  * tier "Head" terpisah belum ada di model peran (wave K-1, sengaja ditunda
  * pemilik 2026-09-07), dan `isLead` sudah mengikutsertakan Director.
@@ -89,6 +89,12 @@ export const MSG_ALREADY_DECIDED = '[order ini sudah diputuskan]';
 export const MSG_BRIDGE_EMPLOYEE_NOT_FOUND =
   '[employee layanan MEAGO Bridge tidak ditemukan, hubungi admin]';
 export const MSG_CLIENT_NOT_FOUND = '[klien tidak ditemukan]';
+/**
+ * Merchant MSDPS ini sudah punya klien CDPS (client_external_ref) — dipakai saat
+ * penerima memilih klien LAIN. Pesan BI, bukan galat constraint 23505 / 500 buta.
+ */
+export const msgMerchantSudahTerhubung = (clientId: string): string =>
+  `[merchant MSDPS ini sudah terhubung ke klien ${clientId}. Pilih klien tersebut atau kosongkan pilihan klien — satu merchant hanya boleh punya satu klien CDPS]`;
 export const MSG_LINK_DRIVE_INVALID =
   '[link Google Drive tidak valid, gunakan tautan https://drive.google.com atau https://docs.google.com]';
 export const MSG_SERVICE_NOT_FOUND = '[layanan tidak ditemukan]';
@@ -121,7 +127,7 @@ export function normalizeLinkDrive(v: unknown): string | null {
 
 /** canDecideOrder: lead Account or Director (D10, re-read — see header). */
 export function canDecideOrder(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION);
+  return permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 // ---------------------------------------------------------------------------
@@ -901,13 +907,31 @@ export async function accept(
       });
     }
 
+    // Repeat order: a merchant MSDPS whose `client_external_ref` already exists
+    // (an earlier accepted order) is an EXACT identity match, not a fuzzy guess —
+    // `UNIQUE (sumber, external_id)` guarantees at most one CLI- per merchant.
+    // A per-merchant advisory lock serialises two accepts of the same merchant,
+    // so the loser sees the winner's link instead of dying on 23505 (HTTP 500).
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`bridge:${SUMBER_MEAGO}:${payload.merchant.externalId}`}, 0))`;
+    const linkedRows = await tx<{ client_id: string }[]>`
+      select client_id from client_external_ref
+       where sumber = ${SUMBER_MEAGO} and external_id = ${payload.merchant.externalId}`;
+    const linkedClientId = linkedRows.length > 0 ? linkedRows[0].client_id : null;
+    const chosenClientId =
+      input.existingClientId !== null && input.existingClientId !== '' ? input.existingClientId : null;
+    if (linkedClientId !== null && chosenClientId !== null && chosenClientId !== linkedClientId) {
+      throw new ConflictError(msgMerchantSudahTerhubung(linkedClientId));
+    }
+    const attachClientId = linkedClientId ?? chosenClientId;
+
     // Attach to an existing client, or mint a new one (sumber='meago').
-    // NEVER auto-merge — existingClientId comes from a human choosing among
-    // `candidates()`, this function does not search on its own.
+    // A fuzzy/link match is never auto-merged — `chosenClientId` comes from a
+    // human choosing among `candidates()`. Only the exact, already-stored
+    // client_external_ref link above is followed automatically.
     let clientId: string;
-    if (input.existingClientId !== null && input.existingClientId !== '') {
+    if (attachClientId !== null) {
       const existing = await tx<{ id: string }[]>`
-        select id from clients where id = ${input.existingClientId} for update`;
+        select id from clients where id = ${attachClientId} for update`;
       if (existing.length === 0) throw new NotFoundError(MSG_CLIENT_NOT_FOUND);
       clientId = existing[0].id;
     } else {
@@ -933,11 +957,15 @@ export async function accept(
       });
     }
 
-    // client_external_ref — UNIQUE (sumber, external_id) catches a double-
-    // accept race properly. Insert directly, never check-then-insert.
-    await tx`
-      insert into client_external_ref (client_id, sumber, external_id, created_by)
-      values (${clientId}, ${SUMBER_MEAGO}, ${payload.merchant.externalId}, ${actor.employeeId})`;
+    // client_external_ref — written once per merchant (first accepted order).
+    // A repeat order already has its link (lookup above), so it is skipped
+    // rather than re-inserted. UNIQUE (sumber, external_id) stays as the
+    // backstop; the advisory lock above makes the first-accept race safe.
+    if (linkedClientId === null) {
+      await tx`
+        insert into client_external_ref (client_id, sumber, external_id, created_by)
+        values (${clientId}, ${SUMBER_MEAGO}, ${payload.merchant.externalId}, ${actor.employeeId})`;
+    }
 
     // client_external_billing — the attestation, verbatim from the stored
     // (immutable) payload. BRIDGE-DP (opsi b, 2026-11-04): the payment
@@ -984,7 +1012,10 @@ export async function accept(
       entityType: 'contract', entityId: ctrId, actorEmployeeId: actor.employeeId,
       action: 'create',
       beforeJson: null,
-      afterJson: { client_id: clientId, external_deal_code: payload.dealCode, trigger: 'bridge_accept' },
+      afterJson: {
+        client_id: clientId, external_deal_code: payload.dealCode, trigger: 'bridge_accept',
+        repeat_order: linkedClientId !== null,
+      },
       createdBy: actor.employeeId,
     });
 

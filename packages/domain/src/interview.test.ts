@@ -23,11 +23,11 @@ const actor = (employeeId: string, division: string, level: string, extra: { od?
 
 const OWNER = actor('EMP-0001', 'Account', 'staff');
 const NONOWNER = actor('EMP-0002', 'Account', 'staff');
-const ACC_LEAD = actor('EMP-0003', 'Account', 'lead');
+const ACC_LEAD = actor('EMP-0003', 'Account', 'spv');
 const OD = actor('EMP-0004', '', 'staff', { od: true });
 const DIRECTOR = actor('EMP-0005', '', 'staff', { director: true });
 const SALES = actor('EMP-0006', 'Sales', 'staff');
-const SALES_LEAD = actor('EMP-0007', 'Sales', 'lead');
+const SALES_LEAD = actor('EMP-0007', 'Sales', 'spv');
 const OTHER = actor('EMP-0008', 'Creative', 'staff');
 
 describe('interview permission predicates', () => {
@@ -77,6 +77,32 @@ const CLI_SHOPEE = 'CLI-ZZI-0003';
 const CLI_TARGET = 'CLI-ZZI-0004';
 const ALL_CLI = [CLI, CLI_RESUME, CLI_SHOPEE, CLI_TARGET];
 const created: string[] = [];
+
+/**
+ * Amandemen O57 (2026-12-11): satu sesi terbuka per KLIEN
+ * (`uq_interview_aktif_per_klien`). Tes yang memakai satu klien fixture untuk
+ * banyak skenario menutup sesi terbuka sebelumnya lewat jalur domain yang sah
+ * (→ Dibatalkan, dengan alasan) sebelum membuka sesi baru.
+ */
+async function tutupSesiTerbuka(clientId: string): Promise<void> {
+  const open = await sql<{ id: string; status: string }[]>`
+    select id, status from interview
+     where client_id = ${clientId}
+       and status not in ('Selesai', 'Selesai Dengan Catatan', 'Dibatalkan')`;
+  for (const r of open) {
+    if (r.status === 'Dikembalikan') {
+      await interview.transitionInterview(sql, DIRECTOR, r.id, 'Draft Isian');
+    }
+    await interview.transitionInterview(sql, DIRECTOR, r.id, 'Dibatalkan', {
+      alasanPembatalan: 'fixture tes: satu sesi terbuka per klien',
+    });
+  }
+}
+
+async function sesiBaru(a: Actor, input: interview.CreateInterviewInput) {
+  await tutupSesiTerbuka(input.clientId);
+  return interview.createInterview(sql, a, input);
+}
 
 afterAll(async () => {
   if (!sql) return;
@@ -173,7 +199,7 @@ dDb('interview write path (integration)', () => {
               'EMP-0006', 'EMP-0006', 'EMP-0001', 'EMP-0001')
       on conflict (id) do nothing`;
 
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI, salesClosingId: 'EMP-0006' });
+    const detail = await sesiBaru(OWNER, { clientId: CLI, salesClosingId: 'EMP-0006' });
     created.push(detail.interview.id);
     expect(detail.interview.id).toMatch(/^ITV-\d{6}-\d{4}$/);
     expect(detail.interview.status).toBe(iv.INTERVIEW_STATES.BelumDijadwalkan);
@@ -216,11 +242,14 @@ dDb('interview write path (integration)', () => {
   it('logs only scheduled/progressed interviews (blank Belum Dijadwalkan hidden); Account-scope; missing client 404', async () => {
     // A freshly created interview is 'Belum Dijadwalkan' — a blank attempt — and
     // must NOT clutter the log.
-    const blank = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const blank = await sesiBaru(OWNER, { clientId: CLI });
     created.push(blank.interview.id);
-    // A scheduled one SHOULD appear. Scheduling now requires riset awal complete
+    const rowsBlank = await interview.listInterviewsByClient(sql, OWNER, CLI);
+    expect(rowsBlank.some((r) => r.id === blank.interview.id)).toBe(false);
+    // A scheduled one SHOULD appear. (Amandemen O57: opening it closes the blank
+    // session first — one open session per client.) Scheduling now requires riset awal complete
     // (RAB-07), so finish it first.
-    const sched = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const sched = await sesiBaru(OWNER, { clientId: CLI });
     created.push(sched.interview.id);
     await completeRisetAwal(OWNER, sched.interview.id, CLI, { submit: true });
     await interview.scheduleInterview(sql, OWNER, sched.interview.id, {
@@ -230,23 +259,31 @@ dDb('interview write path (integration)', () => {
 
     const rows = await interview.listInterviewsByClient(sql, OWNER, CLI);
     expect(rows.some((r) => r.id === sched.interview.id)).toBe(true);
-    expect(rows.some((r) => r.id === blank.interview.id)).toBe(false);
     expect(rows.every((r) => r.status !== iv.INTERVIEW_STATES.BelumDijadwalkan)).toBe(true);
     // Newest first (created_at desc).
     for (let i = 1; i < rows.length; i++) {
       expect(rows[i - 1].createdAt >= rows[i].createdAt).toBe(true);
     }
 
-    // The log is Account-scope: Sales and a non-owner Account staff are denied.
-    await expect(interview.listInterviewsByClient(sql, SALES, CLI)).rejects.toThrow(/akses/);
+    // Non-owner Account staff tetap ditolak.
     await expect(interview.listInterviewsByClient(sql, NONOWNER, CLI)).rejects.toThrow(/akses/);
+    // Keputusan 2026-11-27 `sales-pic-delivery-klien-baca`: Sales PIC klien
+    // (EMP-0006 = clients.sales_pic_id) membaca LOG read-only — tanpa skor;
+    // Sales lain dan id yang sama di divisi lain tetap ditolak.
+    const salesRows = await interview.listInterviewsByClient(sql, SALES, CLI);
+    expect(salesRows.map((r) => r.id)).toEqual(rows.map((r) => r.id));
+    expect(salesRows.every((r) => r.skorKualifikasi === null)).toBe(true);
+    await expect(interview.listInterviewsByClient(sql, actor('EMP-0099', 'Sales', 'staff'), CLI)).rejects.toThrow(/akses/);
+    await expect(interview.listInterviewsByClient(sql, actor('EMP-0006', 'Creative', 'staff'), CLI)).rejects.toThrow(/akses/);
+    // Rekaman penuh tetap internal Account.
+    await expect(interview.getInterview(sql, SALES, sched.interview.id)).rejects.toThrow(/akses/);
 
     // A client that does not exist is a 404, not an empty list.
     await expect(interview.listInterviewsByClient(sql, OWNER, 'CLI-ZZI-9999')).rejects.toThrow(interview.MSG_NOT_FOUND);
   });
 
   it('rejects an out-of-set schedule format with a BI message (not a 500), and accepts a valid one', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     const id = detail.interview.id;
     const when = '2026-08-20T04:00:00.000Z';
@@ -282,7 +319,7 @@ dDb('interview write path (integration)', () => {
   it('starts an interview directly (Belum Dijadwalkan → Sedang Berlangsung) with no schedule', async () => {
     // Client schedules shift unpredictably, so the AM must be able to start the
     // interview without first locking a jadwal (edges added 20260812000000).
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     expect(detail.interview.status).toBe(iv.INTERVIEW_STATES.BelumDijadwalkan);
 
@@ -306,7 +343,7 @@ dDb('interview write path (integration)', () => {
   });
 
   it('resolvePrasyarat flips prasyarat to selesai (AM only; Sales/non-owner forbidden)', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI, salesClosingId: 'EMP-0006' });
+    const detail = await sesiBaru(OWNER, { clientId: CLI, salesClosingId: 'EMP-0006' });
     created.push(detail.interview.id);
     // A bersyarat-scoring input (55..74, no deal-breaker): total 70. prasyarat starts 'jalan'.
     const input: iv.KualifikasiInput = {
@@ -363,7 +400,7 @@ dDb('interview write path (integration)', () => {
 
 dDb('riset awal (langkah 1)', () => {
   it('starts with the session: opening Kelola Klien anchors it, duration is null until submit', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
 
     const ra = detail.risetAwal;
@@ -378,7 +415,7 @@ dDb('riset awal (langkah 1)', () => {
   });
 
   it('submit closes the measurement and derives the duration from the two anchors', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     const id = detail.interview.id;
 
@@ -396,7 +433,7 @@ dDb('riset awal (langkah 1)', () => {
   });
 
   it('is recomputable from the audit log alone (house rule #4)', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     const id = detail.interview.id;
     const done = await interview.submitRisetAwal(sql, OWNER, id);
@@ -414,7 +451,7 @@ dDb('riset awal (langkah 1)', () => {
   });
 
   it('refuses a second submit — the finish line does not move', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     const id = detail.interview.id;
     const first = await interview.submitRisetAwal(sql, OWNER, id);
@@ -427,8 +464,57 @@ dDb('riset awal (langkah 1)', () => {
     expect(after.risetAwal?.disubmitPada).toBe(first.disubmitPada);
   });
 
+  it('Link Riset Awal (2026-11-27): disimpan ter-trim saat submit, terbaca, dan tercatat di audit', async () => {
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
+    created.push(detail.interview.id);
+    const id = detail.interview.id;
+    const link = 'https://docs.google.com/document/d/riset-zz';
+
+    const done = await interview.submitRisetAwal(sql, OWNER, id, { linkRisetAwal: `  ${link}  ` });
+    expect(done.linkRisetAwal).toBe(link);
+    expect((await interview.getInterview(sql, OWNER, id)).risetAwal?.linkRisetAwal).toBe(link);
+
+    const audit = await sql<{ after_json: Record<string, unknown> }[]>`
+      select after_json from audit_log
+       where entity_type = 'riset_awal' and entity_id = ${id} and action = 'link_riset_awal'`;
+    expect(audit.length).toBe(1);
+    expect(audit[0].after_json.link_riset_awal).toBe(link);
+  });
+
+  it('Link Riset Awal opsional: absen/kosong ⇒ null, tanpa baris audit link', async () => {
+    for (const blank of [undefined, null, '', '   ']) {
+      const detail = await sesiBaru(OWNER, { clientId: CLI });
+      created.push(detail.interview.id);
+      const done = await interview.submitRisetAwal(sql, OWNER, detail.interview.id, { linkRisetAwal: blank });
+      expect(done.status).toBe(iv.RISET_AWAL_STATES.Selesai);
+      expect(done.linkRisetAwal).toBeNull();
+      const audit = await sql`
+        select 1 from audit_log
+         where entity_type = 'riset_awal' and entity_id = ${detail.interview.id} and action = 'link_riset_awal'`;
+      expect(audit.length).toBe(0);
+    }
+  });
+
+  it('Link Riset Awal bukan tautan http/https ditolak — langkah tetap Berjalan', async () => {
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
+    created.push(detail.interview.id);
+    const id = detail.interview.id;
+    for (const bad of ['drive.google.com/x', 'javascript:alert(1)', 'ftp://x.example/a', 'https://a b.example', 'https://' + 'a'.repeat(2050)]) {
+      await expect(interview.submitRisetAwal(sql, OWNER, id, { linkRisetAwal: bad })).rejects.toThrow(
+        interview.MSG_LINK_RISET_AWAL_BUKAN_TAUTAN,
+      );
+    }
+    const after = await interview.getInterview(sql, OWNER, id);
+    expect(after.risetAwal?.status).toBe(iv.RISET_AWAL_STATES.Berjalan);
+    expect(after.risetAwal?.disubmitPada).toBeNull();
+    // Lapis kedua: CHECK di DB menolak skema selain http/https walau lewat UPDATE langsung.
+    await expect(
+      sql`update interview_riset_awal set link_riset_awal = 'javascript:alert(1)' where interview_id = ${id}`,
+    ).rejects.toThrow(/ck_riset_awal_link_http/);
+  });
+
   it('write gate: assigned AM, Account lead and Director may submit; non-owner/Sales/OD may not', async () => {
-    const mine = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const mine = await sesiBaru(OWNER, { clientId: CLI });
     created.push(mine.interview.id);
     for (const denied of [NONOWNER, SALES, OD, OTHER]) {
       await expect(interview.submitRisetAwal(sql, denied, mine.interview.id)).rejects.toThrow(/akses/);
@@ -439,13 +525,13 @@ dDb('riset awal (langkah 1)', () => {
 
     // The Account lead acts for the AM; a Director may too (separate sessions,
     // since submit is once-only).
-    const byLead = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const byLead = await sesiBaru(OWNER, { clientId: CLI });
     created.push(byLead.interview.id);
     expect((await interview.submitRisetAwal(sql, ACC_LEAD, byLead.interview.id)).disubmitOleh).toBe(
       ACC_LEAD.employeeId,
     );
 
-    const byDirector = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const byDirector = await sesiBaru(OWNER, { clientId: CLI });
     created.push(byDirector.interview.id);
     expect((await interview.submitRisetAwal(sql, DIRECTOR, byDirector.interview.id)).status).toBe(
       iv.RISET_AWAL_STATES.Selesai,
@@ -453,7 +539,7 @@ dDb('riset awal (langkah 1)', () => {
   });
 
   it('anchors are immutable at the DB, even on a direct service-role UPDATE', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     const id = detail.interview.id;
 
@@ -474,7 +560,7 @@ dDb('riset awal (langkah 1)', () => {
   });
 
   it('a submitted riset awal makes the session visible in the log, with its duration', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     const id = detail.interview.id;
 
@@ -511,6 +597,21 @@ dDb('riset awal (langkah 1)', () => {
     expect(again.interview.id).toBe(first.interview.id);
     expect(again.risetAwal?.dimulaiPada).toBe(first.risetAwal?.dimulaiPada);
 
+    // Amandemen O57 (2026-12-11): the session is CLIENT-level. A click from a
+    // Service hub (older caller still sending a service_id) lands on the same
+    // session, and the session itself carries no service_id.
+    const viaService = await interview.openKelolaKlien(sql, OWNER, { clientId: CLI_RESUME, serviceId: 'SVC-ZZI-0001' });
+    expect(viaService.interview.id).toBe(first.interview.id);
+    expect(first.interview.serviceId).toBeNull();
+    // …and a second open session for the same client is refused with a BI
+    // message, at the domain AND at the DB wall.
+    await expect(interview.createInterview(sql, OWNER, { clientId: CLI_RESUME })).rejects.toThrow(
+      interview.MSG_INTERVIEW_TERBUKA_SUDAH_ADA,
+    );
+    await expect(sql`
+      insert into interview (id, client_id, am_pengisi_id, created_by)
+      values ('ITV-ZZI-DUPE', ${CLI_RESUME}, 'EMP-0001', 'EMP-0001')`).rejects.toThrow(/uq_interview_aktif_per_klien/);
+
     // Once the session is closed out, the next click opens a fresh one.
     await interview.transitionInterview(sql, ACC_LEAD, first.interview.id, iv.INTERVIEW_STATES.Dibatalkan, {
       alasanPembatalan: 'klien menunda',
@@ -536,7 +637,7 @@ dDb('riset awal (langkah 1)', () => {
 
 dDb('timeline kelola klien (langkah 1–3)', () => {
   it('reports three steps with the owner thresholds, all unstarted on a fresh session', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
 
     const t = await interview.getKelolaKlienTimeline(sql, OWNER, detail.interview.id);
@@ -555,7 +656,7 @@ dDb('timeline kelola klien (langkah 1–3)', () => {
   });
 
   it('walks the anchors: riset awal submit starts step 2, starting the interview closes it', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     const id = detail.interview.id;
 
@@ -581,7 +682,7 @@ dDb('timeline kelola klien (langkah 1–3)', () => {
   });
 
   it('starts step 3 when the interview completes, and its anchors are frozen', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     const id = detail.interview.id;
 
@@ -608,7 +709,7 @@ dDb('timeline kelola klien (langkah 1–3)', () => {
   });
 
   it('counts WORKING days: a registered national holiday does not count against the AM', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     const id = detail.interview.id;
 
@@ -655,7 +756,7 @@ dDb('timeline kelola klien (langkah 1–3)', () => {
   });
 
   it('flags a genuinely overdue step as terlambat while it is still running', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     const id = detail.interview.id;
 
@@ -673,7 +774,7 @@ dDb('timeline kelola klien (langkah 1–3)', () => {
   });
 
   it('marks a BACKFILLED riset awal tidak_berlaku — shown, never judged', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI });
+    const detail = await sesiBaru(OWNER, { clientId: CLI });
     created.push(detail.interview.id);
     const id = detail.interview.id;
 
@@ -695,7 +796,7 @@ dDb('timeline kelola klien (langkah 1–3)', () => {
   });
 
   it('is Account-scope: Sales and a non-owner AM cannot read how fast the AM worked', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI, salesClosingId: 'EMP-0006' });
+    const detail = await sesiBaru(OWNER, { clientId: CLI, salesClosingId: 'EMP-0006' });
     created.push(detail.interview.id);
     for (const denied of [SALES, NONOWNER, OTHER]) {
       await expect(interview.getKelolaKlienTimeline(sql, denied, detail.interview.id)).rejects.toThrow(/akses/);
@@ -739,7 +840,7 @@ function baseScoreInput(o: { aov: bigint; skuSiap: number }): iv.KualifikasiInpu
 
 dDb('RAB-06 — riset awal scored inputs are server-authoritative', () => {
   const mkInterview = async (): Promise<string> => {
-    const d = await interview.createInterview(sql, OWNER, { clientId: CLI, salesClosingId: 'EMP-0006' });
+    const d = await sesiBaru(OWNER, { clientId: CLI, salesClosingId: 'EMP-0006' });
     created.push(d.interview.id);
     return d.interview.id;
   };
@@ -796,7 +897,7 @@ dDb('RAB-06 — riset awal scored inputs are server-authoritative', () => {
       values (${CLI_TARGET}, 'PIC', 'Toko', 'Jakarta', 'https://t.example', 'Fashion', 0, 100000000,
               'EMP-0006', 'EMP-0006', 'EMP-0001', 'EMP-0001')
       on conflict (id) do update set target_gmv = excluded.target_gmv`;
-    const d = await interview.createInterview(sql, OWNER, { clientId: CLI_TARGET, salesClosingId: 'EMP-0006' });
+    const d = await sesiBaru(OWNER, { clientId: CLI_TARGET, salesClosingId: 'EMP-0006' });
     created.push(d.interview.id);
     const id = d.interview.id;
 
@@ -851,7 +952,7 @@ dDb('RAB-07 — prerequisite gate (interview needs riset awal)', () => {
       values (${CLI_SHOPEE}, 'Shopee', 'https://s.example', true, 'EMP-0001') returning id`;
     const shopeeId = Number(sh[0].id);
 
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI_SHOPEE, salesClosingId: 'EMP-0006' });
+    const detail = await sesiBaru(OWNER, { clientId: CLI_SHOPEE, salesClosingId: 'EMP-0006' });
     created.push(detail.interview.id);
     const id = detail.interview.id;
 
@@ -894,7 +995,7 @@ dDb('RAB-07 — prerequisite gate (interview needs riset awal)', () => {
   });
 
   it('an unconfirmed isian blocks the start even after riset awal is submitted', async () => {
-    const detail = await interview.createInterview(sql, OWNER, { clientId: CLI_SHOPEE, salesClosingId: 'EMP-0006' });
+    const detail = await sesiBaru(OWNER, { clientId: CLI_SHOPEE, salesClosingId: 'EMP-0006' });
     created.push(detail.interview.id);
     const id = detail.interview.id;
 

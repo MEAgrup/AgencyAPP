@@ -41,6 +41,8 @@
  * tempat (arsitekturnya salah total, bukan cuma kandidatnya).
  */
 
+import { parsePdtAngka } from './angka';
+
 const normLabel = (s: unknown): string => String(s ?? '').trim().toLowerCase();
 
 /** "DD/MM/YYYY" → "YYYY-MM-DD", atau `null` bila bentuknya tidak cocok/kalendernya tidak valid. */
@@ -393,8 +395,13 @@ export function ekstrakPeriodePreambleTiktok(aoa: readonly (readonly unknown[])[
   return null;
 }
 
-/** Verdict identitas (Rule 2-4): `cocok` (jalur normal) · `usulkan_ikat` (kolom masih kosong, F-4) · `tolak` (menyebut KEDUA nilai, house convention #5). */
-export type PdtIdentitasVerdict = { status: 'cocok' } | { status: 'usulkan_ikat'; usulan: string } | { status: 'tolak'; pesan: string };
+/**
+ * Verdict identitas (Rule 2-4): `cocok` (jalur normal; `peringatan` opsional = catatan
+ * NON-blocking, mis. TikTok kreator terbanyak bukan akun toko) · `usulkan_ikat` (kolom
+ * masih kosong, F-4 — Shopee saja sejak 2026-12-11) · `tolak` (menyebut KEDUA nilai,
+ * house convention #5).
+ */
+export type PdtIdentitasVerdict = { status: 'cocok'; peringatan?: string } | { status: 'usulkan_ikat'; usulan: string } | { status: 'tolak'; pesan: string };
 
 /**
  * Rule 2 (+ pengikatan `shop_id`, revisi sesi 2 Q-1 opsi A): `ID Toko`
@@ -416,8 +423,26 @@ export function validasiIdentitasShopee(preamble: PdtPreambleShopee, shopIdTersi
 }
 
 /**
- * Rule 3-4: `ID Kreator` terbanyak di berkas vs `client_platforms.akun_konten_toko`.
- * `akunKontenToko` kosong/`null` ⇒ `usulkan_ikat` (batch TikTok PERTAMA).
+ * Rule 3-4 — **DIREVISI 2026-12-11 (keputusan Yohan,
+ * `docs/decisions/2026-12-11-pdt-identitas-tiktok-non-blocking.md`): TIDAK PERNAH
+ * menolak batch lagi, kecuali `ID Kreator` sama sekali tidak ada.**
+ *
+ * Kenapa: ekspor `tt_video`/`tt_live` memuat SEMUA kreator, termasuk ribuan
+ * afiliasi. Afiliasi yang sangat aktif bisa punya baris lebih banyak daripada
+ * akun resmi toko (produksi: `CLI-202608-0008` Medikam Hijamah — afiliasi
+ * `kangdahlan.rsa1` 323 baris vs `medikam.hijamah` 291 baris) — 15/15 batch
+ * `ditolak` produksi adalah kasus ini, semuanya toko yang BENAR. "Kreator
+ * terbanyak" bukan sinyal identitas toko yang andal, jadi ketidakcocokannya
+ * hanya jadi `peringatan`. Pengaman salah-toko TikTok yang ketat pindah ke ID
+ * produk (`tt_product_analytics` vs `pdt_sku_master` toko lain) dan hash ZIP
+ * (lihat `periksaPengamanSalahTokoTiktok`, `@cdps/domain` `pdt.ts`).
+ *
+ * `akunKontenToko` kosong ⇒ juga `cocok` + `peringatan` (bukan lagi
+ * `usulkan_ikat` yang memblokir di `identitas_belum_terikat`): kreator yang
+ * belum terdaftar dicatat `is_akun_toko = false` (afiliasi) oleh ekstraktor
+ * fakta, dan angka resmi-vs-afiliasi level toko dibaca dari kolom atribusi
+ * `tt_shop_analytics` (`ekstrakAtribusiResmiTiktok`). Shopee TIDAK berubah —
+ * `validasiIdentitasShopee` tetap menolak `shop_id` yang tidak cocok/hilang.
  */
 export function validasiIdentitasTiktok(
   idKreatorTerbanyak: string | null,
@@ -426,12 +451,70 @@ export function validasiIdentitasTiktok(
   if (idKreatorTerbanyak == null) {
     return { status: 'tolak', pesan: '[ID Kreator tidak ditemukan di berkas TikTok, periksa kelengkapan export]' };
   }
-  if (akunKontenToko == null || akunKontenToko.length === 0) return { status: 'usulkan_ikat', usulan: idKreatorTerbanyak };
+  if (akunKontenToko == null || akunKontenToko.length === 0) {
+    return {
+      status: 'cocok',
+      peringatan: `[akun_konten_toko klien belum diisi — kreator terbanyak di berkas: ${idKreatorTerbanyak}; semua kreator dicatat sebagai afiliasi sampai akun toko didaftarkan, batch tetap diproses]`,
+    };
+  }
   if (akunKontenToko.includes(idKreatorTerbanyak)) return { status: 'cocok' };
   return {
-    status: 'tolak',
-    pesan: `[ID Kreator di berkas (${idKreatorTerbanyak}) tidak terdaftar di akun_konten_toko klien (${akunKontenToko.join(', ')})]`,
+    status: 'cocok',
+    peringatan: `[ID Kreator terbanyak di berkas (${idKreatorTerbanyak}) tidak terdaftar di akun_konten_toko klien (${akunKontenToko.join(', ')}) — kemungkinan afiliasi aktif, dicatat sebagai afiliasi; batch tetap diproses]`,
   };
+}
+
+/** Kolom `tt_shop_analytics` (baris "Ringkasan data") yang memisahkan GMV akun RESMI toko dari GMV afiliasi — ejaan pertama yang ditemukan dipakai (dua generasi ekspor, lihat `header-nyata.fixture.ts`). */
+const KOLOM_ATRIBUSI_TIKTOK = {
+  liveResmi: ['GMV dari LIVE akun tertaut', 'GMV LIVE penjual', 'GMV dari LIVE penjual'],
+  videoResmi: ['GMV dari video akun tertaut', 'GMV video penjual', 'GMV dari video penjual'],
+  liveAfiliasi: ['GMV dari LIVE kreator', 'GMV LIVE afiliasi', 'GMV LIVE kreator'],
+  videoAfiliasi: ['GMV dari video afiliasi', 'GMV video kreator', 'GMV dari video kreator'],
+} as const;
+
+export interface PdtAtribusiResmiTiktok {
+  /** GMV LIVE dari akun resmi/tertaut toko — `null` bila kolomnya tidak ada di berkas. */
+  gmvLiveResmi: number | null;
+  gmvVideoResmi: number | null;
+  gmvLiveAfiliasi: number | null;
+  gmvVideoAfiliasi: number | null;
+  /** Σ live+video resmi; `null` bila KEDUA kolomnya tidak ada. */
+  gmvResmi: number | null;
+  gmvAfiliasi: number | null;
+}
+
+/**
+ * Pemisahan Official vs Afiliasi LEVEL TOKO langsung dari atribusi TikTok
+ * sendiri (`tt_shop_analytics`, baris total tepat di bawah header) — tidak
+ * bergantung pada pendaftaran manual `akun_konten_toko` (2026-12-11). `null`
+ * bila tidak satu pun kolom atribusi ada (ekspor lama/terpotong): pemanggil
+ * lalu jatuh ke pemisahan per-kreator `is_akun_toko` seperti sebelumnya.
+ */
+export function ekstrakAtribusiResmiTiktok(
+  aoa: readonly (readonly unknown[])[],
+  barisHeader: number,
+): PdtAtribusiResmiTiktok | null {
+  const header = aoa[barisHeader - 1];
+  const total = aoa[barisHeader];
+  if (!header || !total) return null;
+  const baca = (kandidat: readonly string[]): number | null => {
+    for (const k of kandidat) {
+      const i = header.findIndex((c) => normLabel(c) === normLabel(k));
+      if (i !== -1) return parsePdtAngka(total[i]);
+    }
+    return null;
+  };
+  const gmvLiveResmi = baca(KOLOM_ATRIBUSI_TIKTOK.liveResmi);
+  const gmvVideoResmi = baca(KOLOM_ATRIBUSI_TIKTOK.videoResmi);
+  const gmvLiveAfiliasi = baca(KOLOM_ATRIBUSI_TIKTOK.liveAfiliasi);
+  const gmvVideoAfiliasi = baca(KOLOM_ATRIBUSI_TIKTOK.videoAfiliasi);
+  const jumlah = (a: number | null, b: number | null): number | null => (a == null && b == null ? null : (a ?? 0) + (b ?? 0));
+  const hasil = {
+    gmvLiveResmi, gmvVideoResmi, gmvLiveAfiliasi, gmvVideoAfiliasi,
+    gmvResmi: jumlah(gmvLiveResmi, gmvVideoResmi),
+    gmvAfiliasi: jumlah(gmvLiveAfiliasi, gmvVideoAfiliasi),
+  };
+  return hasil.gmvResmi == null && hasil.gmvAfiliasi == null ? null : hasil;
 }
 
 /** Satu berkas dalam batch, untuk resolusi periode batch (Rule 5). `periode: null` = berkas ini tidak membawa tanggal terbaca. */

@@ -38,11 +38,11 @@ const am = (id = 'ZZ-AM') => ({
 });
 const accountLead = () => ({
   employeeId: 'ZZ-SPV',
-  role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const otherDivLead = () => ({
   employeeId: 'ZZ-CRE-LEAD',
-  role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+  role: permission.makeRole({ division: 'Creative', level: 'spv' }),
 });
 const director = () => ({
   employeeId: 'ZZ-DIR',

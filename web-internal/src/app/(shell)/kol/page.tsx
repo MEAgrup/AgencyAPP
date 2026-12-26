@@ -21,7 +21,7 @@ export default function KolWorkspacePage() {
       (role.od ||
         role.director ||
         role.division.toLowerCase() === 'kol' ||
-        (role.level === 'lead' && role.division.toLowerCase() === 'account')),
+        (role.level === 'spv' && role.division.toLowerCase() === 'account')),
   );
 
   const [briefs, setBriefs] = useState<Brief[] | null>(null);

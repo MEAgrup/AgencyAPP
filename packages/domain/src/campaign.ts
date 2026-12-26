@@ -35,6 +35,7 @@
 
 import { bi, money, page, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import * as keyset from './keyset';
 
 /** Authenticated employee + resolved role. */
 export type Actor = permission.Actor;
@@ -229,7 +230,7 @@ export function canCreate(a: Actor): boolean {
   if (a.role.director) {
     return true;
   }
-  return a.role.division === MARKETING_DIVISION && (a.role.level === permission.LevelStaff || a.role.level === permission.LevelLead);
+  return permission.inDivision(a, MARKETING_DIVISION) && (permission.hasDivisionLevel(a));
 }
 
 /**
@@ -240,18 +241,18 @@ export function canManageCampaign(a: Actor, owner: string): boolean {
   if (a.role.director) {
     return true;
   }
-  if (a.role.division !== MARKETING_DIVISION) {
+  if (!permission.inDivision(a, MARKETING_DIVISION)) {
     return false;
   }
-  if (a.role.level === permission.LevelLead) {
+  if (a.role.level === permission.LevelSpv) {
     return true;
   }
-  return a.role.level === permission.LevelStaff && a.employeeId === owner;
+  return permission.isStaffOrTeamLead(a) && a.employeeId === owner;
 }
 
 /** §5 Rule 3 / M3-OA-6 reassign gate: ONLY a Marketing lead/head or a Director. */
 export function canReassign(a: Actor): boolean {
-  return permission.isLead(a, MARKETING_DIVISION);
+  return permission.isSpv(a, MARKETING_DIVISION);
 }
 
 /**
@@ -273,7 +274,7 @@ export function canPickCampaign(a: Actor): boolean {
   if (permission.canReadAll(a)) {
     return true; // OD (read-only everywhere) + Director
   }
-  return a.role.division === SALES_DIVISION || a.role.division === MARKETING_DIVISION;
+  return permission.inDivision(a, SALES_DIVISION) || permission.inDivision(a, MARKETING_DIVISION);
 }
 
 /** §5 read gate: OD/Director (everywhere), Marketing lead/head (division-wide), owning staff. */
@@ -281,7 +282,7 @@ export function canViewCampaign(a: Actor, owner: string): boolean {
   if (permission.canReadDivision(a, MARKETING_DIVISION)) {
     return true; // Marketing lead, OD, Director
   }
-  return a.role.division === MARKETING_DIVISION && a.employeeId === owner;
+  return permission.inDivision(a, MARKETING_DIVISION) && a.employeeId === owner;
 }
 
 // ---------------------------------------------------------------------------
@@ -503,7 +504,7 @@ export async function listCampaigns(
   pageReq?: page.PageRequest,
 ): Promise<page.Page<Campaign>> {
   const seeAll = permission.canReadDivision(actor, MARKETING_DIVISION); // Marketing lead, OD, Director
-  const ownOnly = !seeAll && actor.role.division === MARKETING_DIVISION;
+  const ownOnly = !seeAll && permission.inDivision(actor, MARKETING_DIVISION);
   if (!seeAll && !ownOnly) {
     throw new ForbiddenError(MSG_FORBIDDEN);
   }
@@ -515,10 +516,10 @@ export async function listCampaigns(
   const rows = await sql<CampaignRow[]>`
     ${selectCampaign(sql)}
      where (${ownerFilter} = '' or owner_employee_id = ${ownerFilter})
-       and (created_at, id) < (${b.at}, ${b.id})
+       and ${keyset.after(sql, 'campaigns', b)}
      order by created_at desc, id desc
      limit ${b.limit}::bigint`;
-  return page.paginate(rows.map(rowToCampaign), pageReq, (c) => ({ createdAt: c.createdAt, id: c.id }));
+  return page.paginate(rows, pageReq, rowToCampaign);
 }
 
 /**
@@ -654,8 +655,7 @@ export async function campaignClients(sql: Queryable, actor: Actor, campaignId: 
 // Helpers.
 // ---------------------------------------------------------------------------
 
-interface CampaignRow {
-  id: string;
+interface CampaignRow extends page.CursorRow {
   name: string;
   channel: string;
   is_online: boolean;
@@ -702,7 +702,7 @@ interface CampaignClientRow {
 /** selectCampaign is the shared Campaign column list (nested sql fragment). */
 function selectCampaign(sql: Queryable) {
   return sql`select id, name, channel, is_online, is_offline, start_date, end_date,
-    owner_employee_id, status, created_by, created_at from campaigns`;
+    owner_employee_id, status, created_by, created_at, ${keyset.cursorAt(sql, 'campaigns')} from campaigns`;
 }
 
 function rowToCampaign(r: CampaignRow): Campaign {

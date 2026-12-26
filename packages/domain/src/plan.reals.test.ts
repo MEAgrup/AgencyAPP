@@ -163,7 +163,7 @@ describeDb('hybrid actuals under RLS + trigger (B-06 frozen invariant)', () => {
   it('keeps private.jwt_can_write_plan ≡ TS canWritePlan (must not diverge)', async () => {
     await seed();
     const owner = { employeeId: OWNER_AM, role: actorRole('Account', 'staff') };
-    const lead = { employeeId: 'ZZA-LEAD', role: actorRole('Account', 'lead') };
+    const lead = { employeeId: 'ZZA-LEAD', role: actorRole('Account', 'spv') };
     const outsider = { employeeId: OTHER_AM, role: actorRole('Account', 'staff') };
 
     for (const [who, expected] of [

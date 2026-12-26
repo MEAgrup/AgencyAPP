@@ -36,7 +36,7 @@ export default function AdminClientContactsPage() {
 
   const canWrite =
     !!role?.director ||
-    (role?.division === 'Account' && (role?.level === 'lead' || role?.level === 'staff'));
+    (role?.division === 'Account' && (role?.level === 'staff' || role?.level === 'lead' || role?.level === 'spv'));
 
   const [rows, setRows] = useState<ClientContactAccount[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

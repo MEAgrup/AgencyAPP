@@ -103,3 +103,11 @@ export * as px from './px';
 // M21 Tugas Grok Bot — skema 3 tool MCP, validasi argumen, konfigurasi
 // GROKBOT_*, jendela sweeper WIB, payload webhook (murni, nol I/O).
 export * as grokbot from './grokbot-tools';
+// M23 Master Deck AM — deck 16:9 "3 in 1" (Onboarding/Weekly/Monthly) berbentuk
+// deck acuan tim Client Operation: dokumen `cdps.masterdeck.v1` yang seluruh
+// teksnya bisa disunting, pengisi dari Laporan PDT + Strategi, penyaji HTML.
+export * as masterdeck from './masterdeck';
+// Draft Kontrak (SPK) Otomatis (Yohan 2026-12-15): generator isi dari template
+// `docs/legal/templates/` (dibaca pemanggil saat runtime), terbilang, nomor SPK,
+// penulis .docx murni. Keputusan `docs/decisions/2026-12-15-draft-kontrak-otomatis.md`.
+export * as kontrak from './kontrak';

@@ -66,9 +66,15 @@ export interface Client {
   contract_attachment: string | null;
   /** DERIVED — transaksi ada tetapi link kontrak masih kosong ("Belum SPK"). */
   belum_spk: boolean;
+  /** Catatan Closing dari Sales (wajib sejak 2026-11-27). Hanya `GET /clients/{id}`;
+   *  null = klien lahir sebelum aturan itu. */
+  catatan_closing?: string | null;
   released_to_account_at: string | null;
   platforms: Platform[];
   sales_allocation: Allocation[];
+  /** Link Riset Awal terbaru (2026-11-27). Hanya `GET /clients/{id}`; null = belum ada /
+   *  pembaca di luar akses riset awal (OD/Director, Account lead, AM pemilik). */
+  link_riset_awal?: string | null;
   services: ServiceLine[];
   /**
    * FS-5b (feedback tim Sales 2026-09-09) — durasi kontrak TERBARU klien ini,
@@ -214,7 +220,7 @@ export function canAttachContract(role: Role | null | undefined, employeeId: str
   // Layered sales_admin (DECISIONS 2026-11-24): link SPK klien mana pun.
   if (role.sales_admin === true) return true;
   if (role.division !== 'Sales') return false;
-  if (role.level === 'lead') return true;
+  if (role.level === 'spv') return true;
   if (role.level !== 'staff' || !employeeId) return false;
   return client.sales_pic_id === employeeId ||
     client.sales_allocation.some((a) => a.salesperson_id === employeeId);

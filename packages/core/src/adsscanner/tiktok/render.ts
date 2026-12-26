@@ -158,9 +158,23 @@ function seksiAngle(p: AdsScannerPayload): string {
   ${table(p.angles.toko, 'Konten toko')}`;
 }
 
+function seksiVideoWinning(p: AdsScannerPayload): string {
+  if (!p.winners.length) return kosong('Belum ada video yang lolos benchmark di periode ini.');
+  const nama = new Map(p.sku.map((s) => [s.pid, s.nama]));
+  const rows = p.winners.map((v) => `<tr class="border-b border-slate-50">
+    <td class="py-2 pr-3">${v.kreator ? `@${esc(v.kreator)}` : '—'}</td>
+    <td class="py-2 pr-3 max-w-[320px]">${esc(v.caption).slice(0, 90)}${/^https?:\/\//i.test(v.url) ? `<div><a class="text-indigo-700" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">Buka video</a></div>` : ''}</td>
+    <td class="py-2 pr-3">${esc(nama.get(v.pid) ?? v.pid).slice(0, 52)}</td>
+    <td class="py-2 pr-3 text-right font-mono">${v.gpm == null ? '—' : rp(v.gpm)}</td>
+    <td class="py-2 text-right font-mono">${rp(v.gmv)}</td>
+  </tr>`);
+  return tabel(['Kreator', 'Video', 'SKU', 'GPM', 'GMV'], rows, ['l', 'l', 'l', 'r', 'r']);
+}
+
 export function renderBody(p: AdsScannerPayload): string {
   const seksi: [string, string][] = [
     ['Vonis Akun', seksiVerdict(p)],
+    ['Video Winning', seksiVideoWinning(p)],
     ...ALL_BUCKETS.map((b): [string, string] => [`Keputusan SKU — ${b}`, seksiBucket(p, b)]),
     ['SKU Mati (belanja tanpa Analitik Produk)', seksiSkuMati(p)],
     ['Realokasi Budget', seksiRealokasi(p)],

@@ -9,11 +9,14 @@
  *   request queue with its notifications, and taskMetrics recompute-from-log.
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { bi, permission } from '@cdps/core';
+import { bi, division, permission } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import {
   approveBlockRequest,
+  assignAssetPic,
   assignPic,
+  BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS,
+  briefOutputLinkRequired,
   canExecute,
   canManageTask,
   canRequestBlock,
@@ -44,13 +47,19 @@ const creativeStaff = (id = 'ZZ-C'): Actor => ({
   employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }),
 });
 const creativeLead = (id = 'ZZ-CLEAD'): Actor => ({
-  employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+  employeeId: id, divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }),
+});
+const aiOptStaff = (id = 'ZZ-AIO'): Actor => ({
+  employeeId: id, divisi: 'AI Optimizer', role: permission.makeRole({ division: 'AI Optimizer', level: 'staff' }),
+});
+const storeOpsStaff = (id = 'ZZ-SO'): Actor => ({
+  employeeId: id, divisi: 'Store Operation', role: permission.makeRole({ division: 'Store Operation', level: 'staff' }),
 });
 const adsStaff = (id = 'ZZ-A'): Actor => ({
   employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }),
 });
 const accountLead = (): Actor => ({
-  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const am = (id = 'ZZ-SINTA'): Actor => ({
   employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }),
@@ -243,13 +252,13 @@ async function registerStaff(id: string, division: string, level: string): Promi
 }
 
 /** A released client + [Briefed] service + a [To Do] Creative brief. Returns ids. */
-async function briefFixture(status = '[To Do]', pic: string | null = null): Promise<{ briefId: string; svcId: string }> {
+async function briefFixture(status = '[To Do]', pic: string | null = null, division = 'Creative'): Promise<{ briefId: string; svcId: string }> {
   const clientId = uid('CLI');
   const svcId = uid('SVC');
   const briefId = uid('BRF');
   await insertClient(clientId, 'ZZ-SINTA');
   await insertService(svcId, clientId, '[Briefed]');
-  await insertBrief(briefId, svcId, 'Creative', status, pic);
+  await insertBrief(briefId, svcId, division, status, pic);
   return { briefId, svcId };
 }
 
@@ -307,10 +316,31 @@ describeDb('execution edges (§3)', () => {
     expect(await svcStatus(svcId)).toBe('[In Execution]');
   });
 
+  // Bug Tim OD 2026-11-24 (b): Advertiser mengambil brief sendiri → PIC "—".
+  // Akar: model klaim mengizinkan Start tanpa PIC tapi tidak mencatat pengambil.
+  it('ambil sendiri: staff yang Start Brief tanpa PIC tercatat sebagai PIC (diaudit); PIC lama tidak ditimpa; lead tidak jadi PIC', async () => {
+    const { briefId } = await briefFixture('[To Do]', null, 'Ads');
+    await startTask(sql, adsStaff('ZZ-A'), briefId);
+    expect((await sql<{ assigned_pic: string }[]>`select assigned_pic from briefs where id=${briefId}`)[0].assigned_pic).toBe('ZZ-A');
+    const audit = await sql<{ after_json: { via: string; assigned_pic: string } }[]>`
+      select after_json from audit_log where entity_type='brief' and entity_id=${briefId} and action='pic_assigned'`;
+    expect(audit.map((a) => [a.after_json.assigned_pic, a.after_json.via])).toEqual([['ZZ-A', 'ambil_sendiri']]);
+
+    // Sudah ber-PIC → tidak ditimpa (PIC sendiri yang Start).
+    const pinned = await briefFixture('[To Do]', 'ZZ-A2', 'Ads');
+    await startTask(sql, adsStaff('ZZ-A2'), pinned.briefId);
+    expect((await sql<{ assigned_pic: string }[]>`select assigned_pic from briefs where id=${pinned.briefId}`)[0].assigned_pic).toBe('ZZ-A2');
+
+    // Director yang Start tidak menjadi PIC (PIC = staff divisi tujuan).
+    const byDir = await briefFixture('[To Do]', null, 'Ads');
+    await startTask(sql, director(), byDir.briefId);
+    expect((await sql<{ assigned_pic: string | null }[]>`select assigned_pic from briefs where id=${byDir.briefId}`)[0].assigned_pic).toBeNull();
+  });
+
   it('submit + rework cycle stays on the same brief', async () => {
     const { briefId } = await briefFixture();
     await startTask(sql, creativeStaff(), briefId);
-    expect((await submitTask(sql, creativeStaff(), briefId)).ok).toBe(true);
+    expect((await submitTask(sql, creativeStaff(), briefId, 'https://drive.google.com/hasil')).ok).toBe(true);
     expect(await briefStatus(briefId)).toBe('[Submitted]');
     // Drive to Revision Requested via the AM review edges is M6; here set it directly is not allowed —
     // instead verify rework from a Revision-Requested fixture.
@@ -336,6 +366,62 @@ describeDb('execution edges (§3)', () => {
     const ls = await briefFixture('[Dispatched to Vendor]');
     await expect(startTask(sql, creativeStaff(), ls.briefId)).rejects.toBeInstanceOf(ConflictError);
     await expect(startTask(sql, creativeStaff(), 'BRF-GHOST-0')).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Link hasil pengerjaan Brief-as-task (keputusan 2026-12-16, Meryntan 15-12).
+// ---------------------------------------------------------------------------
+describe('BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS', () => {
+  it('wajib untuk SEMUA divisi eksekusi (= divisi yang boleh menerima Brief; keputusan Yohan 16-12)', () => {
+    expect(BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS).toEqual(division.briefAssignableNames());
+    for (const d of ['AI Optimizer', 'Store Operation', 'Creative', 'Ads', 'KOL', 'Live Stream']) {
+      expect(briefOutputLinkRequired(d)).toBe(true);
+    }
+    expect(briefOutputLinkRequired('Divisi Lama Tak Terdaftar')).toBe(false);
+  });
+});
+
+describeDb('submitTask — link hasil pengerjaan (2026-12-16)', () => {
+  const briefLink = async (id: string): Promise<string | null> =>
+    (await sql<{ output_link: string | null }[]>`select output_link from briefs where id = ${id}`)[0].output_link;
+
+  it('AI Optimizer: submit dengan link → [Submitted] dan link tersimpan (di-trim)', async () => {
+    const { briefId } = await briefFixture('[In Progress]', 'ZZ-AIO', 'AI Optimizer');
+    expect((await submitTask(sql, aiOptStaff(), briefId, '  https://drive.google.com/x  ')).ok).toBe(true);
+    expect(await briefStatus(briefId)).toBe('[Submitted]');
+    expect(await briefLink(briefId)).toBe('https://drive.google.com/x');
+  });
+
+  it('AI Optimizer: tanpa link → MSG_OUTPUT_LINK_REQUIRED, status tetap [In Progress], nol transisi', async () => {
+    const { briefId } = await briefFixture('[In Progress]', 'ZZ-AIO', 'AI Optimizer');
+    const before = await briefTransitionAuditCount(briefId);
+    for (const link of [undefined, '', '   ']) {
+      await expect(submitTask(sql, aiOptStaff(), briefId, link)).rejects.toMatchObject({ message: MSG_OUTPUT_LINK_REQUIRED });
+      await expect(submitTask(sql, aiOptStaff(), briefId, link)).rejects.toBeInstanceOf(ValidationError);
+    }
+    expect(await briefStatus(briefId)).toBe('[In Progress]');
+    expect(await briefLink(briefId)).toBeNull();
+    expect(await briefTransitionAuditCount(briefId)).toBe(before);
+  });
+
+  it('Store Operation: link juga wajib (semua divisi eksekusi) — tanpa link ditolak; dengan link tersimpan', async () => {
+    const a = await briefFixture('[In Progress]', 'ZZ-SO', 'Store Operation');
+    await expect(submitTask(sql, storeOpsStaff(), a.briefId)).rejects.toMatchObject({ message: MSG_OUTPUT_LINK_REQUIRED });
+    expect(await briefStatus(a.briefId)).toBe('[In Progress]');
+    expect(await briefLink(a.briefId)).toBeNull();
+    const b = await briefFixture('[In Progress]', 'ZZ-SO', 'Store Operation');
+    expect((await submitTask(sql, storeOpsStaff(), b.briefId, 'https://docs.google.com/y')).ok).toBe(true);
+    expect(await briefLink(b.briefId)).toBe('https://docs.google.com/y');
+  });
+
+  it('rework → submit ulang dengan link baru: link terganti (tidak beku sebelum [Approved])', async () => {
+    const { briefId } = await briefFixture('[Revision Requested]', 'ZZ-AIO', 'AI Optimizer');
+    await sql`update briefs set output_link = 'https://drive.google.com/lama' where id = ${briefId}`;
+    expect((await reworkTask(sql, aiOptStaff(), briefId)).ok).toBe(true);
+    expect((await submitTask(sql, aiOptStaff(), briefId, 'https://drive.google.com/baru')).ok).toBe(true);
+    expect(await briefStatus(briefId)).toBe('[Submitted]');
+    expect(await briefLink(briefId)).toBe('https://drive.google.com/baru');
   });
 });
 
@@ -478,6 +564,84 @@ describeDb('assign PIC + set SLA (§5.3)', () => {
     await registerStaff('ZZ-A', 'Ads', 'staff');
     await expect(assignPic(sql, creativeLead(), briefId, 'ZZ-A')).rejects.toBeInstanceOf(ValidationError);
     await expect(assignPic(sql, creativeLead(), briefId, '  ')).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  // Tim OD 2026-11-24 (a): Head of Account boleh menetapkan/mengganti PIC Ads —
+  // HANYA PIC Brief Ads; SLA tetap lead divisi, Brief divisi lain tetap tertutup.
+  it('Head of Account menetapkan & mengganti PIC Ads (diaudit); tidak untuk Creative dan tidak untuk SLA', async () => {
+    const { briefId } = await briefFixture('[To Do]', null, 'Ads');
+    await registerStaff('ZZ-A', 'Ads', 'staff');
+    await registerStaff('ZZ-A2', 'Ads', 'staff');
+    await assignPic(sql, accountLead(), briefId, 'ZZ-A');
+    await assignPic(sql, accountLead(), briefId, 'ZZ-A2'); // ganti
+    expect((await sql<{ assigned_pic: string }[]>`select assigned_pic from briefs where id=${briefId}`)[0].assigned_pic).toBe('ZZ-A2');
+    const audit = await sql<{ n: string }[]>`
+      select count(*) as n from audit_log where entity_type='brief' and entity_id=${briefId} and action='pic_assigned'`;
+    expect(Number(audit[0].n)).toBe(2);
+    // PIC tetap wajib staff Ads aktif.
+    await registerStaff('ZZ-C', 'Creative', 'staff');
+    await expect(assignPic(sql, accountLead(), briefId, 'ZZ-C')).rejects.toBeInstanceOf(ValidationError);
+    // AM biasa (bukan Head of Account) ditolak; SLA tetap bukan hak Head of Account.
+    await expect(assignPic(sql, am(), briefId, 'ZZ-A')).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(setSlaTarget(sql, accountLead(), briefId, 24)).rejects.toBeInstanceOf(ForbiddenError);
+    // Brief Creative tidak ikut terbuka.
+    const crea = await briefFixture();
+    await expect(assignPic(sql, accountLead(), crea.briefId, 'ZZ-C')).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  // Keluhan (c) Meryntan 15-12-2026: Tetapkan PIC tidak membunyikan lonceng PIC.
+  // Katalog v32 `m12.task.pic_ditugaskan`, hanya ke PIC BARU.
+  const PIC_EVENT = 'm12.task.pic_ditugaskan';
+  const aiOptLead = (): Actor => ({
+    employeeId: 'ZZ-AILEAD', divisi: 'AI Optimizer', role: permission.makeRole({ division: 'AI Optimizer', level: 'spv' }),
+  });
+  const picNotifs = async (entityId: string) => sql<{ recipient_employee_id: string; entity_type: string; deep_link: string }[]>`
+    select recipient_employee_id, entity_type, deep_link from notifications
+     where event_type = ${PIC_EVENT} and entity_id = ${entityId}`;
+
+  it('Tetapkan PIC Brief (Lead AI Optimizer) → tepat 1 notifikasi ke PIC baru, entity brief, link /tasks/{id}', async () => {
+    const { briefId } = await briefFixture('[To Do]', null, 'AI Optimizer');
+    await registerStaff('ZZ-STAFF', 'AI Optimizer', 'staff');
+    await assignPic(sql, aiOptLead(), briefId, 'ZZ-STAFF');
+    const rows = await picNotifs(briefId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].recipient_employee_id).toBe('ZZ-STAFF');
+    expect(rows[0].entity_type).toBe('brief');
+    expect(rows[0].deep_link.startsWith(`/tasks/${briefId}?`)).toBe(true);
+    expect(rows[0].deep_link).toContain('judul=Brief');
+  });
+
+  it('Tetapkan PIC Asset (lead Creative) → 1 notifikasi ke PIC aset, entity asset', async () => {
+    const { briefId } = await briefFixture('[In Progress]');
+    const assetId = uid('AST');
+    await insertAsset(assetId, briefId, 1, '[To Do]');
+    await registerStaff('ZZ-C', 'Creative', 'staff');
+    await assignAssetPic(sql, creativeLead(), assetId, 'ZZ-C');
+    const rows = await picNotifs(assetId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].recipient_employee_id).toBe('ZZ-C');
+    expect(rows[0].entity_type).toBe('asset');
+  });
+
+  it('PIC yang sama ditetapkan dua kali → notifikasi kedua tidak terkirim; ganti PIC → hanya PIC baru', async () => {
+    const { briefId } = await briefFixture();
+    await registerStaff('ZZ-C', 'Creative', 'staff');
+    await registerStaff('ZZ-C2', 'Creative', 'staff');
+    await assignPic(sql, creativeLead(), briefId, 'ZZ-C');
+    await assignPic(sql, creativeLead(), briefId, 'ZZ-C');
+    expect(await notifCount('ZZ-C', PIC_EVENT, briefId)).toBe(1);
+    await assignPic(sql, creativeLead(), briefId, 'ZZ-C2');
+    expect(await notifCount('ZZ-C2', PIC_EVENT, briefId)).toBe(1);
+    expect(await notifCount('ZZ-C', PIC_EVENT, briefId)).toBe(1); // PIC lama tidak diberi tahu
+  });
+
+  it('penetapan ditolak (PIC bukan staff divisi / aktor tak berhak) → nol notifikasi', async () => {
+    const { briefId } = await briefFixture();
+    await registerStaff('ZZ-A', 'Ads', 'staff');
+    await registerStaff('ZZ-C', 'Creative', 'staff');
+    await expect(assignPic(sql, creativeLead(), briefId, 'ZZ-A')).rejects.toBeInstanceOf(ValidationError);
+    await expect(assignPic(sql, creativeStaff(), briefId, 'ZZ-C')).rejects.toBeInstanceOf(ForbiddenError);
+    expect(await picNotifs(briefId)).toHaveLength(0);
   });
 
   it('the division lead sets a positive SLA target (audited); non-positive rejected', async () => {

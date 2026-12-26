@@ -14,11 +14,9 @@
  * murni gerbang empat lapis ada di `@cdps/core` `px.evaluasiLapis`; berkas
  * ini HANYA membaca DB dan menyerahkan input sudah-jadi ke mesin itu.
  *
- * AKTIVASI DITUNDA (ketokan pemilik 2026-09-15): `recomputeDanEvaluasi`/
- * `evaluateTick` di sini adalah mesinnya, tapi TIDAK ada cron/hook otomatis
- * yang memanggilnya — hanya tick route manual sampai PDT G1 `verified` di
- * ≥10 klien. Titik aktivasi (cron `vercel.json` + hook commit PDT) dicatat
- * `docs/backlog/PX_M3_BACKLOG.md`, TIDAK dikerjakan di PR ini.
+ * AKTIF sejak 2026-12-22 (gerbang ≥10 klien PDT `verified` terpenuhi):
+ * `evaluateTick` dipanggil cron harian (`apps/api/vercel.json`), dan
+ * `recomputeDanEvaluasi` dipanggil route commit PDT begitu batch `verified`.
  */
 
 import { permission, px } from '@cdps/core';
@@ -68,70 +66,79 @@ function isUniqueViolation(err: unknown): boolean {
 // Flow A — recompute px_sku_volume (Rule 4-8 PRD §3.2).
 // ---------------------------------------------------------------------------
 
-interface VolumeRow {
-  platformProductId: string;
-  gmv30d: number;
-  pesanan30d: number;
-  jendelaMulai: string;
-  jendelaSelesai: string;
-  cakupanHari: number;
-  batchIds: number[];
+/**
+ * basisGmvTotal — basis `pdt_fact_sku_period` yang memuat GMV TOTAL produk
+ * (PX-BASIS-TOTAL, ketokan pemilik 2026-12-22). BUKAN `'dibayar'`: di Shopee
+ * basis itu hanya irisan AFILIASI (laporan AMS), di TikTok ia butuh ekspor
+ * Orders yang hampir tidak pernah diunggah.
+ *  - Shopee → `siap_dikirim` (`shopee_parent_sku`, "Pesanan Siap Dikirim")
+ *  - TikTok → `net` (`tt_product_analytics`, GMV kotor Product Analytics)
+ */
+export function basisGmvTotal(platform: string): 'siap_dikirim' | 'net' | null {
+  const vokab = px.bacaVokabPlatform(platform);
+  if (vokab === 'shopee') return 'siap_dikirim';
+  if (vokab === 'tiktok') return 'net';
+  return null;
 }
 
-async function recomputeVolume(tx: Queryable, clientPlatformId: number): Promise<VolumeRow[]> {
-  const latest = await tx<{ periode_mulai: string; periode_selesai: string }[]>`
-    select periode_mulai::text, periode_selesai::text
+/**
+ * recomputeVolume — satu baris per produk dari SATU batch: bulan kalender
+ * penuh terbaru yang `verified`. Laporan mingguan yang diunggah belakangan
+ * tidak menggesernya. Bila toko belum punya satu pun bulan penuh, batch
+ * terakhir tetap dipakai supaya verdict-nya jujur `data_tidak_lengkap`.
+ */
+async function recomputeVolume(tx: Queryable, clientPlatformId: number, basis: string): Promise<void> {
+  const latest = await tx<{ id: number; periode_mulai: string; periode_selesai: string }[]>`
+    select id, periode_mulai::text, periode_selesai::text
       from pdt_upload_batch
      where client_platform_id = ${clientPlatformId} and status = 'verified'
-     order by periode_selesai desc
+     order by (periode_mulai = date_trunc('month', periode_mulai)::date
+               and periode_selesai = (date_trunc('month', periode_mulai) + interval '1 month - 1 day')::date) desc,
+              periode_selesai desc, id desc
      limit 1`;
-  if (latest.length === 0) return [];
-  const jendelaMulai = latest[0].periode_mulai;
-  const jendelaSelesai = latest[0].periode_selesai;
+  if (latest.length === 0) return;
+  const { id: batchId, periode_mulai: jendelaMulai, periode_selesai: jendelaSelesai } = latest[0];
   const cakupanHari = daysBetweenInclusive(jendelaMulai, jendelaSelesai);
 
-  const rows = await tx<
-    { platform_product_id: string | null; gmv_30d: string; pesanan_30d: string; batch_ids: number[] }[]
-  >`
-    select
-      coalesce(f.platform_product_id, s.platform_product_id) as platform_product_id,
-      coalesce(sum(f.gmv), 0)::text as gmv_30d,
-      coalesce(sum(f.pesanan), 0)::text as pesanan_30d,
-      array_agg(distinct f.batch_id) as batch_ids
-    from pdt_fact_sku_period f
-    join pdt_upload_batch b on b.id = f.batch_id and b.status = 'verified'
-    left join pdt_sku_master s on s.id = f.sku_id
-    where f.client_platform_id = ${clientPlatformId}
-      and f.basis = 'dibayar'
-      and f.periode = ${jendelaMulai}::date
-    group by coalesce(f.platform_product_id, s.platform_product_id)`;
+  // Pembaca memilih jendela_selesai TERBESAR — jendela parsial lama yang
+  // berakhir lebih akhir dari bulan terpilih harus disingkirkan dulu. Jendela
+  // terpilih sendiri ditulis ulang utuh (produk yang hilang ikut hilang).
+  await tx`
+    delete from px_sku_volume
+     where client_platform_id = ${clientPlatformId} and jendela_selesai >= ${jendelaSelesai}::date`;
 
-  const out: VolumeRow[] = [];
-  for (const r of rows) {
-    if (r.platform_product_id === null) continue; // struktural — baris tanpa identitas produk (tak seharusnya)
-    const row: VolumeRow = {
-      platformProductId: r.platform_product_id,
-      gmv30d: Number(r.gmv_30d),
-      pesanan30d: Number(r.pesanan_30d),
-      jendelaMulai,
-      jendelaSelesai,
-      cakupanHari,
-      batchIds: r.batch_ids,
-    };
-    out.push(row);
-    await tx`
-      insert into px_sku_volume
-        (client_platform_id, platform_product_id, jendela_mulai, jendela_selesai, basis,
-         gmv_30d, pesanan_30d, cakupan_hari, batch_ids)
-      values
-        (${clientPlatformId}, ${row.platformProductId}, ${jendelaMulai}::date, ${jendelaSelesai}::date, 'dibayar',
-         ${row.gmv30d}, ${row.pesanan30d}, ${cakupanHari}, ${row.batchIds})
-      on conflict (client_platform_id, platform_product_id, jendela_selesai) do update set
-        jendela_mulai = excluded.jendela_mulai, gmv_30d = excluded.gmv_30d,
-        pesanan_30d = excluded.pesanan_30d, cakupan_hari = excluded.cakupan_hari,
-        batch_ids = excluded.batch_ids, dihitung_pada = now()`;
-  }
-  return out;
+  // Harga: master varian (TikTok Orders) → harga listing AMS → harga jual
+  // rata-rata (GMV ÷ produk terjual). Yang terakhir selalu tersedia untuk
+  // produk yang benar-benar terjual.
+  await tx`
+    with fakta as (
+      select coalesce(f.platform_product_id, s.platform_product_id) as pid,
+             max(f.nama_produk) filter (where f.basis = ${basis}) as nama_produk,
+             max(f.harga_satuan) as harga_listing,
+             bool_or(f.basis = ${basis}) as ada_basis,
+             coalesce(sum(f.gmv) filter (where f.basis = ${basis}), 0) as gmv,
+             coalesce(sum(coalesce(f.pesanan, f.pesanan_sku)) filter (where f.basis = ${basis}), 0) as pesanan,
+             coalesce(sum(f.produk_terjual) filter (where f.basis = ${basis}), 0) as terjual
+        from pdt_fact_sku_period f
+        left join pdt_sku_master s on s.id = f.sku_id
+       where f.client_platform_id = ${clientPlatformId} and f.batch_id = ${batchId}
+       group by 1
+    ), master as (
+      select platform_product_id as pid, max(harga_satuan_terakhir) as harga
+        from pdt_sku_master
+       where client_platform_id = ${clientPlatformId}
+       group by 1
+    )
+    insert into px_sku_volume
+      (client_platform_id, platform_product_id, jendela_mulai, jendela_selesai, basis,
+       gmv_30d, pesanan_30d, cakupan_hari, batch_ids, nama_produk, harga_satuan)
+    select ${clientPlatformId}, k.pid, ${jendelaMulai}::date, ${jendelaSelesai}::date, ${basis},
+           greatest(k.gmv, 0), greatest(k.pesanan, 0), ${cakupanHari}, array[${batchId}]::bigint[], k.nama_produk,
+           coalesce(nullif(m.harga, 0), k.harga_listing,
+                    case when k.terjual > 0 and k.gmv > 0 then round(k.gmv / k.terjual, 2) end)
+      from fakta k
+      left join master m on m.pid = k.pid
+     where k.pid is not null and k.ada_basis`;
 }
 
 // ---------------------------------------------------------------------------
@@ -167,6 +174,9 @@ export interface PxRecomputeSummary {
   perVerdict: Record<string, number>;
 }
 
+/** Verdict yang tampil di halaman Kandidat/Katalog. */
+const VERDICT_TAMPIL: ReadonlySet<string> = new Set(['kategori_belum_dikonfirmasi', 'kreator_kosong', 'lolos']);
+
 async function evaluateStoreProducts(
   tx: Queryable,
   clientPlatformId: number,
@@ -175,14 +185,19 @@ async function evaluateStoreProducts(
   onlyProductIds?: readonly string[],
 ): Promise<PxRecomputeSummary> {
   const cpRows = await tx<{ shop_id: string | null; platform: string }[]>`
-    select shop_id, platform from client_platforms where id = ${clientPlatformId}`;
+    select cp.shop_id, cp.platform from client_platforms cp join clients cl on cl.id = cp.client_id
+     where cp.id = ${clientPlatformId} and not cl.px_dikecualikan`;
   if (cpRows.length === 0) return { clientPlatformId, produkDievaluasi: 0, lolos: 0, perVerdict: {} };
   const { shop_id: shopId, platform } = cpRows[0];
 
   const volumeRows = await tx<
-    { platform_product_id: string; gmv_30d: string; jendela_mulai: string; jendela_selesai: string; batch_ids: number[] }[]
+    {
+      platform_product_id: string; gmv_30d: string; jendela_mulai: string; jendela_selesai: string;
+      batch_ids: string[]; harga_satuan: string | null;
+    }[]
   >`
-    select platform_product_id, gmv_30d::text, jendela_mulai::text, jendela_selesai::text, batch_ids
+    select platform_product_id, gmv_30d::text, jendela_mulai::text, jendela_selesai::text,
+           batch_ids::text[] as batch_ids, harga_satuan::text
       from px_sku_volume
      where client_platform_id = ${clientPlatformId}
        and jendela_selesai = (select max(jendela_selesai) from px_sku_volume where client_platform_id = ${clientPlatformId})
@@ -190,15 +205,6 @@ async function evaluateStoreProducts(
   if (volumeRows.length === 0) return { clientPlatformId, produkDievaluasi: 0, lolos: 0, perVerdict: {} };
 
   const produkIds = volumeRows.map((v) => v.platform_product_id);
-  const hargaKategoriRows = await tx<
-    { platform_product_id: string; harga_satuan_terakhir: string | null }[]
-  >`
-    select platform_product_id, max(harga_satuan_terakhir)::text as harga_satuan_terakhir
-      from pdt_sku_master
-     where client_platform_id = ${clientPlatformId} and platform_product_id = any(${produkIds})
-     group by platform_product_id`;
-  const hargaMap = new Map(hargaKategoriRows.map((r) => [r.platform_product_id, r.harga_satuan_terakhir]));
-
   const kategoriRows = await tx<{ platform_product_id: string; level2_category: string }[]>`
     select platform_product_id, level2_category from px_sku_kategori
      where client_platform_id = ${clientPlatformId} and platform_product_id = any(${produkIds})`;
@@ -226,6 +232,19 @@ async function evaluateStoreProducts(
   const bands = (policy.nilai.priceSegmentBands ?? []).map((b) => ({ segment: b.segment, maxIdr: b.maxIdr }));
   const perVerdict: Record<string, number> = {};
   let lolos = 0;
+  const barisBaru: Record<string, unknown>[] = [];
+  const batchLolos = new Set<string>();
+
+  // Produk yang masih tampil (kandidat/katalog) tapi hilang dari bulan terbaru:
+  // tanpa baris ini verdict lamanya menempel selamanya.
+  const hadir = new Set(produkIds);
+  const hilang = onlyProductIds
+    ? []
+    : existingRows.filter((r) => VERDICT_TAMPIL.has(r.verdict) && !hadir.has(r.platform_product_id));
+  for (const r of hilang) {
+    perVerdict.data_tidak_lengkap = (perVerdict.data_tidak_lengkap ?? 0) + 1;
+    barisBaru.push({ pid: r.platform_product_id, verdict: 'data_tidak_lengkap', lapis: 2 });
+  }
 
   for (const v of volumeRows) {
     const input: px.PxEvaluasiInput = {
@@ -235,7 +254,7 @@ async function evaluateStoreProducts(
       salesThresholdIdr: policy.nilai.salesThresholdIdr,
       volume: { gmv30d: Number(v.gmv_30d), jendelaMulai: v.jendela_mulai, jendelaSelesai: v.jendela_selesai },
       level2Category: kategoriMap.get(v.platform_product_id) ?? null,
-      hargaSatuanTerakhir: hargaMap.get(v.platform_product_id) != null ? Number(hargaMap.get(v.platform_product_id)) : null,
+      hargaSatuanTerakhir: v.harga_satuan === null ? null : Number(v.harga_satuan),
       priceSegmentBands: bands,
       coverageStatus: null,
     };
@@ -265,38 +284,51 @@ async function evaluateStoreProducts(
       // di tabel append-only), terpisah dari retensi 90-hari file ZIP
       // mentah di bawah. Menutup gap "klaim kelayakan tanpa riwayat" untuk
       // sengketa yang muncul setelah file mentahnya sendiri sudah dipurge.
-      await tx`
-        insert into px_sku_eligibility
-          (client_platform_id, platform_product_id, versi_policy, verdict, lapis_gagal,
-           level2_category, price_segment, coverage_snapshot_batch_key,
-           gmv_30d, jendela_mulai, jendela_selesai, batch_ids)
-        values
-          (${clientPlatformId}, ${v.platform_product_id}, ${policy.versi}, ${hasil.verdict}, ${hasil.lapisGagal},
-           ${hasil.levelCategory}, ${hasil.priceSegment}, ${batchKeyDicatat},
-           ${v.gmv_30d}, ${v.jendela_mulai}::date, ${v.jendela_selesai}::date, ${v.batch_ids})`;
+      barisBaru.push({
+        pid: v.platform_product_id, verdict: hasil.verdict, lapis: hasil.lapisGagal,
+        kategori: hasil.levelCategory, segmen: hasil.priceSegment, batch_key: batchKeyDicatat,
+        gmv: v.gmv_30d, mulai: v.jendela_mulai, selesai: v.jendela_selesai, batch_ids: v.batch_ids,
+      });
     }
 
-    if (hasil.verdict === 'lolos') {
-      // PX-M3-08: perpanjang retensi paket ZIP milik batch yang membentuk
-      // volume ini, TIDAK PERNAH memperpendek (Rule 45 PDT). Ditulis oleh
-      // domain PX sendiri (bukan planPdtPurgeTick) — menutup setengah dari
-      // G1-10-RETENSI-RECOMPUTE tanpa menyentuh pdt.ts.
-      await tx`
-        update pdt_upload_batch
-           set retensi_sampai = greatest(retensi_sampai, current_date + 90),
-               retensi_alasan = 'katalog_px'
-         where id = any(${v.batch_ids}) and legal_hold = false`;
-    }
+    if (hasil.verdict === 'lolos') for (const b of v.batch_ids) batchLolos.add(b);
+  }
+
+  // Satu INSERT untuk seluruh toko (toko besar punya ribuan produk; satu
+  // round-trip per produk tidak muat di cron). clock_timestamp(), bukan now():
+  // dua evaluasi produk yang sama dalam satu transaksi tidak boleh bertabrakan PK.
+  if (barisBaru.length > 0) {
+    await tx`
+      insert into px_sku_eligibility
+        (client_platform_id, platform_product_id, versi_policy, verdict, lapis_gagal,
+         level2_category, price_segment, coverage_snapshot_batch_key,
+         gmv_30d, jendela_mulai, jendela_selesai, batch_ids, dihitung_pada)
+      select ${clientPlatformId}, r.pid, ${policy.versi}, r.verdict, r.lapis,
+             r.kategori, r.segmen, r.batch_key,
+             r.gmv, r.mulai, r.selesai, r.batch_ids, clock_timestamp()
+        from jsonb_to_recordset(${tx.json(barisBaru as never)}) as r(
+               pid text, verdict text, lapis smallint, kategori text, segmen text, batch_key text,
+               gmv numeric, mulai date, selesai date, batch_ids bigint[])`;
+  }
+
+  if (batchLolos.size > 0) {
+    // PX-M3-08: perpanjang retensi paket ZIP milik batch yang membentuk
+    // volume ini, TIDAK PERNAH memperpendek (Rule 45 PDT). Ditulis oleh
+    // domain PX sendiri (bukan planPdtPurgeTick) — menutup setengah dari
+    // G1-10-RETENSI-RECOMPUTE tanpa menyentuh pdt.ts.
+    await tx`
+      update pdt_upload_batch
+         set retensi_sampai = greatest(retensi_sampai, current_date + 90),
+             retensi_alasan = 'katalog_px'
+       where id = any(${[...batchLolos]}::bigint[]) and legal_hold = false`;
   }
 
   return { clientPlatformId, produkDievaluasi: volumeRows.length, lolos, perVerdict };
 }
 
 // ---------------------------------------------------------------------------
-// Titik masuk Flow A+B satu toko — nama INI dikunci oleh rencana aktivasi
-// (lihat header berkas): dipanggil manual sekarang (tick route), dan kelak
-// dari route commit PDT setelah batch berstatus verified, TANPA perubahan
-// tanda tangan.
+// Titik masuk Flow A+B satu toko — dipanggil tick harian (`evaluateTick`) dan
+// route commit PDT setelah batch berstatus verified.
 // ---------------------------------------------------------------------------
 export async function recomputeDanEvaluasi(sql: Sql, clientPlatformId: number): Promise<PxRecomputeSummary> {
   const policy = await activeEligibilityPolicy(sql);
@@ -305,7 +337,12 @@ export async function recomputeDanEvaluasi(sql: Sql, clientPlatformId: number): 
 
   try {
     return await withTransaction(sql, async (tx) => {
-      await recomputeVolume(tx, clientPlatformId);
+      const [toko] = await tx<{ platform: string }[]>`
+        select cp.platform from client_platforms cp join clients cl on cl.id = cp.client_id
+         where cp.id = ${clientPlatformId} and not cl.px_dikecualikan`;
+      const basis = toko ? basisGmvTotal(toko.platform) : null;
+      if (basis === null) return { clientPlatformId, produkDievaluasi: 0, lolos: 0, perVerdict: {} };
+      await recomputeVolume(tx, clientPlatformId, basis);
       return evaluateStoreProducts(tx, clientPlatformId, policy, coverage);
     });
   } catch (err) {
@@ -335,7 +372,10 @@ export async function evaluateTick(sql: Sql, clientPlatformId?: number): Promise
     clientPlatformId !== undefined
       ? [clientPlatformId]
       : (
-          await sql<{ id: number }[]>`select id from client_platforms where shop_id is not null`
+          await sql<{ id: number }[]>`
+            select cp.id from client_platforms cp join clients cl on cl.id = cp.client_id
+             where cp.shop_id is not null and cp.active and not cl.px_dikecualikan
+             order by cp.id`
         ).map((r) => r.id);
 
   const summary: PxTickSummary = { tokoDievaluasi: 0, produkDievaluasi: 0, lolos: 0, perVerdict: {}, gagal: [] };
@@ -622,7 +662,7 @@ export interface PxKandidat {
 }
 
 function actorIsPrivileged(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION) || permission.canReadAll(actor);
+  return permission.isSpv(actor, ACCOUNT_DIVISION) || permission.canReadAll(actor);
 }
 
 type KandidatRow = {
@@ -673,20 +713,19 @@ export async function listKandidat(sql: Queryable, actor: Actor): Promise<PxKand
         )
         select t.client_platform_id, t.platform_product_id, t.verdict, t.lapis_gagal, t.level2_category,
                t.price_segment, t.dihitung_pada, cl.id as client_id, cl.toko as nama_toko, cp.platform,
-               v.gmv_30d::text as gmv_30d, m.nama_produk, m.kategori_platform, m.harga_satuan_terakhir::text as harga_satuan_terakhir
+               v.gmv_30d::text as gmv_30d, coalesce(m.nama_produk, v.nama_produk) as nama_produk, m.kategori_platform, v.harga_satuan::text as harga_satuan_terakhir
           from terbaru t
           join client_platforms cp on cp.id = t.client_platform_id
           join clients cl on cl.id = cp.client_id
           left join px_sku_volume v on v.client_platform_id = t.client_platform_id and v.platform_product_id = t.platform_product_id
             and v.jendela_selesai = (select max(jendela_selesai) from px_sku_volume v2 where v2.client_platform_id = t.client_platform_id)
           left join lateral (
-            select max(s.harga_satuan_terakhir) as harga_satuan_terakhir,
-                   (array_agg(s.nama_produk order by s.id))[1] as nama_produk,
+            select (array_agg(s.nama_produk order by s.id) filter (where s.nama_produk is not null))[1] as nama_produk,
                    (array_agg(s.kategori_platform order by s.id) filter (where s.kategori_platform is not null))[1] as kategori_platform
               from pdt_sku_master s
              where s.client_platform_id = t.client_platform_id and s.platform_product_id = t.platform_product_id
           ) m on true
-         where t.rn = 1 and t.verdict in ('kategori_belum_dikonfirmasi', 'kreator_kosong', 'lolos')
+         where t.rn = 1 and not cl.px_dikecualikan and t.verdict in ('kategori_belum_dikonfirmasi', 'kreator_kosong', 'lolos')
          order by t.dihitung_pada desc`
     : await sql<KandidatRow[]>`
         with terbaru as (
@@ -696,20 +735,19 @@ export async function listKandidat(sql: Queryable, actor: Actor): Promise<PxKand
         )
         select t.client_platform_id, t.platform_product_id, t.verdict, t.lapis_gagal, t.level2_category,
                t.price_segment, t.dihitung_pada, cl.id as client_id, cl.toko as nama_toko, cp.platform,
-               v.gmv_30d::text as gmv_30d, m.nama_produk, m.kategori_platform, m.harga_satuan_terakhir::text as harga_satuan_terakhir
+               v.gmv_30d::text as gmv_30d, coalesce(m.nama_produk, v.nama_produk) as nama_produk, m.kategori_platform, v.harga_satuan::text as harga_satuan_terakhir
           from terbaru t
           join client_platforms cp on cp.id = t.client_platform_id
           join clients cl on cl.id = cp.client_id
           left join px_sku_volume v on v.client_platform_id = t.client_platform_id and v.platform_product_id = t.platform_product_id
             and v.jendela_selesai = (select max(jendela_selesai) from px_sku_volume v2 where v2.client_platform_id = t.client_platform_id)
           left join lateral (
-            select max(s.harga_satuan_terakhir) as harga_satuan_terakhir,
-                   (array_agg(s.nama_produk order by s.id))[1] as nama_produk,
+            select (array_agg(s.nama_produk order by s.id) filter (where s.nama_produk is not null))[1] as nama_produk,
                    (array_agg(s.kategori_platform order by s.id) filter (where s.kategori_platform is not null))[1] as kategori_platform
               from pdt_sku_master s
              where s.client_platform_id = t.client_platform_id and s.platform_product_id = t.platform_product_id
           ) m on true
-         where t.rn = 1 and t.verdict in ('kategori_belum_dikonfirmasi', 'kreator_kosong', 'lolos')
+         where t.rn = 1 and not cl.px_dikecualikan and t.verdict in ('kategori_belum_dikonfirmasi', 'kreator_kosong', 'lolos')
            and cl.assigned_am_id = ${actor.employeeId}
          order by t.dihitung_pada desc`;
   return rows.map(kandidatRowToDomain);
@@ -786,9 +824,8 @@ export async function listKatalog(
 // ---------------------------------------------------------------------------
 // Outbound push — CDPS→MCN katalog PX (arah balik Flow C, kontrak
 // `docs/BRIDGE_PX_CATALOG_CONTRACT.md`, disalin byte-identik dari `mcnapp`).
-// Dipicu sesudah tiap `evaluateTick` (route `px/evaluate/tick`) — sama seperti
-// `evaluateTick` sendiri, AKTIVASI DITUNDA sampai cron dipasang: sampai saat
-// itu push ini pun hanya berjalan mengikuti tick manual.
+// Dipicu sesudah tiap `evaluateTick` (route `px/evaluate/tick`) — harian
+// lewat cron sejak 2026-12-22.
 // ---------------------------------------------------------------------------
 
 const AUDIT_ENTITY_CATALOG_PUSH = 'px_catalog_push';
@@ -910,14 +947,14 @@ export async function listKreatorKosong(sql: Queryable, actor: Actor): Promise<P
       select *, row_number() over (partition by client_platform_id, platform_product_id order by dihitung_pada desc) as rn
         from px_sku_eligibility
        where versi_policy = (select max(versi) from px_eligibility_policy where aktif = true)
-         and verdict = 'kreator_kosong'
     )
     select t.level2_category, t.price_segment,
            count(distinct t.platform_product_id)::int as jumlah_produk,
            count(distinct cp.client_id)::int as jumlah_klien
       from terbaru t
       join client_platforms cp on cp.id = t.client_platform_id
-     where t.rn = 1 and t.level2_category is not null and t.price_segment is not null
+      join clients cl on cl.id = cp.client_id
+     where t.rn = 1 and t.verdict = 'kreator_kosong' and not cl.px_dikecualikan and t.level2_category is not null and t.price_segment is not null
      group by t.level2_category, t.price_segment
      order by jumlah_produk desc`;
   return rows.map((r) => ({

@@ -42,7 +42,7 @@ export default function SalesWorkspacePage() {
   // Gating registrasi: Sales division non-OD-murni ATAU Director. Divisi kanonik 'Sales'.
   const canRegister = Boolean(role && ((role.division === 'Sales' && !odOnly) || role.director));
   // Kolom owner hanya untuk Lead/OD/Director (Sales staff hanya melihat miliknya — server scope).
-  const showOwner = Boolean(role && (role.level === 'lead' || role.od || role.director));
+  const showOwner = Boolean(role && (role.level === 'spv' || role.od || role.director));
 
   const [attempts, setAttempts] = useState<AttemptRow[] | null>(null);
   const [loading, setLoading] = useState(true);

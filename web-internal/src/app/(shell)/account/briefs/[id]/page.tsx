@@ -16,11 +16,13 @@ import {
   requestBriefRevision,
   reviewBrief,
   type Brief,
+  briefDivisionLabel,
 } from '@/lib/account';
 import StatusBadge from '@/components/StatusBadge';
-import { briefDisplayStatus } from '@/lib/brief';
+import { briefDisplayStatus, creativeNeedLabel } from '@/lib/brief';
 import StageTimelinePanel from '@/components/StageTimelinePanel';
 import BriefRevisiPanel from '@/components/BriefRevisiPanel';
+import { BriefOutputLinkView } from '@/components/BriefOutputLink';
 import { transitionTo } from '@/lib/transition';
 
 export default function BriefDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -163,7 +165,7 @@ export default function BriefDetailPage({ params }: { params: Promise<{ id: stri
           </div>
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Divisi Tujuan</div>
-            <div>{brief.assigned_division}</div>
+            <div>{briefDivisionLabel(brief.assigned_division)}</div>
           </div>
           <div>
             <div className="muted" style={{ fontSize: 12 }}>PIC</div>
@@ -173,6 +175,12 @@ export default function BriefDetailPage({ params }: { params: Promise<{ id: stri
             <div className="muted" style={{ fontSize: 12 }}>Deliverable Type</div>
             <div>{brief.deliverable_type}</div>
           </div>
+          {brief.assigned_division === 'Creative' && (
+            <div>
+              <div className="muted" style={{ fontSize: 12 }}>Jenis Kebutuhan Creative</div>
+              <div>{creativeNeedLabel(brief.creative_need_type, brief.assigned_division)}</div>
+            </div>
+          )}
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Quantity / Target</div>
             <div>{brief.quantity_target}</div>
@@ -198,6 +206,10 @@ export default function BriefDetailPage({ params }: { params: Promise<{ id: stri
               Jumlah Revisi &middot; <span title="Auto-calculated dari audit log">🔒 read-only</span>
             </div>
             <div>{brief.revision_count}</div>
+          </div>
+          <div>
+            <div className="muted" style={{ fontSize: 12 }}>Hasil Pengerjaan</div>
+            <div><BriefOutputLinkView link={brief.output_link} /></div>
           </div>
           <div>
             <div className="muted" style={{ fontSize: 12 }}>Instruksi</div>
@@ -251,6 +263,11 @@ export default function BriefDetailPage({ params }: { params: Promise<{ id: stri
           <div className="cardHeader">
             <h2>Review Brief (AM)</h2>
           </div>
+          {/* 2026-12-16 — periksa hasil divisi sebelum Setujui / Minta Revisi. */}
+          <p style={{ marginBottom: 10 }}>
+            <span className="muted">Hasil pengerjaan: </span>
+            <BriefOutputLinkView link={brief.output_link} />
+          </p>
           {actionError && <div className="alert alertError" role="alert">{actionError}</div>}
           {actionMessage && <div className="alert alertSuccess" role="status">{actionMessage}</div>}
           <div className="row" style={{ gap: 10 }}>

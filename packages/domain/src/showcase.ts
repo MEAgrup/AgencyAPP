@@ -16,10 +16,16 @@
  *           untuk data klien. Ia tidak dipanggil dari mana pun selain rute
  *           Showcase — `showcase.permission.test.ts` memeriksa itu dengan
  *           memindai pemanggilnya, bukan dengan percaya.
- *       (b) **daftarnya hanya klien ber-izin** (C-3). Penyaringan itu ada di
- *           `listShowcase`, bukan di halaman: sebuah halaman yang lupa
- *           menyaring adalah kebocoran, sementara sebuah domain yang menyaring
- *           membuat halaman yang lupa jadi tidak mungkin.
+ *       (b) **izin pitch menjaga data yang DITARIK, bukan yang DILIHAT di
+ *           halaman** (pemilik 2026-12-19, `t280u`: "Tampilkan data dulu di menu
+ *           showcase untuk ijin pitch baru dibutuhkan kalau misalnya ada yg
+ *           datanya ditarik tim lain"). Sebelumnya pagar ini menyaring daftar
+ *           Sales ke klien ber-izin saja. Sekarang Sales melihat semua klien
+ *           yang lolos ambang di halaman `/showcase`, lengkap dengan badge
+ *           Berizin / Belum berizin; gerbang izin (C-3) tetap MUTLAK di
+ *           `materiPitch` — dokumen yang meninggalkan gedung hanya memuat
+ *           klien ber-izin, siapa pun yang mengunduhnya. Penyaringan itu ada di
+ *           domain, bukan di halaman.
  *       (c) **setiap akses Sales masuk audit log** — supaya "siapa melihat
  *           angka klien mana" bisa dijawab, bukan dikira-kira.
  *       (d) **tes permission menyebut Sales eksplisit** (aturan rumah #6),
@@ -39,7 +45,7 @@
  * pesan salah, yaitu bentuk kegagalan yang paling sulit didiagnosa. Gerbangnya
  * karena itu ditegakkan di sini, di TS, dan izinnya yang menyempitkan barisnya.
  */
-import { permission, showcase as core } from '@cdps/core';
+import { permission, report, showcase as core } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import {
   ACCOUNT_DIVISION,
@@ -78,8 +84,12 @@ export const AUDIT_ENTITY_SHOWCASE = 'showcase';
  */
 export function canReadShowcase(actor: Actor): boolean {
   if (permission.canReadAll(actor)) return true; // OD + Director
-  if (actor.role.division === ACCOUNT_DIVISION) return true; // AM & lead Account
-  if (actor.role.division === SALES_DIVISION) return true; // C-1, keputusan pemilik 2026-09-07
+  if (permission.inDivision(actor, ACCOUNT_DIVISION)) return true; // AM & lead Account
+  if (permission.inDivision(actor, SALES_DIVISION)) return true; // C-1, keputusan pemilik 2026-09-07
+  // Pemilik 2026-12-19: "bisa dilihat semua sales". Sales Admin adalah peran
+  // berlapis, bukan divisi — sebut eksplisit supaya Sales Admin yang suatu saat
+  // terpetakan di luar divisi Sales tetap bisa membuka halaman ini.
+  if (permission.isSalesAdmin(actor)) return true;
   return false;
 }
 
@@ -88,13 +98,17 @@ export function canReadShowcase(actor: Actor): boolean {
  * atas data klien mana pun.
  *
  * Dipisah dari `canReadShowcase` karena ia menjawab pertanyaan yang berbeda dan
- * dipakai di dua tempat: menyaring daftar ke klien ber-izin saja, dan menulis
- * baris audit. Seorang Director yang kebetulan juga terpetakan ke divisi Sales
- * BUKAN "Sales" dalam pengertian ini — haknya datang dari peran berlapisnya.
+ * dipakai di dua tempat: menyembunyikan daftar "Belum memenuhi ambang", dan
+ * menulis baris audit. (Sejak pemilik 2026-12-19 ia TIDAK lagi menyaring daftar
+ * klien terbaik ke klien ber-izin.) Seorang Director yang kebetulan juga
+ * terpetakan ke divisi Sales BUKAN "Sales" dalam pengertian ini — haknya datang
+ * dari peran berlapisnya.
  */
 export function melihatSebagaiSales(actor: Actor): boolean {
   if (permission.canReadAll(actor)) return false; // OD/Director melihat dengan haknya sendiri
-  return actor.role.division === SALES_DIVISION;
+  // Sales Admin ikut pandangan Sales (tanpa daftar tersisih, akses diaudit) — aksesnya datang
+  // dari peran Sales, bukan dari hak data klien.
+  return permission.inDivision(actor, SALES_DIVISION) || permission.isSalesAdmin(actor);
 }
 
 /**
@@ -110,7 +124,7 @@ export function melihatSebagaiSales(actor: Actor): boolean {
  * Divisi Sales TIDAK di sini — pagar (a): akses mereka read-only.
  */
 export function canKelolaIzinPitch(actor: Actor, ownerAm: string | null): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true; // Director membawa lead di mana pun
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true; // Director membawa lead di mana pun
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
@@ -148,11 +162,20 @@ export interface IzinStatus {
 
 /** Apa yang halaman Showcase terima. */
 export interface ShowcaseView extends core.ShowcaseHasil {
-  /** Apakah pemirsa ini melihat versi yang disaring izin (Sales). */
+  /**
+   * Apakah pemirsa ini melihat versi Sales (tanpa daftar "Belum memenuhi
+   * ambang", akses diaudit). Sejak pemilik 2026-12-19 ini TIDAK lagi berarti
+   * daftar klien terbaik disaring izin — kuncinya dipertahankan demi kontrak
+   * wire yang sudah ada.
+   */
   disaringIzin: boolean;
-  /** Berapa klien yang lolos ambang tapi disembunyikan karena belum berizin. */
+  /**
+   * Berapa klien lolos ambang yang disembunyikan dari daftar karena belum
+   * berizin. Sejak pemilik 2026-12-19 selalu `0`: daftar menampilkan semua
+   * klien lolos ambang; izin baru menyaring saat materi pitch ditarik.
+   */
   disembunyikanTanpaIzin: number;
-  /** Total laporan klien yang ada di sistem — konteks untuk halaman kosong. */
+  /** Total Laporan PDT yang sudah terbit ke klien — konteks untuk halaman kosong. */
   totalLaporan: number;
   /** Total klien aktif yang ditimbang. */
   totalKlienDitimbang: number;
@@ -254,7 +277,7 @@ export async function statusIzin(sql: Queryable, actor: Actor, clientId: string)
   const ownerAm = await ownerAmOfClient(sql, clientId);
   // Baca izin mengikuti scope baca laporan: siapa yang boleh melihat angkanya
   // boleh melihat apakah angka itu boleh dipakai.
-  if (!permission.canReadAll(actor) && !permission.isLead(actor, ACCOUNT_DIVISION) && ownerAm !== actor.employeeId) {
+  if (!permission.canReadAll(actor) && !permission.isSpv(actor, ACCOUNT_DIVISION) && ownerAm !== actor.employeeId) {
     throw new ForbiddenError(MSG_FORBIDDEN);
   }
   return statusIzinDariPeristiwa(clientId, await peristiwaTerakhir(sql, clientId), hariIniJakarta());
@@ -263,7 +286,7 @@ export async function statusIzin(sql: Queryable, actor: Actor, clientId: string)
 /** riwayatIzin — seluruh ledger satu klien, terbaru dulu. Scope sama dengan `statusIzin`. */
 export async function riwayatIzin(sql: Queryable, actor: Actor, clientId: string): Promise<IzinPeristiwa[]> {
   const ownerAm = await ownerAmOfClient(sql, clientId);
-  if (!permission.canReadAll(actor) && !permission.isLead(actor, ACCOUNT_DIVISION) && ownerAm !== actor.employeeId) {
+  if (!permission.canReadAll(actor) && !permission.isSpv(actor, ACCOUNT_DIVISION) && ownerAm !== actor.employeeId) {
     throw new ForbiddenError(MSG_FORBIDDEN);
   }
   const rows = await sql<Record<string, unknown>[]>`
@@ -388,37 +411,63 @@ export async function cabutIzinPitch(
  * database, dan penyaringan izin harus bisa diuji DENGAN database — dua hal
  * yang gagal dengan cara berbeda.
  *
- * **Pagar (b) dan (c) C-1 ada di sini.** Aktor Sales menerima daftar yang sudah
- * disaring ke klien ber-izin saja, dan setiap kali ia membuka halaman ini satu
- * baris audit ditulis — memuat klien mana yang ia lihat, bukan sekadar bahwa ia
- * membuka halamannya. "Siapa melihat angka klien mana" adalah pertanyaan yang
- * pemilik sebut sendiri, dan ia tidak terjawab oleh baris audit yang hanya
- * berbunyi "Sales membuka Showcase".
+ * **Pagar (b) dan (c) C-1 ada di sini.** Pemilik 2026-12-19: Sales melihat
+ * SEMUA klien yang lolos ambang di halaman ini, termasuk yang belum berizin —
+ * izin pitch baru dibutuhkan saat datanya ditarik (`materiPitch`). Setiap kali
+ * Sales membuka halaman ini satu baris audit ditulis — memuat klien mana yang
+ * ia lihat, bukan sekadar bahwa ia membuka halamannya. "Siapa melihat angka
+ * klien mana" adalah pertanyaan yang pemilik sebut sendiri, dan ia tidak
+ * terjawab oleh baris audit yang hanya berbunyi "Sales membuka Showcase".
  */
 export async function listShowcase(sql: Sql, actor: Actor): Promise<ShowcaseView> {
   if (!canReadShowcase(actor)) throw new ForbiddenError(MSG_FORBIDDEN);
 
   const hariIni = hariIniJakarta();
 
-  // Klien + laporannya. Klien tanpa laporan IKUT terbawa (left join) — mereka
-  // adalah baris "belum ada laporan klien sama sekali" yang halaman tampilkan,
-  // dan menghilangkannya dengan inner join akan membuat halaman kosong
-  // kehilangan justru penjelasan yang C-2 tuntut.
+  // Klien + Laporan PDT-nya (LSEB-56, permintaan pemilik 2026-12-19: Showcase
+  // membaca Laporan PDT yang baru, bukan `client_reports` mesin lama yang sudah
+  // digantikan PDT dan kosong di produksi).
+  //
+  // HANYA laporan yang SUDAH TERBIT KE KLIEN yang dihitung — persis aturan
+  // daftar laporan portal klien (M20 R11.3, `client-portal.ts` `listReports`):
+  //   * publikasi kiriman itu `[Terbit]` (Draf, Dicabut, dan kiriman lama tanpa
+  //     baris publikasi tidak ikut);
+  //   * kiriman itu adalah kiriman TERBARU untuk (toko, jenis periode, periode)
+  //     — revisi lama yang sudah diganti tidak ikut, dan bila kiriman terbaru
+  //     suatu periode masih Draf/Dicabut, periode itu tidak dihitung sama
+  //     sekali (tidak jatuh balik ke versi Terbit yang lama), sama seperti yang
+  //     dilihat klien.
+  // Klien tanpa laporan terbit IKUT terbawa (left join) — mereka adalah baris
+  // "belum ada Laporan PDT yang sudah terbit" yang halaman tampilkan.
   const rows = await sql<Record<string, unknown>[]>`
-    select c.id            as client_id,
-           c.toko          as toko,
-           c.kategori      as kategori,
-           r.id            as report_id,
-           r.periode_mulai as periode_mulai,
-           r.periode_akhir as periode_akhir,
-           r.periode_tipe  as periode_tipe,
-           r.platform      as platform,
-           r.skor          as skor,
-           r.skor_label    as skor_label,
-           r.gmv_runrate_bulanan as gmv_runrate_bulanan
+    select c.id              as client_id,
+           c.toko            as toko,
+           c.kategori        as kategori,
+           k.id              as report_id,
+           k.periode_mulai   as periode_mulai,
+           k.periode_selesai as periode_akhir,
+           k.jenis_periode   as periode_tipe,
+           cp.platform       as platform,
+           k.payload -> 'skor' ->> 'total' as skor,
+           k.payload -> 'skor' ->> 'label' as skor_label,
+           k.payload -> 'kpi' ->> 'gmv'    as gmv,
+           (k.periode_selesai - k.periode_mulai + 1) as hari_periode
       from clients c
-      left join client_reports r on r.client_id = c.id
-     order by c.id, r.periode_akhir, r.id`;
+      left join client_platforms cp on cp.client_id = c.id
+      left join pdt_laporan_kiriman k
+        on k.client_platform_id = cp.id
+       and exists (
+         select 1 from pdt_laporan_publikasi pub
+          where pub.kiriman_id = k.id and pub.status = '[Terbit]'
+       )
+       and not exists (
+         select 1 from pdt_laporan_kiriman newer
+          where newer.client_platform_id = k.client_platform_id
+            and newer.jenis_periode = k.jenis_periode
+            and newer.periode_mulai = k.periode_mulai
+            and (newer.dikirim_pada, newer.id) > (k.dikirim_pada, k.id)
+       )
+     order by c.id, k.periode_selesai, k.id`;
 
   const izinRows = await sql<Record<string, unknown>[]>`
     select distinct on (client_id) ${sql.unsafe(IZIN_KOLOM)}
@@ -458,15 +507,28 @@ export async function listShowcase(sql: Sql, actor: Actor): Promise<ShowcaseView
       // membedakannya, dan itulah selisih "isi laporannya" vs "kliennya buruk").
       skor: r.skor === null ? null : Number(r.skor),
       skorLabel: (r.skor_label as string | null) ?? null,
-      gmvRunrateBulanan: Number(r.gmv_runrate_bulanan ?? 0),
+      // GMV run-rate bulanan: laporan bulanan apa adanya; laporan mingguan
+      // disetarakan ke 30 hari dengan fungsi yang SAMA dengan mesin lama
+      // (`report.gmvRunRateBulanan`), supaya tren GMV mingguan vs bulanan
+      // tidak jatuh ~4x. GMV `null` (tidak ada data) ⇒ 0, seperti sebelumnya.
+      gmvRunrateBulanan: report.gmvRunRateBulanan(
+        Number(r.gmv ?? 0),
+        String(r.periode_tipe) === 'mingguan' ? 'mingguan' : 'bulanan',
+        Number(r.hari_periode ?? 0),
+      ),
     });
   }
 
   const hasil = core.pilihKlienShowcase([...perKlien.values()]);
   const sebagaiSales = melihatSebagaiSales(actor);
 
-  const terlihat = sebagaiSales ? hasil.klien.filter((k) => k.berizin) : hasil.klien;
-  const disembunyikan = hasil.klien.length - terlihat.length;
+  // Pemilik 2026-12-19 (`t280u`): tampilkan data dulu di menu Showcase; izin
+  // pitch baru dibutuhkan saat datanya ditarik tim lain. Maka daftar klien
+  // terbaik TIDAK lagi disaring izin untuk siapa pun — Sales melihat klien
+  // lolos ambang yang berizin maupun belum, dan badge izin di tabel yang
+  // membedakannya. Gerbang izin tetap di `materiPitch`.
+  const terlihat = hasil.klien;
+  const disembunyikan = 0;
 
   if (sebagaiSales) {
     // Pagar (c). Ditulis SESUDAH daftarnya diketahui supaya barisnya memuat
@@ -519,9 +581,10 @@ export interface MateriPitch {
  * materiPitch — dokumen HTML mandiri berisi klien terbaik yang BER-IZIN.
  *
  * ⚠️ **Penyaringan izin di sini TIDAK bergantung pada siapa yang meng-export.**
- * `listShowcase` punya dua pandangan (Account melihat klien belum-berizin supaya
- * tahu izin mana yang perlu diminta; Sales tidak). Dokumen ini punya SATU:
- * hanya klien ber-izin, termasuk saat Director yang menekan tombolnya.
+ * Sejak pemilik 2026-12-19 halaman `/showcase` menampilkan semua klien lolos
+ * ambang ke semua pemirsa, Sales termasuk — tetapi dokumen ini tetap punya SATU
+ * aturan: hanya klien ber-izin, termasuk saat Sales atau Director yang menekan
+ * tombolnya. Izin pitch justru dibutuhkan di sini, saat data DITARIK.
  *
  * Alasannya bukan kerapian melainkan sifat berkasnya. Sebuah halaman bisa
  * ditutup; sebuah berkas yang sudah terkirim ke calon klien tidak bisa ditarik
@@ -539,12 +602,9 @@ export async function materiPitch(sql: Sql, actor: Actor): Promise<MateriPitch> 
     html,
     namaBerkas: `Showcase-Klien-Terbaik-MEA-${hariIniJakarta()}.html`,
     jumlahKlien: berizin.length,
-    // Untuk pemirsa Sales, `listShowcase` sudah menyaring, jadi selisihnya nol
-    // dan angka yang benar datang dari `view`. Untuk Account/Director, selisih
-    // itu dihitung di sini — dan keduanya menjawab pertanyaan yang sama:
+    // `listShowcase` tidak lagi menyaring izin untuk siapa pun (pemilik
+    // 2026-12-19), jadi selisih ini dihitung di sini untuk semua pemirsa:
     // berapa klien layak yang tidak boleh dikirim karena izinnya belum ada.
-    disembunyikanTanpaIzin: view.disaringIzin
-      ? view.disembunyikanTanpaIzin
-      : view.klien.length - berizin.length,
+    disembunyikanTanpaIzin: view.klien.length - berizin.length,
   };
 }

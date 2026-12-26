@@ -15,6 +15,7 @@
 import { sales } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { pemicuKontrak } from '@/lib/kontrak-storage';
 import { handle, readJson, transitionResponse } from '@/lib/http';
 import { toProposalLines, type ProposalLineBody } from '@/lib/wire';
 
@@ -24,6 +25,10 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const { id } = await ctx.params;
     const body = await readJson<{ lines?: ProposalLineBody[]; alasan_nego?: string }>(request);
     const result = await sales.reviseServices(db(), actor, id, toProposalLines(body.lines), body.alasan_nego ?? null);
+    // Draft Kontrak (2026-12-15): revisi berterm standar tetap Approved ⇒ varian
+    // baru (bila ada) dibuatkan draft; draft lama TIDAK ditimpa — panelnya
+    // menampilkan banner "Data Kontrak berubah" dan tombol Buat Ulang.
+    if (result.ok) await pemicuKontrak(db(), id);
     return transitionResponse(result);
   });
 }

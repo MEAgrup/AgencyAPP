@@ -63,8 +63,20 @@ import BoardCard from '../../board/BoardCard';
 import RenewalPanel from '@/components/clients/RenewalPanel';
 import { attachContract } from '@/lib/finance';
 import ContractSection from '@/components/clients/ContractSection';
+import PaymentHistoryPanel from '@/components/clients/PaymentHistoryPanel';
 import { canManageContractWindow } from '@/lib/contract';
 import ClientActivityLogPanel from '@/components/ClientActivityLogPanel';
+import KontrakPanel from '@/components/kontrak/KontrakPanel';
+import {
+  SERVICE_REFUNDED,
+  STATUS_RFD_DISETUJUI,
+  STATUS_RFD_MENUNGGU,
+  bisaDirefund,
+  labelTombolRefund,
+  listClientRefunds,
+  requestRefund,
+  type RefundRequest,
+} from '@/lib/refund';
 
 const VOIDED_STATUS = '[Cancelled — Service Voided]';
 const ON_HOLD_STATUS = '[On Hold]';
@@ -73,6 +85,11 @@ const IN_EXECUTION_STATUS = '[In Execution]';
 const CLOSURE_REQUESTED_STATUS = '[Closure Requested]';
 const VOID_REQUESTED_STATUS = '[Void Requested]';
 const DONE_STATUS = 'Done';
+const REFUNDED_STATUS = SERVICE_REFUNDED;
+/** Banner persetujuan refund tampil selama 7 hari sejak Finance memutus. */
+const BANNER_REFUND_MS = 7 * 24 * 3600 * 1000;
+/** Tombol Refund — outline amber (mockup Yulianti 2026-12-06). */
+const REFUND_BUTTON_STYLE = { background: '#fff', color: '#b45309', border: '1px solid #f59e0b' } as const;
 
 // Void Service two-step (T-2d, docs/DECISIONS.md 2026-09-28 "VOID-DUA-LANGKAH
 // DIPUTUS") origins. The THREE pre-execution states are explicitly OUT OF
@@ -100,6 +117,13 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
   // "Kelola Klien" (Interview) is a write action: only the assigned AM, an
   // Account lead, or a Director may open an interview (mirrors canWriteInterview).
   const canManageInterview = isAccountStaff(role) || isAccountLead(role) || !!role?.director;
+  // Sales PIC klien (yang closing) membaca LOG Riset & Interview read-only
+  // (keputusan 2026-11-27 `sales-pic-delivery-klien-baca`). Server menegakkan
+  // ikatan Sales PIC; Sales lain mendapat 403 dan seksinya disembunyikan. ID sesi
+  // tidak ditautkan: rekaman interview penuh tetap internal Account.
+  const isSalesViewer = !canManageInterview && role?.division === 'Sales';
+  const [interviewLogTerlarang, setInterviewLogTerlarang] = useState(false);
+  const showInterviewLog = canManageInterview || (isSalesViewer && !interviewLogTerlarang);
 
   const [creatingInterview, setCreatingInterview] = useState(false);
   const [interviewError, setInterviewError] = useState<string | null>(null);
@@ -138,6 +162,18 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
   const canRequestVoid = isAccountStaff(role) || isAccountLead(role) || !!role?.director;
   const canApproveVoid = isAccountLead(role) || !!role?.director;
   const [voidTwoStepPendingId, setVoidTwoStepPendingId] = useState<string | null>(null);
+
+  // Refund layanan (keputusan 2026-12-11 `refund-layanan`). Pengaju = AM
+  // pemilik (AM/CRO) / Account lead / Director — cermin `refund.canRequestRefund`
+  // (server memeriksa kepemilikan). Pengajuan masuk ke Antrean Refund Finance.
+  const canRequestRefund = isAccountStaff(role) || isAccountLead(role) || !!role?.director;
+  const [refundPendingId, setRefundPendingId] = useState<string | null>(null);
+  const [refunds, setRefunds] = useState<RefundRequest[]>([]);
+  const refundMenunggu = new Map(
+    refunds.filter((r) => r.status === STATUS_RFD_MENUNGGU).map((r) => [r.service_id, r] as const),
+  );
+  // Dihitung saat memuat (bukan saat render — `Date.now` tidak murni).
+  const [refundBaruDisetujui, setRefundBaruDisetujui] = useState<RefundRequest[]>([]);
 
   // Payment Intent
   const [intentChoice, setIntentChoice] = useState<string>('');
@@ -208,20 +244,75 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
   // denied (403). Load it separately so that denial never blanks the whole page —
   // the log simply stays empty for roles that may not read it.
   const loadInterviews = useCallback(async () => {
-    if (!canManageInterview) return;
+    if (!canManageInterview && !isSalesViewer) return;
     setInterviewsError(null);
     try {
       const res = await listInterviewsByClient(id);
       setInterviews(res.data);
     } catch (err) {
+      if (isSalesViewer && isForbidden(err)) {
+        setInterviewLogTerlarang(true);
+        return;
+      }
       setInterviewsError(errorMessage(err));
     }
-  }, [id, canManageInterview]);
+  }, [id, canManageInterview, isSalesViewer]);
+
+  // Pengajuan refund klien ini — badge "Menunggu Verifikasi Finance" + banner
+  // persetujuan. Panel sekunder: 403 (peran tanpa akses Payment History klien
+  // ini) atau galat lain tidak boleh mengosongkan halaman.
+  const loadRefunds = useCallback(async () => {
+    try {
+      const res = await listClientRefunds(id);
+      setRefunds(res.data);
+      const sekarang = Date.now();
+      setRefundBaruDisetujui(res.data.filter(
+        (r) => r.status === STATUS_RFD_DISETUJUI && r.decided_at !== null &&
+          sekarang - new Date(r.decided_at).getTime() < BANNER_REFUND_MS,
+      ));
+    } catch {
+      setRefunds([]);
+      setRefundBaruDisetujui([]);
+    }
+  }, [id]);
 
   useEffect(() => {
     load();
     loadInterviews();
-  }, [load, loadInterviews]);
+    loadRefunds();
+  }, [load, loadInterviews, loadRefunds]);
+
+  async function handleRefund(serviceId: string, serviceName: string, harga: string, status: string) {
+    const label = labelTombolRefund(status);
+    const alasan = window.prompt(
+      `${label} — ${serviceId} · ${serviceName} · ${harga}\n\nAlasan refund (wajib):`,
+    );
+    if (alasan === null) return;
+    if (alasan.trim() === '') {
+      setVoidError('[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]');
+      return;
+    }
+    const nilai = window.prompt(
+      `Nilai refund yang diajukan (Rp, angka saja). Kosongkan = nilai layanan (${harga}). ` +
+        'Tidak boleh melebihi nominal yang sudah terverifikasi dibayar.',
+      '',
+    );
+    if (nilai === null) return;
+    setVoidError(null);
+    setVoidMessage(null);
+    setRefundPendingId(serviceId);
+    try {
+      const res = await requestRefund(serviceId, alasan.trim(), nilai.replace(/[^0-9]/g, ''));
+      setVoidMessage(
+        `Refund ${res.id} untuk ${serviceId} diajukan — menunggu verifikasi Finance (Antrean Refund).`,
+      );
+      await Promise.all([load(), loadRefunds()]);
+    } catch (err) {
+      setVoidError(errorMessage(err));
+    } finally {
+      setRefundPendingId(null);
+    }
+  }
 
   async function handleVoid(serviceId: string, serviceName: string) {
     const reason = window.prompt(
@@ -412,7 +503,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
     try {
       const res = await setPaymentIntent(id, intentChoice);
       setClient(res.client);
-      setIntentMessage('Payment Intent berhasil disimpan.');
+      setIntentMessage('Skema pembayaran berhasil disimpan.');
     } catch (err) {
       setIntentError(errorMessage(err));
     } finally {
@@ -589,6 +680,20 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
             <div>{client.link_toko || '—'}</div>
           </div>
           <div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              Link Riset Awal &middot; <span title="Diisi AM/CRO saat Submit riset awal">AM/CRO</span>
+            </div>
+            <div>
+              {client.link_riset_awal ? (
+                <a href={client.link_riset_awal} target="_blank" rel="noopener noreferrer">
+                  Buka Riset Awal
+                </a>
+              ) : (
+                '—'
+              )}
+            </div>
+          </div>
+          <div>
             <div className="muted" style={{ fontSize: 12 }}>Kategori</div>
             <div>{client.kategori || '—'}</div>
           </div>
@@ -640,6 +745,12 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
               </div>
             </div>
           )}
+          <div style={{ gridColumn: '1 / -1' }}>
+            <div className="muted" style={{ fontSize: 12 }}>
+              Catatan Closing &middot; <span title="Diisi Sales saat Closing">Sales</span>
+            </div>
+            <div style={{ whiteSpace: 'pre-wrap' }}>{client.catatan_closing?.trim() || '—'}</div>
+          </div>
         </div>
 
         {client.transaction_id && canAttachContract(role, employee?.employee_id, client) && (
@@ -669,20 +780,23 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
           </form>
         )}
 
-        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--color-border)' }}>
-          <h3 style={{ fontSize: 14, marginBottom: 8 }}>Payment Intent</h3>
-          <p className="muted" style={{ marginBottom: 8 }}>
-            Nilai saat ini:{' '}
-            {client.payment_intent ? <span className="badge badge-blue">{client.payment_intent}</span> : '—'}
-          </p>
-          {paymentIntentLocked ? (
-            <p className="muted" style={{ fontSize: 13 }}>
-              Payment Intent terkunci — pembayaran sudah diverifikasi, transaksi sudah selesai.
-            </p>
-          ) : (
-            <form className="form" onSubmit={handleSetIntent}>
+        {/* Payment History (Yulianti 2026-11-25) menggantikan panel "Payment
+            Intent": skema lama kini tampil per transaksi di kolom Rujukan. Form
+            ubah skema tetap tersedia (dilipat) selama transaksi awal belum
+            diverifikasi Finance — endpoint & aturannya tidak berubah. */}
+        <PaymentHistoryPanel clientId={id} role={role} employeeId={employee?.employee_id} />
+        {!paymentIntentLocked && (
+          <details style={{ marginTop: 12 }}>
+            <summary className="muted" style={{ fontSize: 13, cursor: 'pointer' }}>
+              Ubah skema pembayaran transaksi awal (sebelum diverifikasi Finance)
+            </summary>
+            <form className="form" onSubmit={handleSetIntent} style={{ marginTop: 8 }}>
               {intentError && <div className="alert alertError" role="alert">{intentError}</div>}
               {intentMessage && <div className="alert alertSuccess" role="status">{intentMessage}</div>}
+              <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+                Skema saat ini:{' '}
+                {client.payment_intent ? <span className="badge badge-blue">{client.payment_intent}</span> : '—'}
+              </p>
               <div className="stack" style={{ gap: 6 }}>
                 {PAYMENT_INTENT_OPTIONS.map((opt) => (
                   <label key={opt} className="row" style={{ gap: 8, fontSize: 13 }}>
@@ -699,13 +813,16 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
               </div>
               <div>
                 <button type="submit" className="btn btnPrimary" disabled={intentSubmitting || !intentChoice}>
-                  {intentSubmitting ? 'Menyimpan...' : 'Simpan Payment Intent'}
+                  {intentSubmitting ? 'Menyimpan...' : 'Simpan Skema'}
                 </button>
               </div>
             </form>
-          )}
-        </div>
+          </details>
+        )}
       </section>
+
+      {/* Draft Kontrak (SPK) Otomatis (2026-12-15) — AM klien hanya melihat draft Final. */}
+      <KontrakPanel clientId={id} />
 
       <section className="card">
         <div className="cardHeader">
@@ -913,10 +1030,16 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
         <p className="muted" style={{ fontSize: 12, marginBottom: 10 }}>
           Satu baris per jasa (SVC-) yang lahir dari closing atau renewal. <strong>Kelola Klien</strong>{' '}
           membuka hub layanan &mdash; tentukan kebutuhan Plan, susun Strategy &amp; Plan, lalu buat
-          Brief. Di sini juga pengajuan Hold dan Void.
+          Brief. Di sini juga pengajuan Hold, Void, dan Refund (diverifikasi Finance).
         </p>
         {voidError && <div className="alert alertError" role="alert">{voidError}</div>}
         {voidMessage && <div className="alert alertSuccess" role="status">{voidMessage}</div>}
+        {refundBaruDisetujui.map((r) => (
+          <div key={r.id} className="alert alertSuccess" role="status">
+            Refund {r.id} disetujui dan diproses Finance. Status layanan {r.service_id} berubah menjadi{' '}
+            {REFUNDED_STATUS}.
+          </div>
+        ))}
         {/* The Service ID is not decoration: every M6 §4/§5 door is keyed by it
             (Strategy & Plan, Brief breakdown, the plan-flag override). It was in
             the payload all along but never rendered, so the AM had a status to
@@ -932,7 +1055,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                   <th>Nama</th>
                   <th>Harga Standar</th>
                   <th>Status</th>
-                  {canManageInterview && <th>Riset &amp; Interview</th>}
+                  {showInterviewLog && <th>Riset &amp; Interview</th>}
                   <th></th>
                 </tr>
               </thead>
@@ -952,15 +1075,15 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                     {/* Tautan silang ke tabel di bawah. Pertanyaan "sesi Kelola
                         Klien mana yang menutupi jasa ini?" dulu hanya bisa
                         dijawab dengan membandingkan dua tabel pakai mata. */}
-                    {canManageInterview && (
+                    {showInterviewLog && (
                       <td>
                         {(() => {
                           const iv = interviews.find((row) => row.service_id === s.id);
-                          if (iv) return <Link href={`/account/interview/${iv.id}`}>{iv.id}</Link>;
+                          if (iv) return <InterviewRef id={iv.id} tautkan={canManageInterview} />;
                           const umum = interviews.find((row) => row.service_id === null);
                           return umum ? (
                             <span className="muted" style={{ fontSize: 12 }}>
-                              <Link href={`/account/interview/${umum.id}`}>{umum.id}</Link> (sesi klien)
+                              <InterviewRef id={umum.id} tautkan={canManageInterview} /> (sesi klien)
                             </span>
                           ) : (
                             <span className="muted">&mdash;</span>
@@ -969,7 +1092,15 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                       </td>
                     )}
                     <td>
-                      <div className="row" style={{ gap: 8 }}>
+                      {s.status === VOIDED_STATUS || s.status === REFUNDED_STATUS ? (
+                        <span className="muted">Tidak ada aksi</span>
+                      ) : (
+                      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                        {refundMenunggu.has(s.id) && (
+                          <span className="badge badge-amber" title={`${refundMenunggu.get(s.id)?.id} — Void/Hold/Selesai diblok sampai Finance memutus`}>
+                            Refund diajukan · Menunggu Verifikasi Finance
+                          </span>
+                        )}
                         {canOpenServiceHub && s.status !== VOIDED_STATUS && (
                           <Link
                             href={`/account/services/${encodeURIComponent(s.id)}`}
@@ -978,7 +1109,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                             Kelola Klien
                           </Link>
                         )}
-                        {canRequestHold && s.status === IN_EXECUTION_STATUS && (
+                        {canRequestHold && s.status === IN_EXECUTION_STATUS && !refundMenunggu.has(s.id) && (
                           <button
                             type="button"
                             className="btn btnSecondary btnSm"
@@ -1023,7 +1154,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                             {holdPendingId === s.id ? 'Memproses...' : 'Resume Service'}
                           </button>
                         )}
-                        {canRequestClosure && s.status === IN_EXECUTION_STATUS && (
+                        {canRequestClosure && s.status === IN_EXECUTION_STATUS && !refundMenunggu.has(s.id) && (
                           <button
                             type="button"
                             className="btn btnSecondary btnSm"
@@ -1061,7 +1192,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                         {/* Void Service dua-langkah (T-2d): hanya dua origin
                             [In Execution]/[On Hold]. Tiga state pra-eksekusi
                             di bawah TETAP instan (voidService lama). */}
-                        {canRequestVoid &&
+                        {canRequestVoid && !refundMenunggu.has(s.id) &&
                           (s.status === IN_EXECUTION_STATUS || s.status === ON_HOLD_STATUS) && (
                             <button
                               type="button"
@@ -1101,7 +1232,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                             lama, tidak disentuh T-2d). Digerbang canApproveVoid
                             (== canVoidService server-side: Account Lead/Director)
                             supaya tombol ini tidak tampil untuk semua peran. */}
-                        {canApproveVoid && PRE_EXECUTION_STATUSES.has(s.status) && (
+                        {canApproveVoid && PRE_EXECUTION_STATUSES.has(s.status) && !refundMenunggu.has(s.id) && (
                           <button
                             type="button"
                             className="btn btnDanger btnSm"
@@ -1111,7 +1242,23 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                             {voidPendingId === s.id ? 'Memproses...' : 'Void Service'}
                           </button>
                         )}
+                        {/* Refund (2026-12-11): pra-eksekusi → "Refund", berjalan
+                            ([In Execution]/[On Hold]) → "Ajukan Refund". Nonaktif
+                            selama ada pengajuan menunggu (tidak boleh dobel). */}
+                        {canRequestRefund && bisaDirefund(s.status) && (
+                          <button
+                            type="button"
+                            className="btn btnSm"
+                            style={REFUND_BUTTON_STYLE}
+                            disabled={refundPendingId !== null || refundMenunggu.has(s.id)}
+                            title={refundMenunggu.has(s.id) ? 'Sudah ada pengajuan refund yang menunggu verifikasi Finance' : undefined}
+                            onClick={() => handleRefund(s.id, s.name, s.standard_price, s.status)}
+                          >
+                            {refundPendingId === s.id ? 'Memproses...' : labelTombolRefund(s.status)}
+                          </button>
+                        )}
                       </div>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -1120,7 +1267,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
           </div>
         )}
 
-        {canManageInterview && (
+        {showInterviewLog && (
           <>
             <h3 id="interview" style={{ fontSize: 14, margin: '22px 0 2px', scrollMarginTop: 16 }}>
               Riset &amp; Interview Klien &mdash; riset awal, interview &amp; verdict
@@ -1155,7 +1302,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                     {interviews.map((iv) => (
                       <tr key={iv.id}>
                         <td>
-                          <Link href={`/account/interview/${iv.id}`}>{iv.id}</Link>
+                          <InterviewRef id={iv.id} tautkan={canManageInterview} />
                           {iv.versi_no > 1 && (
                             <span className="muted" style={{ fontSize: 12 }}> · v{iv.versi_no}</span>
                           )}
@@ -1165,9 +1312,13 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                             fakta, bukan data yang hilang, jadi jangan '—'. */}
                         <td>
                           {iv.service_id ? (
-                            <Link href={`/account/services/${encodeURIComponent(iv.service_id)}`}>
-                              {iv.service_id}
-                            </Link>
+                            canOpenServiceHub ? (
+                              <Link href={`/account/services/${encodeURIComponent(iv.service_id)}`}>
+                                {iv.service_id}
+                              </Link>
+                            ) : (
+                              iv.service_id
+                            )
                           ) : (
                             <span className="muted" style={{ fontSize: 12 }}>Seluruh klien</span>
                           )}
@@ -1217,9 +1368,15 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
               </p>
             )}
 
-            <button type="button" className="btn btnPrimary" disabled={creatingInterview} onClick={handleOpenInterview}>
-              {creatingInterview ? 'Membuka…' : 'Mulai Riset & Interview'}
-            </button>
+            {canManageInterview ? (
+              <button type="button" className="btn btnPrimary" disabled={creatingInterview} onClick={handleOpenInterview}>
+                {creatingInterview ? 'Membuka…' : 'Mulai Riset & Interview'}
+              </button>
+            ) : (
+              <p className="muted" style={{ fontSize: 12 }}>
+                🔒 Read-only untuk Sales &mdash; sesi dibuka dan dikerjakan oleh Account Manager.
+              </p>
+            )}
           </>
         )}
       </section>
@@ -1296,6 +1453,11 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
  * its own list) so it never complicates the client page's main load. canManage
  * mirrors the server gate (Account any level / Director); OD is read-only.
  */
+/** ID sesi ITV — ditautkan ke rekaman penuh hanya untuk peran Account (rekaman penuh internal Account). */
+function InterviewRef({ id, tautkan }: { id: string; tautkan: boolean }) {
+  return tautkan ? <Link href={`/account/interview/${id}`}>{id}</Link> : <>{id}</>;
+}
+
 function MilestonesSection({ clientId, canManage }: { clientId: string; canManage: boolean }) {
   const [rows, setRows] = useState<Milestone[] | null>(null);
   const [error, setError] = useState<string | null>(null);

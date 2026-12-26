@@ -219,6 +219,27 @@ describe('urutan hasil deterministik', () => {
   });
 });
 
+describe('urutan "Belum memenuhi ambang" dari poin tertinggi (pemilik 2026-12-19, t282u)', () => {
+  it('tersisih: skor terakhir turun, skor sama ⇒ clientId naik, tanpa skor selalu paling bawah', () => {
+    const h = pilihKlienShowcase([
+      klien({ clientId: 'CLI-T1', laporan: [] }),
+      klien({ clientId: 'CLI-T2', laporan: tigaPeriode([9.0, 8.0, 6.5], [10, 20, 30]) }),
+      klien({ clientId: 'CLI-T5', laporan: [lap({ skor: null })] }),
+      klien({ clientId: 'CLI-T3', laporan: tigaPeriode([5.0, 5.0, 7.5], [10, 20, 30]) }),
+      klien({ clientId: 'CLI-T4', laporan: [lap({ skor: 7.5, periodeAkhir: '2026-01-28' }), lap({ skor: 7.5, periodeAkhir: '2026-02-28' })] }),
+      klien({ clientId: 'CLI-T0', laporan: tigaPeriode([9.0, 9.0, 9.0], [10, 20, 30]) }), // lolos — tidak di tersisih
+    ]);
+    expect(h.klien.map((k) => k.clientId)).toEqual(['CLI-T0']);
+    expect(h.tersisih.map((t) => [t.clientId, t.skorTerakhir])).toEqual([
+      ['CLI-T3', 7.5],
+      ['CLI-T4', 7.5],
+      ['CLI-T2', 6.5],
+      ['CLI-T1', null],
+      ['CLI-T5', null],
+    ]);
+  });
+});
+
 describe('renderPitchDoc — dokumen yang meninggalkan gedung', () => {
   const opts = { dibuatOleh: 'Rani (AM)', dibuatPada: '2026-09-07' };
   const contoh = (over: Partial<KlienLaporan> = {}) =>

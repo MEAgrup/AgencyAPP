@@ -47,6 +47,9 @@ const HEADER_SALES = [
   'klien_void', 'klien_bersih', 'omzet_kotor', 'nilai_void', 'omzet_bersih',
   // Feedback 27-10 — juga DITAMBAHKAN di ujung, alasan yang sama.
   'klien_dirilis', 'klien_menunggu_finance', 'omzet_dirilis', 'omzet_menunggu_finance',
+  // Refund layanan (keputusan 2026-12-11 `refund-layanan`) — DITAMBAHKAN di
+  // ujung, alasan yang sama. `omzet_bersih` di atas kini = kotor − refund.
+  'klien_refund', 'nilai_refund',
 ] as const;
 
 const HEADER_LAYANAN = ['master_service_id', 'nama_layanan', 'jumlah', 'nilai'] as const;
@@ -55,6 +58,7 @@ const HEADER_LAYANAN = ['master_service_id', 'nama_layanan', 'jumlah', 'nilai'] 
 const HEADER_KLIEN = [
   'transaction_id', 'client_id', 'nama_klien', 'sales_pic', 'jenis', 'layanan', 'layanan_void',
   'nilai_deal', 'omzet', 'tanggal_closing', 'status_rilis', 'tanggal_rilis', 'bulan_semua_void',
+  'layanan_refund',
 ] as const;
 
 /** Satu baris CSV — `;` sebagai pemisah (Excel locale Indonesia), lihat `lib/csv.ts`. */
@@ -73,6 +77,7 @@ export function renderSalesReportCsv(r: salesperf.SalesReport): string {
       row.omzet, row.komisiKontrak, row.komisiDiakui,
       row.klienVoid, row.klienBersih, row.omzetKotor, row.nilaiVoid, row.omzetBersih,
       row.klienDirilis, row.klienMenungguFinance, row.omzetDirilis, row.omzetMenungguFinance,
+      row.klienRefund, row.nilaiRefund,
     ]));
   }
   lines.push(line([
@@ -81,6 +86,7 @@ export function renderSalesReportCsv(r: salesperf.SalesReport): string {
     r.total.omzet, r.total.komisiKontrak, r.total.komisiDiakui,
     String(r.total.klienVoid), String(r.total.klienBersih), r.total.omzetKotor, r.total.nilaiVoid, r.total.omzetBersih,
     String(r.total.klienDirilis), String(r.total.klienMenungguFinance), r.total.omzetDirilis, r.total.omzetMenungguFinance,
+    String(r.total.klienRefund), r.total.nilaiRefund,
   ]));
   lines.push('');
   lines.push(line(['Rekap Layanan Terjual']));
@@ -98,6 +104,7 @@ export function renderSalesReportCsv(r: salesperf.SalesReport): string {
       salesperf.JENIS_DEAL_LABEL[c.jenis] ?? c.jenis,
       c.layanan.join(', '), c.layananVoid.join(', '),
       c.nilaiDeal, c.omzet, c.tanggalClosing, c.statusRilis, c.tanggalRilis ?? '', c.bulanSemuaVoid ?? '',
+      c.layananRefund.join(', '),
     ]));
   }
   return CSV_BOM + lines.join('\r\n') + '\r\n';

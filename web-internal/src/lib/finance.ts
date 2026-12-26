@@ -27,6 +27,11 @@ export interface Transaction {
   total_agreed_value: string;
   amount_verified: string;
   amount_outstanding: string;
+  /**
+   * Σ selisih pembayaran yang diputuskan Finance TIDAK ditagih ulang
+   * (2026-12-02), IDR terformat. `Rp. 0,00` bila tidak ada.
+   */
+  selisih_tidak_ditagih: string;
   payment_status: string;
   bermasalah: boolean;
   contract_attachment: string;
@@ -181,6 +186,21 @@ export interface VerifyInput {
   amount: string;
   received_date: string;
   proof_of_payment: string;
+  /**
+   * "Apakah transaksi ini perlu ditagihkan kembali?" — wajib (server menolak
+   * tanpa jawaban) bila nominal kurang dari tagihan; `null` bila tidak relevan.
+   */
+  perlu_ditagih_kembali: boolean | null;
+}
+
+/**
+ * Formatted IDR ("Rp. 9.000.000,50") → number, cents kept. Only for the
+ * client-side "is this short?" hint on the verification form — the server
+ * recomputes the shortfall to the cent and is the one that enforces it.
+ */
+export function idrToAmount(formatted: string): number {
+  const [whole, cents = '0'] = formatted.replace(/[^\d,]/g, '').split(',');
+  return Number(`${whole.replace(/\D/g, '') || '0'}.${cents.replace(/\D/g, '') || '0'}`);
 }
 
 /**
@@ -273,6 +293,43 @@ export function flagBermasalah(id: string, reason: string): Promise<{ status: st
 
 export function voteBermasalah(id: string, decision: string, note: string): Promise<BermasalahStatus> {
   return api.post<BermasalahStatus>(`/transactions/${id}/bermasalah/resolve`, { decision, note });
+}
+
+/**
+ * Satu baris Rekap Selisih Pembayaran (Syifa, 2026-12-01): verifikasi yang
+ * selisihnya diputuskan Finance TIDAK ditagih ulang. Nominal sudah ber-format
+ * IDR dari server.
+ */
+export interface SelisihPembayaranRow {
+  verification_id: string;
+  transaction_id: string;
+  client_id: string;
+  toko: string;
+  installment_id: string | null;
+  installment_no: number | null;
+  /** Tanggal uang diterima, YYYY-MM-DD — sumbu bulan rekap. */
+  received_date: string;
+  tagihan: string;
+  diterima: string;
+  selisih: string;
+  diputuskan_oleh: string;
+  diputuskan_oleh_nama: string | null;
+  /** ISO timestamp keputusan (= saat verifikasi disimpan). */
+  diputuskan_pada: string;
+}
+
+export interface RekapSelisihPembayaran {
+  /** YYYY-MM */
+  periode: string;
+  rows: SelisihPembayaranRow[];
+  total_selisih: string;
+  jumlah: number;
+}
+
+export function getRekapSelisihPembayaran(periode: string): Promise<{ data: RekapSelisihPembayaran }> {
+  return api.get<{ data: RekapSelisihPembayaran }>(
+    `/finance/selisih-pembayaran?periode=${encodeURIComponent(periode)}`,
+  );
 }
 
 export function getReminders(): Promise<RemindersResponse> {

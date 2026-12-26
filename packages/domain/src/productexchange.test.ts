@@ -32,7 +32,7 @@ import {
 const OWNER = 'ZPX-AM';
 const am = (id = OWNER): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
 const otherAm = (): Actor => ({ employeeId: 'ZPX-AM-LAIN', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = (): Actor => ({ employeeId: 'ZPX-SPV', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = (): Actor => ({ employeeId: 'ZPX-SPV', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const director = (): Actor => ({ employeeId: 'ZPX-DIR', role: permission.makeRole({ division: 'Account', level: 'staff', director: true }) });
 const od = (): Actor => ({ employeeId: 'ZPX-OD', role: permission.makeRole({ division: 'Account', level: 'staff', od: true }) });
 const staffOd = (): Actor => ({ employeeId: 'ZPX-SOD', role: permission.makeRole({ division: 'Account', level: 'staff', od: true }) });
@@ -140,6 +140,7 @@ const NILAI_V1 = {
   commission_floor_pct: null,
   require_stock_in: true,
   platforms: ['tiktok'],
+  price_segment_bands: [{ segment: 'low', max_idr: 180_000 }, { segment: 'premium', max_idr: null }],
 };
 
 describeDb('px_eligibility_policy — append-only, versi aktif = versi tertinggi aktif', () => {
@@ -166,6 +167,18 @@ describeDb('px_eligibility_policy — append-only, versi aktif = versi tertinggi
       .rejects.toBeInstanceOf(ValidationError);
     await expect(createEligibilityPolicy(sql, director(), { nilai: null, catatan: 'x' }))
       .rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('versi tanpa batas segmen harga ditolak — aktif maupun draft, dan versi aktif tidak bergeser', async () => {
+    const sebelum = await activeEligibilityPolicy(sql);
+    const { price_segment_bands: _dibuang, ...tanpaBand } = NILAI_V1;
+    for (const nilai of [tanpaBand, { ...tanpaBand, price_segment_bands: null }, { ...tanpaBand, price_segment_bands: [] }]) {
+      for (const aktif of [true, false]) {
+        await expect(createEligibilityPolicy(sql, director(), { nilai, catatan: 'ZPX test', aktif }))
+          .rejects.toThrow('[batas segmen harga wajib diisi!]');
+      }
+    }
+    expect((await activeEligibilityPolicy(sql))?.versi).toBe(sebelum?.versi);
   });
 
   it('Director membuat versi baru: versi 1 TIDAK berubah, versi aktif berpindah ke versi baru itu', async () => {

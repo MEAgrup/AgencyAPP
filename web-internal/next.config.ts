@@ -31,6 +31,13 @@ const nextConfig: NextConfig = {
   // Dev-only: allow accessing the dev server via 127.0.0.1 as well as localhost
   // (Next 16 blocks cross-origin requests to /_next/* dev resources by default).
   allowedDevOrigins: ['127.0.0.1'],
+  // Brand Deck (M22) pensiun 2026-12-22, digantikan Master Deck AM. Bookmark dan
+  // tautan notifikasi lama (`/account/brand-deck/kepatuhan`) mendarat di sana.
+  async redirects() {
+    return [
+      { source: '/account/brand-deck/:path*', destination: '/account/master-deck', permanent: false },
+    ];
+  },
   async rewrites() {
     return [
       {

@@ -55,6 +55,38 @@ export const MSG_INVALID_FORMAT = '[format interview tidak valid]';
 export const MSG_INVALID_DURASI = '[durasi interview tidak valid]';
 export const MSG_RISET_AWAL_NOT_FOUND = '[riset awal tidak ditemukan]';
 export const MSG_RISET_AWAL_SUDAH_SUBMIT = '[riset awal sudah disubmit]';
+/**
+ * Amandemen O57 (2026-12-11): satu sesi Interview terbuka per KLIEN. Ditegakkan
+ * index `uq_interview_aktif_per_klien`; ini pesan BI-nya.
+ */
+export const MSG_INTERVIEW_TERBUKA_SUDAH_ADA =
+  '[klien ini sudah memiliki sesi interview yang masih berjalan, lanjutkan sesi tersebut]';
+/** Link Riset Awal (opsional) diisi tetapi bukan tautan http/https yang sah — pola `MSG_LAMPIRAN_BUKAN_TAUTAN`. */
+export const MSG_LINK_RISET_AWAL_BUKAN_TAUTAN = '[link riset awal harus berupa tautan http/https]';
+/** Max length of `interview_riset_awal.link_riset_awal` (varchar(2048)). */
+export const LINK_RISET_AWAL_MAX = 2048;
+
+/**
+ * normalizeLinkRisetAwal — Link Riset Awal is OPTIONAL: absent/blank ⇒ null.
+ * When present it must be a parseable http(s) URL without whitespace and fit the
+ * column; anything else (incl. `javascript:`) ⇒ ValidationError. The DB CHECK
+ * `ck_riset_awal_link_http` is the second lock.
+ */
+export function normalizeLinkRisetAwal(link: string | null | undefined): string | null {
+  const t = (link ?? '').trim();
+  if (t === '') return null;
+  let ok = t.length <= LINK_RISET_AWAL_MAX && !/\s/.test(t);
+  if (ok) {
+    try {
+      const u = new URL(t);
+      ok = (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== '';
+    } catch {
+      ok = false;
+    }
+  }
+  if (!ok) throw new ValidationError(MSG_LINK_RISET_AWAL_BUKAN_TAUTAN);
+  return t;
+}
 export const MSG_RISET_AWAL_BELUM_LENGKAP =
   '[riset awal belum selesai — setiap platform aktif wajib punya baseline yang terkonfirmasi dan riset awal disubmit sebelum interview dimulai]';
 
@@ -73,12 +105,12 @@ export const JADWAL_FORMATS = ['Onsite', 'Video Call', 'Telepon', 'Chat'] as con
 
 /** The assigned AM for the client owns write + full read. */
 function ownsAm(actor: Actor, ownerAm: string | null): boolean {
-  return ownerAm != null && actor.employeeId === ownerAm && actor.role.division === ACCOUNT_DIVISION;
+  return ownerAm != null && actor.employeeId === ownerAm && permission.inDivision(actor, ACCOUNT_DIVISION);
 }
 
 /** Account lead/SPV authority (division-wide within Account). */
 function isAccountLead(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION);
+  return permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 /**
@@ -99,14 +131,30 @@ export function canReadInterview(actor: Actor, ownerAm: string | null): boolean 
 }
 
 /**
+ * canReadInterviewLog (LOG Riset & Interview per klien, read-only — BUKAN rekaman
+ * penuh): set `canReadInterview` PLUS Sales PIC klien (divisi Sales ∧
+ * `clients.sales_pic_id` = aktor). Keputusan 2026-11-27
+ * `sales-pic-delivery-klien-baca`; cermin RLS `jwt_is_sales_pic_client`. Rekaman
+ * penuh (`getInterview`: jawaban + Blok C) tetap internal Account.
+ */
+export function canReadInterviewLog(actor: Actor, ownerAm: string | null, salesPic: string | null): boolean {
+  if (canReadInterview(actor, ownerAm)) return true;
+  return isSalesPic(actor, salesPic);
+}
+
+function isSalesPic(actor: Actor, salesPic: string | null): boolean {
+  return permission.inDivision(actor, SALES_DIVISION) && actor.employeeId !== '' && salesPic != null && actor.employeeId === salesPic;
+}
+
+/**
  * canReadVerdict (verdict + prasyarat only): the full-read set PLUS Sales — a
  * Sales lead (division-wide) or the closing salesperson for this interview.
  * Mirrors `interview_verdict`'s WHERE exactly.
  */
 export function canReadVerdict(actor: Actor, ownerAm: string | null, salesClosingId: string | null): boolean {
   if (canReadInterview(actor, ownerAm)) return true;
-  if (permission.isLead(actor, SALES_DIVISION)) return true;
-  return actor.role.division === SALES_DIVISION && salesClosingId != null && actor.employeeId === salesClosingId;
+  if (permission.isSpv(actor, SALES_DIVISION)) return true;
+  return permission.inDivision(actor, SALES_DIVISION) && salesClosingId != null && actor.employeeId === salesClosingId;
 }
 
 // ---------------------------------------------------------------------------
@@ -129,6 +177,8 @@ export interface Interview {
   retroaktif: boolean;
   alasanKekosongan: string | null;
   alasanPembatalan: string | null;
+  /** LSEB-53: centang "Toko baru (belum ada baseline 3 bulan)". */
+  tokoBaru: boolean;
   createdAt: string;
   createdBy: string;
 }
@@ -197,6 +247,8 @@ export interface RisetAwal {
    * Mirrors `interview.retroaktif` (I19).
    */
   retroaktif: boolean;
+  /** Link dokumen Riset Awal (opsional, http/https) — diisi saat submit (2026-11-27). */
+  linkRisetAwal: string | null;
 }
 
 export interface InterviewDetail {
@@ -262,6 +314,7 @@ interface InterviewRow {
   retroaktif: boolean;
   alasan_kekosongan: string | null;
   alasan_pembatalan: string | null;
+  toko_baru?: boolean | null;
   created_at: string | Date;
   created_by: string;
 }
@@ -285,6 +338,7 @@ function rowToInterview(r: InterviewRow): Interview {
     retroaktif: r.retroaktif,
     alasanKekosongan: r.alasan_kekosongan,
     alasanPembatalan: r.alasan_pembatalan,
+    tokoBaru: r.toko_baru === true,
     createdAt: iso(r.created_at)!,
     createdBy: r.created_by,
   };
@@ -309,6 +363,7 @@ function rowToRisetAwal(r: Record<string, unknown>): RisetAwal {
     disubmitOleh: (r.disubmit_oleh as string | null) ?? null,
     durasiMenit: iv.durasiRisetAwalMenit(dimulaiPada, disubmitPada),
     retroaktif: r.retroaktif === true,
+    linkRisetAwal: (r.link_riset_awal as string | null | undefined) ?? null,
   };
 }
 
@@ -348,7 +403,8 @@ export async function getInterview(sql: Queryable, actor: Actor, id: string): Pr
   // adalah persis gejala "makin banyak field, makin lama".
   const [risetRows, jadwalRows, kualRows, answerRows] = await Promise.all([
     sql<Record<string, unknown>[]>`
-      select interview_id, status, dimulai_pada, dimulai_oleh, disubmit_pada, disubmit_oleh, retroaktif
+      select interview_id, status, dimulai_pada, dimulai_oleh, disubmit_pada, disubmit_oleh, retroaktif,
+             link_riset_awal
         from interview_riset_awal where interview_id = ${id}`,
     sql<Record<string, unknown>[]>`
       select tanggal_waktu, durasi_menit, format, lokasi_link, peserta_klien, peserta_mea,
@@ -575,10 +631,15 @@ export interface InterviewListRow {
  * (`openKelolaKlien`).
  */
 export async function listInterviewsByClient(sql: Queryable, actor: Actor, clientId: string): Promise<InterviewListRow[]> {
-  const clientRows = await sql<{ assigned_am_id: string | null }[]>`
-    select assigned_am_id from clients where id = ${clientId}`;
+  const clientRows = await sql<{ assigned_am_id: string | null; sales_pic_id: string | null }[]>`
+    select assigned_am_id, sales_pic_id from clients where id = ${clientId}`;
   if (clientRows.length === 0) throw new NotFoundError(MSG_NOT_FOUND);
-  if (!canReadInterview(actor, clientRows[0].assigned_am_id)) throw new ForbiddenError(MSG_FORBIDDEN);
+  if (!canReadInterviewLog(actor, clientRows[0].assigned_am_id, clientRows[0].sales_pic_id)) {
+    throw new ForbiddenError(MSG_FORBIDDEN);
+  }
+  // Sales PIC membaca LOG saja: skor kualifikasi (Blok C) tetap internal Account
+  // — verdict + prasyarat sudah menjadi permukaan Sales sejak `interview_verdict`.
+  const hideSkor = !canReadInterview(actor, clientRows[0].assigned_am_id);
 
   const rows = await sql<Record<string, unknown>[]>`
     select i.id, i.client_id, i.service_id, i.status, i.versi_no, i.interview_profile, i.retroaktif, i.created_at,
@@ -603,7 +664,7 @@ export async function listInterviewsByClient(sql: Queryable, actor: Actor, clien
       retroaktif: r.retroaktif as boolean,
       verdict: (r.verdict_kualifikasi as string | null) ?? null,
       prasyaratStatus: (r.prasyarat_status as string | null) ?? null,
-      skorKualifikasi: r.skor_kualifikasi == null ? null : Number(r.skor_kualifikasi),
+      skorKualifikasi: hideSkor || r.skor_kualifikasi == null ? null : Number(r.skor_kualifikasi),
       risetAwalStatus: (r.riset_awal_status as string | null) ?? null,
       risetAwalDimulaiPada: dimulaiPada,
       risetAwalDisubmitPada: disubmitPada,
@@ -648,6 +709,13 @@ export async function createInterview(sql: Sql, actor: Actor, input: CreateInter
     if (clientRows.length === 0) throw new NotFoundError(MSG_NOT_FOUND);
     const ownerAm = clientRows[0].assigned_am_id;
     if (!canWriteInterview(actor, ownerAm)) throw new ForbiddenError(MSG_FORBIDDEN);
+    const terbuka = await tx<{ id: string }[]>`
+      select id from interview
+       where client_id = ${input.clientId}
+         and status not in (${iv.INTERVIEW_STATES.Selesai}, ${iv.INTERVIEW_STATES.SelesaiDenganCatatan},
+                            ${iv.INTERVIEW_STATES.Dibatalkan})
+       limit 1`;
+    if (terbuka.length > 0) throw new ConflictError(MSG_INTERVIEW_TERBUKA_SUDAH_ADA);
 
     const newId = await dbi.createInterview(tx, {
       clientId: input.clientId,
@@ -699,9 +767,12 @@ export async function createInterview(sql: Sql, actor: Actor, input: CreateInter
  * also stops the blank-ITV accumulation that made the log filter necessary in the
  * first place.
  *
- * "Open" = a non-terminal interview for the same client and the same service
- * (`serviceId` null and a specific service are different sessions; a client can
- * have one per service). Newest wins if history left more than one.
+ * "Open" = a non-terminal interview for the same CLIENT. Since amandemen O57
+ * (2026-12-11) the session is client-level: one Interview covers every Service
+ * and platform the client bought (the form already handles `service_id = null`
+ * as multi-service). A `serviceId` sent by an older caller is ignored for both
+ * the lookup and the new row, and `uq_interview_aktif_per_klien` is the wall.
+ * A legacy per-service session that is still open is resumed, not duplicated.
  */
 export async function openKelolaKlien(sql: Sql, actor: Actor, input: CreateInterviewInput): Promise<InterviewDetail> {
   if (!input.clientId || input.clientId.trim() === '') throw new ValidationError(MSG_INCOMPLETE);
@@ -711,18 +782,51 @@ export async function openKelolaKlien(sql: Sql, actor: Actor, input: CreateInter
   if (clientRows.length === 0) throw new NotFoundError(MSG_NOT_FOUND);
   if (!canWriteInterview(actor, clientRows[0].assigned_am_id)) throw new ForbiddenError(MSG_FORBIDDEN);
 
-  const serviceId = input.serviceId ?? null;
   const open = await sql<{ id: string }[]>`
     select id from interview
      where client_id = ${input.clientId}
-       and service_id is not distinct from ${serviceId}
        and status not in (${iv.INTERVIEW_STATES.Selesai}, ${iv.INTERVIEW_STATES.SelesaiDenganCatatan},
                           ${iv.INTERVIEW_STATES.Dibatalkan})
-     order by created_at desc, id desc
+     order by (service_id is null) desc, created_at desc, id desc
      limit 1`;
   if (open.length > 0) return getInterview(sql, actor, open[0].id);
 
-  return createInterview(sql, actor, input);
+  return createInterview(sql, actor, { ...input, serviceId: null, contractId: null });
+}
+
+// ---------------------------------------------------------------------------
+// LSEB-53 — penanda "Toko Baru"
+// ---------------------------------------------------------------------------
+
+/**
+ * setTokoBaru menyimpan centang "Toko baru (belum ada baseline 3 bulan)" pada
+ * sesi Interview. Hak tulis sama dengan isian Interview (CRO/AM pemilik, lead
+ * Account, Director). Boleh diubah selama sesi belum dibatalkan — termasuk
+ * setelah Selesai, supaya sesi lama seperti toko baru yang skornya belum pernah
+ * keluar tetap bisa ditandai. Setiap perubahan menulis audit_log sebelum→sesudah.
+ * Tidak mengubah skor: perhitungan skor tetap standar (angka 0 sah).
+ */
+export async function setTokoBaru(sql: Sql, actor: Actor, id: string, tokoBaru: boolean): Promise<InterviewDetail> {
+  return withTransaction(sql, async (tx) => {
+    const { ownerAm, interview } = await loadScope(tx, id);
+    if (!canWriteInterview(actor, ownerAm)) throw new ForbiddenError(MSG_FORBIDDEN);
+    if (interview.status === iv.INTERVIEW_STATES.Dibatalkan) {
+      throw new ConflictError('[interview sudah dibatalkan — penanda toko baru tidak bisa diubah]');
+    }
+    if (interview.tokoBaru !== tokoBaru) {
+      await tx`update interview set toko_baru = ${tokoBaru}, updated_at = now() where id = ${id}`;
+      await executors(tx).audit.insertAudit({
+        entityType: ENTITY,
+        entityId: id,
+        actorEmployeeId: actor.employeeId,
+        action: 'toko_baru',
+        beforeJson: { toko_baru: interview.tokoBaru },
+        afterJson: { toko_baru: tokoBaru },
+        createdBy: actor.employeeId,
+      });
+    }
+    return getInterview(tx, actor, id);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1013,7 +1117,14 @@ async function runTransition(sql: Queryable, actor: Actor, id: string, to: strin
  * `interview_id` — `sm_transition` takes the id column as a parameter, so no
  * surrogate key is invented just to satisfy the engine.
  */
-export async function submitRisetAwal(sql: Sql, actor: Actor, id: string): Promise<RisetAwal> {
+export async function submitRisetAwal(
+  sql: Sql,
+  actor: Actor,
+  id: string,
+  opts: { linkRisetAwal?: string | null } = {},
+): Promise<RisetAwal> {
+  // Validated BEFORE any write — a bad link must not half-submit the step.
+  const linkRisetAwal = normalizeLinkRisetAwal(opts.linkRisetAwal);
   return withTransaction(sql, async (tx) => {
     const { ownerAm } = await loadScope(tx, id);
     if (!canWriteInterview(actor, ownerAm)) throw new ForbiddenError(MSG_FORBIDDEN);
@@ -1023,7 +1134,7 @@ export async function submitRisetAwal(sql: Sql, actor: Actor, id: string): Promi
     if (rows.length === 0) throw new NotFoundError(MSG_RISET_AWAL_NOT_FOUND);
     if (rows[0].status === iv.RISET_AWAL_STATES.Selesai) throw new ConflictError(MSG_RISET_AWAL_SUDAH_SUBMIT);
 
-    const stamped = await dbi.stampRisetAwalSubmit(tx, { interviewId: id, oleh: actor.employeeId });
+    const stamped = await dbi.stampRisetAwalSubmit(tx, { interviewId: id, oleh: actor.employeeId, linkRisetAwal });
     if (!stamped) throw new ConflictError(MSG_RISET_AWAL_SUDAH_SUBMIT);
 
     const res = await statemachine.transition(executors(tx).sm, {
@@ -1038,9 +1149,23 @@ export async function submitRisetAwal(sql: Sql, actor: Actor, id: string): Promi
     if (!res.ok) {
       throw res.code === 'role_denied' ? new ForbiddenError(res.message) : new ConflictError(res.message);
     }
+    // House rule #3 — the link is an input the AM typed, so it gets its own
+    // immutable audit row (the sm_transition row above only carries the status).
+    if (linkRisetAwal !== null) {
+      await executors(tx).audit.insertAudit({
+        entityType: RISET_AWAL_ENTITY,
+        entityId: id,
+        actorEmployeeId: actor.employeeId,
+        action: 'link_riset_awal',
+        beforeJson: null,
+        afterJson: { link_riset_awal: linkRisetAwal },
+        createdBy: actor.employeeId,
+      });
+    }
 
     const after = await tx<Record<string, unknown>[]>`
-      select interview_id, status, dimulai_pada, dimulai_oleh, disubmit_pada, disubmit_oleh, retroaktif
+      select interview_id, status, dimulai_pada, dimulai_oleh, disubmit_pada, disubmit_oleh, retroaktif,
+             link_riset_awal
         from interview_riset_awal where interview_id = ${id}`;
     return rowToRisetAwal(after[0]);
   });

@@ -229,6 +229,10 @@ export default function BridgeOrderDetailPage({ params }: { params: Promise<{ id
             sendiri — cocokkan dengan hati-hati, penggabungan yang salah tidak bisa
             dibatalkan.
           </p>
+          <p className="muted" style={{ fontSize: 12 }}>
+            Bila merchant ini sudah pernah diterima sebelumnya (order ulang), sistem otomatis memakai
+            klien yang sudah tertaut — tidak membuat klien baru.
+          </p>
 
           {candidates.length > 0 && (
             <div className="field">

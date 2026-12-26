@@ -207,8 +207,10 @@ describe('M6 briefToWire (Brief entity — creative.ts/tasks.ts Brief)', () => {
     tanggalAkhir: '',
     budget: null,
     sourceCreativeBriefId: null,
+    creativeNeedType: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
+    outputLink: null,
   };
 
   it('maps every Brief field to its snake_case wire key', () => {
@@ -245,8 +247,10 @@ describe('M6 briefToWire (Brief entity — creative.ts/tasks.ts Brief)', () => {
       tanggal_akhir: '',
       budget: null,
       source_creative_brief_id: null,
+      creative_need_type: null,
       jumlah_anak: 0,
       intake_state: 'menunggu',
+      output_link: null,
     });
     expectNoCamelKeys(briefToWire(full));
   });
@@ -265,6 +269,7 @@ describe('M6 briefToWire (Brief entity — creative.ts/tasks.ts Brief)', () => {
     sourceCreativeBriefId: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
+    outputLink: null,
     };
     const wire = briefToWire(bare) as unknown as Record<string, unknown>;
     for (const k of ['strategy_id', 'assigned_pic', 'recurring_frequency',
@@ -601,7 +606,7 @@ describe('M8 campaignToWire (Campaign + derived §5 performance view)', () => {
     estimasiBudgetTerpakaiDisplay: 'Rp. 50.000.000,00',
     // B-5/K-3: `''` adalah nilai yang domain benar-benar kirim saat brief setup
     // kampanye tidak menunjuk Brief Creative sumber — bukan `undefined`.
-    sourceCreativeBriefId: '',
+    sourceCreativeBriefId: '', riset: null,
     totalSpend: 8000000,
     totalSpendDisplay: 'Rp. 8.000.000,00',
     totalGmv: 31000000,
@@ -640,6 +645,7 @@ describe('M8 campaignToWire (Campaign + derived §5 performance view)', () => {
       estimasi_budget_terpakai_display: 'Rp. 50.000.000,00',
       // B-5/K-3 — dikirim SELALU, `''` saat brief setup tidak menunjuk sumber.
       source_creative_brief_id: '',
+      riset: null, // dikirim SELALU; null = dibuat tanpa riset
       total_spend: 8000000,
       total_spend_display: 'Rp. 8.000.000,00',
       total_gmv: 31000000,

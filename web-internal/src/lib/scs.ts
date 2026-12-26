@@ -142,7 +142,7 @@ export function isODOnly(role: Role | null): boolean {
   return Boolean(role?.od) && !isDirector(role);
 }
 export function isCreativeLead(role: Role | null): boolean {
-  return role?.division === DIVISION && role?.level === 'lead';
+  return role?.division === DIVISION && role?.level === 'spv';
 }
 
 /** Menyusun antrean + mengelola Kategori: lead Creative atau Director. */

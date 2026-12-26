@@ -28,6 +28,8 @@ interface ManualWire {
   periode_mulai?: string | null;
   periode_akhir?: string | null;
   tanggal_ambil?: string | null;
+  /** LSEB-53: riwayat GMV per bulan (opsional, dipakai penanda Toko Baru). */
+  hist?: unknown[];
 }
 
 interface SumberBerkasWire {
@@ -97,6 +99,7 @@ function toSubmitInput(b: SubmitWire): risetAwal.SubmitBaselineInput {
           periodeMulai: b.manual.periode_mulai ?? null,
           periodeAkhir: b.manual.periode_akhir ?? null,
           tanggalAmbil: b.manual.tanggal_ambil ?? null,
+          hist: Array.isArray(b.manual.hist) ? (b.manual.hist as risetAwal.ManualBaselineInput['hist']) : undefined,
         }
       : undefined,
     sumberBerkas: (b.sumber_berkas ?? []).map((s) => ({

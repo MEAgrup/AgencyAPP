@@ -43,7 +43,7 @@ import {
 // ---- actors ---------------------------------------------------------------
 
 const mktStaff = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: MARKETING_DIVISION, level: 'staff' }) });
-const mktLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: MARKETING_DIVISION, level: 'lead' }) });
+const mktLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: MARKETING_DIVISION, level: 'spv' }) });
 const salesStaff = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
 const od = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Management', level: 'staff', od: true }) });
 const director = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Management', level: 'staff', director: true }) });
@@ -84,7 +84,7 @@ describe('campaign authority predicates (§5/§6.1)', () => {
     expect(canPickCampaign(director('D'))).toBe(true);
     // No lead-intake surface ⇒ no reason to enumerate campaigns.
     const creative: Actor = { employeeId: 'C', role: permission.makeRole({ division: 'Creative', level: 'staff' }) };
-    const finance: Actor = { employeeId: 'F', role: permission.makeRole({ division: 'Finance', level: 'lead' }) };
+    const finance: Actor = { employeeId: 'F', role: permission.makeRole({ division: 'Finance', level: 'spv' }) };
     expect(canPickCampaign(creative)).toBe(false);
     expect(canPickCampaign(finance)).toBe(false);
     // An unmapped employee (division "") is not an intake door either.

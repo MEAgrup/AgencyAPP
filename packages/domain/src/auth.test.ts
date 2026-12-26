@@ -54,7 +54,7 @@ describeDb('getMe (integration)', () => {
   it('returns the employee profile combined with the JWT-resolved role', async () => {
     const me = await inRollback(async (tx) => {
       await insertEmployee(tx, 'ZZ-ME-1');
-      return getMe(tx, actor('ZZ-ME-1', { level: 'lead' }));
+      return getMe(tx, actor('ZZ-ME-1', { level: 'spv' }));
     });
     expect(me.employee).toEqual({
       employee_id: 'ZZ-ME-1',
@@ -62,8 +62,18 @@ describeDb('getMe (integration)', () => {
       email: 'zz-me-1@mea.co.id',
       divisi: 'Sales',
       jabatan: 'Sales Executive',
+      hris_connected: false,
     });
-    expect(me.role).toEqual({ division: 'Sales', level: 'lead', od: false, director: false });
+    expect(me.role).toEqual({ division: 'Sales', level: 'spv', od: false, director: false });
+  });
+
+  it('reports hris_connected for an account linked to Jarvis (no "Ganti Password")', async () => {
+    const me = await inRollback(async (tx) => {
+      await insertEmployee(tx, 'ZZ-ME-2');
+      await tx`update employees set jarvis_id = 'zz-jv-2' where employee_id = 'ZZ-ME-2'`;
+      return getMe(tx, actor('ZZ-ME-2', { level: 'staff' }));
+    });
+    expect(me.employee.hris_connected).toBe(true);
   });
 
   it('throws NotFoundError for an unknown employee', async () => {
@@ -158,6 +168,7 @@ import {
   MAX_PASSWORD_BYTES,
   MIN_PASSWORD_LEN,
   MSG_EMPLOYEE_NOT_FOUND,
+  MSG_HRIS_PASSWORD,
   MSG_LOGIN_RATE_LIMITED,
   MSG_PASSWORD_INCOMPLETE,
   MSG_PASSWORD_TOO_LONG,
@@ -168,13 +179,13 @@ import {
   validatePassword,
 } from './auth';
 
-const director = (): permission.Actor => actor('ZZ-DIR', { division: 'OD', level: 'lead', director: true });
-const od = (): permission.Actor => actor('ZZ-OD', { division: 'OD', level: 'lead', od: true });
-const salesLead = (): permission.Actor => actor('ZZ-SLEAD', { division: 'Sales', level: 'lead' });
+const director = (): permission.Actor => actor('ZZ-DIR', { division: 'OD', level: 'spv', director: true });
+const od = (): permission.Actor => actor('ZZ-OD', { division: 'OD', level: 'spv', od: true });
+const salesLead = (): permission.Actor => actor('ZZ-SLEAD', { division: 'Sales', level: 'spv' });
 const salesStaff = (): permission.Actor => actor('ZZ-SSTAFF', { division: 'Sales', level: 'staff' });
-const creativeLead = (): permission.Actor => actor('ZZ-CLEAD', { division: 'Creative', level: 'lead' });
+const creativeLead = (): permission.Actor => actor('ZZ-CLEAD', { division: 'Creative', level: 'spv' });
 const hrStaff = (): permission.Actor => actor('ZZ-HRSTAFF', { division: 'HR', level: 'staff' });
-const hrLead = (): permission.Actor => actor('ZZ-HRLEAD', { division: 'HR', level: 'lead' });
+const hrLead = (): permission.Actor => actor('ZZ-HRLEAD', { division: 'HR', level: 'spv' });
 
 describe('validatePassword', () => {
   it('rejects shorter than the minimum, counted in CHARACTERS', () => {
@@ -404,6 +415,19 @@ describeDb('setPassword (B1 admin reset)', () => {
       expect(serialized).not.toContain('RahasiaBaru123');
       expect(serialized).not.toMatch(/\$2[aby]\$/);
       expect(audit[0].after_json).toEqual({ must_change_password: true, sessions_revoked: true });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('refuses to reset an HRIS-connected account (password lives in HRIS)', async () => {
+    await seed();
+    try {
+      await sql`update employees set jarvis_id = 'zz-jv-tgt' where employee_id = 'ZZ-TGT'`;
+      await expect(setPassword(sql, director(), 'ZZ-TGT', 'RahasiaBaru123')).rejects.toThrow(MSG_HRIS_PASSWORD);
+      const rows = await sql<{ n: number }[]>`
+        select count(*)::int as n from employee_credentials where employee_id = 'ZZ-TGT'`;
+      expect(rows[0].n).toBe(0);
     } finally {
       await cleanup();
     }

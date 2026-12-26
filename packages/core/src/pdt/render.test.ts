@@ -7,7 +7,7 @@ import {
   type PdtLaporanTiktok,
   type PdtLaporanTiktokOptions,
 } from './laporan';
-import { namaBerkasLaporan, renderLaporanHtml, type RenderMode } from './render';
+import { namaBerkasLaporan, renderLaporanHtml, waktuSesiWib, type RenderMode } from './render';
 import { computeSkorShopee, computeSkorTiktok, type PdtBenchmarkTiktok, type PdtSkorInputShopee, type PdtSkorInputTiktok } from './skor';
 
 // ---------------------------------------------------------------------------
@@ -449,5 +449,18 @@ describe('iklan Shopee — kategori dasbor Shopee di HTML (bug Ibnu 2026-11-16)'
     expect(html).not.toContain('shopee_ads_cpc');
     expect(html).not.toContain('Iklan Toko (CPC)');
     expect(html).not.toContain('Iklan Pencarian');
+  });
+});
+
+describe('waktuSesiWib — jam sesi LIVE ditampilkan dalam WIB, bukan potongan ISO UTC', () => {
+  it('instant UTC → jam dinding WIB; lintas tengah malam ikut berganti tanggal', () => {
+    expect(waktuSesiWib('2026-07-31T12:06:00.000Z')).toBe('2026-07-31 19:06');
+    // 20.00 UTC = 03.00 WIB esok harinya — dulu tampil "2026-08-01T20:00".
+    expect(waktuSesiWib('2026-08-01T20:00:00.000Z')).toBe('2026-08-02 03:00');
+  });
+
+  it('kosong / tidak terbaca → string kosong (sel tampil sebagai "—"), bukan "Invalid Date"', () => {
+    expect(waktuSesiWib(null)).toBe('');
+    expect(waktuSesiWib('bukan tanggal')).toBe('');
   });
 });

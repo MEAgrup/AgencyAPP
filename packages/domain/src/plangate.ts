@@ -99,13 +99,13 @@ export * from './plangate_rules';
 /** canDecideGate: the owning AM, the Account lead/SPV, or a Director. */
 export function canDecideGate(actor: Actor, ownerAm: string | null): boolean {
   if (actor.role.director) return true;
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
 /** canApproveDeescalation: Rule 12 — SPV/Head Account authority, not the AM's. */
 export function canApproveDeescalation(actor: Actor): boolean {
-  return actor.role.director || permission.isLead(actor, ACCOUNT_DIVISION);
+  return actor.role.director || permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 // ---------------------------------------------------------------------------
@@ -386,7 +386,7 @@ async function serviceInFullMgmtContract(sql: Queryable, serviceId: string): Pro
   const rows = await sql<{ n: number }[]>`
     select count(*)::int as n
       from services sv
-      join strategi st on st.contract_id = sv.contract_id
+      join strategi st on st.contract_id = payung_contract_of(sv.contract_id)
      where sv.id = ${serviceId} and sv.contract_id is not null`;
   return rows[0].n > 0;
 }

@@ -89,6 +89,23 @@ export type PdtPlatform = 'tiktok' | 'shopee' | 'meta';
  *       sebelum dedup antar-berkas. Batch versi 9 dengan berkas per hari
  *       butuh angka ini naik supaya `planPdtReparseTick` menulis ulang
  *       `pdt_fact_ads`-nya.
+ *  11 — PDT-PANEN-FUNNEL-JUDUL-JAM
+ *       (`docs/decisions/2026-12-19-pdt-panen-funnel-shopee-judul-video-jam-live.md`,
+ *       arahan pemilik): `shopee_parent_sku` memanen empat kolom funnel per
+ *       produk (`impresi_unik`/`klik_unik`/`pengunjung_atc`/`atc`), `tt_video`
+ *       dan `tt_affiliate_video` menulis `judul`, dan `tt_live` menulis
+ *       `waktu_posting` (jam ekspor dianggap WIB), `klik_produk` dan `pesanan`.
+ *       Berkas yang SAMA melahirkan baris fakta yang berbeda — batch lama butuh
+ *       angka ini naik supaya `planPdtReparseTick` mengisinya.
+ *  12 — PX-BASIS-TOTAL (`docs/decisions/2026-12-22-px-basis-gmv-total-dan-aktivasi.md`):
+ *       `shopee_ams_produk` memanen `Harga(Rp)` → `pdt_fact_sku_period.harga_satuan`
+ *       (konsumen: `price_segment` Product Exchange).
+ *  13 — PDT-ANALITIK-TOKO-INGGRIS (`docs/decisions/2026-12-23-pdt-analitik-toko-header-inggris.md`):
+ *       "Analitik toko"/"Tokopedia" berjudul kolom Inggris kini dikenali. Batch yang macet di
+ *       `parsing` karenanya butuh angka ini naik supaya `planPdtReparseTick` memprosesnya.
+ *  14 — PDT-LIVESTREAM-SHOPEE (`docs/decisions/2026-12-23-pdt-shopee-livestream.md`):
+ *       ekspor Shopee LIVE berjudul "Informasi Livestream" kini terbaca. 83 berkas LIVE produksi
+ *       gagal karenanya; paket ZIP-nya masih tersimpan, jadi reparse mengisinya tanpa unggah ulang.
  *
  * Kenaikan ini BUKAN kosmetik: `planPdtReparseTick` memilih batch lewat
  * `parser_versi < PDT_PARSER_VERSI`, jadi selama angkanya tetap 1 predikat
@@ -97,7 +114,7 @@ export type PdtPlatform = 'tiktok' | 'shopee' | 'meta';
  * backlog begitu ia naik"). Menambah writer tanpa menaikkan angka ini =
  * fitur yang hanya berlaku untuk batch yang diunggah sesudahnya.
  */
-export const PDT_PARSER_VERSI = 10;
+export const PDT_PARSER_VERSI = 14;
 
 /**
  * Satu grup AND/NOT: seluruh `must` harus muncul (cocok substring, tanpa

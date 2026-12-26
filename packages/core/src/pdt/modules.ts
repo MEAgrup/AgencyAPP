@@ -199,10 +199,16 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
     // `fakta.ts`), pola sama `shopee_live`/`Waktu Mulai`.
     tandaTanganKolom: { must: ['GMV dari LIVE (Rp)', 'Waktu Live'] },
     barisHeaderHint: 3, // Rule 7
-    kolomDipanen: ['ID Kreator', 'Waktu Live', 'Durasi', 'GMV dari LIVE (Rp)', 'Produk Terjual', 'Penonton', 'CTOR', 'Kreator'],
+    // PDT-PANEN-FUNNEL-JUDUL-JAM (2026-12-19): `Klik Produk` + `Pesanan Dibayar` adalah dua
+    // penyusun CTOR (berkas asli: 4 ÷ 104 = 3,85% = kolom `CTOR` baris yang sama) — disimpan
+    // penyusunnya supaya CTOR bisa dihitung lintas sesi, bukan dirata-rata per sesi.
+    kolomDipanen: [
+      'ID Kreator', 'Waktu Live', 'Durasi', 'GMV dari LIVE (Rp)', 'Produk Terjual', 'Penonton', 'CTOR', 'Kreator',
+      'Klik Produk', 'Pesanan Dibayar',
+    ],
     // G1-08-SEBAGIAN: Bucket 2 PDT_KOLOM_DIPANEN.md §1.6 — dibutuhkan report.dim_live(0.22)/
     // katalog L3/pemisah toko-vs-afiliasi, bukan gerbang PDT sendiri. Hilang ⇒ 'sebagian'.
-    kolomOpsional: ['Penonton', 'CTOR', 'Kreator'],
+    kolomOpsional: ['Penonton', 'CTOR', 'Kreator', 'Klik Produk', 'Pesanan Dibayar'],
     wajib: true,
   },
   {
@@ -253,7 +259,13 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
     // MENYANGKAL GMV dari LIVE kreator (menolak file TikTok `tt_shop_analytics`
     // sendiri) dan ID Produk. `prod_tp` (Analitik Produk Tokopedia) kini
     // modul tersendiri `tt_product_analytics_tokopedia` di bawah (2026-11-06).
-    tandaTanganKolom: { must: ['GMV', 'Pendapatan bruto', 'Pengunjung'], mustNot: ['GMV dari LIVE kreator', 'ID Produk'] },
+    tandaTanganKolom: {
+      // 'Gross revenue'/'Visitors' lewat alias. `mustNot` TIDAK diperluas alias (`matchesGroup`),
+      // jadi ejaan Inggris penyangkalnya ditulis eksplisit — tanpa itu berkas "Analitik toko"
+      // berbahasa Inggris cocok ke DUA modul dan jatuh ke "perlu pilih modul".
+      must: ['GMV', 'Pendapatan bruto', 'Pengunjung'],
+      mustNot: ['GMV dari LIVE kreator', 'Creator LIVE-attributed GMV', 'ID Produk'],
+    },
     barisHeaderHint: 1,
     // Sample TIDAK punya 'Klik produk' (kolom itu murni TikTok) — daftar di
     // bawah adalah TUJUH kolom yang genuinely diekstrak
@@ -658,6 +670,13 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
       // Dikirim 1.798 vs Produk Siap Dikirim 2.586 untuk produk yang sama).
       'Produk', 'Produk (Pesanan Dibuat)', 'Produk (Pesanan Siap Dikirim)',
       'Pesanan Dibuat', 'Pesanan Siap Dikirim',
+      // PDT-PANEN-FUNNEL-JUDUL-JAM (2026-12-19, arahan pemilik) — empat kolom funnel
+      // per produk yang sudah lama ada di ekspor yang sama tapi dibuang. Terverifikasi
+      // ke header ASLI `Produk dengan Performa Terbaik` Fim Motor Agu 2026: kolom unik
+      // (ORANG) terpisah dari `Jumlah Produk Dilihat`/`Produk Diklik` (TAYANGAN/KLIK),
+      // dan `Pengunjung … Keranjang` (ORANG) terpisah dari `Dimasukkan ke Keranjang` (UNIT).
+      'Produk Unik Dilihat', 'Produk Unik Diklik',
+      'Pengunjung Produk (Menambahkan Produk ke Keranjang)', 'Dimasukkan ke Keranjang (Produk)',
     ],
     // G1-08-SEBAGIAN: Bucket 2 PDT_KOLOM_DIPANEN.md §2.2 — dibutuhkan dim
     // product_performance(0.14)/sumbu X 4-kuadran Shopee, bukan gerbang PDT sendiri
@@ -673,6 +692,8 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
       'Pengunjung Produk (Kunjungan)',
       'Produk', 'Produk (Pesanan Dibuat)', 'Produk (Pesanan Siap Dikirim)',
       'Pesanan Dibuat', 'Pesanan Siap Dikirim',
+      'Produk Unik Dilihat', 'Produk Unik Diklik',
+      'Pengunjung Produk (Menambahkan Produk ke Keranjang)', 'Dimasukkan ke Keranjang (Produk)',
     ],
     wajib: true,
   },
@@ -974,7 +995,9 @@ export const PDT_MODULES: readonly PdtModuleDef[] = [
     // diverifikasi ke sample asli).
     tandaTanganKolom: { must: ['Kode Item', 'Omzet'], mustNot: ['ID Affiliates'] },
     barisHeaderHint: 1,
-    kolomDipanen: ['Kode Item', 'Nama Item', 'Omzet Penjualan(Rp)', 'Produk Terjual', 'Pesanan', 'Estimasi Komisi(Rp)', 'ROI'],
+    kolomDipanen: ['Kode Item', 'Nama Item', 'Omzet Penjualan(Rp)', 'Produk Terjual', 'Pesanan', 'Estimasi Komisi(Rp)', 'ROI', 'Harga(Rp)'],
+    // PX-BASIS-TOTAL: ekspor tanpa kolom harga tetap sah (`sebagian`, bukan `gagal`).
+    kolomOpsional: ['Harga(Rp)'],
     wajib: false,
   },
   {
@@ -1146,4 +1169,58 @@ export const PDT_KOLOM_ALIAS: readonly PdtKolomAliasDef[] = [
   { modulKode: 'tt_ads_manager_videoviews', kolomKanonik: 'Ad name', alias: 'Nama Iklan' },
   { modulKode: 'tt_ads_manager_videoviews', kolomKanonik: 'Spend', alias: 'Belanja' },
   { modulKode: 'tt_ads_manager_videoviews', kolomKanonik: 'Impressions', alias: 'Impresi' },
+  // 2026-12-11 (`docs/decisions/2026-12-11-pdt-identitas-tiktok-non-blocking.md` §3) — variasi
+  // header ekspor versi baru yang membuat berkas jatuh ke 'gagal'/'perlu_pilih_modul' di produksi
+  // sehingga pasangan rekonsiliasinya hilang dan batch macet di 'parsing'. Variasi spasi/NBSP/
+  // huruf besar-kecil SUDAH ditangani `normHeaderLonggar`; baris di bawah untuk kata yang BEDA.
+  { modulKode: 'shopee_shop_stats', kolomKanonik: 'Total Penjualan (IDR)', alias: 'Total Penjualan (Rp)' },
+  { modulKode: 'shopee_shop_stats', kolomKanonik: 'Total Penjualan (IDR)', alias: 'Total Penjualan (Rp.)' },
+  { modulKode: 'shopee_shop_stats', kolomKanonik: 'Total Penjualan (IDR)', alias: 'Penjualan (IDR)' },
+  { modulKode: 'shopee_live', kolomKanonik: 'Informasi Streaming', alias: 'Informasi Live Streaming' },
+  { modulKode: 'shopee_live', kolomKanonik: 'Informasi Streaming', alias: 'Info Streaming' },
+  { modulKode: 'shopee_live', kolomKanonik: 'Informasi Streaming', alias: 'Informasi Live' },
+  { modulKode: 'shopee_live', kolomKanonik: 'Informasi Streaming', alias: 'Judul Streaming' },
+  { modulKode: 'shopee_live', kolomKanonik: 'Informasi Streaming', alias: 'Nama Streaming' },
+  // 2026-12-23 — ejaan ekspor Shopee sejak Agustus 2026, dibaca dari `pdt_file.kolom_baru` (83 berkas produksi).
+  { modulKode: 'shopee_live', kolomKanonik: 'Informasi Streaming', alias: 'Informasi Livestream' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pesanan', alias: 'Pesanan dibuat' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pesanan', alias: 'Jumlah pesanan' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pesanan', alias: 'Orders' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pembeli', alias: 'Pelanggan' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pembeli', alias: 'Jumlah pembeli' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pembeli', alias: 'Pembeli unik' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pembeli', alias: 'Buyers' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pembeli', alias: 'Customers' },
+  { modulKode: 'tt_ads_product', kolomKanonik: 'ID Campaign', alias: 'ID Kampanye' },
+  { modulKode: 'tt_ads_product', kolomKanonik: 'ID Campaign', alias: 'Campaign ID' },
+  { modulKode: 'tt_ads_product', kolomKanonik: 'ID Campaign', alias: 'ID kampanye iklan' },
+  { modulKode: 'tt_ads_live', kolomKanonik: 'ID Campaign', alias: 'ID Kampanye' },
+  { modulKode: 'tt_ads_live', kolomKanonik: 'ID Campaign', alias: 'Campaign ID' },
+  { modulKode: 'tt_ads_live', kolomKanonik: 'ID Campaign', alias: 'ID kampanye iklan' },
+  { modulKode: 'tt_ads_product_kampanye', kolomKanonik: 'ID Campaign', alias: 'ID Kampanye' },
+  { modulKode: 'tt_ads_product_kampanye', kolomKanonik: 'ID Campaign', alias: 'Campaign ID' },
+  { modulKode: 'tt_ads_product_kampanye', kolomKanonik: 'ID Campaign', alias: 'ID kampanye iklan' },
+  { modulKode: 'tt_ads_live_kampanye', kolomKanonik: 'ID Campaign', alias: 'ID Kampanye' },
+  { modulKode: 'tt_ads_live_kampanye', kolomKanonik: 'ID Campaign', alias: 'Campaign ID' },
+  { modulKode: 'tt_ads_live_kampanye', kolomKanonik: 'ID Campaign', alias: 'ID kampanye iklan' },
+  // 2026-12-23 (`docs/decisions/2026-12-23-pdt-analitik-toko-header-inggris.md`) — sejak awal
+  // Desember 2026 TikTok menulis kolom "Analitik toko" dan "Tokopedia" dalam bahasa Inggris,
+  // sementara berkas lain di ZIP yang sama tetap Indonesia. Ejaan di bawah dibaca dari
+  // `pdt_file.kolom_baru` batch produksi (102–156), bukan ditebak.
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pesanan SKU', alias: 'SKU orders' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pengunjung', alias: 'Visitors' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Persentase konversi', alias: 'Conversion rate' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pendapatan bruto', alias: 'Gross revenue' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'Pengembalian dana', alias: 'Refunds' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'GMV dari LIVE kreator', alias: 'Creator LIVE-attributed GMV' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'GMV dari LIVE akun tertaut', alias: 'Linked account LIVE-attributed GMV' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'GMV dari video afiliasi', alias: 'Creator video-attributed GMV' },
+  { modulKode: 'tt_shop_analytics', kolomKanonik: 'GMV dari video akun tertaut', alias: 'Linked account video-attributed GMV' },
+  { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Pesanan', alias: 'Orders' },
+  { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Pembeli', alias: 'Customers' },
+  { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Produk terjual', alias: 'Items sold' },
+  { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Pengembalian dana', alias: 'Refunds' },
+  { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Pengunjung', alias: 'Visitors' },
+  { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Persentase konversi', alias: 'Conversion rate' },
+  { modulKode: 'tt_shop_analytics_tokopedia', kolomKanonik: 'Pendapatan bruto', alias: 'Gross revenue' }, // hanya tanda tangan
 ];

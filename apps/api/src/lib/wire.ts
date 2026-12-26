@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, leads, livestream, marketing, milestone, msl, notification, pdt, performance, plan, plangate, portal, productexchange, recap, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsriset, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, masterdeck, milestone, msl, notification, paymenthistory, pdt, pdtWajib, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -265,8 +265,19 @@ export interface IntakeClientWire {
   kategori: string;
   service_count: number;
   /** Services bought (§3 Flow 2); `[]` when none — never absent. */
-  services: { service_id: string; name: string }[];
+  services: IntakeServiceWire[];
   released_to_account_at: string | null;
+  /** LSEB-52: PIC KOL default klien; '' = belum ditugaskan (never absent). */
+  assigned_kol_id: string;
+  assigned_kol_nama: string;
+}
+
+/** One Service on an intake row (+ LSEB-52 PIC Advertiser default; '' = belum). */
+export interface IntakeServiceWire {
+  service_id: string;
+  name: string;
+  assigned_advertiser_id: string;
+  assigned_advertiser_nama: string;
 }
 
 export function intakeClientToWire(c: account.IntakeClient): IntakeClientWire {
@@ -277,8 +288,15 @@ export function intakeClientToWire(c: account.IntakeClient): IntakeClientWire {
     kota: c.kota,
     kategori: c.kategori,
     service_count: c.serviceCount,
-    services: c.services.map((sv) => ({ service_id: sv.serviceId, name: sv.name })),
+    services: c.services.map((sv) => ({
+      service_id: sv.serviceId,
+      name: sv.name,
+      assigned_advertiser_id: sv.assignedAdvertiserId,
+      assigned_advertiser_nama: sv.assignedAdvertiserNama,
+    })),
     released_to_account_at: c.releasedToAccountAt ? c.releasedToAccountAt.toISOString() : null,
+    assigned_kol_id: c.assignedKolId,
+    assigned_kol_nama: c.assignedKolNama,
   };
 }
 
@@ -286,10 +304,22 @@ export function intakeClientToWire(c: account.IntakeClient): IntakeClientWire {
 export interface AMWorkloadWire {
   am_employee_id: string;
   active_client_count: number;
+  /** The active clients behind the count (2026-11-27) — "Beban Kerja AM" opens this list. */
+  clients: AMWorkloadClientWire[];
+}
+
+/** One active client of an AM — `toko` is the client's display name, `client_id` links to `/clients/{id}`. */
+export interface AMWorkloadClientWire {
+  client_id: string;
+  toko: string;
 }
 
 export function amWorkloadToWire(w: account.AMWorkload): AMWorkloadWire {
-  return { am_employee_id: w.amEmployeeId, active_client_count: w.activeClientCount };
+  return {
+    am_employee_id: w.amEmployeeId,
+    active_client_count: w.activeClientCount,
+    clients: w.clients.map((c) => ({ client_id: c.clientId, toko: c.toko })),
+  };
 }
 
 /** module6_account.Assignment — the outcome of an assign / reassign action. */
@@ -308,6 +338,84 @@ export function assignmentToWire(a: account.Assignment): AssignmentWire {
     assigned_am: a.assignedAm,
     assigned_by: a.assignedBy,
     ...(a.reason ? { reason: a.reason } : {}),
+  };
+}
+
+/** LSEB-52 — hasil Assign Advertiser dari Antrean Intake (per layanan). */
+export interface IntakeAdvertiserAssignmentWire {
+  client_id: string;
+  assignments: { service_id: string; previous_advertiser: string | null; assigned_advertiser: string }[];
+  briefs_filled: number;
+  assigned_by: string;
+}
+
+export function intakeAdvertiserAssignmentToWire(a: account.IntakeAdvertiserAssignment): IntakeAdvertiserAssignmentWire {
+  return {
+    client_id: a.clientId,
+    assignments: a.assignments.map((x) => ({
+      service_id: x.serviceId,
+      previous_advertiser: x.previousAdvertiser,
+      assigned_advertiser: x.assignedAdvertiser,
+    })),
+    briefs_filled: a.briefsFilled,
+    assigned_by: a.assignedBy,
+  };
+}
+
+/** Satu klien ber-AM pada daftar penugasan advertiser. */
+export interface PenugasanAdvertiserWire {
+  client_id: string;
+  toko: string;
+  nama_pic: string;
+  am_nama: string;
+  services: { service_id: string; name: string; assigned_advertiser_id: string; assigned_advertiser_nama: string }[];
+}
+
+export function penugasanAdvertiserToWire(k: account.PenugasanAdvertiserKlien): PenugasanAdvertiserWire {
+  return {
+    client_id: k.clientId, toko: k.toko, nama_pic: k.namaPic, am_nama: k.amNama,
+    services: k.services.map((s) => ({
+      service_id: s.serviceId, name: s.name,
+      assigned_advertiser_id: s.assignedAdvertiserId, assigned_advertiser_nama: s.assignedAdvertiserNama,
+    })),
+  };
+}
+
+/** Satu klien yang ditugaskan ke seorang advertiser (`/ads`). */
+export interface KlienAdvertiserWire {
+  client_id: string;
+  toko: string;
+  am_nama: string;
+  layanan: string[];
+  advertiser_nama: string[];
+  jumlah_brief: number;
+  riset_shopee_terakhir: string | null;
+  riset_tiktok_terakhir: string | null;
+}
+
+export function klienAdvertiserToWire(k: account.KlienAdvertiser): KlienAdvertiserWire {
+  return {
+    client_id: k.clientId, toko: k.toko, am_nama: k.amNama, layanan: k.layanan, advertiser_nama: k.advertiserNama,
+    jumlah_brief: k.jumlahBrief, riset_shopee_terakhir: k.risetShopeeTerakhir, riset_tiktok_terakhir: k.risetTiktokTerakhir,
+  };
+}
+
+/** LSEB-52 — hasil Assign KOL dari Antrean Intake (level klien). */
+export interface IntakeKolAssignmentWire {
+  client_id: string;
+  previous_kol: string | null;
+  assigned_kol: string;
+  briefs_filled: number;
+  assigned_by: string;
+}
+
+export function intakeKolAssignmentToWire(a: account.IntakeKolAssignment): IntakeKolAssignmentWire {
+  return {
+    client_id: a.clientId,
+    previous_kol: a.previousKol,
+    assigned_kol: a.assignedKol,
+    briefs_filled: a.briefsFilled,
+    assigned_by: a.assignedBy,
   };
 }
 
@@ -436,6 +544,8 @@ export interface ServiceQueueRowWire {
   /** the client's target GMV — anchor + ±20% baseline for a new Strategy (QA revisi). */
   client_target_gmv: string | null;
   released_to_account_at: string | null;
+  /** LSEB-48 — Riset Awal klien sudah disubmit (syarat Buat Strategi). */
+  riset_awal_selesai: boolean;
 }
 
 export function serviceQueueRowToWire(r: account.ServiceQueueRow): ServiceQueueRowWire {
@@ -461,6 +571,7 @@ export function serviceQueueRowToWire(r: account.ServiceQueueRow): ServiceQueueR
     brief_count: r.briefCount,
     client_target_gmv: r.clientTargetGmv,
     released_to_account_at: r.releasedToAccountAt ? r.releasedToAccountAt.toISOString() : null,
+    riset_awal_selesai: r.risetAwalSelesai,
   };
 }
 
@@ -564,10 +675,14 @@ export interface BriefWire {
   tanggal_akhir: string;
   budget: string | null;
   source_creative_brief_id: string | null;
+  /** LSEB-28 — Jenis Kebutuhan Creative (`script` | `content_idea`); `null` = Brief lama / divisi lain. */
+  creative_need_type: string | null;
   /** A-req-3 — jumlah unit kerja anak; 0 untuk divisi tanpa tabel anak. */
   jumlah_anak: number;
   /** BRIEF-KEMBALI-SIKLUS — menunggu | diterima | dikembalikan (= HOLD, menunggu revisi AM). */
   intake_state: string;
+  /** Link hasil pengerjaan Brief-as-task (2026-12-16); `null` = belum ada. */
+  output_link: string | null;
 }
 
 export function briefToWire(b: account.Brief): BriefWire {
@@ -607,8 +722,10 @@ export function briefToWire(b: account.Brief): BriefWire {
     tanggal_akhir: b.tanggalAkhir,
     budget: b.budget,
     source_creative_brief_id: b.sourceCreativeBriefId,
+    creative_need_type: b.creativeNeedType,
     jumlah_anak: b.jumlahAnak,
     intake_state: b.intakeState,
+    output_link: b.outputLink,
   };
 }
 
@@ -663,6 +780,7 @@ export function toBriefInput(b: {
   tanggal_akhir?: string;
   budget?: string | null;
   source_creative_brief_id?: string | null;
+  creative_need_type?: string | null;
 }): account.BriefInput {
   return {
     title: b.title ?? '',
@@ -686,6 +804,7 @@ export function toBriefInput(b: {
     tanggalAkhir: b.tanggal_akhir ?? '',
     budget: b.budget ?? null,
     sourceCreativeBriefId: b.source_creative_brief_id ?? null,
+    creativeNeedType: b.creative_need_type ?? null,
   };
 }
 
@@ -1383,6 +1502,10 @@ export interface TahapTugasWire {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** LSEB-28 — am_review | store_ops_qc | am_final; null bila bukan script menunggu review. */
+  review_posisi: string | null;
+  /** LSEB-28 — Jenis Kebutuhan Creative Brief; null = Brief lama. */
+  brief_jenis_kebutuhan: string | null;
 }
 
 export function tahapTugasToWire(t: creativeTahap.TahapTugas): TahapTugasWire {
@@ -1394,7 +1517,8 @@ export function tahapTugasToWire(t: creativeTahap.TahapTugas): TahapTugasWire {
     overdue: t.overdue, instruksi: t.instruksi, output_link: t.outputLink, referensi_tugas_id: t.referensiTugasId,
     referensi_link: t.referensiLink, status: t.status, status_efektif: t.statusEfektif,
     catatan_terakhir: t.catatanTerakhir, created_by: t.createdBy, created_at: t.createdAt.toISOString(),
-    updated_at: t.updatedAt.toISOString(),
+    updated_at: t.updatedAt.toISOString(), review_posisi: t.reviewPosisi,
+    brief_jenis_kebutuhan: t.briefJenisKebutuhan,
   };
 }
 
@@ -1462,12 +1586,21 @@ export interface TahapHandoverItemWire {
   asset_sequence_no: number | null;
   link_referensi: string | null;
   due_brief: string | null;
+  /** LSEB-28 poin 3 — penelusuran asal baris. */
+  divisi_tujuan: string;
+  jenis_kebutuhan: string | null;
+  asal: string;
+  aset_dibuat_oleh: string | null;
+  status_guideline: string | null;
+  status_idea: string | null;
 }
 
 function tahapHandoverItemToWire(h: creativeTahap.HandoverItem): TahapHandoverItemWire {
   return {
     brief_id: h.briefId, brief_title: h.briefTitle, client_nama: h.clientNama, asset_id: h.assetId,
     asset_sequence_no: h.assetSequenceNo, link_referensi: h.linkReferensi, due_brief: h.dueBrief,
+    divisi_tujuan: h.divisiTujuan, jenis_kebutuhan: h.jenisKebutuhan, asal: h.asal,
+    aset_dibuat_oleh: h.asetDibuatOleh, status_guideline: h.statusGuideline, status_idea: h.statusIdea,
   };
 }
 
@@ -1570,6 +1703,56 @@ export function creativeOverviewToWire(o: creativeTahap.CreativeOverview): Creat
 // --- M8 Ads ---
 
 /** module8_ads.Campaign — an Ad Campaign with its derived §5 performance view. */
+/** Satu SKU hasil riset (snapshot kampanye / pilihan di form). */
+export interface RisetSkuWire {
+  kode: string;
+  nama: string;
+  label: string;
+  budget_harian: number | null;
+  cpc_maks: number | null;
+}
+
+/** Satu video winning hasil Ads Scanner. */
+export interface RisetVideoWire {
+  url: string;
+  kreator: string;
+  caption: string;
+  sku: string;
+  gpm: number | null;
+  gmv: number;
+}
+
+/** Riset yang dipakai sebuah kampanye. */
+export interface RisetKampanyeWire {
+  run_id: string;
+  sku: RisetSkuWire[];
+  video: RisetVideoWire[];
+}
+
+/** Hasil riset terbaru satu klien (`GET /clients/{id}/riset-iklan`). */
+export interface HasilRisetWire {
+  run_id: string;
+  platform: string;
+  dibuat_pada: string;
+  sku: RisetSkuWire[];
+  video: RisetVideoWire[];
+}
+
+function risetSkuToWire(s: ads.RisetSku): RisetSkuWire {
+  return { kode: s.kode, nama: s.nama, label: s.label, budget_harian: s.budgetHarian, cpc_maks: s.cpcMaks };
+}
+
+function risetVideoToWire(v: ads.RisetVideo): RisetVideoWire {
+  return { url: v.url, kreator: v.kreator, caption: v.caption, sku: v.sku, gpm: v.gpm, gmv: v.gmv };
+}
+
+export function hasilRisetToWire(r: adsriset.HasilRiset): HasilRisetWire {
+  return {
+    run_id: r.runId, platform: r.platform, dibuat_pada: r.dibuatPada,
+    sku: r.sku.map(risetSkuToWire), video: r.video.map(risetVideoToWire),
+  };
+}
+
 export interface CampaignWire {
   id: string;
   brief_id: string;
@@ -1605,6 +1788,7 @@ export interface CampaignWire {
    * HILANG lebih berbahaya daripada string kosong (CLAUDE.md).
    */
   source_creative_brief_id: string;
+  riset: RisetKampanyeWire | null;
   total_spend: number;
   total_spend_display: string;
   total_gmv: number;
@@ -1629,6 +1813,7 @@ export function campaignToWire(c: ads.Campaign): CampaignWire {
     hari_iklan_aktif: c.hariIklanAktif, estimasi_budget_terpakai: c.estimasiBudgetTerpakai,
     estimasi_budget_terpakai_display: c.estimasiBudgetTerpakaiDisplay,
     source_creative_brief_id: c.sourceCreativeBriefId,
+    riset: c.riset ? { run_id: c.riset.runId, sku: c.riset.sku.map(risetSkuToWire), video: c.riset.video.map(risetVideoToWire) } : null,
     total_spend: c.totalSpend, total_spend_display: c.totalSpendDisplay,
     total_gmv: c.totalGmv, total_gmv_display: c.totalGmvDisplay, roas: c.roas, roas_display: c.roasDisplay,
     linked_asset_ids: c.linkedAssetIds, metric_entry_count: c.metricEntryCount, optimization_count: c.optimizationCount,
@@ -1748,6 +1933,15 @@ export function toCampaignInput(b: {
     startDate: b.start_date ?? '', endDate: b.end_date ?? null, targetKpi: b.target_kpi ?? '',
     tipeIklan: b.tipe_iklan ?? '',
   };
+}
+
+/** Request body → pilihan riset (ID saja); `null` = kampanye tanpa riset. */
+export function toPilihanRiset(b: {
+  riset?: { run_id?: string; sku?: unknown; video?: unknown } | null;
+}): adsriset.PilihanRiset | null {
+  if (!b.riset || typeof b.riset.run_id !== 'string') return null;
+  const daftar = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  return { runId: b.riset.run_id, sku: daftar(b.riset.sku), video: daftar(b.riset.video) };
 }
 
 /** Request body → MetricInput. */
@@ -3331,10 +3525,14 @@ export interface ClientDetailWire {
   contract_attachment: string | null;
   /** DERIVED — true only when a transaction exists and has no contract link. */
   belum_spk: boolean;
+  /** Catatan Closing dari Sales (wajib sejak 2026-11-27). Explicit null untuk klien lama (O43). */
+  catatan_closing: string | null;
   released_to_account_at: string | null;
   platforms: PlatformWire[];
   sales_allocation: AllocationWire[];
   services: ServiceLineWire[];
+  /** Link Riset Awal terbaru klien (2026-11-27). null = belum ada, atau pembaca di luar RLS riset awal. */
+  link_riset_awal: string | null;
 }
 
 /**
@@ -3400,6 +3598,7 @@ export function clientDetailToWire(c: sales.ClientDetail, spk: finance.SpkLink |
     payment_status: c.transaction?.paymentStatus ?? '',
     contract_attachment: spkAttachment,
     belum_spk: spkBelum,
+    catatan_closing: c.catatanClosing ?? null,
     released_to_account_at: c.releasedToAccountAt ? c.releasedToAccountAt.toISOString() : null,
     platforms: c.platforms.map((p) => ({
       client_platform_id: p.clientPlatformId,
@@ -3421,6 +3620,7 @@ export function clientDetailToWire(c: sales.ClientDetail, spk: finance.SpkLink |
       standard_price: idr(s.standardPrice),
       status: s.status,
     })),
+    link_riset_awal: c.linkRisetAwal ?? null,
   };
 }
 
@@ -3508,11 +3708,32 @@ export interface AdminEmployeeWire {
    * someone who has already left.
    */
   resigned_at: string | null;
+  /** Linked to Jarvis/HRIS: logs in with the HRIS password (kolom "HRIS"). */
+  hris_connected: boolean;
+  /** HRIS office email, explicit null when unknown. */
+  office_email: string | null;
+  /**
+   * Level akses efektif (keputusan 2026-12-15) — turunan `employee_claims()`.
+   * `'staff' | 'lead' | 'spv' | ''` ('' = tidak terpetakan); `null` bila tidak
+   * dilampirkan. Kunci SELALU dikirim (kelas O43).
+   */
+  level_akses: string | null;
+  akses_od: boolean;
+  akses_director: boolean;
+  akses_sales_admin: boolean;
+  /** Jumlah anggota tim AKTIF (bermakna untuk level lead). */
+  jumlah_anggota_tim: number;
 }
 
 /** admin.EmployeeRow → wire (snake_case; dates as ISO strings). */
 export function adminEmployeeToWire(e: admin.EmployeeRow): AdminEmployeeWire {
+  const a = e.akses ?? null;
   return {
+    level_akses: a ? a.level : null,
+    akses_od: a?.od === true,
+    akses_director: a?.director === true,
+    akses_sales_admin: a?.salesAdmin === true,
+    jumlah_anggota_tim: a?.jumlahAnggotaTim ?? 0,
     employee_id: e.employeeId,
     nama: e.nama,
     email: e.email,
@@ -3522,6 +3743,8 @@ export function adminEmployeeToWire(e: admin.EmployeeRow): AdminEmployeeWire {
     flagged: e.flagged,
     synced_at: e.syncedAt ? e.syncedAt.toISOString() : null,
     resigned_at: e.resignedAt ? e.resignedAt.toISOString() : null,
+    hris_connected: e.hrisConnected,
+    office_email: e.officeEmail,
   };
 }
 
@@ -3610,6 +3833,56 @@ export interface LayeredRoleWire {
   role: string;
   enabled: boolean;
   created_at: string;
+}
+
+/** admin.LeadTeamMember → wire (keputusan 2026-12-15). */
+export interface LeadTeamMemberWire {
+  id: string;
+  lead_employee_id: string;
+  member_employee_id: string;
+  member_nama: string;
+  member_divisi: string;
+  member_jabatan: string;
+  member_division: string;
+  aktif: boolean;
+  created_at: string;
+  created_by: string;
+}
+
+export function leadTeamMemberToWire(m: admin.LeadTeamMember): LeadTeamMemberWire {
+  return {
+    id: m.id,
+    lead_employee_id: m.leadEmployeeId,
+    member_employee_id: m.memberEmployeeId,
+    member_nama: m.memberNama,
+    member_divisi: m.memberDivisi,
+    member_jabatan: m.memberJabatan,
+    member_division: m.memberDivision,
+    aktif: m.aktif,
+    created_at: m.createdAt.toISOString(),
+    created_by: m.createdBy,
+  };
+}
+
+/** admin.LeadSummary → wire (keputusan 2026-12-15). */
+export interface LeadSummaryWire {
+  employee_id: string;
+  nama: string;
+  divisi: string;
+  jabatan: string;
+  division: string;
+  jumlah_anggota_tim: number;
+}
+
+export function leadSummaryToWire(l: admin.LeadSummary): LeadSummaryWire {
+  return {
+    employee_id: l.employeeId,
+    nama: l.nama,
+    divisi: l.divisi,
+    jabatan: l.jabatan,
+    division: l.division,
+    jumlah_anggota_tim: l.jumlahAnggotaTim,
+  };
 }
 
 /** admin.LayeredRole → wire. */
@@ -3715,6 +3988,8 @@ export interface TransactionWire {
   total_agreed_value: string;
   amount_verified: string;
   amount_outstanding: string;
+  /** Σ selisih pembayaran yang tidak ditagih ulang (2026-12-02), IDR terformat; `Rp. 0,00` bila tidak ada. */
+  selisih_tidak_ditagih: string;
   payment_status: string;
   bermasalah: boolean;
   contract_attachment: string;
@@ -3740,6 +4015,7 @@ export function transactionToWire(t: finance.TransactionAggregate): TransactionW
     total_agreed_value: idr(t.totalAgreedValue),
     amount_verified: idr(t.amountVerified),
     amount_outstanding: idr(t.amountOutstanding),
+    selisih_tidak_ditagih: idr(t.selisihTidakDitagih),
     payment_status: t.paymentStatus,
     bermasalah: t.bermasalah,
     contract_attachment: t.contractAttachment ?? '',
@@ -3879,6 +4155,55 @@ export interface OutstandingRowWire {
 }
 
 /** The reminder dashboard as web-internal's `RemindersResponse` expects it. */
+/** Satu baris Rekap Selisih Pembayaran (2026-12-02) — web-internal `SelisihPembayaranRow`. */
+export interface SelisihPembayaranRowWire {
+  verification_id: string;
+  transaction_id: string;
+  client_id: string;
+  toko: string;
+  installment_id: string | null;
+  installment_no: number | null;
+  received_date: string;
+  tagihan: string;
+  diterima: string;
+  selisih: string;
+  diputuskan_oleh: string;
+  diputuskan_oleh_nama: string | null;
+  diputuskan_pada: string;
+}
+
+/** GET /finance/selisih-pembayaran — web-internal `RekapSelisihPembayaran`. */
+export interface RekapSelisihPembayaranWire {
+  periode: string;
+  rows: SelisihPembayaranRowWire[];
+  total_selisih: string;
+  jumlah: number;
+}
+
+/** Nominal dikirim sudah ber-format IDR (aturan rumah #7), seperti TransactionWire. */
+export function rekapSelisihPembayaranToWire(r: finance.RekapSelisihPembayaran): RekapSelisihPembayaranWire {
+  return {
+    periode: r.periode,
+    rows: r.rows.map((x) => ({
+      verification_id: x.verificationId,
+      transaction_id: x.transactionId,
+      client_id: x.clientId,
+      toko: x.toko,
+      installment_id: x.installmentId,
+      installment_no: x.installmentNo,
+      received_date: x.receivedDate,
+      tagihan: idr(x.tagihan),
+      diterima: idr(x.diterima),
+      selisih: idr(x.selisih),
+      diputuskan_oleh: x.diputuskanOleh,
+      diputuskan_oleh_nama: x.diputuskanOlehNama,
+      diputuskan_pada: x.diputuskanPada.toISOString(),
+    })),
+    total_selisih: idr(r.totalSelisih),
+    jumlah: r.rows.length,
+  };
+}
+
 export interface RemindersWire {
   reminders: ReminderRowWire[];
   outstanding_no_due_date: OutstandingRowWire[];
@@ -5017,6 +5342,8 @@ export interface ContractWire {
   /** R-01: `baru` | `perpanjangan` | `cross_sell`. */
   jenis: string;
   contract_sebelumnya_id: string | null;
+  /** Amandemen O57 — kontrak payung (akar) klien; null = kontrak ini payung. */
+  payung_contract_id: string | null;
   /** O76 — floor GMV bulanan kontraktual, dikunci Sales saat closing. Read-only. */
   target_gmv_bulanan: string | null;
   created_by: string;
@@ -5034,6 +5361,7 @@ export function contractToWire(c: contract.Contract): ContractWire {
     catatan: c.catatan,
     jenis: c.jenis,
     contract_sebelumnya_id: c.contractSebelumnyaId,
+    payung_contract_id: c.payungContractId,
     target_gmv_bulanan: c.targetGmvBulanan,
     created_by: c.createdBy,
     created_at: c.createdAt,
@@ -5101,6 +5429,13 @@ export interface StrategiKompetitorWire {
   url: string;
   harga_sebanding: string;
   estimasi_penjualan_bulan: string;
+  // M22-K6 (keputusan 2026-11-26 m22-k06-field-tanpa-rumah): opsional, dikirim
+  // `null`/`[]` eksplisit bila kosong — kunci yang hilang lebih berbahaya dari null.
+  isi_kemasan: string | null;
+  satuan: string | null;
+  rating: string | null;
+  aktivitas: string[];
+  tanggal_pengamatan: string | null;
 }
 
 /** A-15 + A-16 — one row per (channel, akses); the blocker is a flag on it. */
@@ -5718,6 +6053,21 @@ export interface StrategiDetailWire extends StrategiWire {
   riwayat: StrategiEventWire[];
 }
 
+/** B-9.1 — satu kompetitor. Kunci opsional M22-K6 dikirim `null`/`[]` eksplisit. */
+export function strategiKompetitorToWire(k: strategi.StrategiKompetitor): StrategiKompetitorWire {
+  return {
+    nama: k.nama,
+    url: k.url,
+    harga_sebanding: k.hargaSebanding,
+    estimasi_penjualan_bulan: k.estimasiPenjualanBulan,
+    isi_kemasan: k.isiKemasan ?? null,
+    satuan: k.satuan ?? null,
+    rating: k.rating ?? null,
+    aktivitas: k.aktivitas ?? [],
+    tanggal_pengamatan: k.tanggalPengamatan ?? null,
+  };
+}
+
 export function strategiDetailToWire(d: strategi.StrategiDetail): StrategiDetailWire {
   return {
     ...strategiToWire(d),
@@ -5808,12 +6158,7 @@ export function strategiDetailToWire(d: strategi.StrategiDetail): StrategiDetail
       program_platform: c.programPlatform,
       program_platform_tidak_ada: c.programPlatformTidakAda,
       beban_promo_persen: c.bebanPromoPersen,
-      kompetitor: c.kompetitor.map((k) => ({
-        nama: k.nama,
-        url: k.url,
-        harga_sebanding: k.hargaSebanding,
-        estimasi_penjualan_bulan: k.estimasiPenjualanBulan,
-      })),
+      kompetitor: c.kompetitor.map(strategiKompetitorToWire),
       kompetitor_lebih_baik: c.kompetitorLebihBaik,
       kompetitor_catatan: c.kompetitorCatatan,
       celah_kompetitor: c.celahKompetitor,
@@ -6131,6 +6476,8 @@ export interface StrategiChannelBaselineSuggestionWire {
 
 export interface StrategiBaselinePrefillWire {
   interview_id: string;
+  /** LSEB-53 */
+  toko_baru: boolean;
   channels: StrategiChannelBaselineSuggestionWire[];
 }
 
@@ -6139,6 +6486,7 @@ export function strategiBaselinePrefillToWire(
 ): StrategiBaselinePrefillWire {
   return {
     interview_id: p.interviewId,
+    toko_baru: p.tokoBaru === true,
     channels: p.channels.map((c) => ({
       client_platform_id: c.clientPlatformId,
       platform: c.platform,
@@ -6450,6 +6798,12 @@ export function strategiChannelsFromWire(v: unknown): strategi.ChannelInput[] {
       url: str(k.url),
       hargaSebanding: str(k.harga_sebanding),
       estimasiPenjualanBulan: str(k.estimasi_penjualan_bulan),
+      // M22-K6 — kosong → null/[]; validator domain yang menilai isinya.
+      isiKemasan: strOrNull(k.isi_kemasan),
+      satuan: strOrNull(k.satuan),
+      rating: strOrNull(k.rating),
+      aktivitas: strList(k.aktivitas) as strategi.KompetitorAktivitas[],
+      tanggalPengamatan: strOrNull(k.tanggal_pengamatan),
     })),
     kompetitorLebihBaik: strList(c.kompetitor_lebih_baik),
     kompetitorCatatan: strOrNull(c.kompetitor_catatan),
@@ -6747,6 +7101,8 @@ export interface InterviewWire {
   retroaktif: boolean;
   alasan_kekosongan: string | null;
   alasan_pembatalan: string | null;
+  /** LSEB-53: centang "Toko baru (belum ada baseline 3 bulan)". */
+  toko_baru: boolean;
   created_at: string;
   created_by: string;
 }
@@ -6805,6 +7161,8 @@ export interface InterviewRisetAwalWire {
   disubmit_oleh: string | null;
   durasi_menit: number | null;
   retroaktif: boolean;
+  /** Link dokumen Riset Awal (opsional, 2026-11-27). Explicit null, never omitted (O43). */
+  link_riset_awal: string | null;
 }
 
 export interface InterviewDetailWire {
@@ -6919,6 +7277,12 @@ export function hariLiburToWire(h: admin.HariLibur): HariLiburWire {
   };
 }
 
+/** Satu band `price_segment_bands`; `max_idr` null = tak terbatas (band terakhir). */
+export interface PriceSegmentBandWire {
+  segment: string;
+  max_idr: number | null;
+}
+
 /** PX-M2a — the calibration value shape, apa adanya (PRD §4.5). */
 export interface EligibilityPolicyValueWire {
   sales_threshold_idr: number;
@@ -6927,6 +7291,8 @@ export interface EligibilityPolicyValueWire {
   commission_floor_pct: number | null;
   require_stock_in: boolean;
   platforms: string[];
+  /** `null` = versi tanpa band (hanya versi 1, riwayat). */
+  price_segment_bands: PriceSegmentBandWire[] | null;
 }
 
 /** One versioned Product Exchange eligibility-policy row (Director-only, PX-M2a). */
@@ -6949,6 +7315,8 @@ export function eligibilityPolicyToWire(p: productexchange.EligibilityPolicy): E
       commission_floor_pct: p.nilai.commissionFloorPct,
       require_stock_in: p.nilai.requireStockIn,
       platforms: p.nilai.platforms,
+      price_segment_bands:
+        p.nilai.priceSegmentBands?.map((b) => ({ segment: b.segment, max_idr: b.maxIdr })) ?? null,
     },
     aktif: p.aktif,
     catatan: p.catatan,
@@ -7129,6 +7497,7 @@ export function interviewRisetAwalToWire(r: interview.RisetAwal): InterviewRiset
     disubmit_oleh: r.disubmitOleh,
     durasi_menit: r.durasiMenit,
     retroaktif: r.retroaktif,
+    link_riset_awal: r.linkRisetAwal ?? null,
   };
 }
 
@@ -7149,6 +7518,7 @@ export function interviewToWire(i: interview.Interview): InterviewWire {
     retroaktif: i.retroaktif,
     alasan_kekosongan: i.alasanKekosongan,
     alasan_pembatalan: i.alasanPembatalan,
+    toko_baru: i.tokoBaru === true,
     created_at: i.createdAt,
     created_by: i.createdBy,
   };
@@ -7949,6 +8319,8 @@ export interface SalesPerfRowWire {
   /** Paket V (`VOID-KURANGI-CLOSING DIPUTUS`, 2026-09-28) — additive trio, fraction-weighted like `klien_count` above (NOT `SalesReportTotalWire`'s distinct-set trio). `klien` = `klien_count`, kept unrenamed. */
   klien: string;
   klien_void: string;
+  /** Refund (2026-12-11) — klien_bersih = klien − klien_void − klien_refund. */
+  klien_refund: string;
   klien_bersih: string;
   /** "Total Sales" (pemilik 2026-09-10) — jumlah deal per orang, tidak dibobot. Jangan dijumlahkan ke bawah; total agensi ada di `SalesReportTotalWire.total_deal`. */
   total_deal: number;
@@ -7959,6 +8331,9 @@ export interface SalesPerfRowWire {
   omzet_kotor_idr: string;
   nilai_void: string;
   nilai_void_idr: string;
+  /** Refund (2026-12-11) — Nilai Refund Disetujui di bulan disetujui; omzet_bersih = omzet_kotor − nilai_refund. */
+  nilai_refund: string;
+  nilai_refund_idr: string;
   omzet_bersih: string;
   omzet_bersih_idr: string;
   /** Feedback 27-10 — Kotor dipecah per status rilis Finance (dibobot alokasi); Σ Dirilis + Menunggu = Kotor persis. */
@@ -7995,11 +8370,12 @@ export function salesPerfRowToWire(r: salesperf.SalesPerfRow): SalesPerfRowWire 
     avg_deal_cycle_days: r.avgDealCycleDays,
     effort_follow_up: r.effortFollowUp, effort_visit: r.effortVisit, effort_online_meeting: r.effortOnlineMeeting,
     klien_baru: r.klienBaru, klien_perpanjangan: r.klienPerpanjangan, klien_cross_sell: r.klienCrossSell, klien_count: r.klienCount,
-    klien: r.klien, klien_void: r.klienVoid, klien_bersih: r.klienBersih,
+    klien: r.klien, klien_void: r.klienVoid, klien_refund: r.klienRefund, klien_bersih: r.klienBersih,
     total_deal: r.totalDeal,
     omzet: r.omzet, omzet_idr: r.omzetIdr,
     omzet_kotor: r.omzetKotor, omzet_kotor_idr: r.omzetKotorIdr,
     nilai_void: r.nilaiVoid, nilai_void_idr: r.nilaiVoidIdr,
+    nilai_refund: r.nilaiRefund, nilai_refund_idr: r.nilaiRefundIdr,
     omzet_bersih: r.omzetBersih, omzet_bersih_idr: r.omzetBersihIdr,
     klien_dirilis: r.klienDirilis, klien_menunggu_finance: r.klienMenungguFinance,
     omzet_dirilis: r.omzetDirilis, omzet_dirilis_idr: r.omzetDirilisIdr,
@@ -8101,6 +8477,7 @@ export interface SalesReportRowWire {
   /** Paket V — additive trio, fraction-weighted (same convention as `SalesPerfRowWire`'s). `klien` = `klien_count`, kept unrenamed. */
   klien: string;
   klien_void: string;
+  klien_refund: string;
   klien_bersih: string;
   omzet: string;
   omzet_idr: string;
@@ -8109,6 +8486,8 @@ export interface SalesReportRowWire {
   omzet_kotor_idr: string;
   nilai_void: string;
   nilai_void_idr: string;
+  nilai_refund: string;
+  nilai_refund_idr: string;
   omzet_bersih: string;
   omzet_bersih_idr: string;
   /** Feedback 27-10 — Kotor dipecah per status rilis Finance (dibobot alokasi); Σ Dirilis + Menunggu = Kotor persis. */
@@ -8131,6 +8510,7 @@ export interface SalesReportTotalWire {
   klien_count: number;
   /** Paket V — DISTINCT-set trio at TOTAL level (not fraction-weighted — see `salesperf.SalesReportTotal`'s own header). */
   klien_void: number;
+  klien_refund: number;
   klien_bersih: number;
   omzet: string;
   omzet_idr: string;
@@ -8139,6 +8519,8 @@ export interface SalesReportTotalWire {
   omzet_kotor_idr: string;
   nilai_void: string;
   nilai_void_idr: string;
+  nilai_refund: string;
+  nilai_refund_idr: string;
   omzet_bersih: string;
   omzet_bersih_idr: string;
   /** Feedback 27-10 — DISTINCT di level TOTAL: klien Menunggu = punya ≥1 deal belum dirilis; klien_dirilis + klien_menunggu_finance = klien_count. */
@@ -8177,6 +8559,8 @@ export interface SalesReportClientRowWire {
   jenis: string;
   layanan: string[];
   layanan_void: string[];
+  /** Refund (2026-12-11) — layanan deal ini yang di-refund. */
+  layanan_refund: string[];
   nilai_deal: string;
   nilai_deal_idr: string;
   omzet: string;
@@ -8200,10 +8584,11 @@ export function salesReportRowToWire(r: salesperf.SalesReportRow): SalesReportRo
     total_deal: r.totalDeal,
     klien_baru: r.klienBaru, klien_perpanjangan: r.klienPerpanjangan,
     klien_cross_sell: r.klienCrossSell, klien_count: r.klienCount,
-    klien: r.klien, klien_void: r.klienVoid, klien_bersih: r.klienBersih,
+    klien: r.klien, klien_void: r.klienVoid, klien_refund: r.klienRefund, klien_bersih: r.klienBersih,
     omzet: r.omzet, omzet_idr: r.omzetIdr,
     omzet_kotor: r.omzetKotor, omzet_kotor_idr: r.omzetKotorIdr,
     nilai_void: r.nilaiVoid, nilai_void_idr: r.nilaiVoidIdr,
+    nilai_refund: r.nilaiRefund, nilai_refund_idr: r.nilaiRefundIdr,
     omzet_bersih: r.omzetBersih, omzet_bersih_idr: r.omzetBersihIdr,
     klien_dirilis: r.klienDirilis, klien_menunggu_finance: r.klienMenungguFinance,
     omzet_dirilis: r.omzetDirilis, omzet_dirilis_idr: r.omzetDirilisIdr,
@@ -8220,10 +8605,11 @@ export function salesReportToWire(r: salesperf.SalesReport): SalesReportWire {
       salesperson_count: r.total.salespersonCount,
       total_deal: r.total.totalDeal,
       klien_count: r.total.klienCount,
-      klien_void: r.total.klienVoid, klien_bersih: r.total.klienBersih,
+      klien_void: r.total.klienVoid, klien_refund: r.total.klienRefund, klien_bersih: r.total.klienBersih,
       omzet: r.total.omzet, omzet_idr: r.total.omzetIdr,
       omzet_kotor: r.total.omzetKotor, omzet_kotor_idr: r.total.omzetKotorIdr,
       nilai_void: r.total.nilaiVoid, nilai_void_idr: r.total.nilaiVoidIdr,
+      nilai_refund: r.total.nilaiRefund, nilai_refund_idr: r.total.nilaiRefundIdr,
       omzet_bersih: r.total.omzetBersih, omzet_bersih_idr: r.total.omzetBersihIdr,
       klien_dirilis: r.total.klienDirilis, klien_menunggu_finance: r.total.klienMenungguFinance,
       omzet_dirilis: r.total.omzetDirilis, omzet_dirilis_idr: r.total.omzetDirilisIdr,
@@ -8238,7 +8624,7 @@ export function salesReportToWire(r: salesperf.SalesReport): SalesReportWire {
     clients: r.clients.map((c) => ({
       transaction_id: c.transactionId, client_id: c.clientId, nama_klien: c.namaKlien,
       sales_pic: c.salesPic.map((p) => ({ salesperson_id: p.salespersonId, nama: p.nama, basis_points: p.basisPoints })),
-      jenis: c.jenis, layanan: c.layanan, layanan_void: c.layananVoid,
+      jenis: c.jenis, layanan: c.layanan, layanan_void: c.layananVoid, layanan_refund: c.layananRefund,
       nilai_deal: c.nilaiDeal, nilai_deal_idr: c.nilaiDealIdr,
       omzet: c.omzet, omzet_idr: c.omzetIdr,
       tanggal_closing: c.tanggalClosing, status_rilis: c.statusRilis,
@@ -9681,11 +10067,42 @@ export interface PdtPreviewBerkasWire {
   bytes: number | null;
 }
 
-/** `usulan` terisi hanya saat `status==='usulkan_ikat'`; `pesan` hanya saat `'tolak'`/`'tidak_dapat_divalidasi'` — kunci lain SELALU ada (null), bukan hilang (aturan rumah #4/O43). */
+/** `usulan` terisi hanya saat `status==='usulkan_ikat'`; `pesan` hanya saat `'tolak'`/`'tidak_dapat_divalidasi'`; `peringatan` hanya saat `'cocok'` non-blocking (TikTok, 2026-12-11) — kunci lain SELALU ada (null), bukan hilang (aturan rumah #4/O43). */
 export interface PdtPreviewIdentitasWire {
   status: string; // 'cocok' | 'usulkan_ikat' | 'tolak' | 'tidak_dapat_divalidasi'
   usulan: string | null;
   pesan: string | null;
+  peringatan: string | null;
+}
+
+/** Pasangan berkas rekonsiliasi yang belum ikut/gagal diparse (2026-12-11). */
+export interface PdtBerkasKurangWire {
+  modul_kode: string;
+  modul_nama: string;
+  pesan: string;
+}
+
+function pdtBerkasKurangToWire(b: readonly pdt.PdtBerkasKurang[]): PdtBerkasKurangWire[] {
+  return b.map((x) => ({ modul_kode: x.modulKode, modul_nama: x.modulNama, pesan: x.pesan }));
+}
+
+/** PDT-UPLOAD-PERBAIKAN — apa yang salah + apa yang harus diperbaiki (`pdt.susunPerbaikan`). */
+export interface PdtPerbaikanWire {
+  kode: string;
+  berkas: string | null;
+  modul_kode: string | null;
+  judul: string;
+  masalah: string;
+  perbaikan: string;
+  menghalangi: boolean;
+  pihak: string; // 'pengunggah' | 'lead_account' | 'tim_teknis'
+}
+
+function pdtPerbaikanToWire(p: readonly pdtCore.PdtPerbaikan[]): PdtPerbaikanWire[] {
+  return p.map((x) => ({
+    kode: x.kode, berkas: x.berkas, modul_kode: x.modulKode, judul: x.judul,
+    masalah: x.masalah, perbaikan: x.perbaikan, menghalangi: x.menghalangi, pihak: x.pihak,
+  }));
 }
 
 export interface PdtPreviewPeriodeWire {
@@ -9708,6 +10125,8 @@ export interface PdtPreviewBatchWire {
   /** `null` HANYA bila nol berkas ber-status 'ok' sama sekali — beda dari `{status:'tolak'}` (ada berkas 'ok', tapi tak satu pun membawa periode terbaca). */
   periode: PdtPreviewPeriodeWire | null;
   module_options: PdtModuleOptionWire[];
+  berkas_kurang: PdtBerkasKurangWire[];
+  perbaikan: PdtPerbaikanWire[];
 }
 
 function pdtPreviewIdentitasToWire(i: pdt.PdtPreviewIdentitas): PdtPreviewIdentitasWire {
@@ -9715,6 +10134,7 @@ function pdtPreviewIdentitasToWire(i: pdt.PdtPreviewIdentitas): PdtPreviewIdenti
     status: i.status,
     usulan: i.status === 'usulkan_ikat' ? i.usulan : null,
     pesan: i.status === 'tolak' || i.status === 'tidak_dapat_divalidasi' ? i.pesan : null,
+    peringatan: i.status === 'cocok' ? (i.peringatan ?? null) : null,
   };
 }
 
@@ -9745,6 +10165,8 @@ export function pdtPreviewBatchToWire(h: pdt.PdtPreviewBatchHasil): PdtPreviewBa
     identitas: pdtPreviewIdentitasToWire(h.identitas),
     periode: pdtPreviewPeriodeToWire(h.periode),
     module_options: h.moduleOptions.map((m) => ({ kode: m.kode, nama_tampilan: m.namaTampilan })),
+    berkas_kurang: pdtBerkasKurangToWire(h.berkasKurang),
+    perbaikan: pdtPerbaikanToWire(h.perbaikan),
   };
 }
 
@@ -9791,6 +10213,8 @@ export interface PdtCommitBatchWire {
   identitas: PdtPreviewIdentitasWire;
   /** G1-12 (Rule 36) — batch `verified` LAMA yang baru saja digantikan oleh commit ini, `null` bila bukan supersede. */
   menggantikan_batch_id: number | null;
+  berkas_kurang: PdtBerkasKurangWire[];
+  perbaikan: PdtPerbaikanWire[];
 }
 
 export function pdtCommitBatchToWire(h: pdt.PdtCommitPersiapan): PdtCommitBatchWire {
@@ -9827,6 +10251,8 @@ export function pdtCommitBatchToWire(h: pdt.PdtCommitPersiapan): PdtCommitBatchW
     })),
     identitas: pdtPreviewIdentitasToWire(h.identitas),
     menggantikan_batch_id: h.menggantikanBatchId,
+    berkas_kurang: pdtBerkasKurangToWire(h.berkasKurang),
+    perbaikan: pdtPerbaikanToWire(h.perbaikan),
   };
 }
 
@@ -9875,6 +10301,10 @@ export interface PdtBatchRingkasWire {
   menggantikan_batch_id: number | null;
   /** Batch TikTok ditolak karena identitas: usulan ID Kreator + `akun_konten_toko` tersimpan sekarang (koreksi Lead Account/Director). `null` selain itu. */
   koreksi_identitas: { usulan: string; akun_konten_toko: string[] } | null;
+  /** Rentang fakta harian yang MASIH milik batch ini; `null` = nol fakta harian. */
+  fakta_harian_mulai: string | null;
+  fakta_harian_selesai: string | null;
+  perbaikan: PdtPerbaikanWire[];
 }
 
 export function pdtBatchRingkasToWire(b: pdt.PdtBatchRingkas): PdtBatchRingkasWire {
@@ -9895,6 +10325,9 @@ export function pdtBatchRingkasToWire(b: pdt.PdtBatchRingkas): PdtBatchRingkasWi
     koreksi_identitas: b.koreksiIdentitas
       ? { usulan: b.koreksiIdentitas.usulan, akun_konten_toko: b.koreksiIdentitas.akunKontenToko }
       : null,
+    fakta_harian_mulai: b.faktaHarianMulai,
+    fakta_harian_selesai: b.faktaHarianSelesai,
+    perbaikan: pdtPerbaikanToWire(b.perbaikan),
   };
 }
 
@@ -10847,6 +11280,79 @@ export function pdtKirimanRingkasToWire(k: pdt.PdtKirimanRingkas): PdtKirimanRin
 }
 
 // ---------------------------------------------------------------------------
+// PDT-WAJIB-STRG — kewajiban Laporan PDT (`packages/domain/src/pdt-wajib.ts`).
+// ---------------------------------------------------------------------------
+
+export interface PdtLaporanWajibWire {
+  client_platform_id: number | null;
+  platform: string;
+  periode: string;
+  tenggat: string;
+  berjalan: boolean;
+  status: pdtWajib.StatusLaporanWajib;
+  terlambat: boolean;
+}
+
+export interface PdtKewajibanLayananWire {
+  service_id: string;
+  service_name: string;
+  client_id: string;
+  toko: string;
+  owner_am: string | null;
+  owner_am_nama: string;
+  wajib: boolean;
+  alasan: pdtWajib.AlasanKebutuhan;
+  toko_kurang: string[];
+  laporan: PdtLaporanWajibWire[];
+}
+
+export interface PdtTagihanLaporanWire extends PdtLaporanWajibWire {
+  client_id: string;
+  toko: string;
+  owner_am: string | null;
+  owner_am_nama: string;
+  layanan: string[];
+}
+
+export function pdtLaporanWajibToWire(l: pdtWajib.LaporanWajib): PdtLaporanWajibWire {
+  return {
+    client_platform_id: l.clientPlatformId,
+    platform: l.platform,
+    periode: l.periode,
+    tenggat: l.tenggat,
+    berjalan: l.berjalan,
+    status: l.status,
+    terlambat: l.terlambat,
+  };
+}
+
+export function pdtKewajibanLayananToWire(k: pdtWajib.KewajibanLayanan): PdtKewajibanLayananWire {
+  return {
+    service_id: k.serviceId,
+    service_name: k.serviceName,
+    client_id: k.clientId,
+    toko: k.toko,
+    owner_am: k.ownerAm,
+    owner_am_nama: k.ownerAmNama,
+    wajib: k.wajib,
+    alasan: k.alasan,
+    toko_kurang: k.tokoKurang,
+    laporan: k.laporan.map(pdtLaporanWajibToWire),
+  };
+}
+
+export function pdtTagihanLaporanToWire(t: pdtWajib.TagihanLaporan): PdtTagihanLaporanWire {
+  return {
+    ...pdtLaporanWajibToWire(t),
+    client_id: t.clientId,
+    toko: t.toko,
+    owner_am: t.ownerAm,
+    owner_am_nama: t.ownerAmNama,
+    layanan: t.layanan,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // M20 Gelombang C — revisi insight + publikasi (`packages/domain/src/pdt.ts`
 // `bacaInsightKiriman`/`simpanInsightKiriman`/dst). `PdtLaporanInsightRowWire`
 // membawa TUJUH bidang (enam narasi + `tahap_narasi`) plus metadata revisi —
@@ -11276,6 +11782,8 @@ export interface MeEmployeeWire {
   email: string;
   divisi: string;
   jabatan: string;
+  /** Linked to Jarvis/HRIS — the shell hides "Ganti Password" (2026-12-15). */
+  hris_connected: boolean;
 }
 
 export interface MeRoleWire {
@@ -11284,6 +11792,8 @@ export interface MeRoleWire {
   od: boolean;
   director: boolean;
   sales_admin: boolean;
+  /** Divisi SPV tambahan (2026-12-16); `[]` bila tidak ada — dikirim eksplisit. */
+  spv_divisi_tambahan: string[];
 }
 
 export interface MeWire {
@@ -11299,6 +11809,7 @@ export function meToWire(me: auth.Me): MeWire {
       email: me.employee.email,
       divisi: me.employee.divisi,
       jabatan: me.employee.jabatan,
+      hris_connected: me.employee.hris_connected === true,
     },
     role: {
       division: me.role.division,
@@ -11306,6 +11817,701 @@ export function meToWire(me: auth.Me): MeWire {
       od: me.role.od,
       director: me.role.director,
       sales_admin: me.role.salesAdmin === true,
+      spv_divisi_tambahan: [...(me.role.spvDivisiTambahan ?? [])],
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Payment History per klien (Yulianti 2026-11-25) — pengganti panel Payment
+// Intent. Mirrors web-internal `payment-history.ts`.
+// ---------------------------------------------------------------------------
+
+/** One row — web-internal's `PaymentHistoryRow`. Every key always present (null, never omitted). */
+export interface PaymentHistoryRowWire {
+  key: string;
+  tanggal: string;
+  jenis: string;
+  sales_pic_id: string | null;
+  sales_pic_nama: string | null;
+  nominal: string | null;
+  status: string;
+  /** 'cdps' | 'msdps' — 'msdps' = atestasi Bridge MEAGO, read-only, tidak dihitung di ringkasan. */
+  sumber: string;
+  transaction_id: string | null;
+  installment_id: string | null;
+  skema: string | null;
+  penyesuaian_id: string | null;
+  catatan: string | null;
+  bukti: string | null;
+  alasan_tolak: string | null;
+  diinput_oleh: string | null;
+  diputus_oleh: string | null;
+  /** Refund layanan (2026-12-11): rujukan RFD-/SVC- untuk baris refund dari Antrean Refund; null selain itu. */
+  refund_id: string | null;
+  refund_service_id: string | null;
+  refund_service_nama: string | null;
+}
+
+/** web-internal's `PaymentHistoryRingkasan`. */
+export interface PaymentHistoryRingkasanWire {
+  total_pembayaran: string;
+  total_refund: string;
+  total_bersih: string;
+}
+
+/** GET /clients/{id}/payment-history — web-internal's `PaymentHistory`. */
+export interface PaymentHistoryWire {
+  client_id: string;
+  ringkasan: PaymentHistoryRingkasanWire;
+  rows: PaymentHistoryRowWire[];
+}
+
+export function paymentHistoryToWire(h: paymenthistory.PaymentHistory): PaymentHistoryWire {
+  return {
+    client_id: h.clientId,
+    ringkasan: {
+      total_pembayaran: h.ringkasan.totalPembayaran,
+      total_refund: h.ringkasan.totalRefund,
+      total_bersih: h.ringkasan.totalBersih,
+    },
+    rows: h.rows.map((r) => ({
+      key: r.key, tanggal: r.tanggal, jenis: r.jenis,
+      sales_pic_id: r.salesPicId, sales_pic_nama: r.salesPicNama,
+      nominal: r.nominal, status: r.status, sumber: r.sumber,
+      transaction_id: r.transactionId, installment_id: r.installmentId, skema: r.skema,
+      penyesuaian_id: r.penyesuaianId, catatan: r.catatan, bukti: r.bukti,
+      alasan_tolak: r.alasanTolak, diinput_oleh: r.diinputOleh, diputus_oleh: r.diputusOleh,
+      refund_id: r.refundId, refund_service_id: r.refundServiceId, refund_service_nama: r.refundServiceNama,
+    })),
+  };
+}
+
+/** POST /clients/{id}/payment-history and /payment-adjustments/{id}/verify — web-internal's `Penyesuaian`. */
+export interface PenyesuaianWire {
+  id: string;
+  client_id: string;
+  jenis: string;
+  status: string;
+}
+
+export function penyesuaianToWire(p: paymenthistory.Penyesuaian): PenyesuaianWire {
+  return { id: p.id, client_id: p.clientId, jenis: p.jenis, status: p.status };
+}
+
+// ---------------------------------------------------------------------------
+// Refund layanan (Yulianti 2026-12-06, keputusan 2026-12-11 `refund-layanan`)
+// ---------------------------------------------------------------------------
+
+/** One RFD- row — Antrean Refund, Delivery Klien badge, detail Verifikasi Refund. */
+export interface RefundWire {
+  id: string;
+  client_id: string;
+  client_toko: string | null;
+  service_id: string;
+  service_nama: string;
+  service_status: string;
+  service_status_awal: string;
+  nilai_layanan: string;
+  transaction_id: string | null;
+  sales_pic_id: string | null;
+  sales_pic_nama: string | null;
+  status: string;
+  alasan: string;
+  requested_amount: string;
+  requested_by: string;
+  requested_by_nama: string | null;
+  requested_at: string;
+  approved_amount: string | null;
+  refund_date: string | null;
+  client_bank_account: string | null;
+  transfer_proof_url: string | null;
+  finance_note: string | null;
+  decided_by: string | null;
+  decided_by_nama: string | null;
+  decided_at: string | null;
+  payment_adjustment_id: string | null;
+}
+
+export function refundToWire(r: refund.RefundRequest): RefundWire {
+  return {
+    id: r.id, client_id: r.clientId, client_toko: r.clientToko, service_id: r.serviceId,
+    service_nama: r.serviceNama, service_status: r.serviceStatus, service_status_awal: r.serviceStatusAwal,
+    nilai_layanan: r.nilaiLayanan, transaction_id: r.transactionId, sales_pic_id: r.salesPicId,
+    sales_pic_nama: r.salesPicNama, status: r.status, alasan: r.alasan, requested_amount: r.requestedAmount,
+    requested_by: r.requestedBy, requested_by_nama: r.requestedByNama, requested_at: r.requestedAt.toISOString(),
+    approved_amount: r.approvedAmount, refund_date: r.refundDate, client_bank_account: r.clientBankAccount,
+    transfer_proof_url: r.transferProofUrl, finance_note: r.financeNote, decided_by: r.decidedBy,
+    decided_by_nama: r.decidedByNama, decided_at: r.decidedAt === null ? null : r.decidedAt.toISOString(),
+    payment_adjustment_id: r.paymentAdjustmentId,
+  };
+}
+
+export interface RefundDetailWire extends RefundWire {
+  maksimal_refund: string;
+  boleh_diputus: boolean;
+}
+
+export function refundDetailToWire(r: refund.RefundDetail): RefundDetailWire {
+  return { ...refundToWire(r), maksimal_refund: r.maksimalRefund, boleh_diputus: r.bolehDiputus };
+}
+
+/** POST /services/{id}/refund, /finance/refunds/{id}/approve|reject. */
+export interface RefundResultWire {
+  id: string;
+  status: string;
+  service_id: string;
+  service_status: string;
+  payment_adjustment_id: string | null;
+  voided_briefs: string[];
+  skipped_approved_briefs: string[];
+}
+
+export function refundResultToWire(r: refund.RefundMutationResult): RefundResultWire {
+  return {
+    id: r.id, status: r.status, service_id: r.serviceId, service_status: r.serviceStatus,
+    payment_adjustment_id: r.paymentAdjustmentId, voided_briefs: r.voidedBriefs,
+    skipped_approved_briefs: r.skippedApprovedBriefs,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Draft Kontrak (SPK) Otomatis — keputusan 2026-12-15. Setiap kunci dikirim
+// eksplisit (null, bukan hilang) supaya halaman tidak blank (kelas O43).
+// ---------------------------------------------------------------------------
+
+const ktrIso = (d: Date | null): string | null => (d === null ? null : d.toISOString());
+
+export interface KontrakTerminWire {
+  nominal: string | null;
+  persen: string | null;
+  jatuh_tempo: string | null;
+}
+
+export interface KontrakDataWire {
+  attempt_id: string;
+  client_id: string | null;
+  nama_klien_legal: string | null;
+  bentuk_usaha: string | null;
+  nama_usaha: string | null;
+  alamat: string | null;
+  nib: string | null;
+  npwp: string | null;
+  nik: string | null;
+  wakil_nama: string | null;
+  wakil_jabatan: string | null;
+  kanal_email: string | null;
+  kanal_whatsapp: string | null;
+  narahubung_nama: string | null;
+  narahubung_jabatan: string | null;
+  skema_bayar: string | null;
+  termin: KontrakTerminWire[];
+  skema_komisi: string | null;
+  komisi_persen: string | null;
+  baseline_nominal: string | null;
+  baseline_periode: string | null;
+  tanpa_binding: boolean;
+  durasi_paket_hari: number | null;
+  talangan_persen: string | null;
+  penanda_tangan_direksi: boolean;
+  penanda_tangan_nama: string;
+  penanda_tangan_jabatan: string;
+  surat_kuasa_nomor: string | null;
+  surat_kuasa_tanggal: string | null;
+  tanggal_ttd: string | null;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+
+const terminToWire = (t: kontrak.TerminData): KontrakTerminWire => ({
+  nominal: t.nominal, persen: t.persen, jatuh_tempo: t.jatuhTempo,
+});
+
+export function kontrakDataToWire(d: kontrak.KontrakData): KontrakDataWire {
+  return {
+    attempt_id: d.attemptId, client_id: d.clientId, nama_klien_legal: d.namaKlienLegal, bentuk_usaha: d.bentukUsaha,
+    nama_usaha: d.namaUsaha, alamat: d.alamat, nib: d.nib, npwp: d.npwp, nik: d.nik, wakil_nama: d.wakilNama,
+    wakil_jabatan: d.wakilJabatan, kanal_email: d.kanalEmail, kanal_whatsapp: d.kanalWhatsapp,
+    narahubung_nama: d.narahubungNama, narahubung_jabatan: d.narahubungJabatan, skema_bayar: d.skemaBayar,
+    termin: d.termin.map(terminToWire), skema_komisi: d.skemaKomisi, komisi_persen: d.komisiPersen,
+    baseline_nominal: d.baselineNominal, baseline_periode: d.baselinePeriode, tanpa_binding: d.tanpaBinding,
+    durasi_paket_hari: d.durasiPaketHari, talangan_persen: d.talanganPersen,
+    penanda_tangan_direksi: d.penandaTanganDireksi, penanda_tangan_nama: d.penandaTanganNama,
+    penanda_tangan_jabatan: d.penandaTanganJabatan, surat_kuasa_nomor: d.suratKuasaNomor,
+    surat_kuasa_tanggal: d.suratKuasaTanggal, tanggal_ttd: d.tanggalTtd, updated_by: d.updatedBy,
+    updated_at: ktrIso(d.updatedAt),
+  };
+}
+
+/** Body PUT Data Kontrak (snake_case) → input domain. Kunci yang tidak dikirim = tidak diubah. */
+export function kontrakDataFromWire(b: Record<string, unknown>): kontrak.KontrakDataInput {
+  const out: Record<string, unknown> = {};
+  const peta: [string, string][] = [
+    ['nama_klien_legal', 'namaKlienLegal'], ['bentuk_usaha', 'bentukUsaha'], ['nama_usaha', 'namaUsaha'],
+    ['alamat', 'alamat'], ['nib', 'nib'], ['npwp', 'npwp'], ['nik', 'nik'], ['wakil_nama', 'wakilNama'],
+    ['wakil_jabatan', 'wakilJabatan'], ['kanal_email', 'kanalEmail'], ['kanal_whatsapp', 'kanalWhatsapp'],
+    ['narahubung_nama', 'narahubungNama'], ['narahubung_jabatan', 'narahubungJabatan'], ['skema_bayar', 'skemaBayar'],
+    ['skema_komisi', 'skemaKomisi'], ['komisi_persen', 'komisiPersen'], ['baseline_nominal', 'baselineNominal'],
+    ['baseline_periode', 'baselinePeriode'], ['tanpa_binding', 'tanpaBinding'], ['durasi_paket_hari', 'durasiPaketHari'],
+    ['talangan_persen', 'talanganPersen'], ['penanda_tangan_direksi', 'penandaTanganDireksi'],
+    ['penanda_tangan_nama', 'penandaTanganNama'], ['penanda_tangan_jabatan', 'penandaTanganJabatan'],
+    ['surat_kuasa_nomor', 'suratKuasaNomor'], ['surat_kuasa_tanggal', 'suratKuasaTanggal'], ['tanggal_ttd', 'tanggalTtd'],
+  ];
+  for (const [w, d] of peta) if (w in b) out[d] = b[w];
+  if (Array.isArray(b.termin)) {
+    out.termin = (b.termin as Record<string, unknown>[]).map((t) => ({
+      nominal: (t?.nominal ?? null) as string | null, persen: (t?.persen ?? null) as string | null,
+      jatuhTempo: (t?.jatuh_tempo ?? null) as string | null,
+    }));
+  }
+  return out as kontrak.KontrakDataInput;
+}
+
+export interface KontrakCakupanWire {
+  master_service_id: string;
+  nama: string;
+  platform: string;
+  harga: string;
+}
+
+export interface KontrakDraftWire {
+  id: string;
+  attempt_id: string;
+  client_id: string | null;
+  varian: string;
+  kode_paket: string | null;
+  status: string;
+  nomor_spk: string | null;
+  versi_aktif: number;
+  flag_kuning: boolean;
+  nilai_biaya_jasa: string | null;
+  sumber: string;
+  gagal_pesan: string | null;
+  cakupan: KontrakCakupanWire[];
+  final_oleh: string | null;
+  final_pada: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function kontrakDraftToWire(d: kontrak.DraftView): KontrakDraftWire {
+  return {
+    id: d.id, attempt_id: d.attemptId, client_id: d.clientId, varian: d.varian, kode_paket: d.kodePaket,
+    status: d.status, nomor_spk: d.nomorSpk, versi_aktif: d.versiAktif, flag_kuning: d.flagKuning, nilai_biaya_jasa: d.nilaiBiayaJasa,
+    sumber: d.sumber, gagal_pesan: d.gagalPesan,
+    cakupan: d.cakupan.map((c) => ({ master_service_id: c.masterServiceId, nama: c.nama, platform: c.platform, harga: c.harga })),
+    final_oleh: d.finalOleh, final_pada: ktrIso(d.finalPada), created_at: d.createdAt.toISOString(),
+    updated_at: d.updatedAt.toISOString(),
+  };
+}
+
+export interface KontrakKurungSikuWire {
+  bagian: string;
+  label: string;
+  teks: string;
+}
+
+export interface KontrakRingkasanWire {
+  dokumen: string;
+  nama_layanan: string;
+  modul: string;
+  sudah_diisi: string[];
+  masih_kosong: KontrakKurungSikuWire[];
+  non_standar: string[];
+  penyimpangan_f: string;
+  peringatan: string[];
+  sebelum_kirim: string[];
+  kartu_varian: string[];
+  petunjuk_internal: string[];
+  kuning_belum_disetujui: boolean;
+  ada_kuning: boolean;
+}
+
+export interface KontrakVersiWire {
+  no_versi: number;
+  alasan: string;
+  final: boolean;
+  dibuat_oleh: string;
+  dibuat_pada: string;
+  ukuran_bytes: number;
+  jumlah_kurung_siku: number;
+}
+
+export interface KontrakPenyimpanganWire {
+  id: string;
+  jenis: string;
+  kategori: string;
+  teks: string;
+  dibuat_oleh: string;
+  dibuat_nama: string | null;
+  dibuat_pada: string;
+  disetujui_oleh: string | null;
+  disetujui_nama: string | null;
+  disetujui_pada: string | null;
+}
+
+export interface KontrakDraftDetailWire extends KontrakDraftWire {
+  versi: KontrakVersiWire[];
+  penyimpangan: KontrakPenyimpanganWire[];
+  ringkasan: KontrakRingkasanWire | null;
+  pratinjau_html: string | null;
+  data_berubah: boolean;
+  template_berubah: boolean;
+  boleh_tulis: boolean;
+  boleh_final: boolean;
+  boleh_setujui_kuning: boolean;
+  aksi: string[];
+  sales_head_diatur: boolean;
+  paket: KontrakPaketRingkasWire | null;
+  isian_def: KontrakIsianDefWire[];
+  /** Nilai isian paket tervalidasi; kunci = `isian_def[].key`, null = kosong (kurung siku). */
+  isian_paket: Record<string, string | null>;
+  isian_wajib_kosong: string[];
+  pilihan_paket: KontrakPaketRingkasWire[];
+  paket_disarankan: string[];
+  template_beku: string | null;
+}
+
+export interface KontrakPaketRingkasWire {
+  kode_paket: string;
+  kode_template: string;
+  nama_paket: string;
+  status: string;
+  modul_a: string;
+  modul_b: string;
+  modul_c: string;
+  durasi_default_hari: number | null;
+}
+
+export interface KontrakIsianDefWire {
+  key: string;
+  urutan: number;
+  label: string;
+  tipe: string;
+  nilai_default: string | null;
+  opsi: string[] | null;
+  arah_pelindung: string;
+  satuan: string | null;
+  petunjuk: string | null;
+  wajib_jika: string | null;
+  lembar_data: string | null;
+}
+
+const paketRingkasToWire = (p: kontrak.PaketRingkas): KontrakPaketRingkasWire => ({
+  kode_paket: p.kodePaket, kode_template: p.kodeTemplate, nama_paket: p.namaPaket, status: p.status,
+  modul_a: p.modulA, modul_b: p.modulB, modul_c: p.modulC, durasi_default_hari: p.durasiDefaultHari,
+});
+
+const isianDefToWire = (d: kontrak.PaketKatalog['isian'][number]): KontrakIsianDefWire => ({
+  key: d.key, urutan: d.urutan, label: d.label, tipe: d.tipe, nilai_default: d.nilaiDefault, opsi: d.opsi,
+  arah_pelindung: d.arahPelindung, satuan: d.satuan, petunjuk: d.petunjuk, wajib_jika: d.wajibJika,
+  lembar_data: d.lembarData,
+});
+
+export function kontrakDraftDetailToWire(d: kontrak.DraftDetail): KontrakDraftDetailWire {
+  const r = d.ringkasan;
+  return {
+    ...kontrakDraftToWire(d),
+    versi: d.versi.map((v) => ({
+      no_versi: v.noVersi, alasan: v.alasan, final: v.final, dibuat_oleh: v.dibuatOleh,
+      dibuat_pada: v.dibuatPada.toISOString(), ukuran_bytes: v.ukuranBytes, jumlah_kurung_siku: v.jumlahKurungSiku,
+    })),
+    penyimpangan: d.penyimpangan.map((p) => ({
+      id: p.id, jenis: p.jenis, kategori: p.kategori, teks: p.teks, dibuat_oleh: p.dibuatOleh, dibuat_nama: p.dibuatNama,
+      dibuat_pada: p.dibuatPada.toISOString(), disetujui_oleh: p.disetujuiOleh, disetujui_nama: p.disetujuiNama,
+      disetujui_pada: ktrIso(p.disetujuiPada),
+    })),
+    ringkasan: r === null ? null : {
+      dokumen: r.dokumen, nama_layanan: r.namaLayanan, modul: r.modul, sudah_diisi: r.sudahDiisi,
+      masih_kosong: r.masihKosong.map((m) => ({ bagian: m.bagian, label: m.label, teks: m.teks })),
+      non_standar: r.nonStandar, penyimpangan_f: r.penyimpanganF, peringatan: r.peringatan,
+      sebelum_kirim: r.sebelumKirim, kartu_varian: r.kartuVarian, petunjuk_internal: r.petunjukInternal,
+      kuning_belum_disetujui: r.kuningBelumDisetujui, ada_kuning: r.adaKuning,
+    },
+    pratinjau_html: d.pratinjauHtml, data_berubah: d.dataBerubah, template_berubah: d.templateBerubah,
+    boleh_tulis: d.bolehTulis, boleh_final: d.bolehFinal, boleh_setujui_kuning: d.bolehSetujuiKuning, aksi: d.aksi,
+    sales_head_diatur: d.salesHeadDiatur,
+    paket: d.paket === null ? null : paketRingkasToWire(d.paket),
+    isian_def: d.isianDef.map(isianDefToWire),
+    isian_paket: Object.fromEntries(d.isianDef.map((x) => [x.key, d.isianPaket[x.key] ?? null])),
+    isian_wajib_kosong: d.isianWajibKosong,
+    pilihan_paket: d.pilihanPaket.map(paketRingkasToWire),
+    paket_disarankan: d.paketDisarankan,
+    template_beku: d.templateBeku,
+  };
+}
+
+export interface KontrakSaranWire {
+  nama_toko: string | null;
+  kota: string | null;
+  nama_pic: string | null;
+  email: string | null;
+  whatsapp: string | null;
+  gmv_baseline_qualified: string | null;
+  termin_dari_closing: KontrakTerminWire[] | null;
+  skema_bayar_closing: string | null;
+}
+
+export interface KontrakKelengkapanWire {
+  varian: string;
+  kode_paket: string | null;
+  kandidat: string[];
+  lengkap: boolean;
+  kurang: string[];
+}
+
+export interface KontrakFinalTerbaruWire {
+  id: string;
+  nomor_spk: string;
+  skema_bayar: string | null;
+}
+
+export interface KontrakPanelWire {
+  attempt_id: string;
+  attempt_status: string;
+  client_id: string | null;
+  data: KontrakDataWire | null;
+  saran: KontrakSaranWire | null;
+  kelengkapan: KontrakKelengkapanWire[];
+  draft: KontrakDraftWire[];
+  layanan_tanpa_peta: string[];
+  pesan_tanpa_peta: string | null;
+  layanan: KontrakLayananWire[];
+  pesan_meago: string | null;
+  pesan_msa_sow: string | null;
+  paket_tersedia: KontrakPaketRingkasWire[];
+  boleh_tulis: boolean;
+  boleh_baca_data: boolean;
+  sales_head_diatur: boolean;
+  final_terbaru: KontrakFinalTerbaruWire | null;
+}
+
+export interface KontrakLayananWire {
+  master_service_id: string;
+  nama: string;
+  platform: string;
+  harga: string;
+  kandidat: string[];
+  pilihan: { kode_paket: string | null; msa_sow: boolean } | null;
+  status: string;
+  varian: string | null;
+}
+
+export function kontrakPanelToWire(p: kontrak.PanelKontrak): KontrakPanelWire {
+  const s = p.saran;
+  return {
+    attempt_id: p.attemptId, attempt_status: p.attemptStatus, client_id: p.clientId,
+    data: p.data === null ? null : kontrakDataToWire(p.data),
+    saran: s === null ? null : {
+      nama_toko: s.namaToko, kota: s.kota, nama_pic: s.namaPic, email: s.email, whatsapp: s.whatsapp,
+      gmv_baseline_qualified: s.gmvBaselineQualified,
+      termin_dari_closing: s.terminDariClosing === null ? null : s.terminDariClosing.map(terminToWire),
+      skema_bayar_closing: s.skemaBayarClosing,
+    },
+    kelengkapan: p.kelengkapan.map((x) => ({
+      varian: x.varian, kode_paket: x.kodePaket, kandidat: x.kandidat, lengkap: x.lengkap, kurang: x.kurang,
+    })),
+    draft: p.draft.map(kontrakDraftToWire), layanan_tanpa_peta: p.layananTanpaPeta, pesan_tanpa_peta: p.pesanTanpaPeta,
+    layanan: p.layanan.map((l) => ({
+      master_service_id: l.masterServiceId, nama: l.nama, platform: l.platform, harga: l.harga, kandidat: l.kandidat,
+      pilihan: l.pilihan === null ? null : { kode_paket: l.pilihan.kodePaket, msa_sow: l.pilihan.msaSow },
+      status: l.status, varian: l.varian,
+    })),
+    pesan_meago: p.pesanMeago, pesan_msa_sow: p.pesanMsaSow, paket_tersedia: p.paketTersedia.map(paketRingkasToWire),
+    boleh_tulis: p.bolehTulis, boleh_baca_data: p.bolehBacaData, sales_head_diatur: p.salesHeadDiatur,
+    final_terbaru: p.finalTerbaru === null ? null : {
+      id: p.finalTerbaru.id, nomor_spk: p.finalTerbaru.nomorSpk, skema_bayar: p.finalTerbaru.skemaBayar,
+    },
+  };
+}
+
+export interface KontrakPetaLayananWire {
+  master_service_id: string;
+  nama: string;
+  aktif: boolean;
+  kandidat: string[];
+  status: string;
+  mirip_nama: string | null;
+}
+
+export interface KontrakPetaWire {
+  layanan: KontrakPetaLayananWire[];
+  peta_tanpa_layanan: { nama_jasa: string; kode_paket: string[] }[];
+}
+
+export function kontrakPetaToWire(r: kontrak.LaporanPeta): KontrakPetaWire {
+  return {
+    layanan: r.layanan.map((l) => ({
+      master_service_id: l.masterServiceId, nama: l.nama, aktif: l.aktif, kandidat: l.kandidat, status: l.status,
+      mirip_nama: l.miripNama,
+    })),
+    peta_tanpa_layanan: r.petaTanpaLayanan.map((x) => ({ nama_jasa: x.namaJasa, kode_paket: x.kodePaket })),
+  };
+}
+
+export interface KontrakPaketKatalogWire extends KontrakPaketRingkasWire {
+  aktif: boolean;
+  boleh_dipilih: boolean;
+  isian: KontrakIsianDefWire[];
+  nama_jasa: string[];
+}
+
+export function kontrakPaketKatalogToWire(p: kontrak.PaketKatalogView): KontrakPaketKatalogWire {
+  return {
+    ...paketRingkasToWire(p), aktif: p.aktif, boleh_dipilih: p.bolehDipilih, isian: p.isian.map(isianDefToWire),
+    nama_jasa: p.namaJasa,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// M23 Master Deck AM (PRD docs/prd/CDPS_Module23_Master_Deck_AM.md §6). Dokumen
+// deck (`cdps.masterdeck.v1`) TIDAK dikirim lewat JSON: layar menampilkannya
+// sebagai HTML dari `/master-deck/{id}/html`, dan menyunting lewat daftar
+// operasi. Yang dikirim di sini hanya identitas deck + hitungan status per slide.
+// ---------------------------------------------------------------------------
+
+export interface MasterDeckWire {
+  id: string;
+  client_id: string;
+  client_platform_id: number;
+  klien_nama: string;
+  platform: string;
+  mode: string;
+  periode_mulai: string;
+  periode_selesai: string;
+  revisi: number;
+  data_disegarkan_pada: string;
+  created_by: string;
+  created_at: string;
+  updated_by: string;
+  updated_at: string;
+  boleh_sunting: boolean;
+}
+
+/** Jumlah bidang teks per status asal-usul. */
+export interface MasterDeckHitungWire {
+  data: number;
+  usulan: number;
+  contoh: number;
+  perlu_data: number;
+  isian: number;
+  /** Usulan AI yang belum ditinjau AM (M23 §4.4). */
+  usulan_ai: number;
+}
+
+export interface MasterDeckSlideWire extends MasterDeckHitungWire {
+  kunci: string;
+  nomor: string;
+  judul: string;
+  tampil: boolean;
+  dalam_mode: boolean;
+  panduan: string;
+}
+
+export interface MasterDeckDetailWire extends MasterDeckWire {
+  slide: MasterDeckSlideWire[];
+  total: MasterDeckHitungWire;
+}
+
+export interface MasterDeckSlideHtmlWire {
+  kunci: string;
+  html: string;
+}
+
+export interface MasterDeckSuntingWire {
+  deck: MasterDeckDetailWire;
+  slide_html: MasterDeckSlideHtmlWire[];
+  muat_ulang: boolean;
+}
+
+export function masterDeckToWire(d: masterdeck.MasterDeckRingkas): MasterDeckWire {
+  return {
+    id: d.id, client_id: d.clientId, client_platform_id: d.clientPlatformId, klien_nama: d.klienNama, platform: d.platform,
+    mode: d.mode, periode_mulai: d.periodeMulai, periode_selesai: d.periodeSelesai, revisi: d.revisi,
+    data_disegarkan_pada: d.dataDisegarkanPada, created_by: d.createdBy, created_at: d.createdAt,
+    updated_by: d.updatedBy, updated_at: d.updatedAt, boleh_sunting: d.bolehSunting,
+  };
+}
+
+function masterDeckHitungToWire(h: { d: number; u: number; c: number; p: number; i: number; a: number }): MasterDeckHitungWire {
+  return { data: h.d, usulan: h.u, contoh: h.c, perlu_data: h.p, isian: h.i, usulan_ai: h.a };
+}
+
+export function masterDeckDetailToWire(d: masterdeck.MasterDeckDetail): MasterDeckDetailWire {
+  return {
+    ...masterDeckToWire(d),
+    slide: d.slide.map((s): MasterDeckSlideWire => ({
+      ...masterDeckHitungToWire(s), kunci: s.kunci, nomor: s.nomor, judul: s.judul, tampil: s.tampil, dalam_mode: s.dalamMode, panduan: s.panduan,
+    })),
+    total: masterDeckHitungToWire(d.total),
+  };
+}
+
+export function masterDeckSuntingToWire(h: masterdeck.HasilSunting): MasterDeckSuntingWire {
+  return {
+    deck: masterDeckDetailToWire(h.deck),
+    slide_html: Object.entries(h.slideHtml).map(([kunci, html]): MasterDeckSlideHtmlWire => ({ kunci, html: html ?? '' })),
+    muat_ulang: h.muatUlang,
+  };
+}
+
+export interface MasterDeckSaranWire {
+  lite: boolean;
+  layanan: string[];
+  alasan: string;
+}
+
+export function masterDeckSaranToWire(s: masterdeck.SaranDeck): MasterDeckSaranWire {
+  return { lite: s.lite, layanan: s.layanan, alasan: s.alasan };
+}
+
+export interface MasterDeckAiTolakWire {
+  alasan: string;
+  jumlah: number;
+}
+
+/** Satu usulan AI yang ditulis + dasarnya (data/KB yang dipakai model), untuk ditinjau AM. */
+export interface MasterDeckAiUsulanWire {
+  path: string;
+  slide: string;
+  teks: string;
+  dasar: string;
+}
+
+export interface MasterDeckAiRingkasWire {
+  ditawarkan: number;
+  diisi: number;
+  /** Jumlah bidang yang ditolak saringan (lintas alasan). */
+  ditolak: number;
+  ditolak_per_alasan: MasterDeckAiTolakWire[];
+  usulan: MasterDeckAiUsulanWire[];
+  model: string;
+  token_masuk: number;
+  token_keluar: number;
+  token_cache_baca: number;
+  token_cache_tulis: number;
+}
+
+/** Hasil `POST /master-deck/{id}/isi-ai` — bentuk sunting + ringkasan kerja model. */
+export interface MasterDeckIsiAiWire extends MasterDeckSuntingWire {
+  ai: MasterDeckAiRingkasWire;
+}
+
+export function masterDeckIsiAiToWire(h: masterdeck.HasilIsiLlm): MasterDeckIsiAiWire {
+  const per = Object.entries(h.ai.ditolak).map(([alasan, jumlah]): MasterDeckAiTolakWire => ({ alasan, jumlah: jumlah ?? 0 }));
+  return {
+    ...masterDeckSuntingToWire(h),
+    ai: {
+      ditawarkan: h.ai.ditawarkan,
+      diisi: h.ai.diisi,
+      ditolak: per.reduce((a, x) => a + x.jumlah, 0),
+      ditolak_per_alasan: per,
+      usulan: h.ai.usulan.map((u): MasterDeckAiUsulanWire => ({ path: u.path, slide: u.path.split('.')[0], teks: u.nilai, dasar: u.dasar })),
+      model: h.ai.pemakaian.model,
+      token_masuk: h.ai.pemakaian.tokenMasuk,
+      token_keluar: h.ai.pemakaian.tokenKeluar,
+      token_cache_baca: h.ai.pemakaian.tokenCacheBaca,
+      token_cache_tulis: h.ai.pemakaian.tokenCacheTulis,
     },
   };
 }

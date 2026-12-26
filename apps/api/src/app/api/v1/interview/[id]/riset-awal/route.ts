@@ -8,18 +8,23 @@
  * duration, and there is no field that could carry one.
  *
  * A second submit is a 409, not a silent no-op: the finish line does not move.
+ *
+ * Body (opsional, 2026-11-27): `{ link_riset_awal?: string | null }` — URL dokumen
+ * riset awal (http/https). Kosong/absen ⇒ tidak ada link; bentuk salah ⇒ 400
+ * `[link riset awal harus berupa tautan http/https]`.
  */
 import { interview } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { handle, json } from '@/lib/http';
+import { handle, json, readOptionalJson } from '@/lib/http';
 import { interviewRisetAwalToWire } from '@/lib/wire';
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
   return handle(async () => {
     const actor = requireActor(request);
     const { id } = await ctx.params;
-    const r = await interview.submitRisetAwal(db(), actor, id);
+    const b = await readOptionalJson<{ link_riset_awal?: string | null }>(request);
+    const r = await interview.submitRisetAwal(db(), actor, id, { linkRisetAwal: b.link_riset_awal ?? null });
     return json(interviewRisetAwalToWire(r));
   });
 }

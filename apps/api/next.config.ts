@@ -7,6 +7,15 @@ const nextConfig: NextConfig = {
   // node_modules; `transpilePackages` has Next compile their TS source like a
   // normal monorepo workspace dependency.
   transpilePackages: ["@cdps/core", "@cdps/db", "@cdps/domain"],
+  // Draft Kontrak Otomatis (2026-12-15): generator membaca template hukum dari
+  // `docs/legal/templates/` saat runtime (teks kontrak TIDAK ditanam di kode).
+  // Berkas .md itu tidak di-import, jadi file tracing Next tidak melihatnya —
+  // sertakan eksplisit ke bundle setiap route yang bisa memicu generator.
+  // (Akar tracing = akar monorepo, dideteksi Next dari lockfile — sama dengan
+  // jalur `packages/*` yang sudah ikut ter-bundle.)
+  outputFileTracingIncludes: {
+    "/api/v1/**/*": ["../../docs/legal/templates/**/*.md"],
+  },
 };
 
 export default nextConfig;

@@ -34,9 +34,9 @@ describe('frozen catalog', () => {
     }
   });
 
-  it('is at version 26, and the versions are registered in order with no gaps', () => {
-    expect(CATALOG_VERSION).toBe(26);
-    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
+  it('is at version 36, and the versions are registered in order with no gaps', () => {
+    expect(CATALOG_VERSION).toBe(36);
+    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]);
     // A registry row with no decision reference is how an un-signed-off
     // amendment would sneak in looking legitimate.
     for (const v of CATALOG_VERSIONS) {
@@ -69,6 +69,57 @@ describe('frozen catalog', () => {
     expect(CATALOG['m6.brief.selesai'].resolver).toBe('explicit');
     expect(CATALOG['m9.booking.jatuh_tempo'].resolver).toBe('explicitOrLeads');
     expect(CATALOG['m9.campaign.mendekati_akhir'].resolver).toBe('explicitOrLeads');
+  });
+
+  it('registers the two v28 events (M22 tenggat Brand Analysis) by name and recipient', () => {
+    // Literal, same reason as v15: the emitter is the SQL job, not a TS caller.
+    expect(eventsOfVersion(28).sort()).toEqual(['branddeck.lewat_tenggat', 'branddeck.tenggat_mendekat']);
+    expect(CATALOG['branddeck.tenggat_mendekat'].resolver).toBe('explicit');
+    expect(CATALOG['branddeck.lewat_tenggat'].resolver).toBe('explicitOrLeads');
+  });
+
+  it('registers the one v29 event (Payment History — refund/alih jasa menunggu verifikasi)', () => {
+    // Literal: penerimanya dihitung domain (Finance aktif + Director), jadi resolvernya explicit.
+    expect(eventsOfVersion(29)).toEqual(['m5.penyesuaian.menunggu_verifikasi']);
+    expect(CATALOG['m5.penyesuaian.menunggu_verifikasi'].resolver).toBe('explicit');
+  });
+  it('registers the one v35 event (Upload PDT perlu diperbaiki)', () => {
+    expect(eventsOfVersion(35)).toEqual(['pdt.upload.perlu_perbaikan']);
+    expect(CATALOG['pdt.upload.perlu_perbaikan'].resolver).toBe('explicit');
+  });
+
+  it('registers the two v36 events (Pengingat Laporan PDT wajib)', () => {
+    expect(eventsOfVersion(36)).toEqual(['pdt.laporan.wajib_pengingat', 'pdt.laporan.wajib_terlambat']);
+    for (const e of eventsOfVersion(36)) expect(CATALOG[e].resolver).toBe('explicitOrLeads');
+  });
+
+  it('registers the one v34 event (Advertiser ditugaskan)', () => {
+    // Literal: web-internal memberi label event ini lewat nilai wire-nya.
+    expect(eventsOfVersion(34)).toEqual(['m8.advertiser.ditugaskan']);
+    expect(CATALOG['m8.advertiser.ditugaskan'].resolver).toBe('explicit');
+  });
+  it('registers the four v33 events (Draft Kontrak Otomatis)', () => {
+    expect(eventsOfVersion(33)).toEqual([
+      'm0.kontrak.draft_dibuat', 'm0.kontrak.perlu_review', 'm0.kontrak.perlu_paraf_direksi', 'm0.kontrak.final',
+    ]);
+    for (const e of eventsOfVersion(33)) expect(CATALOG[e].resolver).toBe('explicit');
+  });
+  it('registers the three v31 events (Refund layanan)', () => {
+    expect(eventsOfVersion(31)).toEqual(['m5.refund.diajukan', 'm5.refund.disetujui', 'm5.refund.ditolak']);
+    for (const e of eventsOfVersion(31)) expect(CATALOG[e].resolver).toBe('explicit');
+  });
+
+  it('registers the one v32 event (PIC Task M12 ditetapkan — Meryntan 15-12)', () => {
+    // Literal: web-internal memberi label event ini lewat nilai wire-nya.
+    expect(eventsOfVersion(32)).toEqual(['m12.task.pic_ditugaskan']);
+    expect(CATALOG['m12.task.pic_ditugaskan'].resolver).toBe('explicit');
+  });
+
+
+  it('registers the two v30 events (LSEB-28 — review script Account / Store Ops)', () => {
+    expect(eventsOfVersion(30).sort()).toEqual(['m7.script.diteruskan_store_ops', 'm7.script.lolos_qc_store_ops']);
+    expect(CATALOG['m7.script.diteruskan_store_ops'].resolver).toBe('explicit');
+    expect(CATALOG['m7.script.lolos_qc_store_ops'].resolver).toBe('explicit');
   });
 
   it('registers the one v22 event (P7 — Laporan PDT siap terbit) by name and recipient', () => {

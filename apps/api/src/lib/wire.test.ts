@@ -23,6 +23,8 @@ import {
   campaignRollupToWire,
   complaintToWire,
   intakeClientToWire,
+  intakeAdvertiserAssignmentToWire,
+  intakeKolAssignmentToWire,
   marketingCampaignToWire,
   marketingMetricsToWire,
   performanceRecordToWire,
@@ -221,34 +223,65 @@ describe('M6 account wire mappers', () => {
       clientId: 'CLI-202607-0001', namaPic: 'Ibu Alpha', toko: 'Alpha Digital', kota: 'Jakarta',
       kategori: 'Fashion', serviceCount: 2,
       services: [
-        { serviceId: 'SVC-202607-0001', name: 'TikTok Shop Full Management' },
-        { serviceId: 'SVC-202607-0002', name: 'Shopee Ads' },
+        { serviceId: 'SVC-202607-0001', name: 'TikTok Shop Full Management', assignedAdvertiserId: '', assignedAdvertiserNama: '' },
+        { serviceId: 'SVC-202607-0002', name: 'Shopee Ads', assignedAdvertiserId: 'EMP-ADS1', assignedAdvertiserNama: 'Andi Ads' },
       ],
       releasedToAccountAt: new Date('2026-07-01T00:00:00.000Z'),
+      assignedKolId: 'EMP-KOL1', assignedKolNama: 'Kiki KOL',
     };
     expect(intakeClientToWire(c)).toEqual({
       client_id: 'CLI-202607-0001', nama_pic: 'Ibu Alpha', toko: 'Alpha Digital', kota: 'Jakarta',
       kategori: 'Fashion', service_count: 2,
       services: [
-        { service_id: 'SVC-202607-0001', name: 'TikTok Shop Full Management' },
-        { service_id: 'SVC-202607-0002', name: 'Shopee Ads' },
+        { service_id: 'SVC-202607-0001', name: 'TikTok Shop Full Management', assigned_advertiser_id: '', assigned_advertiser_nama: '' },
+        { service_id: 'SVC-202607-0002', name: 'Shopee Ads', assigned_advertiser_id: 'EMP-ADS1', assigned_advertiser_nama: 'Andi Ads' },
       ],
       released_to_account_at: '2026-07-01T00:00:00.000Z',
+      assigned_kol_id: 'EMP-KOL1', assigned_kol_nama: 'Kiki KOL',
+    });
+  });
+
+  it('LSEB-52 intakeAdvertiserAssignmentToWire / intakeKolAssignmentToWire', () => {
+    expect(intakeAdvertiserAssignmentToWire({
+      clientId: 'CLI-1', briefsFilled: 1, assignedBy: 'EMP-SPV',
+      assignments: [{ serviceId: 'SVC-1', previousAdvertiser: null, assignedAdvertiser: 'EMP-ADS1' }],
+    })).toEqual({
+      client_id: 'CLI-1', briefs_filled: 1, assigned_by: 'EMP-SPV',
+      assignments: [{ service_id: 'SVC-1', previous_advertiser: null, assigned_advertiser: 'EMP-ADS1' }],
+    });
+    expect(intakeKolAssignmentToWire({
+      clientId: 'CLI-1', previousKol: 'EMP-OLD', assignedKol: 'EMP-KOL1', briefsFilled: 0, assignedBy: 'EMP-SPV',
+    })).toEqual({
+      client_id: 'CLI-1', previous_kol: 'EMP-OLD', assigned_kol: 'EMP-KOL1', briefs_filled: 0, assigned_by: 'EMP-SPV',
     });
   });
 
   it('intakeClientToWire renders a null release timestamp as null', () => {
     const c: account.IntakeClient = {
       clientId: 'CLI-1', namaPic: 'P', toko: 'T', kota: 'K', kategori: 'F',
-      serviceCount: 0, services: [], releasedToAccountAt: null,
+      serviceCount: 0, services: [], releasedToAccountAt: null, assignedKolId: '', assignedKolNama: '',
     };
     expect(intakeClientToWire(c).released_to_account_at).toBeNull();
     expect(intakeClientToWire(c).services).toEqual([]);
   });
 
   it('amWorkloadToWire maps AMWorkload', () => {
-    const w: account.AMWorkload = { amEmployeeId: 'EMP-SINTA', activeClientCount: 3 };
-    expect(amWorkloadToWire(w)).toEqual({ am_employee_id: 'EMP-SINTA', active_client_count: 3 });
+    const w: account.AMWorkload = {
+      amEmployeeId: 'EMP-SINTA',
+      activeClientCount: 2,
+      clients: [
+        { clientId: 'CLI-202607-0001', toko: 'Alpha Digital' },
+        { clientId: 'CLI-202607-0002', toko: 'Beta Store' },
+      ],
+    };
+    expect(amWorkloadToWire(w)).toEqual({
+      am_employee_id: 'EMP-SINTA',
+      active_client_count: 2,
+      clients: [
+        { client_id: 'CLI-202607-0001', toko: 'Alpha Digital' },
+        { client_id: 'CLI-202607-0002', toko: 'Beta Store' },
+      ],
+    });
   });
 
   it('assignmentToWire omits previous_am/reason on an assign', () => {
@@ -352,8 +385,10 @@ describe('M6 account wire mappers', () => {
     tanggalAkhir: '',
     budget: null,
     sourceCreativeBriefId: null,
+    creativeNeedType: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
+    outputLink: null,
     };
     expect(briefToWire(b)).toEqual({
       id: 'BRF-202607-0001', service_id: 'SVC-1', assigned_division: 'Creative', deliverable_type: 'Video',
@@ -366,7 +401,7 @@ describe('M6 account wire mappers', () => {
       // A-req-1/2/3 — nol omitempty di sini, jadi keempatnya SELALU terkirim:
       // `''`/`null`/`0` adalah jawaban ("belum diisi"), kunci yang hilang bukan.
       tanggal_mulai: '', tanggal_akhir: '', budget: null,
-      source_creative_brief_id: null, jumlah_anak: 0, intake_state: 'menunggu',
+      source_creative_brief_id: null, creative_need_type: null, jumlah_anak: 0, intake_state: 'menunggu', output_link: null,
     });
   });
 
@@ -383,8 +418,10 @@ describe('M6 account wire mappers', () => {
     tanggalAkhir: '',
     budget: null,
     sourceCreativeBriefId: null,
+    creativeNeedType: null,
     jumlahAnak: 0,
     intakeState: 'menunggu',
+    outputLink: null,
     };
     const w = briefToWire(b);
     expect(w.strategy_id).toBe('STR-1');
@@ -403,6 +440,7 @@ describe('M6 account wire mappers', () => {
       // A-req-1/2 — default aman: '' / null berarti "tidak diisi", dan
       // `validateBrief` yang memutuskan apakah itu sah untuk Brief ini.
       tanggalMulai: '', tanggalAkhir: '', budget: null, sourceCreativeBriefId: null,
+      creativeNeedType: null,
     });
   });
 
@@ -513,6 +551,11 @@ describe('M8 ads wire mappers', () => {
       iklanMulai: '2026-07-03', iklanSelesai: '2026-07-20', hariIklanBerjalan: 18, // ADS-PERIODE-IKLAN-AKTUAL
       hariIklanAktif: 16, estimasiBudgetTerpakai: 128000000, estimasiBudgetTerpakaiDisplay: 'Rp. 128.000.000,00', // ADS-REVISI-UI R1
       sourceCreativeBriefId: 'BRF-202607-0009', // B-5/K-3
+      riset: {
+        runId: 'ASR-202612-0001',
+        sku: [{ kode: 'P1', nama: 'Serum', label: 'SCALE UP', budgetHarian: 100000, cpcMaks: null }],
+        video: [{ url: 'https://www.tiktok.com/@a/video/1', kreator: 'a', caption: 'c', sku: 'P1', gpm: 5000, gmv: 250000 }],
+      },
       totalSpend: 1000000, totalSpendDisplay: 'Rp. 1.000.000,00',
       totalGmv: 4000000, totalGmvDisplay: 'Rp. 4.000.000,00', roas: 4, roasDisplay: '4x', linkedAssetIds: ['AST-1'],
       metricEntryCount: 1, optimizationCount: 0, underperformingStreak: 0, escalationFlagged: false,
@@ -533,6 +576,11 @@ describe('M8 ads wire mappers', () => {
     expect(w.hari_iklan_aktif).toBe(16);
     expect(w.estimasi_budget_terpakai).toBe(128000000);
     expect(w.estimasi_budget_terpakai_display).toBe('Rp. 128.000.000,00');
+    expect(w.riset).toEqual({
+      run_id: 'ASR-202612-0001',
+      sku: [{ kode: 'P1', nama: 'Serum', label: 'SCALE UP', budget_harian: 100000, cpc_maks: null }],
+      video: [{ url: 'https://www.tiktok.com/@a/video/1', kreator: 'a', caption: 'c', sku: 'P1', gpm: 5000, gmv: 250000 }],
+    });
   });
 
   it('metricEntryToWire + optimizationToWire map their records', () => {
@@ -831,6 +879,7 @@ describe('M5 transactionToWire (Finance #1 — antrean menyebut nama toko)', () 
     totalAgreedValue: '9000000.00',
     amountVerified: '4000000.00',
     amountOutstanding: '5000000.00',
+    selisihTidakDitagih: '0',
     paymentStatus: '[Terverifikasi - Sebagian]',
     bermasalah: false,
     contractAttachment: null,
@@ -838,6 +887,11 @@ describe('M5 transactionToWire (Finance #1 — antrean menyebut nama toko)', () 
     releasedToAccountAt: null,
     installments: [],
   };
+
+  it('sends selisih_tidak_ditagih as formatted IDR, never a missing key (selisih pembayaran 2026-12-02)', () => {
+    expect(transactionToWire(trx).selisih_tidak_ditagih).toBe('Rp. 0,00');
+    expect(transactionToWire({ ...trx, selisihTidakDitagih: '1500.00' }).selisih_tidak_ditagih).toBe('Rp. 1.500,00');
+  });
 
   it('carries the "Belum SPK" flag explicitly, both ways (SPK opsional 2026-11-06)', () => {
     expect(transactionToWire(trx).belum_spk).toBe(true);
@@ -883,6 +937,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     commissionPaymentPicId: 'EMP-BUDI',
     commissionPaymentPicNama: 'Budi',
     paymentIntent: '[Termin]',
+    catatanClosing: 'Klien minta laporan tiap Senin.',
     releasedToAccountAt: null,
     createdAt: new Date('2026-07-01T03:00:00.000Z'),
     platforms: [
@@ -896,6 +951,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       requiresStrategyPlan: true,
     }],
     transaction: null,
+    linkRisetAwal: 'https://docs.google.com/document/d/riset-alpha',
   };
 
   it('maps to the snake_case shape web-internal declares, money as IDR strings', () => {
@@ -920,6 +976,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       payment_status: '',
       contract_attachment: null,
       belum_spk: false,
+      catatan_closing: 'Klien minta laporan tiap Senin.',
       released_to_account_at: null,
       platforms: [
         { client_platform_id: 1, platform: 'Shopee', store_link: 'https://shopee/alpha', managed_since: '2026-05-01', active: true, tahap_fokus: 'awareness', shop_id: 'SHOP-001' },
@@ -930,7 +987,14 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
         id: 'SVC-202607-0001', master_service_id: 'MSV-202607-0001', name: 'Shopee Ads Management',
         standard_price: 'Rp. 9.000.000,00', status: 'Ongoing',
       }],
+      link_riset_awal: 'https://docs.google.com/document/d/riset-alpha',
     });
+  });
+
+  it('link_riset_awal: explicit null (bukan kunci hilang) bila belum ada / tak terbaca RLS', () => {
+    const wire = clientDetailToWire({ ...detail, linkRisetAwal: null }) as unknown as Record<string, unknown>;
+    expect(wire).toHaveProperty('link_riset_awal');
+    expect(wire.link_riset_awal).toBeNull();
   });
 
   it('emits every key the FE `Client` type declares — the actual O41 #1 defect', () => {
@@ -941,7 +1005,7 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
       'id', 'nama_pic', 'toko', 'kota', 'link_toko', 'kategori', 'gmv_baseline', 'target_gmv',
       'total_sales', 'marketing_budget', 'origin_campaign_id', 'sales_pic_id', 'sales_pic_nama',
       'commission_payment_pic_id', 'commission_payment_pic_nama', 'transaction_id', 'payment_intent', 'payment_status',
-      'contract_attachment', 'belum_spk',
+      'contract_attachment', 'belum_spk', 'catatan_closing',
       'released_to_account_at', 'platforms', 'sales_allocation', 'services',
     ]) {
       expect(wire).toHaveProperty(key);
@@ -1014,6 +1078,12 @@ describe('M4 clientDetailToWire (O41 #1 — the Client Record contract)', () => 
     expect(wire.payment_intent).toBe('');
     expect(wire.transaction_id).toBe('');
     expect(wire.released_to_account_at).toBe('2026-07-05T09:30:00.000Z');
+  });
+
+  it('catatan_closing: explicit null (bukan kunci hilang) untuk klien lahir sebelum 2026-11-27', () => {
+    const wire = clientDetailToWire({ ...detail, catatanClosing: null }) as unknown as Record<string, unknown>;
+    expect(wire).toHaveProperty('catatan_closing');
+    expect(wire.catatan_closing).toBeNull();
   });
 
   it('renders zero money as Rp. 0,00 rather than throwing or emitting a bare 0', () => {
@@ -1110,6 +1180,8 @@ describe('adminEmployeeToWire', () => {
     flagged: false,
     syncedAt: new Date('2026-07-29T02:00:00Z'),
     resignedAt: null,
+    hrisConnected: true,
+    officeEmail: 'niken@smarketing.id',
   };
 
   it('emits snake_case with the date as an ISO string', () => {
@@ -1123,7 +1195,30 @@ describe('adminEmployeeToWire', () => {
       flagged: false,
       synced_at: '2026-07-29T02:00:00.000Z',
       resigned_at: null,
+      hris_connected: true,
+      office_email: 'niken@smarketing.id',
+      // 2026-12-15: tanpa lampiran akses ⇒ kunci tetap ada (null / false / 0).
+      level_akses: null,
+      akses_od: false,
+      akses_director: false,
+      akses_sales_admin: false,
+      jumlah_anggota_tim: 0,
     });
+  });
+
+  it('melampirkan Level Akses dari employee_claims (2026-12-15)', () => {
+    const w = adminEmployeeToWire({
+      ...row,
+      akses: { level: 'lead', od: false, director: false, salesAdmin: false, jumlahAnggotaTim: 5 },
+    });
+    expect(w.level_akses).toBe('lead');
+    expect(w.jumlah_anggota_tim).toBe(5);
+  });
+
+  it('sends HRIS fields explicitly for a local (not connected) account', () => {
+    const w = adminEmployeeToWire({ ...row, hrisConnected: false, officeEmail: null });
+    expect(w.hris_connected).toBe(false);
+    expect(w).toHaveProperty('office_email', null);
   });
 
   it('covers every field the Karyawan page renders', () => {

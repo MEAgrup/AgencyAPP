@@ -72,7 +72,7 @@ export interface AdopsiReport {
  * penyaringan kedua yang bisa berselisih dengan server.
  */
 export function canViewAdopsi(role: { od?: boolean; director?: boolean; level?: string; division?: string } | null): boolean {
-  return !!(role?.od || role?.director || (role?.level === 'lead' && role.division !== ''));
+  return !!(role?.od || role?.director || (role?.level === 'spv' && role.division !== ''));
 }
 
 /** "202608" → "Agustus 2026". Bulan Indonesia, tanpa menyentuh core/bi.ts (yang bukan milik layar ini). */
