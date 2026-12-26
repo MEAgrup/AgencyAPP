@@ -63,9 +63,11 @@ Lihat kolom **Cakupan Fitur**: berapa bagian menu yang benar-benar dibuka orang 
 ## Checklist
 
 **Harian**
+
 - Karyawan masuk, pindah, dan keluar sudah diperbarui
 
 **Mingguan (OD)**
+
 - Adopsi Sistem dicek per divisi
 - Tim dengan cakupan rendah sudah didampingi
 

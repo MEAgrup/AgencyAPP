@@ -66,10 +66,12 @@ Real Leads rendah bisa berarti lead kurang cocok, atau Sales belum memperbarui s
 ## Checklist
 
 **Harian**
+
 - Lead hari ini sudah diimport dengan Campaign ID
 - Sales sudah dikabari
 
 **Mingguan**
+
 - Budget semua campaign aktif sudah diperbarui
 - Performa Marketing sudah dicek
 
