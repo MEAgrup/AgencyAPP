@@ -12515,3 +12515,68 @@ export function masterDeckIsiAiToWire(h: masterdeck.HasilIsiLlm): MasterDeckIsiA
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Registrasi Toko Baru Klien Existing (ACC pemilik 2026-12-26)
+// ---------------------------------------------------------------------------
+
+export interface ExistingClientStoreSummaryWire {
+  client_id: string;
+  toko: string;
+  sales_pic_id: string;
+  sales_pic_name: string;
+  created_at: string;
+}
+
+export interface ExistingClientLeadRowWire {
+  id: string;
+  lead_name: string;
+  phone_number: string;
+  source: string;
+  created_at: string;
+  stores: ExistingClientStoreSummaryWire[];
+}
+
+export interface ExistingClientOpenAttemptWire {
+  id: string;
+  toko: string;
+  status: string;
+  owner_employee_id: string;
+  owner_name: string;
+  created_at: string;
+}
+
+export interface ExistingClientLeadDetailWire extends ExistingClientLeadRowWire {
+  open_store_attempts: ExistingClientOpenAttemptWire[];
+}
+
+export function existingClientLeadRowToWire(r: sales.ExistingClientLeadRow): ExistingClientLeadRowWire {
+  return {
+    id: r.id,
+    lead_name: r.leadName,
+    phone_number: r.phoneNumber,
+    source: r.source,
+    created_at: r.createdAt.toISOString(),
+    stores: r.stores.map((s) => ({
+      client_id: s.clientId,
+      toko: s.toko,
+      sales_pic_id: s.salesPicId,
+      sales_pic_name: s.salesPicName,
+      created_at: s.createdAt.toISOString(),
+    })),
+  };
+}
+
+export function existingClientLeadDetailToWire(d: sales.ExistingClientLeadDetail): ExistingClientLeadDetailWire {
+  return {
+    ...existingClientLeadRowToWire(d),
+    open_store_attempts: d.openStoreAttempts.map((a) => ({
+      id: a.id,
+      toko: a.toko,
+      status: a.status,
+      owner_employee_id: a.ownerEmployeeId,
+      owner_name: a.ownerName,
+      created_at: a.createdAt.toISOString(),
+    })),
+  };
+}

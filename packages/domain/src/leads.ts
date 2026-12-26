@@ -73,7 +73,7 @@ export const SALES_DIVISION = 'Sales';
  * through Leads). Deviates from M1-OA-4's bare string — DECISIONS 2026-10-20.
  */
 export const MSG_ALREADY_CLIENT =
-  '[lead sudah menjadi klien — tambahkan layanan lewat Perpanjangan/Cross Sell di halaman klien]';
+  '[lead sudah menjadi klien — untuk toko baru gunakan menu Registrasi Toko Baru Klien Existing, atau tambahkan layanan toko yang sama lewat Perpanjangan/Cross Sell di halaman klien]';
 /** A Pool record is claimed through the Pool flow, not re-registered. */
 export const MSG_DUPLICATE_POOL = '[lead sudah ada & sedang diproses, tidak diimport]';
 /** The actor already holds an open attempt on this lead (cannot double-open). */
@@ -220,6 +220,7 @@ export interface OpenAttempt {
 export interface ExistingLead {
   id: string;
   recordStatus: string;
+  winningAttemptId?: string | null;
   openAttempts: OpenAttempt[];
 }
 
@@ -278,8 +279,8 @@ export function decide(channel: Channel, match: ExistingLead | null, actor: stri
     return base;
   }
 
-  // A won lead is already a client — blocks on every door.
-  if (match.recordStatus === STATUS_CLOSED_WIN) {
+  // A won lead is already a client — blocks on every door (use Registrasi Toko Baru Klien Existing for a new store).
+  if (match.recordStatus === STATUS_CLOSED_WIN || Boolean(match.winningAttemptId)) {
     return { ...base, outcome: 'block', message: MSG_ALREADY_CLIENT };
   }
 
@@ -853,7 +854,7 @@ export interface ClaimDecision {
  *     pool-only — §2, M1-OA-1).
  */
 export function decideClaim(match: ExistingLead, actor: string): ClaimDecision {
-  if (match.recordStatus === STATUS_CLOSED_WIN) {
+  if (match.recordStatus === STATUS_CLOSED_WIN || Boolean(match.winningAttemptId)) {
     return { outcome: 'block', message: MSG_ALREADY_CLIENT };
   }
   // A Head-deleted lead is off the board: unlike the intake door (which mints a
@@ -1459,14 +1460,19 @@ export async function matchByPhone(q: Queryable, phoneNorm: string): Promise<Exi
   if (phoneNorm === '') {
     return null;
   }
-  const leadRows = await q<{ id: string; record_status: string }[]>`
-    select id, record_status from leads
+  const leadRows = await q<{ id: string; record_status: string; winning_attempt_id: string | null }[]>`
+    select id, record_status, winning_attempt_id from leads
     where phone_norm = ${phoneNorm} and record_status <> ${RECORD_DELETED}
     order by created_at desc, id desc limit 1`;
   if (leadRows.length === 0) {
     return null;
   }
-  const m: ExistingLead = { id: leadRows[0].id, recordStatus: leadRows[0].record_status, openAttempts: [] };
+  const m: ExistingLead = {
+    id: leadRows[0].id,
+    recordStatus: leadRows[0].record_status,
+    winningAttemptId: leadRows[0].winning_attempt_id,
+    openAttempts: [],
+  };
   const attemptRows = await q<{ id: string; owner_employee_id: string; owner_name: string; status: string }[]>`
     select pa.id, pa.owner_employee_id,
            coalesce(e.nama, pa.owner_employee_id) as owner_name,
@@ -1490,12 +1496,17 @@ export async function matchByPhone(q: Queryable, phoneNorm: string): Promise<Exi
  * serializes racing claimants on the same pool lead.
  */
 async function matchByLeadId(tx: Queryable, leadId: string): Promise<ExistingLead | null> {
-  const leadRows = await tx<{ id: string; record_status: string }[]>`
-    select id, record_status from leads where id = ${leadId} for update`;
+  const leadRows = await tx<{ id: string; record_status: string; winning_attempt_id: string | null }[]>`
+    select id, record_status, winning_attempt_id from leads where id = ${leadId} for update`;
   if (leadRows.length === 0) {
     return null;
   }
-  const m: ExistingLead = { id: leadRows[0].id, recordStatus: leadRows[0].record_status, openAttempts: [] };
+  const m: ExistingLead = {
+    id: leadRows[0].id,
+    recordStatus: leadRows[0].record_status,
+    winningAttemptId: leadRows[0].winning_attempt_id,
+    openAttempts: [],
+  };
   const attemptRows = await tx<{ id: string; owner_employee_id: string; owner_name: string; status: string }[]>`
     select pa.id, pa.owner_employee_id,
            coalesce(e.nama, pa.owner_employee_id) as owner_name,
@@ -1569,8 +1580,8 @@ export async function resolveWin(
   winningAttemptId: string,
   winnerEmployeeId: string,
 ): Promise<void> {
-  const leadRows = await tx<{ winning_attempt_id: string | null }[]>`
-    select winning_attempt_id from leads where id = ${leadId} for update`;
+  const leadRows = await tx<{ winning_attempt_id: string | null; record_status: string }[]>`
+    select winning_attempt_id, record_status from leads where id = ${leadId} for update`;
   if (leadRows.length === 0) {
     throw new IncompleteError();
   }
@@ -1579,14 +1590,34 @@ export async function resolveWin(
   }
   await tx`update leads set winning_attempt_id = ${winningAttemptId} where id = ${leadId}`;
 
+  const ex = executors(tx);
+  // Sync lead_record status to [Closed-Success] so normal lead registration
+  // dedup immediately blocks re-registration of this phone number and directs
+  // Sales to Registrasi Toko Baru Klien Existing instead of failing at Closing.
+  if (leadRows[0].record_status !== STATUS_CLOSED_WIN) {
+    const winRes = await statemachine.transition(ex.sm, {
+      machine: LEAD_MACHINE,
+      entityType: 'lead',
+      table: 'leads',
+      statusColumn: 'record_status',
+      entityId: leadId,
+      to: STATUS_CLOSED_WIN,
+      actor: SYSTEM_ACTOR,
+    });
+    if (!winRes.ok) {
+      throw new Error(`win-resolution lead ${leadId} -> ${STATUS_CLOSED_WIN} failed: ${winRes.message}`);
+    }
+  }
+
   const others = await tx<{ id: string; status: string; bersama_dengan_attempt_id: string | null }[]>`
     select id, status, bersama_dengan_attempt_id
-      from prospect_attempts where lead_id = ${leadId} and id <> ${winningAttemptId}`;
+      from prospect_attempts
+     where lead_id = ${leadId}
+       and id <> ${winningAttemptId}
+       and is_existing_client_store = false`;
   const winnerRows = await tx<{ bersama_dengan_attempt_id: string | null }[]>`
     select bersama_dengan_attempt_id from prospect_attempts where id = ${winningAttemptId}`;
   const winnerBersama = winnerRows[0]?.bersama_dengan_attempt_id ?? null;
-
-  const ex = executors(tx);
   const losers: string[] = [];
   const bersama: string[] = [];
   for (const o of others) {

@@ -118,6 +118,7 @@ describe('visibleNav — Sales', () => {
     const seen = hrefs(role('Sales', 'staff'));
     // Own: M0 workspace + closing calculator, M1 Leads (canReadPool), M4 clients.
     expect(seen).toContain('/sales');
+    expect(seen).toContain('/sales/klien-existing');
     expect(seen).toContain('/sales/kalkulator');
     expect(seen).toContain('/sales/kinerja');
     expect(seen).toContain('/leads');
@@ -239,6 +240,7 @@ describe('visibleNav — the delivery divisions (symmetry)', () => {
       const seen = hrefs(role(division, 'staff'));
       for (const href of [
         '/sales',
+        '/sales/klien-existing',
         '/sales/kalkulator',
         '/sales/kinerja',
         '/leads',
@@ -573,6 +575,7 @@ describe('visibleNav — Marketing & Finance', () => {
     expect(seen).toContain('/marketing/performance');
     expect(seen).toContain('/leads'); // leadListScope: Marketing any level
     expect(seen).not.toContain('/sales');
+    expect(seen).not.toContain('/sales/klien-existing');
     expect(seen).not.toContain('/sales/kalkulator');
     expect(seen).not.toContain('/finance');
   });
@@ -779,7 +782,7 @@ describe('Sidebar IA v4 — struktur 9 grup', () => {
 
   it('isi tiap grup persis seperti IA v4 §2', () => {
     expect(hrefGrup('Beranda')).toEqual(['/', '/portal', '/board/my-tasks', '/aktivitas', '/persetujuan']);
-    expect(hrefGrup('Sales & Marketing')).toEqual(['/leads', '/sales', '/sales/kalkulator', '/marketing']);
+    expect(hrefGrup('Sales & Marketing')).toEqual(['/leads', '/sales/klien-existing', '/sales', '/sales/kalkulator', '/marketing']);
     expect(hrefGrup('Klien')).toEqual(['/clients', '/health', '/portal/management', '/showcase', '/admin/client-contacts']);
     expect(hrefGrup('Laporan Klien')).toEqual(['/account/pdt/upload', '/account/pdt/laporan', '/account/master-deck']);
     expect(hrefGrup('Delivery')).toEqual([

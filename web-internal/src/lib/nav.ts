@@ -181,6 +181,9 @@ const SALES_MARKETING: NavNode[] = [
   // terbuka, sengaja tidak diputuskan di sini; Pool sendiri sudah cukup jadi
   // alasan menu ini untuk Sales.
   { href: '/leads', label: 'Leads', access: ownedBy(SALES, MARKETING) },
+  // Registrasi Toko Baru Klien Existing (ACC pemilik 2026-12-26, spek OD):
+  // terbuka untuk seluruh tim Sales lintas Sales PIC (+ Director & OD).
+  { href: '/sales/klien-existing', label: 'Registrasi Toko Baru Klien Existing', access: ownedBy(SALES) },
   // M0 §9: workspace attempt adalah milik Sales.
   { href: '/sales', label: 'Sales Workspace', access: ownedBy(SALES) },
   // Alat closing M0 (pratinjau penawaran memberi makan form Closing).

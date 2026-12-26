@@ -1358,7 +1358,11 @@ export async function bySource(sql: Queryable, actor: Actor, f: SalesPerfFilter)
   const qualifiedByLead = new Set(stageEvents.filter((e) => e.stage === 'qualified').map((e) => e.ownerOrLead));
   const nonQualifiedByLead = new Set(stageEvents.filter((e) => e.stage === 'nonQualified').map((e) => e.ownerOrLead));
   const closingByLead = new Set(stageEvents.filter((e) => e.stage === 'closedSuccess').map((e) => e.ownerOrLead));
-  const omzetByLead = new Map(clientRows.map((c) => [c.lead_id, money.parse(c.total_agreed_value)]));
+  // Sum across all clients under the same lead_id (multi-store existing client support).
+  const omzetByLead = new Map<string, bigint>();
+  for (const c of clientRows) {
+    omzetByLead.set(c.lead_id, (omzetByLead.get(c.lead_id) ?? 0n) + money.parse(c.total_agreed_value));
+  }
   const nqByLead = new Map<string, Record<string, number>>();
   for (const r of nqRows) {
     const m = nqByLead.get(r.lead_id) ?? {};
