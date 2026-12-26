@@ -87,8 +87,8 @@ describe.skipIf(!DATABASE_URL)('Registrasi Toko Baru Klien Existing — DB integ
     ];
     for (const [id, nama, div] of emps) {
       await sql`
-        insert into employees (employee_id, nama, divisi, jabatan, active, created_by)
-        values (${id}, ${nama}, ${div}, 'Staff', true, 'ZZ-TEST')
+        insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+        values (${id}, ${nama}, ${`${id.toLowerCase()}@test.local`}, ${div}, 'Staff', true, 'ZZ-TEST')
         on conflict (employee_id) do nothing`;
     }
     const msvcRows = await sql<{ id: string }[]>`
