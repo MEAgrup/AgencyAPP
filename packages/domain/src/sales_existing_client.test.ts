@@ -302,7 +302,7 @@ describe.skipIf(!DATABASE_URL)('Registrasi Toko Baru Klien Existing — DB integ
       proposalLines: [{
         masterServiceId: serviceId,
         proposedPrice: '1500000',
-        commissionRule: '0%',
+        commissionRule: '10% of standard price',
         quantity: 1,
         platform: 'Shopee',
       }],
