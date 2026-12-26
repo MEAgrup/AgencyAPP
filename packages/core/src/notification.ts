@@ -16,6 +16,11 @@
  */
 
 /** How an event's recipients are resolved (mirror of the Go resolvers). */
+/**
+ * `leads*` = atasan divisi: SPV divisi (termasuk yang merangkap), Lead yang
+ * timnya memuat aktor/penerima eksplisit, dan jabatan ber-level lead —
+ * `private.atasan_divisi`, dipakai `notify_emit` (keputusan 2026-12-25).
+ */
 export type Resolver = 'explicit' | 'leadsOfDivision' | 'explicitOrLeads';
 
 /**
@@ -625,6 +630,11 @@ export interface CatalogEntry {
   resolver: Resolver;
   /** Catalog version that introduced this event. */
   version: number;
+  /**
+   * Pengingat rutin: resolver divisi TIDAK diperluas ke SPV / Lead tim
+   * (`notif_events.ke_atasan = false`, keputusan 2026-12-25).
+   */
+  rutin?: true;
 }
 
 /**
@@ -677,9 +687,9 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
   [EVENTS.StrategiRevisiDisarankan]: { description: 'Pemicu H-2 menyala atau asumsi D-8 flip ke Gugur — ke AM + SPV', resolver: 'explicitOrLeads', version: 2 },
   [EVENTS.PlanPeriodeAktif]: { description: 'Periode Plan aktif (manual atau otomatis) — ke AM + lead divisi yang punya baris', resolver: 'explicitOrLeads', version: 2 },
   [EVENTS.PlanTargetDiturunkan]: { description: 'Penyesuaian target ke bawah — ke SPV (>10% = permintaan persetujuan)', resolver: 'leadsOfDivision', version: 2 },
-  [EVENTS.PlanBarisBelumDieksekusi]: { description: 'Baris tanpa Brief di tengah periode — ke AM + SPV', resolver: 'explicitOrLeads', version: 2 },
+  [EVENTS.PlanBarisBelumDieksekusi]: { description: 'Baris tanpa Brief di tengah periode — ke AM + SPV', resolver: 'explicitOrLeads', version: 2, rutin: true },
   [EVENTS.PlanKeberatanKapasitas]: { description: 'Divisi mengajukan keberatan kapasitas — ke AM + SPV', resolver: 'explicitOrLeads', version: 2 },
-  [EVENTS.PlanRealisasiBelumLengkap]: { description: 'GMV manual belum diisi 5 hari setelah tutup — ke AM + SPV', resolver: 'explicitOrLeads', version: 2 },
+  [EVENTS.PlanRealisasiBelumLengkap]: { description: 'GMV manual belum diisi 5 hari setelah tutup — ke AM + SPV', resolver: 'explicitOrLeads', version: 2, rutin: true },
   [EVENTS.PlanPeriodeDitutup]: { description: 'Periode ditutup (termasuk auto-close, dengan flag) — ke AM, SPV, Finance', resolver: 'explicitOrLeads', version: 2 },
   [EVENTS.GateOverrideDicatat]: { description: 'Keputusan AM menyimpang dari rekomendasi gerbang — ke SPV', resolver: 'leadsOfDivision', version: 2 },
   [EVENTS.PlanSekarangDisarankan]: { description: 'Pemicu keras muncul pada service tanpa Plan — ke AM + SPV', resolver: 'explicitOrLeads', version: 2 },
@@ -713,9 +723,9 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
   // explicit; only lead/SPV of a division -> leadsOfDivision; explicit AND
   // lead/SPV -> explicitOrLeads.
   [EVENTS.RekapMingguanTerbuka]: { description: 'Rekap hasil mingguan dibuka (job Senin 00:00 WIB) — ke AM/CRO pemilik klien', resolver: 'explicit', version: 7 },
-  [EVENTS.RekapMingguanBelumDikonfirmasi]: { description: 'Rekap belum dikonfirmasi N=2 hari kerja setelah minggu tutup — ke AM/CRO + SPV', resolver: 'explicitOrLeads', version: 7 },
+  [EVENTS.RekapMingguanBelumDikonfirmasi]: { description: 'Rekap belum dikonfirmasi N=2 hari kerja setelah minggu tutup — ke AM/CRO + SPV', resolver: 'explicitOrLeads', version: 7, rutin: true },
   [EVENTS.RekapSengketaAngka]: { description: 'AM mengajukan Sengketa Angka atas angka otomatis (RM-B6/RM-C) — ke SPV', resolver: 'leadsOfDivision', version: 7 },
-  [EVENTS.CatatanDivisiBelumDiisi]: { description: 'Divisi berutang catatan mingguan wajib (RM-8) belum mengisi saat rekap tutup — ke lead divisi + AM', resolver: 'explicitOrLeads', version: 7 },
+  [EVENTS.CatatanDivisiBelumDiisi]: { description: 'Divisi berutang catatan mingguan wajib (RM-8) belum mengisi saat rekap tutup — ke lead divisi + AM', resolver: 'explicitOrLeads', version: 7, rutin: true },
 
   // --- v8 (T-2c) — Hold Service two-step. Descriptions/resolvers must match the
   // migration seed (20260814080000_t2b_hold_twostep.sql). ---
@@ -765,8 +775,8 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
   // (event_type, catalog_version, resolver) set-equal TS↔DB. ---
   [EVENTS.BriefSiapReviewAm]: { description: 'Brief lolos QC internal divisi dan menunggu review AM — ke AM pemilik klien', resolver: 'explicit', version: 15 },
   [EVENTS.BriefSelesai]: { description: 'Rollup Brief mencapai selesai — ke AM pemilik klien', resolver: 'explicit', version: 15 },
-  [EVENTS.BookingJatuhTempo]: { description: 'Booking KOL mendekati (H-1) atau melewati jatuh tempo — ke koordinator KOL + AM pemilik klien', resolver: 'explicitOrLeads', version: 15 },
-  [EVENTS.CampaignMendekatiAkhir]: { description: 'Campaign KOL mendekati tanggal akhir — ke koordinator KOL + AM pemilik klien', resolver: 'explicitOrLeads', version: 15 },
+  [EVENTS.BookingJatuhTempo]: { description: 'Booking KOL mendekati (H-1) atau melewati jatuh tempo — ke koordinator KOL + AM pemilik klien', resolver: 'explicitOrLeads', version: 15, rutin: true },
+  [EVENTS.CampaignMendekatiAkhir]: { description: 'Campaign KOL mendekati tanggal akhir — ke koordinator KOL + AM pemilik klien', resolver: 'explicitOrLeads', version: 15, rutin: true },
 
   // --- v16 (Bridge MSDPS→CDPS Fase 1). Description/resolver WAJIB sama
   // persis dengan seed migrasi 20261007010000_bridge_msdps_fase1.sql. ---
