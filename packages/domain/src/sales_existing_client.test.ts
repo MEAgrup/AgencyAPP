@@ -91,12 +91,20 @@ describe.skipIf(!DATABASE_URL)('Registrasi Toko Baru Klien Existing — DB integ
         values (${id}, ${nama}, ${`${id.toLowerCase()}@test.local`}, ${div}, 'Staff', true, 'ZZ-TEST')
         on conflict (employee_id) do nothing`;
     }
-    const msvcRows = await sql<{ id: string }[]>`
-      select id from master_services where active = true order by id limit 1`;
-    if (msvcRows.length === 0) {
-      throw new Error('No active master_services seeded in test DB');
-    }
-    return msvcRows[0].id;
+    const svcId = 'ZZ-EX-MSVC-1';
+    await sql`
+      insert into master_services (id, name, created_by)
+      values (${svcId}, 'Jasa Uji Multi Toko', 'ZZ-TEST')
+      on conflict (id) do nothing`;
+    await sql`
+      insert into master_service_versions
+        (service_id, version_no, standard_price, commission_rule, pricing_mode,
+         effective_from, requires_strategy_plan, plan_tier, created_by)
+      values
+        (${svcId}, 1, 2000000.00, '5% dari harga standar', 'flat',
+         '2025-01-01', false, 'tanpa_plan', 'ZZ-TEST')
+      on conflict (service_id, version_no) do nothing`;
+    return svcId;
   }
 
   afterEach(async () => {
