@@ -746,6 +746,7 @@ export default function LaporanPdtPage() {
       <TagihanLaporanPdt
         versi={versiTagihan}
         onPilih={(t) => {
+          if (t.client_platform_id === null) return; // toko belum terdaftar — baris itu bertautan ke Detail Klien
           setClientId(t.client_id);
           setPlatformId(t.client_platform_id);
           setJenis('bulanan');

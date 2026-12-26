@@ -60,6 +60,7 @@ import { useSearchParams } from 'next/navigation';
 import { errorMessage, MAX_PAGE_LIMIT } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import KlienPicker from '@/components/KlienPicker';
+import PdtPerbaikanList from '@/components/PdtPerbaikanList';
 import { listClients, type Client, type Platform } from '@/lib/clients';
 import {
   batchMingguanHanyaHarian,
@@ -74,12 +75,14 @@ import {
   type PdtPreviewBatch,
   pdtBerkasBadgeClass,
   pdtBerkasStatusLabel,
+  perbaikanSetelahTimpa,
   previewBatchPdt,
   riwayatBatchPdt,
   siapkanUploadBatchPdt,
 } from '@/lib/pdt';
 import {
   ACCOUNT_BOARD_PATH,
+  bacaParamBatch,
   bacaParamKembali,
   bacaParamKlien,
   bacaParamPlatform,
@@ -141,6 +144,8 @@ function UploadPdtWorkspace() {
   const sp = useSearchParams();
   const [klienDiminta] = useState(() => bacaParamKlien((k) => sp.get(k)));
   const [platformDiminta] = useState(() => bacaParamPlatform((k) => sp.get(k)));
+  // PDT-UPLOAD-PERBAIKAN — batch yang ditunjuk notifikasi "Upload PDT perlu diperbaiki".
+  const [batchDiminta] = useState(() => bacaParamBatch((k) => sp.get(k)));
   // G1-KEMBALI — dari mana AM datang. Dibekukan sekali dengan alasan yang sama
   // dengan dua parameter di atas: URL-nya tidak berubah saat AM bekerja, jadi
   // membacanya ulang tiap render hanya menambah kesempatan gagal.
@@ -292,6 +297,9 @@ function UploadPdtWorkspace() {
     void loadRiwayat();
   }, [loadRiwayat]);
 
+  const perbaikanPratinjau = preview ? perbaikanSetelahTimpa(preview.perbaikan, overrides) : [];
+  const batchNotif = batchDiminta === null ? null : riwayat.find((b) => b.id === batchDiminta) ?? null;
+
   async function handleUploadPreview() {
     if (platformId === '' || !file) return;
     setPreviewLoading(true);
@@ -326,7 +334,11 @@ function UploadPdtWorkspace() {
     const overrideList: PdtCommitOverrideInput[] = Object.entries(overrides)
       .filter(([, kode]) => kode !== '')
       .map(([nama, modul_kode]) => ({ nama, modul_kode }));
-    if (!window.confirm('Simpan batch ini? Setelah disimpan, batch akan menjalani rekonsiliasi. Bila batch verified untuk toko dan periode yang sama sudah ada, batch ini akan MENGGANTIKANNYA (batch lama ditandai "Digantikan", bukan dihapus).')) {
+    const menghalangi = perbaikanPratinjau.filter((p) => p.menghalangi).length;
+    const peringatan = menghalangi > 0
+      ? `PERHATIAN: masih ada ${menghalangi} hal yang wajib diperbaiki. Kalau tetap disimpan, batch ini tidak akan Terverifikasi dan datanya belum bisa dikirim sebagai laporan.\n\n`
+      : '';
+    if (!window.confirm(peringatan + 'Simpan batch ini? Setelah disimpan, batch akan menjalani rekonsiliasi. Bila batch verified untuk toko dan periode yang sama sudah ada, batch ini akan MENGGANTIKANNYA (batch lama ditandai "Digantikan", bukan dihapus).')) {
       return;
     }
     setCommitLoading(true);
@@ -459,6 +471,20 @@ function UploadPdtWorkspace() {
         <div className="emptyState">Pilih klien dan platform toko untuk mengunggah batch.</div>
       ) : (
         <>
+          {batchNotif && !preview && (batchNotif.perbaikan.length > 0 ? (
+            <div className="alert alertWarning" role="status">
+              <strong>
+                Yang harus diperbaiki di batch #{batchNotif.id} ({batchNotif.periode_mulai} s/d {batchNotif.periode_selesai})
+              </strong>
+              <PdtPerbaikanList daftar={batchNotif.perbaikan} />
+            </div>
+          ) : (
+            <div className="alert alertInfo" role="status">
+              Batch #{batchNotif.id} ({batchNotif.periode_mulai} s/d {batchNotif.periode_selesai}) sudah tidak perlu
+              diperbaiki. Statusnya sekarang {STATUS_LABEL[batchNotif.status] ?? batchNotif.status}.
+            </div>
+          ))}
+
           <section className="card">
             <h2>1. Unggah Paket ZIP</h2>
             <div className="field" style={{ marginTop: 8 }}>
@@ -544,15 +570,10 @@ function UploadPdtWorkspace() {
                 </div>
               </section>
 
-              {preview.berkas_kurang.length > 0 && (
-                <div className="alert alertError" role="alert">
-                  <strong>Berkas yang kurang untuk rekonsiliasi</strong> — tanpa berkas ini batch akan berhenti di
-                  status Parsing (tidak bisa Verified):
-                  <ul style={{ margin: '6px 0 0 18px' }}>
-                    {preview.berkas_kurang.map((k) => (
-                      <li key={k.modul_kode} style={{ fontSize: 12 }}>{k.pesan}</li>
-                    ))}
-                  </ul>
+              {perbaikanPratinjau.length > 0 && (
+                <div className={`alert ${perbaikanPratinjau.some((p) => p.menghalangi) ? 'alertError' : 'alertWarning'}`} role="alert">
+                  <strong>Yang harus diperbaiki sebelum disimpan ({perbaikanPratinjau.length})</strong>
+                  <PdtPerbaikanList daftar={perbaikanPratinjau} />
                 </div>
               )}
 
@@ -641,15 +662,15 @@ function UploadPdtWorkspace() {
                         Menggantikan batch #{commitResult.menggantikan_batch_id} — batch lama sekarang ditandai <em>Digantikan</em>, datanya tidak dihapus (Rule 36).
                       </p>
                     )}
-                    {commitResult.alasan_ditolak && (
-                      <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>{commitResult.alasan_ditolak}</p>
-                    )}
                     {commitResult.identitas.peringatan && (
                       <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>⚠ {commitResult.identitas.peringatan}</p>
                     )}
-                    {commitResult.berkas_kurang.map((k) => (
-                      <p key={k.modul_kode} className="muted" style={{ fontSize: 12, marginTop: 4 }}>{k.pesan}</p>
-                    ))}
+                    {commitResult.perbaikan.length > 0 && (
+                      <div className={`alert ${commitResult.status === 'verified' ? 'alertWarning' : 'alertError'}`} role="alert" style={{ marginTop: 8 }}>
+                        <strong>Yang harus diperbaiki ({commitResult.perbaikan.length})</strong>
+                        <PdtPerbaikanList daftar={commitResult.perbaikan} />
+                      </div>
+                    )}
                     {/* G1-KEMBALI — sesudah batch tersimpan, kerjanya di halaman
                         ini SELESAI. Sebelum ini tidak ada satu pun jalan keluar
                         di kartu hasil: AM harus menebak lewat menu samping atau
@@ -750,6 +771,14 @@ function UploadPdtWorkspace() {
                           <span className={`badge ${statusBadgeClass(b.status)}`}>{STATUS_LABEL[b.status] ?? b.status}</span>
                           {b.alasan_ditolak && (
                             <p className="muted" style={{ fontSize: 11, marginTop: 4 }}>{b.alasan_ditolak}</p>
+                          )}
+                          {b.perbaikan.length > 0 && (
+                            <details style={{ marginTop: 4, minWidth: 260 }}>
+                              <summary style={{ fontSize: 12, cursor: 'pointer' }}>
+                                {b.perbaikan.length} hal perlu diperbaiki
+                              </summary>
+                              <PdtPerbaikanList daftar={b.perbaikan} />
+                            </details>
                           )}
                           {b.menggantikan_batch_id !== null && (
                             <p className="muted" style={{ fontSize: 11, marginTop: 4 }}>Menggantikan #{b.menggantikan_batch_id}</p>

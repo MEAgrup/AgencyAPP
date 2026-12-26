@@ -34,9 +34,9 @@ describe('frozen catalog', () => {
     }
   });
 
-  it('is at version 34, and the versions are registered in order with no gaps', () => {
-    expect(CATALOG_VERSION).toBe(34);
-    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]);
+  it('is at version 36, and the versions are registered in order with no gaps', () => {
+    expect(CATALOG_VERSION).toBe(36);
+    expect(CATALOG_VERSIONS.map((v) => v.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]);
     // A registry row with no decision reference is how an un-signed-off
     // amendment would sneak in looking legitimate.
     for (const v of CATALOG_VERSIONS) {
@@ -83,6 +83,16 @@ describe('frozen catalog', () => {
     expect(eventsOfVersion(29)).toEqual(['m5.penyesuaian.menunggu_verifikasi']);
     expect(CATALOG['m5.penyesuaian.menunggu_verifikasi'].resolver).toBe('explicit');
   });
+  it('registers the one v35 event (Upload PDT perlu diperbaiki)', () => {
+    expect(eventsOfVersion(35)).toEqual(['pdt.upload.perlu_perbaikan']);
+    expect(CATALOG['pdt.upload.perlu_perbaikan'].resolver).toBe('explicit');
+  });
+
+  it('registers the two v36 events (Pengingat Laporan PDT wajib)', () => {
+    expect(eventsOfVersion(36)).toEqual(['pdt.laporan.wajib_pengingat', 'pdt.laporan.wajib_terlambat']);
+    for (const e of eventsOfVersion(36)) expect(CATALOG[e].resolver).toBe('explicitOrLeads');
+  });
+
   it('registers the one v34 event (Advertiser ditugaskan)', () => {
     // Literal: web-internal memberi label event ini lewat nilai wire-nya.
     expect(eventsOfVersion(34)).toEqual(['m8.advertiser.ditugaskan']);

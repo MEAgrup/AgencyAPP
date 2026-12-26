@@ -14,7 +14,8 @@ import { ForbiddenError, NotFoundError } from './account';
 import { approveClosure, requestClosure, ServiceStateError } from './client';
 import {
   bulanDikerjakan, daftarTagihan, kebutuhanLaporanPdt, kewajibanLayanan, laporanPenahanTutup, msgTutupTertahan,
-  penahanTutup, tenggatLaporan, type LaporanWajib,
+  penahanTutup, platformSeharusnya, tahapPengingat, tenggatLaporan, tickPengingat, tokoDitagih,
+  type LaporanWajib, type TokoKlien,
 } from './pdt-wajib';
 
 const wib = (s: string): Date => new Date(`${s}+07:00`);
@@ -22,11 +23,15 @@ const wib = (s: string): Date => new Date(`${s}+07:00`);
 describe('kebutuhanLaporanPdt', () => {
   const dasar = {
     dibuatPada: wib('2026-12-23T00:00:00'), status: '[Awaiting Onboarding]', tier: 'plan_wajib' as const,
-    override: null, keputusanAm: null, tagihanKomisi: false,
+    override: null, keputusanAm: null, tagihanKomisi: false, jenisWajibStrg: false,
   };
   it.each([
     ['ber-STRG sejak aturan berlaku', {}, true, 'pakai_strg'],
-    ['dibuat sehari sebelumnya', { dibuatPada: wib('2026-12-22T23:59:59') }, false, 'sebelum_aturan'],
+    ['layanan lama ber-STRG', { dibuatPada: wib('2026-08-01T00:00:00') }, true, 'pakai_strg'],
+    ['layanan lama tanpa STRG, jenisnya kini wajib', { tier: 'tanpa_plan' as const, jenisWajibStrg: true, dibuatPada: wib('2026-12-22T23:59:59') }, true, 'jenis_strg'],
+    ['layanan BARU tanpa STRG tidak ikut arm layanan lama', { tier: 'tanpa_plan' as const, jenisWajibStrg: true }, false, 'tanpa_strg'],
+    ['layanan lama yang dibebaskan', { override: false, jenisWajibStrg: true, dibuatPada: wib('2026-08-01T00:00:00') }, false, 'tanpa_strg'],
+    ['layanan lama yang jenisnya memang tanpa STRG', { tier: 'tanpa_plan' as const, dibuatPada: wib('2026-08-01T00:00:00') }, false, 'tanpa_strg'],
     ['tanpa STRG', { tier: 'tanpa_plan' as const }, false, 'tanpa_strg'],
     ['dibebaskan SPV/Director', { override: false }, false, 'tanpa_strg'],
     ['override ke STRG', { tier: 'tanpa_plan' as const, override: true }, true, 'pakai_strg'],
@@ -54,9 +59,39 @@ describe('bulanDikerjakan', () => {
       { status: '[Closure Requested]', pada: wib('2027-03-30T10:00:00') },
     ], wib('2027-05-02T09:00:00'))).toEqual(['2027-01-01', '2027-03-01']);
   });
+  it('layanan lama mulai ditagih dari laporan Desember 2026', () => {
+    expect(bulanDikerjakan([{ status: '[In Execution]', pada: wib('2026-09-28T10:00:00') }], wib('2027-01-02T09:00:00')))
+      .toEqual(['2026-12-01', '2027-01-01']);
+  });
   it('belum dikerjakan = kosong', () => {
     expect(bulanDikerjakan([{ status: '[Briefed]', pada: wib('2027-01-10T10:00:00') }], wib('2027-05-02T09:00:00'))).toEqual([]);
   });
+});
+
+describe('toko yang ditagih', () => {
+  const t = (id: number, platform: string, aktif = true, dibuat = '2026-10-01'): TokoKlien =>
+    ({ id, platform, aktif, dibuatPada: wib(`${dibuat}T08:00:00`) });
+  it.each([
+    ['platform di deal menang', ['Shopee'], [t(1, 'TikTok Shop')], ['Shopee']],
+    ['deal di luar Shopee/TikTok', ['Others'], [t(1, 'Shopee')], []],
+    ['deal tidak tercatat → toko aktif saja', [], [t(1, 'Shopee'), t(2, 'TikTok Shop', false)], ['Shopee']],
+    ['deal tidak tercatat, semua toko nonaktif', [], [t(2, 'TikTok Shop', false)], ['TikTok Shop']],
+    ['deal tidak tercatat, hanya Lazada', [], [t(1, 'Lazada')], []],
+    ['tanpa jejak apa pun', [], [], ['Shopee / TikTok Shop']],
+  ])('%s', (_n, deal, toko, hasil) => {
+    expect(platformSeharusnya(deal, toko)).toEqual(hasil);
+  });
+  it('toko belum terdaftar tetap ditagih; toko pertama yang terlambat didaftarkan ditagih mundur, toko tambahan tidak', () => {
+    expect(tokoDitagih(['Shopee'], [t(1, 'Shopee', false)], '2027-01-01')).toEqual([{ id: null, platform: 'Shopee' }]);
+    const telat = [t(1, 'Shopee', true, '2027-03-01')];
+    expect(tokoDitagih(['Shopee'], telat, '2027-01-01')).toEqual([{ id: 1, platform: 'Shopee' }]);
+    expect(tokoDitagih(['Shopee'], [...telat, t(2, 'Shopee')], '2027-01-01')).toEqual([{ id: 2, platform: 'Shopee' }]);
+  });
+});
+
+describe('tahapPengingat', () => {
+  it.each([['2027-01-01', 'awal'], ['2027-01-03', 'awal'], ['2027-01-04', 'h1'], ['2027-01-05', 'h1'], ['2027-01-06', 'lewat']])(
+    '%s → %s', (hari, tahap) => { expect(tahapPengingat('2027-01-05', hari)).toBe(tahap); });
 });
 
 describe('tenggat dan penahan tutup', () => {
@@ -117,13 +152,13 @@ describeDb('PDT-WAJIB-STRG di DB', () => {
     }
     return { id, cp };
   }
-  async function layanan(clientId: string, o: { tier?: string; msv?: string; mulai?: Date; nama?: string } = {}): Promise<string> {
+  async function layanan(clientId: string, o: { tier?: string; msv?: string; mulai?: Date; dibuat?: Date; nama?: string } = {}): Promise<string> {
     const id = `SVC-ZW${R}-${n++}`;
     const tier = o.tier ?? 'plan_wajib';
     await sql`insert into services (id, client_id, master_service_id, master_version_no, name, standard_price, commission_rule,
         status, requires_strategy_plan, plan_tier, created_at, created_by)
       values (${id}, ${clientId}, ${o.msv ?? 'MSV-ZW'}, 1, ${o.nama ?? 'Shopee Booster'}, 1000000, 'rule', '[In Execution]',
-        ${tier === 'plan_wajib'}, ${tier}, ${wib('2026-12-23T09:00:00')}, 'SYSTEM')`;
+        ${tier === 'plan_wajib'}, ${tier}, ${o.dibuat ?? wib('2026-12-23T09:00:00')}, 'SYSTEM')`;
     await sql`insert into audit_log (entity_type, entity_id, actor_employee_id, action, before_json, after_json, created_at, created_by)
       values ('service', ${id}, 'SYSTEM', 'transition:[Briefed]->[In Execution]', '{"status":"[Briefed]"}'::jsonb,
         '{"status":"[In Execution]"}'::jsonb, ${o.mulai ?? wib('2027-01-10T09:00:00')}, 'SYSTEM')`;
@@ -174,7 +209,7 @@ describeDb('PDT-WAJIB-STRG di DB', () => {
     await laporan(c.cp.Shopee, '2027-01-01', '[Draf]'); // revisi baru tidak membatalkan yang sudah terbit
     await laporan(c.cp.Shopee, '2027-02-01', '[Dicabut]');
     const k = await kewajibanLayanan(sql, am(), svc, MARET);
-    expect(k).toMatchObject({ wajib: true, alasan: 'pakai_strg', tanpaToko: false });
+    expect(k).toMatchObject({ wajib: true, alasan: 'pakai_strg', tokoKurang: [] });
     expect(k.laporan.map((l) => [l.platform, l.periode, l.status, l.berjalan, l.terlambat])).toEqual([
       ['Shopee', '2027-01-01', 'terbit', false, false],
       ['Shopee', '2027-02-01', 'dicabut', false, false],
@@ -231,12 +266,93 @@ describeDb('PDT-WAJIB-STRG di DB', () => {
     expect(t[0].terlambat).toBe(true);
   });
 
-  it('klien tanpa toko Shopee/TikTok: ditandai, dan tidak mengunci penutupan', async () => {
+  it('toko yang seharusnya ada tetapi belum terdaftar tetap ditagih dan mengunci penutupan', async () => {
+    await siapkanAm();
+    const c = await klien([]);
+    const svc = await layanan(c.id);
+    const k = await kewajibanLayanan(sql, am(), svc, MARET);
+    expect(k).toMatchObject({ wajib: true, tokoKurang: ['Shopee / TikTok Shop'] });
+    expect(k.laporan.map((l) => [l.clientPlatformId, l.periode, l.status])).toEqual([
+      [null, '2027-01-01', 'toko_belum_ada'], [null, '2027-02-01', 'toko_belum_ada'], [null, '2027-03-01', 'toko_belum_ada']]);
+    expect((await daftarTagihan(sql, am(), MARET)).filter((t) => t.clientId === c.id)).toHaveLength(2);
+    expect(msgTutupTertahan(await laporanPenahanTutup(sql, svc, MARET))).toContain('Januari 2027 (toko belum terdaftar)');
+  });
+
+  it('klien yang hanya berjualan di luar Shopee/TikTok tidak ditagih', async () => {
     await siapkanAm();
     const c = await klien(['Lazada']);
     const svc = await layanan(c.id);
-    expect(await kewajibanLayanan(sql, am(), svc, MARET)).toMatchObject({ wajib: true, tanpaToko: true, laporan: [] });
+    expect(await kewajibanLayanan(sql, am(), svc, MARET)).toMatchObject({ wajib: false, alasan: 'platform_lain', tokoKurang: [], laporan: [] });
     expect(await laporanPenahanTutup(sql, svc, MARET)).toEqual([]);
+  });
+
+  it('layanan lama: jenis yang kini Plan Wajib di katalog ditagih, jenis lain tidak', async () => {
+    await siapkanAm();
+    const c = await klien(['Shopee']);
+    const [wajib] = await sql<{ service_id: string }[]>`
+      select service_id from (select distinct on (service_id) service_id, plan_tier from master_service_versions
+        where effective_from <= (now() at time zone 'Asia/Jakarta')::date order by service_id, effective_from desc, version_no desc) v
+       where plan_tier = 'plan_wajib' limit 1`;
+    const lama = { tier: 'tanpa_plan', dibuat: wib('2026-10-01T09:00:00'), mulai: wib('2026-10-05T09:00:00') };
+    const ditagih = await layanan(c.id, { ...lama, msv: wajib.service_id });
+    const bebas = await layanan(c.id, lama);
+    const k = await kewajibanLayanan(sql, am(), ditagih, MARET);
+    expect(k).toMatchObject({ wajib: true, alasan: 'jenis_strg' });
+    expect(k.laporan[0].periode).toBe('2026-12-01'); // bukan Oktober
+    expect(await kewajibanLayanan(sql, am(), bebas, MARET)).toMatchObject({ wajib: false, alasan: 'tanpa_strg' });
+  });
+
+  it('pengingat: satu per AM per bulan per tahap, idempoten, berhenti setelah terbit; terlambat ke lead juga', async () => {
+    await siapkanAm();
+    const c1 = await klien(['Shopee']);
+    const c2 = await klien(['TikTok Shop']);
+    await layanan(c1.id);
+    await layanan(c2.id);
+    const milik = async () => sql<{ event_type: string; entity_id: string; recipient_employee_id: string; deep_link: string }[]>`
+      select event_type, entity_id, recipient_employee_id, deep_link from notifications
+       where entity_type = 'pdt_laporan_wajib' and entity_id like ${`${AM}:%`} order by id`;
+    await tickPengingat(sql, wib('2027-02-01T08:00:00'));
+    await tickPengingat(sql, wib('2027-02-01T09:00:00')); // cron dobel
+    await tickPengingat(sql, wib('2027-02-03T08:00:00')); // tahap yang sama
+    let n = await milik();
+    expect(n.map((x) => [x.event_type, x.entity_id, x.recipient_employee_id])).toEqual([
+      ['pdt.laporan.wajib_pengingat', `${AM}:2027-01:awal`, AM]]);
+    expect(n[0].deep_link).toBe('/account/pdt/laporan?wajib=2&periode=2027-01-01&tenggat=2027-02-05');
+
+    await laporan(c1.cp.Shopee, '2027-01-01', '[Terbit]');
+    await tickPengingat(sql, wib('2027-02-04T08:00:00'));
+    n = await milik();
+    expect(n).toHaveLength(2);
+    expect(n[1].entity_id).toBe(`${AM}:2027-01:h1`);
+    expect(n[1].deep_link).toContain('wajib=1&');
+
+    // Atasan dibaca dari peran berlapis, bukan jabatan. Dihapus lagi supaya tidak jadi
+    // penerima tambahan di berkas tes lain.
+    const [LEAD, SPV, LEAD_LAIN] = ['LEAD', 'SPV', 'LEAD2'].map((x) => `ZW-${x}-${R}`);
+    const semua = [LEAD, SPV, LEAD_LAIN];
+    for (const id of semua) {
+      await sql`insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+        select ${id}, ${id}, ${`${id.toLowerCase()}@mea.co.id`}, rm.divisi, rm.jabatan, true, 'SYSTEM'
+          from role_mappings rm where rm.division = 'Account' and rm.level = 'staff' limit 1`;
+      await sql`insert into employee_layered_roles (employee_id, role) values (${id}, ${id === SPV ? 'spv' : 'lead'})`;
+    }
+    await sql`insert into lead_team_members (lead_employee_id, member_employee_id, created_by) values (${LEAD}, ${AM}, 'SYSTEM')`;
+    try {
+      await tickPengingat(sql, wib('2027-02-06T08:00:00'));
+    } finally {
+      await sql`delete from lead_team_members where lead_employee_id = any(${semua})`;
+      await sql`delete from employee_layered_roles where employee_id = any(${semua})`;
+      await sql`delete from employees where employee_id = any(${semua})`;
+    }
+    const lewat = (await milik()).filter((x) => x.entity_id.endsWith(':lewat'));
+    expect(lewat.every((x) => x.event_type === 'pdt.laporan.wajib_terlambat')).toBe(true);
+    expect(lewat.map((x) => x.recipient_employee_id).sort()).toEqual([AM, LEAD, SPV].sort()); // bukan lead tim lain
+    expect(lewat[0].deep_link).toContain('am=AM+Uji+Wajib');
+
+    await laporan(c2.cp['TikTok Shop'], '2027-01-01', '[Terbit]');
+    const sebelum = (await milik()).length;
+    await tickPengingat(sql, wib('2027-02-20T08:00:00'));
+    expect(await milik()).toHaveLength(sebelum);
   });
 
   it('lingkup baca: AM pemilik, SPV Account, OD, Director; AM lain dan divisi lain ditolak', async () => {

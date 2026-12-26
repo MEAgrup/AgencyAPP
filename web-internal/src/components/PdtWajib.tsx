@@ -22,9 +22,10 @@ import { pdtLaporanHref } from '@/lib/pdt-deeplink';
 
 const ALASAN: Record<PdtAlasanKebutuhan, string> = {
   pakai_strg: 'Layanan ini memakai Strategi (STRG), jadi Laporan PDT bulanan wajib terbit ke klien paling lambat tanggal 5 bulan berikutnya. Layanan tidak bisa ditutup selama ada laporan wajib yang belum terbit.',
+  jenis_strg: 'Layanan lama ini dijual sebelum jenisnya diwajibkan memakai Strategi (STRG), dan ikut aturan yang sama: Laporan PDT bulanan mulai Desember 2026 wajib terbit ke klien paling lambat tanggal 5 bulan berikutnya. Layanan tidak bisa ditutup selama ada laporan wajib yang belum terbit.',
   tanpa_strg: 'Layanan ini tidak memakai Strategi (STRG), jadi Laporan PDT tidak perlu dibuat.',
   belum_ditentukan: 'Menunggu Penentuan Kebutuhan Plan. Laporan PDT menjadi wajib bila layanan ini memakai Strategi (STRG).',
-  sebelum_aturan: 'Layanan ini dibuat sebelum aturan Laporan PDT wajib berlaku (23 Desember 2026).',
+  platform_lain: 'Layanan ini dijual untuk platform di luar Shopee/TikTok Shop, jadi tidak ada data toko untuk Laporan PDT.',
   tagihan_komisi: 'Baris ini tagihan komisi, bukan pekerjaan, jadi Laporan PDT tidak perlu dibuat.',
   dibatalkan: 'Layanan ini sudah dibatalkan, jadi Laporan PDT tidak ditagih lagi.',
 };
@@ -73,13 +74,14 @@ export function KewajibanLaporanPdt({ serviceId }: { serviceId: string }) {
       {err && <div className="alert alertError" role="alert">{err}</div>}
       {!data && !err && <p className="muted">Memuat…</p>}
       {data && <p className="muted" style={{ fontSize: 13 }}>{ALASAN[data.alasan]}</p>}
-      {data?.tanpa_toko && (
+      {data && data.toko_kurang.length > 0 && (
         <div className="alert alertError" role="alert">
-          Klien ini belum punya toko Shopee/TikTok Shop aktif untuk layanan ini, jadi laporannya belum bisa dibuat.
-          Daftarkan tokonya di <Link href={`/clients/${encodeURIComponent(data.client_id)}`}>Detail Klien</Link>.
+          Toko {data.toko_kurang.join(' dan ')} klien ini belum terdaftar aktif, padahal layanan ini membutuhkannya.
+          Laporannya tetap ditagih. Daftarkan tokonya di{' '}
+          <Link href={`/clients/${encodeURIComponent(data.client_id)}`}>Detail Klien</Link>.
         </div>
       )}
-      {data?.wajib && !data.tanpa_toko && data.laporan.length === 0 && (
+      {data?.wajib && data.laporan.length === 0 && (
         <p className="muted" style={{ fontSize: 13 }}>Laporan mulai dihitung sejak bulan pertama layanan dikerjakan.</p>
       )}
       {data && data.laporan.length > 0 && (
@@ -88,12 +90,16 @@ export function KewajibanLaporanPdt({ serviceId }: { serviceId: string }) {
             <thead><tr><th>Bulan</th><th>Toko</th><th>Tenggat terbit</th><th>Status</th><th /></tr></thead>
             <tbody>
               {data.laporan.map((l) => (
-                <tr key={`${l.client_platform_id}-${l.periode}`}>
+                <tr key={`${l.platform}-${l.client_platform_id}-${l.periode}`}>
                   <td>{labelBulan(l.periode)}</td>
                   <td>{l.platform}</td>
                   <td>{labelTanggal(l.tenggat)}</td>
                   <td><StatusLaporan l={l} /></td>
-                  <td><Link href={pdtLaporanHref(data.client_id, l.client_platform_id, l.periode)}>Buka laporan</Link></td>
+                  <td>
+                    {l.client_platform_id === null
+                      ? <Link href={`/clients/${encodeURIComponent(data.client_id)}`}>Daftarkan toko</Link>
+                      : <Link href={pdtLaporanHref(data.client_id, l.client_platform_id, l.periode)}>Buka laporan</Link>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -124,7 +130,7 @@ export function TagihanLaporanPdt({ versi, onPilih }: { versi: number; onPilih: 
       <div className="cardHeader">
         <div>
           <h2>Laporan wajib yang belum terbit ({rows.length})</h2>
-          <p className="muted">Dari layanan yang memakai Strategi (STRG). Tenggat terbit: tanggal 5 bulan berikutnya.</p>
+          <p className="muted">Dari layanan yang memakai Strategi (STRG) atau yang jenisnya sekarang wajib STRG. Tenggat terbit: tanggal 5 bulan berikutnya.</p>
         </div>
       </div>
       <div className="table-wrap">
@@ -132,7 +138,7 @@ export function TagihanLaporanPdt({ versi, onPilih }: { versi: number; onPilih: 
           <thead><tr><th>Klien</th><th>Toko</th><th>Bulan</th><th>Layanan</th><th>AM</th><th>Tenggat terbit</th><th>Status</th><th /></tr></thead>
           <tbody>
             {rows.map((t) => (
-              <tr key={`${t.client_platform_id}-${t.periode}`}>
+              <tr key={`${t.client_id}-${t.platform}-${t.client_platform_id}-${t.periode}`}>
                 <td>{t.toko}</td>
                 <td>{t.platform}</td>
                 <td>{labelBulan(t.periode)}</td>
@@ -140,7 +146,11 @@ export function TagihanLaporanPdt({ versi, onPilih }: { versi: number; onPilih: 
                 <td>{t.owner_am_nama || 'Belum ditugaskan'}</td>
                 <td>{labelTanggal(t.tenggat)}</td>
                 <td><StatusLaporan l={t} /></td>
-                <td><button type="button" className="btn btnSecondary btnSm" onClick={() => onPilih(t)}>Buka</button></td>
+                <td>
+                  {t.client_platform_id === null
+                    ? <Link href={`/clients/${encodeURIComponent(t.client_id)}`}>Daftarkan toko</Link>
+                    : <button type="button" className="btn btnSecondary btnSm" onClick={() => onPilih(t)}>Buka</button>}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -66,6 +66,34 @@ export interface PdtBerkasKurang {
   pesan: string;
 }
 
+// PDT-UPLOAD-PERBAIKAN — apa yang salah + apa yang harus diperbaiki, disusun server
+// (`pdt.susunPerbaikan`). Yang `menghalangi` selalu di urutan depan.
+export interface PdtPerbaikan {
+  kode: string;
+  berkas: string | null; // null = bukan soal satu berkas
+  modul_kode: string | null;
+  judul: string;
+  masalah: string;
+  perbaikan: string;
+  menghalangi: boolean; // true = batch tidak bisa Terverifikasi sebelum ini beres
+  pihak: string; // 'pengunggah' | 'lead_account' | 'tim_teknis'
+}
+
+/**
+ * Pratinjau: butir yang sudah dijawab pengunggah lewat dropdown Timpa Modul tidak
+ * ditampilkan lagi — berkas yang modulnya sudah dipilih, dan berkas wajib yang
+ * sudah ditunjuk. Server menilai ulang semuanya saat batch disimpan.
+ */
+export function perbaikanSetelahTimpa(
+  daftar: readonly PdtPerbaikan[], overrides: Readonly<Record<string, string>>,
+): PdtPerbaikan[] {
+  const dipilih = new Set(Object.values(overrides).filter((k) => k !== ''));
+  return daftar.filter((p) => {
+    if (p.berkas !== null) return !overrides[p.berkas] || p.kode === 'berkas_rusak' || p.kode === 'berkas_ditolak';
+    return !(p.kode === 'berkas_wajib_kurang' && p.modul_kode !== null && dipilih.has(p.modul_kode));
+  });
+}
+
 export interface PdtPreviewPeriode {
   status: string; // 'ok' | 'tolak'
   mulai: string | null;
@@ -86,6 +114,7 @@ export interface PdtPreviewBatch {
   periode: PdtPreviewPeriode | null;
   module_options: PdtModuleOption[];
   berkas_kurang: PdtBerkasKurang[];
+  perbaikan: PdtPerbaikan[];
 }
 
 // G1-09-BODY-BESAR — siapkan unggah (POST /account/pdt/batches/upload-url),
@@ -123,6 +152,7 @@ export interface PdtCommitBatch {
   // (supersede otomatis, bukan pilihan AM — lihat docblock commitUploadBatch), null bila bukan supersede.
   menggantikan_batch_id: number | null;
   berkas_kurang: PdtBerkasKurang[];
+  perbaikan: PdtPerbaikan[];
 }
 
 // G1-09 sub-langkah 3 — halaman upload. Tiga panggilan berurutan (Flow A
@@ -225,6 +255,7 @@ export interface PdtBatchRingkas {
   // Rentang fakta harian yang MASIH milik batch ini; null = nol fakta harian.
   fakta_harian_mulai: string | null;
   fakta_harian_selesai: string | null;
+  perbaikan: PdtPerbaikan[];
 }
 
 /** Label status batch — sama persis dengan Riwayat Batch di `/account/pdt/upload`. */
@@ -317,9 +348,10 @@ export function angkaBatchIkutLaporan(b: PdtBatchRingkas): boolean {
 // PDT-WAJIB-STRG (2026-12-23) — layanan ber-STRG wajib Laporan PDT bulanan terbit;
 // layanan tanpa STRG tidak. Dihitung server (`packages/domain/src/pdt-wajib.ts`).
 
-export type PdtStatusLaporanWajib = 'belum_dibuat' | 'draf' | 'dicabut' | 'terbit';
+export type PdtStatusLaporanWajib = 'toko_belum_ada' | 'belum_dibuat' | 'draf' | 'dicabut' | 'terbit';
 
 export const PDT_STATUS_WAJIB_LABEL: Record<PdtStatusLaporanWajib, string> = {
+  toko_belum_ada: 'Toko belum terdaftar',
   belum_dibuat: 'Belum dibuat',
   draf: 'Draf — belum diterbitkan',
   dicabut: 'Dicabut — perlu terbit ulang',
@@ -327,10 +359,10 @@ export const PDT_STATUS_WAJIB_LABEL: Record<PdtStatusLaporanWajib, string> = {
 };
 
 export type PdtAlasanKebutuhan =
-  | 'pakai_strg' | 'tanpa_strg' | 'belum_ditentukan' | 'sebelum_aturan' | 'tagihan_komisi' | 'dibatalkan';
+  | 'pakai_strg' | 'jenis_strg' | 'tanpa_strg' | 'belum_ditentukan' | 'platform_lain' | 'tagihan_komisi' | 'dibatalkan';
 
 export interface PdtLaporanWajib {
-  client_platform_id: number;
+  client_platform_id: number | null; // null = toko seharusnya ada, belum terdaftar
   platform: string;
   periode: string; // YYYY-MM-01
   tenggat: string; // YYYY-MM-DD
@@ -348,7 +380,7 @@ export interface PdtKewajibanLayanan {
   owner_am_nama: string;
   wajib: boolean;
   alasan: PdtAlasanKebutuhan;
-  tanpa_toko: boolean;
+  toko_kurang: string[];
   laporan: PdtLaporanWajib[];
 }
 
