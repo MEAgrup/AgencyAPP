@@ -10,7 +10,7 @@
  * sungguhan. Baris di-namespace `ZPDT-`.
  */
 import net from 'node:net';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pdt as pdtCore, permission, tz } from '@cdps/core';
 import { createClient, type Sql } from '@cdps/db';
 import { createCampaign, type CampaignInput } from './ads';
@@ -46,6 +46,7 @@ import {
   bacaKirimanLaporanPdt,
   bacaLaporanPdt,
   kirimLaporanPdt,
+  rekonsiliasiMetrikAdsPdt,
   listBenchmarkVersi,
   listRiwayatBatchPdt,
   MSG_KIRIMAN_NOT_FOUND,
@@ -75,6 +76,7 @@ import {
   rakitLaporanTiktok,
   reparsePdtBatch,
   siapkanUploadBatch,
+  deepLinkUploadPdt,
   batchHanyaFaktaHarian,
   parseJenisPeriode,
   rakitLaporanShopeeMingguan,
@@ -87,14 +89,14 @@ import {
 
 const OWNER = 'ZPDT-AM';
 const am = (id = OWNER) => ({ employeeId: id, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = () => ({ employeeId: 'ZPDT-SPV', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = () => ({ employeeId: 'ZPDT-SPV', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const director = () => ({ employeeId: 'ZPDT-DIR', role: permission.makeRole({ division: 'Account', level: 'staff', director: true }) });
 const od = () => ({ employeeId: 'ZPDT-OD', role: permission.makeRole({ division: 'Account', level: 'staff', od: true }) });
 const sales = () => ({ employeeId: 'ZPDT-SALES', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
 /** Director yang kebetulan terpetakan ke divisi lain — haknya dari peran berlapis. */
 const directorDiSales = () => ({ employeeId: 'ZPDT-DS', role: permission.makeRole({ division: 'Sales', level: 'staff', director: true }) });
 const adsStaff = () => ({ employeeId: 'ZPDT-ADS', role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-const adsLead = () => ({ employeeId: 'ZPDT-ADSL', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const adsLead = () => ({ employeeId: 'ZPDT-ADSL', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const creative = () => ({ employeeId: 'ZPDT-CRE', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });
 /** Lingkup klien gerbang PDT. */
 const lk = (ownerAm: string | null) => ({ ownerAm });
@@ -218,6 +220,97 @@ describe('canBacaLaporanPdt — PDT-SALES-BACA: Sales PIC read-only untuk klienn
     }
     expect(canBacaLaporanPdt(am('ZPDT-LAIN'), lingkup)).toBe(false);
     expect(canBacaLaporanPdt(creative(), lingkup)).toBe(false);
+  });
+});
+
+// PDT-SALES-BACA-SPV (keputusan pemilik 2026-12-17, feedback Cucu & tim Sales) —
+// SPV Sales dan Sales Admin membaca laporan SEMUA klien; staf Sales biasa tetap
+// hanya klien PIC-nya. Semua tetap read-only.
+describe('canBacaLaporanPdt — PDT-SALES-BACA-SPV: SPV Sales & Sales Admin membaca semua klien', () => {
+  const spvSales = () => ({ employeeId: 'ZPDT-SPV-SALES', role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
+  const spvMultiDivisi = () => ({
+    employeeId: 'ZPDT-SPV-MULTI',
+    role: permission.makeRole({ division: 'KOL', level: 'spv', spvDivisiTambahan: ['Sales'] }),
+  });
+  const spvCreative = () => ({ employeeId: 'ZPDT-SPV-CRE', role: permission.makeRole({ division: 'Creative', level: 'spv' }) });
+  const leadSales = () => ({ employeeId: 'ZPDT-LEAD-SALES', role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+  const salesAdmin = () => ({ employeeId: 'ZPDT-SALES-ADMIN', role: permission.makeRole({ division: 'Sales', level: 'staff', salesAdmin: true }) });
+  const lkLain = { ownerAm: OWNER, salesPic: 'ZPDT-SALES-LAIN' };
+
+  it('SPV Sales (bukan PIC) boleh MEMBACA klien mana pun', () => {
+    expect(canBacaLaporanPdt(spvSales(), lkLain)).toBe(true);
+    expect(canBacaLaporanPdt(spvSales(), { ownerAm: null, salesPic: null })).toBe(true);
+  });
+
+  it('SPV multi-divisi yang membawa Sales boleh membaca; SPV divisi lain (Creative) tidak', () => {
+    expect(canBacaLaporanPdt(spvMultiDivisi(), lkLain)).toBe(true);
+    expect(canBacaLaporanPdt(spvCreative(), lkLain)).toBe(false);
+  });
+
+  it('Sales Admin (bukan PIC) boleh MEMBACA klien mana pun', () => {
+    expect(canBacaLaporanPdt(salesAdmin(), lkLain)).toBe(true);
+    expect(canBacaLaporanPdt(salesAdmin(), { ownerAm: null, salesPic: null })).toBe(true);
+  });
+
+  it('staf Sales biasa: klien PIC-nya sendiri ya, klien lain tidak; Lead Sales (cakupan tim) tidak otomatis', () => {
+    expect(canBacaLaporanPdt(sales(), { ownerAm: OWNER, salesPic: 'ZPDT-SALES' })).toBe(true);
+    expect(canBacaLaporanPdt(sales(), lkLain)).toBe(false);
+    expect(canBacaLaporanPdt(leadSales(), lkLain)).toBe(false);
+  });
+
+  it('SPV Sales dan Sales Admin TETAP tidak boleh unggah, kirim/sunting, atau terbitkan', () => {
+    for (const a of [spvSales(), spvMultiDivisi(), salesAdmin()]) {
+      expect(canUploadBatch(a, lkLain)).toBe(false);
+      expect(canKirimLaporan(a, lkLain)).toBe(false);
+      expect(canTerbitkanLaporan(a, OWNER)).toBe(false);
+    }
+  });
+});
+
+// PDT-LEAD-TIM-BACA (2026-12-18, gejala Siti Rohmah / Sofie Ratna Artanti) —
+// Lead Account (level `lead`, cakupan TIM) MEMBACA laporan klien yang AM
+// pemiliknya anggota timnya; tidak pernah unggah/kirim/sunting/terbit/cabut.
+describe('canBacaLaporanPdt — PDT-LEAD-TIM-BACA: Lead Account membaca klien anggota timnya', () => {
+  const AM_TIM = 'ZPDT-AM-TIM';
+  const leadAccount = (tim: string[] | 'belum-dimuat' = [AM_TIM]) => ({
+    employeeId: 'ZPDT-LEAD-ACC',
+    role: permission.makeRole({ division: 'Account', level: 'lead' }),
+    teamMemberIds: tim === 'belum-dimuat' ? undefined : tim,
+  });
+  const leadCreative = () => ({
+    employeeId: 'ZPDT-LEAD-CRE',
+    role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+    teamMemberIds: [AM_TIM],
+  });
+
+  it('Lead Account boleh MEMBACA laporan klien yang AM-nya anggota timnya', () => {
+    expect(canBacaLaporanPdt(leadAccount(), lk(AM_TIM))).toBe(true);
+  });
+
+  it('klien di luar timnya, klien tanpa AM, atau tim belum dimuat ⇒ ditolak (fail-closed)', () => {
+    expect(canBacaLaporanPdt(leadAccount(), lk('ZPDT-AM-LUAR'))).toBe(false);
+    expect(canBacaLaporanPdt(leadAccount(), lk(null))).toBe(false);
+    expect(canBacaLaporanPdt(leadAccount('belum-dimuat'), lk(AM_TIM))).toBe(false);
+    expect(canBacaLaporanPdt(leadAccount([]), lk(AM_TIM))).toBe(false);
+  });
+
+  it('Lead divisi non-Account tidak mendapat arm ini; staff Account dengan teamMemberIds pun tidak', () => {
+    expect(canBacaLaporanPdt(leadCreative(), lk(AM_TIM))).toBe(false);
+    const staffBertim = { employeeId: 'ZPDT-STAFF', role: permission.makeRole({ division: 'Account', level: 'staff' }), teamMemberIds: [AM_TIM] };
+    expect(canBacaLaporanPdt(staffBertim, lk(AM_TIM))).toBe(false);
+  });
+
+  it('Lead Account TETAP tidak boleh unggah, kirim/sunting, atau terbitkan klien anggota timnya', () => {
+    expect(canUploadBatch(leadAccount(), lk(AM_TIM))).toBe(false);
+    expect(canKirimLaporan(leadAccount(), lk(AM_TIM))).toBe(false);
+    expect(canTerbitkanLaporan(leadAccount(), AM_TIM)).toBe(false);
+  });
+
+  it('klien yang ia pegang SENDIRI sebagai AM tetap penuh (baca + tulis), seperti staff', () => {
+    const lead = leadAccount();
+    expect(canBacaLaporanPdt(lead, lk(lead.employeeId))).toBe(true);
+    expect(canKirimLaporan(lead, lk(lead.employeeId))).toBe(true);
+    expect(canTerbitkanLaporan(lead, lead.employeeId)).toBe(true);
   });
 });
 
@@ -368,7 +461,7 @@ afterEach(async () => {
 const OWNER_AM = 'ZPDT-AM-DB';
 const ownerActor = () => ({ employeeId: OWNER_AM, role: permission.makeRole({ division: 'Account', level: 'staff' }) });
 const otherAm = () => ({ employeeId: 'ZPDT-AM-LAIN', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const leadActor = () => ({ employeeId: 'ZPDT-SPV-DB', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const leadActor = () => ({ employeeId: 'ZPDT-SPV-DB', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 
 // commitUploadBatch menulis pdt_upload_batch.dibuat_oleh (FK employees) — OWNER_AM harus jadi
 // baris employees sungguhan (pola sama auth.test.ts insertEmployee), beda dari clients/
@@ -859,12 +952,13 @@ describeDb('previewUploadBatch (G1-09) — identitas (Rule 2-4) + periode (Rule 
     expect(hasil.identitas.status).toBe('tidak_dapat_divalidasi');
   });
 
-  it('TikTok, akun_konten_toko belum terikat ⇒ usulkan_ikat dari ID Kreator terbanyak', async () => {
+  it('TikTok, akun_konten_toko belum terikat ⇒ cocok + peringatan (NON-blocking sejak 2026-12-11, bukan usulkan_ikat)', async () => {
     const clientId = nextClientId();
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, null);
     const hasil = await previewUploadBatch(sql, ownerActor(), cpId, [ttVideoBerkas('v.xlsx', 'kreator-a')]);
-    expect(hasil.identitas).toEqual({ status: 'usulkan_ikat', usulan: 'kreator-a' });
+    expect(hasil.identitas.status).toBe('cocok');
+    expect((hasil.identitas as { peringatan?: string }).peringatan).toContain('kreator-a');
   });
 
   it('TikTok, ID Kreator terdaftar di akun_konten_toko ⇒ cocok', async () => {
@@ -1216,6 +1310,112 @@ function ttProductAnalyticsBerkas(nama: string, gmvTotal: number, pesananSkuTota
   };
 }
 
+// ---------------------------------------------------------------------------
+// 2026-12-11 — identitas TikTok non-blocking + pengaman salah-toko ketat
+// (`docs/decisions/2026-12-11-pdt-identitas-tiktok-non-blocking.md`).
+// ---------------------------------------------------------------------------
+describeDb('2026-12-11 — TikTok: afiliasi terbanyak tidak menolak; salah-toko (ID produk / ZIP) tetap ditolak', () => {
+  async function tokoTiktok(akun: string[] | null): Promise<number> {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    return insertClientPlatform(clientId, 'TikTok Shop', null, akun);
+  }
+  function produk(idProduk: string): PdtPreviewBerkasInput {
+    return ttProductAnalyticsBerkasBaris('product-analytics.xlsx', [[idProduk, '1000000', '0', '0', '0', '100', '0%', '0%', '0', '0']]);
+  }
+  /** Video: afiliasi 323 baris, akun toko 291 baris (kasus nyata `CLI-202608-0008` Medikam Hijamah). */
+  function videoMedikam(): PdtPreviewBerkasInput {
+    const baris = [
+      ...Array.from({ length: 323 }, (_, i) => ['kangdahlan.rsa1', `VA${i}`, '100', '10', '2', '5', '0'] as [string, string, string, string, string, string, string]),
+      ...Array.from({ length: 291 }, (_, i) => ['medikam.hijamah', `VT${i}`, '100', '10', '2', '5', '0'] as [string, string, string, string, string, string, string]),
+    ];
+    return ttVideoBerkasLengkap('video.xlsx', '01/07/2026 - 31/07/2026', baris);
+  }
+
+  it('afiliasi berbaris LEBIH BANYAK dari akun toko ⇒ verified (bukan ditolak), afiliasi is_akun_toko=false', async () => {
+    const cpId = await tokoTiktok(['medikam.hijamah']);
+    const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [
+      videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(`PMED-${cpId}`),
+    ], [], new Date(), { rawSha256: `zip-medikam-${cpId}` });
+    expect(persiapan.status).toBe('verified');
+    expect(persiapan.alasanDitolak).toBeNull();
+    expect(persiapan.identitas.status).toBe('cocok');
+    expect((persiapan.identitas as { peringatan?: string }).peringatan).toContain('kangdahlan.rsa1');
+    const rows = await loadFactContent(cpId);
+    expect(rows.filter((r) => r.creator_platform_id === 'kangdahlan.rsa1').every((r) => r.is_akun_toko === false)).toBe(true);
+    expect(rows.filter((r) => r.creator_platform_id === 'medikam.hijamah').every((r) => r.is_akun_toko === true)).toBe(true);
+    // Official vs afiliasi level toko dari kolom atribusi tt_shop_analytics tersimpan di identitas_sumber.
+    const row = await loadBatch(persiapan.batchId);
+    expect((row.identitas_sumber as { atribusi_resmi?: unknown }).atribusi_resmi).not.toBeNull();
+  });
+
+  it('ID produk tt_product_analytics milik client_platform TikTok aktif LAIN ⇒ ditolak, NOL fakta ditulis', async () => {
+    const cpLain = await tokoTiktok(['toko-lain']);
+    const idProduk = `PX-${cpLain}`;
+    await sql`insert into pdt_sku_master (client_platform_id, platform_product_id) values (${cpLain}, ${idProduk})`;
+    const cpId = await tokoTiktok(['medikam.hijamah']);
+    const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [
+      videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(idProduk),
+    ], []);
+    expect(persiapan.status).toBe('ditolak');
+    expect(persiapan.alasanDitolak).toContain(idProduk);
+    expect(persiapan.alasanDitolak).toContain('salah toko');
+    expect(await loadFactContent(cpId)).toHaveLength(0);
+    expect(await loadFactShopDaily(cpId)).toHaveLength(0);
+    // Retensi 120 hari juga untuk batch ditolak (bisa diproses ulang).
+    const b = await loadBatch(persiapan.batchId);
+    expect(b.retensi_alasan).toBe('ditolak');
+  });
+
+  it('preview juga menandai ID produk milik toko lain sebagai tolak (sebelum disimpan)', async () => {
+    const cpLain = await tokoTiktok(['toko-lain']);
+    const idProduk = `PY-${cpLain}`;
+    await sql`insert into pdt_sku_master (client_platform_id, platform_product_id) values (${cpLain}, ${idProduk})`;
+    const cpId = await tokoTiktok(['medikam.hijamah']);
+    const hasil = await previewUploadBatch(sql, ownerActor(), cpId, [videoMedikam(), produk(idProduk)]);
+    expect(hasil.identitas.status).toBe('tolak');
+  });
+
+  it('paket ZIP (sha256) yang sama sudah diunggah untuk client_platform aktif LAIN ⇒ ditolak', async () => {
+    const zip = `zip-dup-${Date.now()}`;
+    const cpA = await tokoTiktok(['medikam.hijamah']);
+    const a = await commitUploadBatch(sql, ownerActor(), cpA, [videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(`PA-${cpA}`)], []);
+    expect(a.status).toBe('verified');
+    await sql`update pdt_upload_batch set raw_sha256 = ${zip} where id = ${a.batchId}`;
+
+    const cpB = await tokoTiktok(['medikam.hijamah']);
+    const b = await commitUploadBatch(sql, ownerActor(), cpB, [videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(`PB-${cpB}`)], [], new Date(), { rawSha256: zip });
+    expect(b.status).toBe('ditolak');
+    expect(b.alasanDitolak).toContain(`batch #${a.batchId}`);
+  });
+
+  it('ZIP sama yang di toko lain BERSTATUS ditolak tidak memblokir unggahan ke toko yang benar', async () => {
+    const zip = `zip-salah-${Date.now()}`;
+    const cpSalah = await tokoTiktok(['x']);
+    const s1 = await commitUploadBatch(sql, ownerActor(), cpSalah, [videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(`PS-${cpSalah}`)], []);
+    await sql`update pdt_upload_batch set raw_sha256 = ${zip}, status = 'ditolak', alasan_ditolak = '[uji]' where id = ${s1.batchId}`;
+    const cpBenar = await tokoTiktok(['medikam.hijamah']);
+    const s2 = await commitUploadBatch(sql, ownerActor(), cpBenar, [videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), produk(`PS2-${cpBenar}`)], [], new Date(), { rawSha256: zip });
+    expect(s2.status).toBe('verified');
+  });
+
+  it('rekonsiliasi gagal ⇒ ditolak DAN nol fakta ditulis (tidak menimpa fakta periode yang sama)', async () => {
+    const cpId = await tokoTiktok(['medikam.hijamah']);
+    const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [
+      videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100), ttProductAnalyticsBerkasBaris('p.xlsx', [[`PR-${cpId}`, '10', '0', '0', '0', '1', '0%', '0%', '0', '0']]),
+    ], []);
+    expect(persiapan.status).toBe('ditolak');
+    expect(await loadFactContent(cpId)).toHaveLength(0);
+  });
+
+  it('preview menampilkan berkas pasangan rekonsiliasi yang kurang', async () => {
+    const cpId = await tokoTiktok(['medikam.hijamah']);
+    const hasil = await previewUploadBatch(sql, ownerActor(), cpId, [videoMedikam(), ttShopAnalyticsBerkas('shop.xlsx', 1_000_000, 100)]);
+    expect(hasil.berkasKurang.map((k) => k.modulKode)).toEqual(['tt_product_analytics']);
+    expect(hasil.berkasKurang[0].pesan).toContain('Parsing');
+  });
+});
+
 describeDb('commitUploadBatch (G1-07-TIKTOK-REKONSILIASI DITUTUP) — rekonsiliasi TikTok', () => {
   async function fixtureCocok(): Promise<number> {
     const clientId = nextClientId();
@@ -1274,7 +1474,7 @@ describeDb('commitUploadBatch (G1-07-TIKTOK-REKONSILIASI DITUTUP) — rekonsilia
     expect(persiapan.reconcileDeltaPct).toBeNull();
   });
 
-  it("identitas 'usulkan_ikat' (akun_konten_toko belum terikat) ⇒ rekonsiliasi TIDAK dicoba meski berkas lengkap (identitas gate lebih dulu)", async () => {
+  it('akun_konten_toko belum terikat ⇒ TIDAK lagi berhenti di identitas_belum_terikat: rekonsiliasi jalan ⇒ verified (2026-12-11)', async () => {
     const clientId = nextClientId();
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, null); // akun_konten_toko belum terikat
@@ -1284,8 +1484,8 @@ describeDb('commitUploadBatch (G1-07-TIKTOK-REKONSILIASI DITUTUP) — rekonsilia
       ttProductAnalyticsBerkas('product-analytics.xlsx', 1_000_000, 100),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('identitas_belum_terikat');
-    expect(persiapan.reconcileDeltaPct).toBeNull();
+    expect(persiapan.status).toBe('verified');
+    expect(persiapan.identitas.status).toBe('cocok');
   });
 
   it('batch verified KEDUA untuk (toko, periode) yang sama ⇒ G1-12 supersede otomatis (Rule 36), bukan ValidationError', async () => {
@@ -1442,7 +1642,10 @@ describeDb('commitUploadBatch (sesi 34) — tt_shop_analytics → pdt_fact_shop_
       ]),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('identitas_belum_terikat');
+    // 2026-12-11: TikTok tidak lagi berhenti di identitas_belum_terikat; pasangan rekonsiliasi
+    // belum lengkap (tanpa Product Analytics) ⇒ 'parsing', fakta tetap ditulis.
+    expect(persiapan.status).toBe('parsing');
+    expect(persiapan.berkasKurang.map((k) => k.modulKode)).toEqual(['tt_product_analytics']);
     expect(await loadFactShopDaily(cpId)).toHaveLength(1);
   });
 
@@ -1925,7 +2128,7 @@ describeDb('commitUploadBatch (G4-03 aksi 4) — shopee_diskon/shopee_flash_sale
 });
 
 describeDb('commitUploadBatch (G1-09 sub-langkah 2a) — retensi (Rule 45)', () => {
-  it('status ditolak ⇒ retensi_sampai = +30 hari; status lain ⇒ +120 hari (dari `now` yang disuntik)', async () => {
+  it('status ditolak ⇒ retensi_sampai = +120 hari (disamakan 2026-12-11, dulu 30); status lain ⇒ +120 hari (dari `now` yang disuntik)', async () => {
     const now = new Date('2026-07-15T03:00:00Z');
 
     // Dua client TERPISAH — uq_client_platforms_active_platform mengizinkan hanya SATU
@@ -1934,7 +2137,10 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2a) — retensi (Rule 45)', () 
     await insertClient(clientDitolak, OWNER_AM);
     const cpDitolak = await insertClientPlatform(clientDitolak, 'Shopee', 'SHOP-LAMA');
     const ditolak = await commitUploadBatch(sql, ownerActor(), cpDitolak, [shopeeAdsCpcBerkas('a.xlsx', '938284780', '01/07/2026 - 31/07/2026')], [], now);
-    expect(ymd((await loadBatch(ditolak.batchId)).retensi_sampai)).toBe('2026-08-14');
+    // Shopee shop_id TIDAK cocok TETAP ditolak (pengaman shop_id tidak dilonggarkan, 2026-12-11).
+    expect(ditolak.status).toBe('ditolak');
+    expect(ditolak.alasanDitolak).toContain('SHOP-LAMA');
+    expect(ymd((await loadBatch(ditolak.batchId)).retensi_sampai)).toBe('2026-11-12');
 
     const clientOk = nextClientId();
     await insertClient(clientOk, OWNER_AM);
@@ -2287,6 +2493,8 @@ interface FactContentRow {
   creator_handle: string | null;
   is_akun_toko: boolean;
   waktu_posting: Date | null;
+  judul: string | null;
+  pesanan: number | null;
   sku_id: number | null;
   vv: number | null;
   likes: number | null;
@@ -3040,14 +3248,14 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul kedua) — baris f
     expect(Number(rows[0].gmv)).toBe(2500000);
   });
 
-  it("identitas 'tolak' (ID Kreator video tidak terdaftar di akun_konten_toko) ⇒ NOL baris fakta ditulis", async () => {
+  it("ID Kreator tidak terdaftar di akun_konten_toko ⇒ TIDAK ditolak (2026-12-11), fakta tetap ditulis", async () => {
     const cpId = await fixture(['KR-LAIN']);
     const berkas = ttVideoBerkasLengkap('video.xlsx', '01/07/2026 - 31/07/2026', [
       ['KR-1', 'V1', '1000', '50', '5', '10', '2000000'],
     ]);
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [berkas], []);
-    expect(persiapan.status).toBe('ditolak');
-    expect(await loadFactContent(cpId)).toHaveLength(0);
+    expect(persiapan.status).not.toBe('ditolak');
+    expect((await loadFactContent(cpId)).length).toBeGreaterThan(0);
   });
 });
 
@@ -3230,15 +3438,15 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul KETIGA) — tt_ord
     expect(await loadSkuMaster(cpId)).toHaveLength(1);
   });
 
-  it("identitas 'tolak' (ID Kreator tidak terdaftar) ⇒ NOL baris pdt_sku_master ditulis", async () => {
+  it("ID Kreator tidak terdaftar ⇒ TIDAK ditolak (2026-12-11), pdt_sku_master tetap ditulis", async () => {
     const cpId = await fixture(['KR-LAIN']);
     const berkas = [
       ttVideoBerkasLengkap('video.xlsx', '01/07/2026 - 31/07/2026', [['KR-1', 'V1', '100', '10', '1', '5', '200000']]),
       ttOrdersBerkas('orders.xlsx', [['SKU-1', 'SLR-1', 'Kaos Polos', 'Merah / L', '50.000', 'Fashion Pria']]),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('ditolak');
-    expect(await loadSkuMaster(cpId)).toHaveLength(0);
+    expect(persiapan.status).not.toBe('ditolak');
+    expect((await loadSkuMaster(cpId)).length).toBeGreaterThan(0);
   });
 });
 
@@ -3549,15 +3757,15 @@ describeDb('commitUploadBatch (PDT-TIKET-TT-ORDERS-FAKTA-DIBAYAR) — tt_orders 
     expect(Number(rows[0].gmv)).toBe(15000);
   });
 
-  it("identitas 'tolak' (ID Kreator tidak terdaftar) ⇒ NOL baris fakta ditulis (tt_orders)", async () => {
+  it("ID Kreator tidak terdaftar ⇒ TIDAK ditolak (2026-12-11), fakta tt_orders tetap ditulis", async () => {
     const cpId = await fixture(['KR-LAIN']);
     const berkas = [
       ttVideoBerkasDenganPeriode('video.xlsx', 'KR-1', '01/07/2026 - 31/07/2026'),
       ttOrdersFaktaBerkas('orders.xlsx', [['SKU-1', '1', '10.000', 'Completed', '']]),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('ditolak');
-    expect(await loadFactSkuPeriod(cpId)).toHaveLength(0);
+    expect(persiapan.status).not.toBe('ditolak');
+    expect((await loadFactSkuPeriod(cpId)).length).toBeGreaterThan(0);
   });
 });
 
@@ -3652,15 +3860,15 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul KEEMPAT) — tt_tr
     expect(rows[0].pesanan_teratribusi).toBe(8);
   });
 
-  it("identitas 'tolak' (ID Kreator video tidak terdaftar di akun_konten_toko) ⇒ NOL baris fakta ditulis", async () => {
+  it("ID Kreator tidak terdaftar di akun_konten_toko ⇒ TIDAK ditolak (2026-12-11), fakta tetap ditulis", async () => {
     const cpId = await fixture(['KR-LAIN']);
     const berkas = [
       ttVideoBerkasLengkap('video.xlsx', '01/07/2026 - 31/07/2026', [['KR-1', 'V1', '100', '10', '1', '5', '200000']]),
       ttTransactionCreatorBerkas('creator.xlsx', [['Kreator A', '1000000', '0', '0', '5', '0', '1']]),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('ditolak');
-    expect(await loadFactCreatorPeriod(cpId)).toHaveLength(0);
+    expect(persiapan.status).not.toBe('ditolak');
+    expect((await loadFactCreatorPeriod(cpId)).length).toBeGreaterThan(0);
   });
 });
 
@@ -3949,6 +4157,37 @@ describeDb('commitUploadBatch (B33-PARENT-SKU) — shopee_parent_sku → pdt_fac
     expect(Number(siap.gmv)).toBe(175749606);
   });
 
+  it('parser versi 11: empat kolom funnel per produk tersimpan di KEDUA basis; ekspor lama tanpa kolom itu ⇒ NULL', async () => {
+    const cpId = await fixture();
+    const header = [...HEADER_PARENT_SKU_FAKTA, 'Produk Unik Dilihat', 'Produk Unik Diklik',
+      'Pengunjung Produk (Menambahkan Produk ke Keranjang)', 'Dimasukkan ke Keranjang (Produk)'];
+    // Angka baris parent ASLI Fim Motor Agu 2026: ORANG (4.910) ≠ UNIT (11.108), unik (197.314) ≠ tayangan.
+    const produk = {
+      ...PRODUK_VARIO, 'Jumlah Produk Dilihat': '768556', 'Produk Diklik': '46307',
+      'Produk Unik Dilihat': '197314', 'Produk Unik Diklik': '23815',
+      'Pengunjung Produk (Menambahkan Produk ke Keranjang)': '4910', 'Dimasukkan ke Keranjang (Produk)': '11108',
+    };
+    await commitUploadBatch(sql, ownerActor(), cpId, [
+      shopeeAdsCpcBerkas('ads.xlsx', '938284780', '01/07/2026 - 31/07/2026'),
+      parentSkuFaktaBerkas('parentskudetail.xlsx', [produk], header),
+    ], []);
+    const rows = await sql<{ basis: string; impresi: number; impresi_unik: number | null; klik_unik: number | null; pengunjung_atc: number | null; atc: number | null }[]>`
+      select basis, impresi, impresi_unik, klik_unik, pengunjung_atc, atc from pdt_fact_sku_period where client_platform_id = ${cpId} order by basis`;
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r).toMatchObject({ impresi: 768556, impresi_unik: 197314, klik_unik: 23815, pengunjung_atc: 4910, atc: 11108 });
+
+    // Ekspor lama (header tanpa empat kolom itu): baris tetap lahir, kolom barunya NULL — bukan 0.
+    const cpLama = await fixture('938284781');
+    await commitUploadBatch(sql, ownerActor(), cpLama, [
+      shopeeAdsCpcBerkas('ads.xlsx', '938284781', '01/07/2026 - 31/07/2026'),
+      parentSkuFaktaBerkas('parentskudetail.xlsx', [PRODUK_VARIO]),
+    ], []);
+    const lama = await sql<{ impresi_unik: number | null; klik_unik: number | null; pengunjung_atc: number | null; atc: number | null }[]>`
+      select impresi_unik, klik_unik, pengunjung_atc, atc from pdt_fact_sku_period where client_platform_id = ${cpLama}`;
+    expect(lama).toHaveLength(2);
+    for (const r of lama) expect(r).toEqual({ impresi_unik: null, klik_unik: null, pengunjung_atc: null, atc: null });
+  });
+
   it('baris VARIAN tidak melahirkan baris fakta kedua — kunci unik per produk selamat', async () => {
     const cpId = await fixture();
     const berkas = [
@@ -4161,9 +4400,37 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul KESEPULUH) — tt_
       creator_platform_id: '6916141288326202370', creator_handle: 'bidanku.afita', is_akun_toko: true, sku_id: null,
       vv: 7048, durasi_detik: 2 * 3600 + 53 * 60,
     });
-    expect(live[0].waktu_posting).toBeNull(); // zona waktu dashboard TikTok belum terverifikasi
+    // Parser versi 11: `Waktu Live` dianggap WIB (disetujui pemilik 2026-12-19) — 19.06 WIB = 12.06 UTC.
+    expect(new Date(live[0].waktu_posting as Date).toISOString()).toBe('2026-07-31T12:06:00.000Z');
+    // Ekspor tanpa `Klik Produk`/`Pesanan Dibayar` ⇒ NULL (tidak diketahui), bukan 0.
+    expect(live[0]).toMatchObject({ klik_produk: null, pesanan: null, judul: null });
+    // Judul video (`Informasi Video`) ikut tersimpan dari `tt_video` di batch yang sama.
+    expect(rows.find((r) => r.jenis === 'video')).toMatchObject({ platform_content_id: 'V1', judul: 'info' });
     expect(Number(live[0].gmv)).toBe(556308);
     expect(live[1]).toMatchObject({ platform_content_id: 'KR-LAIN-202607311729', creator_platform_id: 'KR-LAIN', is_akun_toko: false });
+  });
+
+  it('parser versi 11: Klik Produk + Pesanan Dibayar (penyusun CTOR) tersimpan; unggah ulang memperbarui, bukan menggandakan', async () => {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, ['6916141288326202370']);
+    // Urutan kolom ekspor asli Avitaskin Agu 2026; baris pertama baris asli (CTOR 3,85% = 4 ÷ 104).
+    const header = ['ID Kreator', 'Kreator', 'Waktu Live', 'Durasi', 'GMV dari LIVE (Rp)', 'Produk Terjual', 'Pesanan Dibayar', 'CTOR', 'Penonton', 'Klik Produk'];
+    const liveBerkas = (pesanan: string): PdtPreviewBerkasInput => ({
+      nama: 'live.xlsx', sha256: `sha-tt-live-v11-${pesanan}`, bytes: 100, ditolakPagar: null, decodeGagal: null,
+      aoa: [header, ['6916141288326202370', 'bidanku.afita', '2026/07/31/ 08:00', '3h 29min', '957246', '2', pesanan, '3.85%', '5612', '104']],
+      sheets: null, modulTerdeteksi: 'tt_live', ambiguous: false, matches: ['tt_live'],
+    });
+    const video = ttVideoBerkasDenganPeriode('video.xlsx', '6916141288326202370', '01/07/2026 - 31/07/2026');
+    await commitUploadBatch(sql, ownerActor(), cpId, [video, liveBerkas('4')], []);
+    let [live] = (await loadFactContent(cpId)).filter((r) => r.jenis === 'live');
+    expect(live).toMatchObject({ klik_produk: 104, pesanan: 4, durasi_detik: 3 * 3600 + 29 * 60 });
+    expect(new Date(live.waktu_posting as Date).toISOString()).toBe('2026-07-31T01:00:00.000Z');
+    await commitUploadBatch(sql, ownerActor(), cpId, [video, liveBerkas('5')], []);
+    const sesudah = (await loadFactContent(cpId)).filter((r) => r.jenis === 'live');
+    expect(sesudah).toHaveLength(1);
+    [live] = sesudah;
+    expect(live).toMatchObject({ klik_produk: 104, pesanan: 5 });
   });
 
   it('dua kreator BERBEDA live di menit yang SAMA tetap dua baris terpisah (idKreator bagian identitas)', async () => {
@@ -4242,7 +4509,7 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul KESEPULUH) — tt_
     expect((await loadFactContent(cpId)).filter((r) => r.jenis === 'live')).toHaveLength(0);
   });
 
-  it("identitas 'tolak' (ID Kreator tt_video tidak terdaftar) ⇒ NOL baris fakta ditulis (tt_live)", async () => {
+  it("ID Kreator tt_video tidak terdaftar ⇒ TIDAK ditolak (2026-12-11), tt_live ditulis is_akun_toko=false", async () => {
     const clientId = nextClientId();
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, ['KR-LAIN-YANG-TERDAFTAR']);
@@ -4251,8 +4518,10 @@ describeDb('commitUploadBatch (G1-09 sub-langkah 2b-ii, modul KESEPULUH) — tt_
       ttLiveBerkas('live.xlsx', [['KR-1', 'Toko', '2026/07/31/ 19:06', '0h 5min', '100', '0', '10', '0%']]),
     ];
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, berkas, []);
-    expect(persiapan.status).toBe('ditolak');
-    expect(await loadFactContent(cpId)).toHaveLength(0);
+    expect(persiapan.status).not.toBe('ditolak');
+    const rows = await loadFactContent(cpId);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.is_akun_toko === false)).toBe(true);
   });
 });
 
@@ -4836,6 +5105,31 @@ describeDb('reparsePdtBatch / planPdtReparseTick (G1-11 — Flow D)', () => {
     expect(rencana.kandidat.map((k) => k.batchId)).not.toContain(takBerpaket);
     expect(rencana.perluUploadUlang.map((s) => s.batchId)).toContain(purgedBatch);
     expect(rencana.perluUploadUlang.map((s) => s.batchId)).not.toContain(kandidatBatch);
+  });
+
+  // PDT-REPARSE-ANGGARAN (`docs/decisions/2026-12-22-pdt-reparse-anggaran-waktu.md`) — tick
+  // ber-anggaran waktu, jadi URUTAN menentukan batch mana yang selesai malam itu. Produksi
+  // 2026-12-21: urut `id` naik membuat batch `ditolak`/`digantikan` yang selalu gagal dicoba
+  // PALING DULU, dan 108 dari 129 batch tidak terjangkau sebelum function dibunuh di 300 detik.
+  it('planPdtReparseTick: batch yang dipakai laporan lebih dulu (periode terbaru dulu); ditolak/digantikan paling belakang', async () => {
+    const { cpId } = await fixture();
+    const buat = async (nama: string, periode: string): Promise<number> => {
+      const id = (await commitUploadBatch(sql, ownerActor(), cpId, [
+        shopeeAdsCpcBerkasLengkap(nama, '938284780', periode, [['Iklan A', 'PRD-1', '100', '10', '2', '2000000', '150000']]),
+      ], [])).batchId;
+      await sql`update pdt_upload_batch set parser_versi = 0, raw_path = ${`CLI-1/1/${nama}.zip`} where id = ${id}`;
+      return id;
+    };
+    const juli = await buat('a.csv', '01/07/2026 - 31/07/2026');
+    const agustus = await buat('b.csv', '01/08/2026 - 31/08/2026');
+    const september = await buat('c.csv', '01/09/2026 - 30/09/2026');
+    const oktober = await buat('d.csv', '01/10/2026 - 31/10/2026');
+    // Batch TERBARU ditolak dan batch Agustus digantikan: keduanya harus turun ke belakang.
+    await sql`update pdt_upload_batch set status = 'ditolak', alasan_ditolak = 'uji urutan' where id = ${oktober}`;
+    await sql`update pdt_upload_batch set status = 'digantikan' where id = ${agustus}`;
+
+    const urutan = (await planPdtReparseTick(sql)).kandidat.map((k) => k.batchId).filter((id) => [juli, agustus, september, oktober].includes(id));
+    expect(urutan).toEqual([september, juli, oktober, agustus]);
   });
 
   // B33-PARENT-SKU (`docs/DECISIONS.md` 2026-09-20) — PR #476 menambah writer
@@ -7542,8 +7836,9 @@ describeDb('M20 Gelombang E — recomputeAdsMetricEntriesPdt (E-03)', () => {
       platform: adsPlatform, objective: 'Sales', budget: '8000000', startDate: start, endDate: end,
       targetKpi: 'ROAS ≥ 4x', tipeIklan: 'GMV Max Product',
     };
+    // Tanggal mulai sudah lewat ⇒ langsung [Active] (ADS-MULAI-OTOMATIS); tanggal
+    // depan tinggal di [Setting].
     const c = await createCampaign(sql, actorAdsPdt, brief, input);
-    await sql`update ad_campaigns set status = '[Active]' where id = ${c.id}`;
     return c.id;
   }
 
@@ -7593,8 +7888,8 @@ describeDb('M20 Gelombang E — recomputeAdsMetricEntriesPdt (E-03)', () => {
     // Anak sebelum induk (client_platforms/clients dibersihkan afterEach global
     // di luar blok ini) — services→briefs→ad_campaigns→metric_entries semuanya
     // ditandai OWNER_AM di sini, bukan pola 'ZZ-%' yang dipakai fixture PDT lain.
-    await sql`delete from metric_entry_assets where metric_entry_id in (select id from metric_entries where entered_by = ${OWNER_AM})`;
-    await sql`delete from metric_entries where entered_by = ${OWNER_AM}`;
+    await sql`delete from metric_entry_assets where metric_entry_id in (select id from metric_entries where entered_by in (${OWNER_AM}, 'SYSTEM'))`;
+    await sql`delete from metric_entries where entered_by in (${OWNER_AM}, 'SYSTEM')`;
     await sql`delete from ad_campaigns where created_by = ${OWNER_AM}`;
     await sql`delete from briefs where created_by = ${OWNER_AM}`;
     await sql`delete from services where created_by = ${OWNER_AM}`;
@@ -7685,12 +7980,57 @@ describeDb('M20 Gelombang E — recomputeAdsMetricEntriesPdt (E-03)', () => {
     expect(await pdtMetricEntriesFor(cpId, '2026-08-01')).toHaveLength(0);
   });
 
-  it('kampanye [Paused] overlap TIDAK jadi kandidat', async () => {
+  /** Riwayat jeda sintetis bertanggal terkendali (`audit_log` append-only). */
+  async function transisi(campaign: string, action: string, ymd: string): Promise<void> {
+    await sql`
+      insert into audit_log (entity_type, entity_id, actor_employee_id, action, created_at, created_by)
+      values ('ad_campaign', ${campaign}, ${OWNER_AM}, ${`transition:${action}`}, ${`${ymd}T05:00:00Z`}, ${OWNER_AM})`;
+  }
+
+  it('ADS-ROAS-BULAN-TAYANG: kampanye yang dijeda SEPANJANG bulan bukan kandidat; yang dijeda SESUDAH bulannya tetap', async () => {
     const { clientId, cpId } = await fixtureDenganFactAds('Shopee', '2026-08-01', 'shopee_ads_cpc', 5_000_000, 40_000_000);
-    const paused = await seedCampaign(clientId, 'Shopee Ads', '2026-08-01', '2026-08-31');
-    await sql`update ad_campaigns set status = '[Paused]' where id = ${paused}`;
+    const penuh = await seedCampaign(clientId, 'Shopee Ads', '2026-07-01', '2026-08-31');
+    await transisi(penuh, '[Active]->[Paused]', '2026-07-20');
+    const sesudah = await seedCampaign(clientId, 'Shopee Ads', '2026-08-01', '2026-08-31');
+    await transisi(sesudah, '[Active]->[Paused]', '2026-09-10');
+    await sql`update ad_campaigns set status = '[Paused]' where id in ${sql([penuh, sesudah])}`;
+    await kirimDanTerbitkanAds(cpId, '2026-08-01');
+    expect((await pdtMetricEntriesFor(cpId, '2026-08-01')).map((r) => r.campaign_id)).toEqual([sesudah]);
+  });
+
+  it('ADS-ROAS-BULAN-TAYANG: kampanye [Ended] tetap mendapat ROAS bulan tayangnya, bukan bulan sesudahnya', async () => {
+    const { clientId, cpId } = await fixtureDenganFactAds('Shopee', '2026-08-01', 'shopee_ads_cpc', 5_000_000, 40_000_000);
+    const tayang = await seedCampaign(clientId, 'Shopee Ads', '2026-08-01', '2026-08-31');
+    const lebihAwal = await seedCampaign(clientId, 'Shopee Ads', '2026-07-01', '2026-07-31');
+    const takPernah = await seedCampaign(clientId, 'Shopee Ads', '2026-08-01', '2026-08-31');
+    await sql`update ad_campaigns set status = '[Ended]', iklan_selesai = '2026-08-31' where id = ${tayang}`;
+    await sql`update ad_campaigns set status = '[Ended]', iklan_selesai = '2026-07-31' where id = ${lebihAwal}`;
+    // Diakhiri dari [Setting] tanpa pernah tayang.
+    await sql`update ad_campaigns set status = '[Ended]', iklan_mulai = null where id = ${takPernah}`;
+    await kirimDanTerbitkanAds(cpId, '2026-08-01');
+    const rows = await pdtMetricEntriesFor(cpId, '2026-08-01');
+    expect(rows.map((r) => r.campaign_id)).toEqual([tayang]);
+    expect(Number(rows[0].spend)).toBeCloseTo(5_000_000, 2);
+  });
+
+  it('rekonsiliasiMetrikAdsPdt: kampanye yang baru tercatat jalan sesudah laporan terbit menyusul dapat ROAS, sekali saja', async () => {
+    const { clientId, cpId } = await fixtureDenganFactAds('Shopee', '2026-08-01', 'shopee_ads_cpc', 5_000_000, 40_000_000);
     await kirimDanTerbitkanAds(cpId, '2026-08-01');
     expect(await pdtMetricEntriesFor(cpId, '2026-08-01')).toHaveLength(0);
+    const satu = await seedCampaign(clientId, 'Shopee Ads', '2026-08-01', '2026-08-31');
+    const dua = await seedCampaign(clientId, 'Shopee Ads', '2026-08-15', '2026-09-30');
+
+    const punyaKita = (r: Awaited<ReturnType<typeof rekonsiliasiMetrikAdsPdt>>) =>
+      r.ditulisUlang.filter((x) => x.clientPlatformId === Number(cpId));
+    expect(punyaKita(await rekonsiliasiMetrikAdsPdt(sql))).toEqual([{ clientPlatformId: Number(cpId), periode: '2026-08-01' }]);
+    const rows = await pdtMetricEntriesFor(cpId, '2026-08-01');
+    expect(rows.map((r) => r.campaign_id).sort()).toEqual([satu, dua].sort());
+    expect(rows.reduce((t, r) => t + Number(r.spend), 0)).toBeCloseTo(5_000_000, 2);
+
+    const lagi = await rekonsiliasiMetrikAdsPdt(sql);
+    expect(punyaKita(lagi)).toEqual([]);
+    expect(lagi.gagal).toEqual([]);
+    expect(await pdtMetricEntriesFor(cpId, '2026-08-01')).toHaveLength(2);
   });
 
   it('platform TikTok Shop memetakan ke ad_campaigns.platform "TikTok Shop Ads"', async () => {
@@ -7842,6 +8182,9 @@ describeDb('listRiwayatBatchPdt (G1-09 sub-langkah 3) — riwayat batch + status
       retensiSampai: '2030-06-15',
       menggantikanBatchId: null,
       koreksiIdentitas: null,
+      faktaHarianMulai: null,
+      faktaHarianSelesai: null,
+      perbaikan: [],
     }]);
   });
 
@@ -7977,7 +8320,10 @@ describeDb('konfirmasiIdentitasBatch (G1-09-KONFIRMASI-IDENTITAS) — Rule 2/4, 
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, null);
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [ttVideoBerkasDenganPeriode('v.xlsx', 'kreator-a', '01/07/2026 - 31/07/2026')], []);
-    expect(persiapan.status).toBe('identitas_belum_terikat');
+    // Sejak 2026-12-11 commit TikTok tidak lagi menghasilkan `identitas_belum_terikat` (non-blocking).
+    // Batch LAMA di produksi masih bisa berada di status itu — disimulasikan langsung.
+    expect(persiapan.status).toBe('parsing');
+    await sql`update pdt_upload_batch set status = 'identitas_belum_terikat' where id = ${persiapan.batchId}`;
 
     const hasil = await konfirmasiIdentitasBatch(sql, ownerActor(), persiapan.batchId);
     expect(hasil.nilaiDiikat).toBe('kreator-a');
@@ -8028,23 +8374,23 @@ describeDb('P8/RC-6 F1 — ID Kreator terbanyak LINTAS berkas TikTok (bukan berk
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, null);
     const aff = ttAffiliateVideoBerkas('[aff]-video.xlsx', Array.from({ length: 300 }, (_, i) => barisAffiliate({ 5: `kreator-aff-${i % 3}`, 12: `VA-${i}` })));
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [ttLiveBanyak('live.xlsx', 'A', 5), ttVideoBanyak('video.xlsx', 'B', 200), aff], []);
-    expect(persiapan.identitas).toEqual({ status: 'usulkan_ikat', usulan: 'B' });
+    expect(persiapan.identitas.status).toBe('cocok'); // non-blocking sejak 2026-12-11
+    expect((persiapan.identitas as { peringatan?: string }).peringatan).toContain('B');
     const row = await loadBatch(persiapan.batchId);
-    expect(row.identitas_sumber).toEqual({ id_kreator: 'B', jumlah_baris: 200, jumlah_berkas: 1 });
+    expect(row.identitas_sumber).toMatchObject({ id_kreator: 'B', jumlah_baris: 200, jumlah_berkas: 1 });
   });
 
-  it('Medikam: tt_video 242 + tt_live 49 baris ber-ID baru vs akun terikat lama ⇒ ditolak, usulan tersimpan', async () => {
+  it('Medikam: tt_video 242 + tt_live 49 baris ber-ID baru vs akun terikat lama ⇒ TIDAK ditolak lagi (2026-12-11), peringatan + usulan tersimpan', async () => {
     const clientId = nextClientId();
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, [ID_TERIKAT_LAMA]);
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [ttVideoBanyak('[bisnis]-Video.xlsx', ID_BERKAS, 242), ttLiveBanyak('[bisnis]-Live.xlsx', ID_BERKAS, 49)], []);
-    expect(persiapan.status).toBe('ditolak');
+    expect(persiapan.status).toBe('parsing'); // tanpa pasangan rekonsiliasi; BUKAN ditolak
     const row = await loadBatch(persiapan.batchId);
-    expect(row.alasan_ditolak).toBe(`[ID Kreator di berkas (${ID_BERKAS}) tidak terdaftar di akun_konten_toko klien (${ID_TERIKAT_LAMA})]`);
-    expect(row.identitas_sumber).toEqual({ id_kreator: ID_BERKAS, jumlah_baris: 291, jumlah_berkas: 2 });
-
-    const riwayat = await listRiwayatBatchPdt(sql, ownerActor(), cpId);
-    expect(riwayat[0].koreksiIdentitas).toEqual({ usulan: ID_BERKAS, akunKontenToko: [ID_TERIKAT_LAMA] });
+    expect(row.alasan_ditolak).toBeNull();
+    expect(row.identitas_sumber).toMatchObject({ id_kreator: ID_BERKAS, jumlah_baris: 291, jumlah_berkas: 2 });
+    expect(String((row.identitas_sumber as { peringatan?: string }).peringatan)).toContain(ID_TERIKAT_LAMA);
+    expect((await loadFactContent(cpId)).every((r) => r.is_akun_toko === false)).toBe(true);
   });
 
   it('berkas tt_affiliate_video saja tidak memberi sinyal identitas (kreator lain)', async () => {
@@ -8065,7 +8411,13 @@ describeDb('P8/RC-6 F2 — koreksi akun_konten_toko dari batch ditolak-identitas
     await insertClient(clientId, OWNER_AM);
     const cpId = await insertClientPlatform(clientId, 'TikTok Shop', null, [ID_TERIKAT_LAMA]);
     const persiapan = await commitUploadBatch(sql, ownerActor(), cpId, [ttVideoBanyak('[bisnis]-Video.xlsx', ID_BERKAS, 242), ttLiveBanyak('[bisnis]-Live.xlsx', ID_BERKAS, 49)], []);
-    expect(persiapan.status).toBe('ditolak');
+    // Sejak 2026-12-11 batch seperti ini TIDAK lagi ditolak. 15 batch LAMA di produksi masih
+    // `ditolak` dengan pesan ini — disimulasikan supaya jalur koreksi untuk mereka tetap teruji.
+    await sql`
+      update pdt_upload_batch
+         set status = 'ditolak',
+             alasan_ditolak = ${`[ID Kreator di berkas (${ID_BERKAS}) tidak terdaftar di akun_konten_toko klien (${ID_TERIKAT_LAMA})]`}
+       where id = ${persiapan.batchId}`;
     return { cpId, batchId: Number(persiapan.batchId) }; // bigint datang sebagai string dari driver
   }
 
@@ -8340,6 +8692,202 @@ describeDb('PDT-ADS-BANTU-AM — divisi Ads membantu AM (unggah + sunting, bukan
 });
 
 // ---------------------------------------------------------------------------
+// PDT-UPLOAD-PERBAIKAN (katalog v35) — salah unggah ⇒ pengunggah + AM pemilik +
+// Lead Account diberi tahu apa yang harus diperbaiki.
+// ---------------------------------------------------------------------------
+describeDb('PDT-UPLOAD-PERBAIKAN — notifikasi pdt.upload.perlu_perbaikan', () => {
+  const ADS_UP = 'ZPDT-ADS-UP';
+  const adsUp = () => ({ employeeId: ADS_UP, role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
+  const JULI = '01/07/2026 - 31/07/2026';
+  const lengkap = (gmvSku = 1_000_000) => [
+    shopeeAdsCpcBerkas('ads.xlsx', '938284780', JULI),
+    shopeeShopStatsBerkas('shop-stats.xlsx', 1_000_000, 100),
+    shopeeParentSkuBerkas('parent-sku.xlsx', gmvSku),
+  ];
+
+  beforeAll(async () => {
+    if (!sql) return;
+    await sql`
+      insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+      values (${ADS_UP}, 'Ads Uji Upload', 'zpdt-ads-up@mea.co.id', 'Ads', 'Ads Specialist', true, 'SYSTEM')
+      on conflict (employee_id) do nothing`;
+  });
+  afterAll(async () => {
+    if (!sql) return;
+    await sql`delete from employees where employee_id = ${ADS_UP}`;
+  });
+
+  async function toko(shopId: string | null = '938284780'): Promise<{ clientId: string; cpId: number }> {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    return { clientId, cpId: await insertClientPlatform(clientId, 'Shopee', shopId) };
+  }
+  // `clientId` ikut disaring: `pdt_upload_batch.id` tidak pernah dipakai ulang, tapi notifikasi append-only.
+  const notif = (batchId: number) => sql<{ penerima: string; aktor: string; link: string; terbaca: boolean }[]>`
+    select recipient_employee_id as penerima, actor_employee_id as aktor, deep_link as link, read_at is not null as terbaca
+      from notifications
+     where event_type = 'pdt.upload.perlu_perbaikan' and entity_type = 'pdt_upload_batch' and entity_id = ${String(batchId)}
+     order by recipient_employee_id`;
+
+  it('berkas wajib kurang ⇒ Ads (pengunggah) DAN AM pemilik diberi tahu, tautannya menunjuk batch itu', async () => {
+    const { clientId, cpId } = await toko();
+    const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2), []);
+    expect(b.status).toBe('parsing');
+    expect(b.perbaikan.map((p) => [p.kode, p.modulKode])).toEqual([['berkas_wajib_kurang', 'shopee_parent_sku']]);
+
+    const rows = await notif(b.batchId);
+    expect(rows.map((r) => r.penerima)).toEqual([ADS_UP, OWNER_AM].sort());
+    const url = new globalThis.URL(rows[0].link, 'http://x');
+    expect(url.pathname).toBe('/account/pdt/upload');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      client: clientId, platform: String(cpId), batch: String(b.batchId), periode: '2026-07-01_2026-07-31', jumlah: '1',
+    });
+    expect(url.searchParams.get('hal')).toContain('Parent SKU Detail');
+  });
+
+  it('Lead Account dari AM pemilik ikut diberi tahu dan bisa membuka riwayatnya; Lead nonaktif/divisi lain tidak', async () => {
+    const [LA, LA_LEPAS, LC] = ['ZPDT-LA-NOTIF', 'ZPDT-LA-LEPAS', 'ZPDT-LC-NOTIF'];
+    const lead = (id: string, division = 'Account') => ({ employeeId: id, role: permission.makeRole({ division, level: 'lead' }) });
+    await sql`
+      insert into role_mappings (divisi, jabatan, division, level, created_by)
+      values ('ZPDT-DIV', 'ZPDT Lead Account', 'Account', 'lead', 'SYSTEM'), ('ZPDT-DIV', 'ZPDT Lead Creative', 'Creative', 'lead', 'SYSTEM')`;
+    try {
+      await sql`
+        insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+        values (${LA}, 'LA', 'zpdt-la-notif@mea.co.id', 'ZPDT-DIV', 'ZPDT Lead Account', true, 'SYSTEM'),
+               (${LA_LEPAS}, 'LA Lepas', 'zpdt-la-lepas@mea.co.id', 'ZPDT-DIV', 'ZPDT Lead Account', true, 'SYSTEM'),
+               (${LC}, 'LC', 'zpdt-lc-notif@mea.co.id', 'ZPDT-DIV', 'ZPDT Lead Creative', true, 'SYSTEM')`;
+      await sql`
+        insert into lead_team_members (lead_employee_id, member_employee_id, aktif, created_by)
+        values (${LA}, ${OWNER_AM}, true, 'SYSTEM'), (${LA_LEPAS}, ${OWNER_AM}, false, 'SYSTEM'), (${LC}, ${OWNER_AM}, true, 'SYSTEM')`;
+
+      const { cpId } = await toko();
+      const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2), []);
+      expect((await notif(b.batchId)).map((r) => r.penerima)).toEqual([ADS_UP, OWNER_AM, LA].sort());
+
+      const [r] = await listRiwayatBatchPdt(sql, lead(LA), cpId);
+      expect(r.perbaikan).toEqual(b.perbaikan);
+      await expect(listRiwayatBatchPdt(sql, lead(LA_LEPAS), cpId)).rejects.toThrow(ForbiddenError);
+      await expect(listRiwayatBatchPdt(sql, lead(LC, 'Creative'), cpId)).rejects.toThrow(ForbiddenError);
+    } finally {
+      await sql`delete from lead_team_members where lead_employee_id in (${LA}, ${LA_LEPAS}, ${LC})`;
+      await sql`delete from employees where employee_id in (${LA}, ${LA_LEPAS}, ${LC})`;
+      await sql`delete from role_mappings where divisi = 'ZPDT-DIV'`;
+    }
+  });
+
+  it('AM mengunggah sendiri ⇒ satu notifikasi, bukan dua', async () => {
+    const { cpId } = await toko();
+    const b = await commitUploadBatch(sql, ownerActor(), cpId, lengkap(500_000), []);
+    expect(b.status).toBe('ditolak');
+    expect(b.perbaikan[0].kode).toBe('selisih_angka');
+    expect((await notif(b.batchId)).map((r) => r.penerima)).toEqual([OWNER_AM]);
+  });
+
+  it('salah toko ⇒ ditolak dengan instruksi memeriksa toko', async () => {
+    const { cpId } = await toko('111111');
+    const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap(), []);
+    expect(b.status).toBe('ditolak');
+    expect(b.perbaikan[0]).toMatchObject({ kode: 'salah_toko', menghalangi: true });
+  });
+
+  it('modul ditimpa salah ⇒ menyebut modul yang seharusnya', async () => {
+    const { cpId } = await toko();
+    const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap(), [{ nama: 'parent-sku.xlsx', modulKode: 'shopee_voucher' }]);
+    expect(b.status).toBe('parsing');
+    const salah = b.perbaikan.find((p) => p.kode === 'modul_salah');
+    expect(salah).toMatchObject({ berkas: 'parent-sku.xlsx' });
+    expect(salah?.perbaikan).toContain('Shopee — Parent SKU Detail');
+  });
+
+  it('batch terverifikasi tanpa masalah ⇒ nol notifikasi, dan notifikasi periode itu yang belum dibaca ditutup', async () => {
+    const { cpId } = await toko();
+    const gagal = await commitUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2), []);
+    expect((await notif(gagal.batchId)).every((r) => !r.terbaca)).toBe(true);
+
+    const lagi = await commitUploadBatch(sql, adsUp(), cpId, lengkap(500_000), []);
+    expect((await notif(gagal.batchId)).every((r) => r.terbaca)).toBe(true); // digantikan notifikasi yang lebih baru
+    expect((await notif(lagi.batchId)).every((r) => !r.terbaca)).toBe(true);
+
+    const beres = await commitUploadBatch(sql, adsUp(), cpId, lengkap(), []);
+    expect(beres.status).toBe('verified');
+    expect(beres.perbaikan).toEqual([]);
+    expect(await notif(beres.batchId)).toEqual([]);
+    expect((await notif(lagi.batchId)).every((r) => r.terbaca)).toBe(true);
+  });
+
+  it('periode lain di toko yang sama tidak ikut ditutup', async () => {
+    const { cpId } = await toko();
+    const juli = await commitUploadBatch(sql, adsUp(), cpId, [shopeeAdsCpcBerkas('ads.xlsx', '938284780', JULI)], []);
+    await commitUploadBatch(sql, adsUp(), cpId, [shopeeAdsCpcBerkas('ads.xlsx', '938284780', '01/08/2026 - 31/08/2026')], []);
+    expect((await notif(juli.batchId)).every((r) => !r.terbaca)).toBe(true);
+  });
+
+  it('reparse: hanya dikabarkan bila statusnya berubah, ke pengunggah aslinya', async () => {
+    const { cpId } = await toko();
+    const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap(), []);
+    await reparsePdtBatch(sql, b.batchId, lengkap());
+    expect(await notif(b.batchId)).toEqual([]);
+
+    const hasil = await reparsePdtBatch(sql, b.batchId, lengkap(500_000));
+    expect(hasil).toMatchObject({ status: 'ditolak', statusBerubah: true });
+    const rows = await notif(b.batchId);
+    expect(rows.map((r) => [r.penerima, r.aktor])).toEqual([ADS_UP, OWNER_AM].sort().map((p) => [p, 'SISTEM']));
+
+    await reparsePdtBatch(sql, b.batchId, lengkap()); // kembali verified ⇒ ditutup
+    expect((await notif(b.batchId)).every((r) => r.terbaca)).toBe(true);
+    expect((await listRiwayatBatchPdt(sql, adsUp(), cpId))[0].perbaikan).toEqual([]); // hasil reparse, bukan pdt_file lama
+  });
+
+  it('gagal mengirim notifikasi (katalog belum bermigrasi) TIDAK menggagalkan unggahan', async () => {
+    const { cpId } = await toko();
+    await sql`alter table notifications add constraint zz_tolak check (event_type <> 'pdt.upload.perlu_perbaikan') not valid`;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2), []);
+      expect(b.status).toBe('parsing');
+      expect(await notif(b.batchId)).toEqual([]);
+      expect(log).toHaveBeenCalledOnce();
+    } finally {
+      log.mockRestore();
+      await sql`alter table notifications drop constraint zz_tolak`;
+    }
+  });
+
+  it('pratinjau memberi daftar yang sama sebelum disimpan; riwayat menurunkannya untuk batch lama', async () => {
+    const { cpId } = await toko();
+    const pratinjau = await previewUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2));
+    expect(pratinjau.perbaikan.map((p) => p.kode)).toEqual(['berkas_wajib_kurang']);
+
+    const b = await commitUploadBatch(sql, adsUp(), cpId, lengkap().slice(0, 2), []);
+    const [baru] = await listRiwayatBatchPdt(sql, adsUp(), cpId);
+    expect(baru.perbaikan).toEqual(b.perbaikan);
+
+    // Batch dari sebelum fitur ini: log-nya tidak memuat `perbaikan` ⇒ jatuh ke `pdt_file`.
+    const [lama] = await sql<{ id: number }[]>`
+      insert into pdt_upload_batch (client_id, client_platform_id, platform, periode_mulai, periode_selesai, status, parser_versi, retensi_sampai, retensi_alasan, dibuat_oleh)
+      select client_id, client_platform_id, platform, periode_mulai, periode_selesai, 'parsing', parser_versi, retensi_sampai, retensi_alasan, dibuat_oleh
+        from pdt_upload_batch where id = ${b.batchId} returning id`;
+    await sql`
+      insert into pdt_file (batch_id, modul_kode, nama_entri, sha256, bytes, baris_header, deteksi_oleh, kolom_dipanen, kolom_baru, parse_status, parse_error)
+      values (${lama.id}, null, 'x.xlsx', 's', 1, 0, 'tanda_tangan', 0, '{}', 'gagal', '[berkas ''x.xlsx'' tidak dikenali sebagai modul manapun, pilih modul secara manual]')`;
+    const riwayat = await listRiwayatBatchPdt(sql, adsUp(), cpId);
+    expect(riwayat.find((r) => r.id === Number(lama.id))?.perbaikan.map((p) => p.kode))
+      .toEqual(['berkas_wajib_kurang', 'berkas_wajib_kurang', 'berkas_tidak_dikenali']);
+  });
+});
+
+describe('deepLinkUploadPdt — muat di notifications.deep_link varchar(255)', () => {
+  const dasar = { clientId: 'CLI-202612-0001', clientPlatformId: 12, batchId: 175, periodeMulai: '2026-12-14', periodeSelesai: '2026-12-20', jumlah: 3 };
+  it('membuang keterangan tampilan lebih dulu, tidak pernah klien/toko/batch', () => {
+    expect(deepLinkUploadPdt({ ...dasar, namaKlien: 'Toko A', hal: 'Berkas wajib belum ada' })).toContain('hal=Berkas');
+    const panjang = deepLinkUploadPdt({ ...dasar, namaKlien: 'é'.repeat(60), hal: 'x'.repeat(100) });
+    expect(panjang.length).toBeLessThanOrEqual(255);
+    expect(panjang).toContain('client=CLI-202612-0001&platform=12&batch=175');
+  });
+});
+
+// ---------------------------------------------------------------------------
 // P7 (katalog v22) — "Kirim" melahirkan kiriman `[Draf]`; AM pemilik dan Lead
 // Account (satu-satunya yang boleh Terbitkan) wajib diberi tahu lewat
 // `pdt.laporan.siap_terbit`. Aktor tidak pernah menerima notifikasinya sendiri,
@@ -8349,7 +8897,7 @@ describeDb('P7 — kirimLaporanPdt memberi tahu AM pemilik + Lead Account (pdt.l
   const ADS_P7 = 'ZPDT-ADS-P7';
   const LEAD_P7 = 'ZPDT-SPV-P7';
   const adsP7 = () => ({ employeeId: ADS_P7, role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-  const leadP7 = () => ({ employeeId: LEAD_P7, role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+  const leadP7 = () => ({ employeeId: LEAD_P7, role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 
   beforeAll(async () => {
     if (!sql) return;
@@ -8458,16 +9006,55 @@ describeDb('PDT-KIRIM-BATCH-VERIFIED — Kirim ke Klien ditolak bila batch terba
   async function batch(
     clientId: string, cpId: number, status: string,
     periode: { mulai: string; selesai: string } = { mulai: '2026-07-01', selesai: '2026-07-31' },
-  ): Promise<void> {
-    await sql`
+  ): Promise<number> {
+    const [b] = await sql<{ id: number }[]>`
       insert into pdt_upload_batch
         (client_id, client_platform_id, platform, periode_mulai, periode_selesai, status, alasan_ditolak,
          parser_versi, retensi_sampai, retensi_alasan, dibuat_oleh)
       values
         (${clientId}, ${cpId}, 'tiktok', ${periode.mulai}::date, ${periode.selesai}::date, ${status},
          ${status === 'ditolak' ? '[selisih rekonsiliasi GMV 3.2% melebihi ambang 0.5%]' : null},
-         1, '2027-12-31'::date, 'default', ${OWNER_AM})`;
+         1, '2027-12-31'::date, 'default', ${OWNER_AM})
+      returning id`;
+    return Number(b.id);
   }
+
+  // 2026-12-22 — kasus Cottonella: batch mingguan lintas bulan yang gagal diparse mengunci bulan sebelumnya.
+  const MINGGU_LINTAS = { mulai: '2026-07-27', selesai: '2026-08-02' };
+
+  it('batch MINGGUAN tanpa fakta harian tidak mengunci laporan bulanan yang batch bulanannya Terverifikasi', async () => {
+    const { clientId, cpId } = await fixture();
+    await batch(clientId, cpId, 'verified');
+    await batch(clientId, cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-01')).resolves.toBeTruthy();
+    // Laporan minggu itu sendiri tetap tertahan.
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-27', new Date(), undefined, 'mingguan'))
+      .rejects.toThrow(msgKirimBatchBelumTerverifikasi('parsing'));
+  });
+
+  it('batch mingguan yang fakta hariannya MEMANG masuk bulan itu tetap mengunci; bulan sebelahnya tidak', async () => {
+    const { clientId, cpId } = await fixture();
+    await batch(clientId, cpId, 'verified');
+    await batch(clientId, cpId, 'verified', { mulai: '2026-08-01', selesai: '2026-08-31' });
+    const id = await batch(clientId, cpId, 'parsing', MINGGU_LINTAS);
+    await sql`
+      insert into pdt_fact_shop_daily (client_platform_id, tanggal, basis, kanal, batch_id, parser_versi, gmv, pesanan)
+      values (${cpId}, '2026-07-30'::date, 'net', 'tiktok', ${id}, 1, 1000, 1)`;
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-01')).rejects.toBeInstanceOf(ValidationError);
+    await expect(kirimLaporanPdt(sql, ownerActor(), cpId, '2026-08-01')).resolves.toBeTruthy();
+    const [r] = (await listRiwayatBatchPdt(sql, ownerActor(), cpId)).filter((b) => b.id === id);
+    expect([r.faktaHarianMulai, r.faktaHarianSelesai]).toEqual(['2026-07-30', '2026-07-30']);
+  });
+
+  it('batch bulanan yang ditolak TETAP mengunci walau ada batch mingguan gagal sesudahnya; hanya batch mingguan gagal ⇒ tetap terkunci', async () => {
+    const a = await fixture();
+    await batch(a.clientId, a.cpId, 'ditolak');
+    await batch(a.clientId, a.cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), a.cpId, '2026-07-01')).rejects.toThrow(msgKirimBatchBelumTerverifikasi('ditolak'));
+    const b = await fixture();
+    await batch(b.clientId, b.cpId, 'parsing', MINGGU_LINTAS);
+    await expect(kirimLaporanPdt(sql, ownerActor(), b.cpId, '2026-07-01')).rejects.toBeInstanceOf(ValidationError);
+  });
 
   it('batch terbaru Ditolak ⇒ ValidationError dengan label status, nol kiriman tertulis', async () => {
     const { clientId, cpId } = await fixture();
@@ -8744,10 +9331,13 @@ describeDb('commitUploadBatch + rakitLaporanShopee (2026-11-12) — Meta CPAS, V
 
   it('Meta TIDAK mengubah angka iklan Shopee yang sudah ada: kampanye/bacaFaktaAds mengecualikannya, bagian metaCpas & kanal memuatnya', async () => {
     const cpId = await fixture();
-    await commitUploadBatch(sql, ownerActor(), cpId, [
+    const batch = await commitUploadBatch(sql, ownerActor(), cpId, [
       shopeeAdsCpcBerkas('ads.xlsx', '938284780', '01/07/2026 - 31/07/2026'),
       metaAdsBerkas('meta.xlsx', [['2026-07-01 - 2026-07-07', 'CPAS A', 200_000, 800_000, 20_000, 200]]),
     ], []);
+    // Pembaca prefill hanya membaca fakta batch `verified` (2026-12-11); batch uji ini berhenti di
+    // 'parsing' (tanpa pasangan rekonsiliasi), jadi ditandai verified untuk menguji pemilahan Meta.
+    await sql`update pdt_upload_batch set status = 'verified' where id = ${batch.batchId}`;
     const laporan = await rakitLaporanShopee(sql, cpId, '2026-07-01');
     expect(laporan.kampanye?.top.some((k) => k.sumber === 'meta_ads') ?? false).toBe(false);
     expect(laporan.iklan?.items.some((i) => i.kode === 'meta_ads') ?? false).toBe(false);
@@ -8862,5 +9452,145 @@ describeDb('PDT-SALES-BACA — Sales PIC membaca laporan kliennya sendiri, read-
     await expect(terbitkanKiriman(sql, salesPic(), kirimanId)).rejects.toThrow(ForbiddenError);
     await expect(cabutKiriman(sql, salesPic(), kirimanId, 'alasan')).rejects.toThrow(ForbiddenError);
     await expect(listRiwayatBatchPdt(sql, salesPic(), cpId)).rejects.toThrow(ForbiddenError);
+  });
+});
+
+// PDT-SALES-BACA-SPV (2026-12-17) — SPV Sales & Sales Admin membaca laporan
+// klien yang BUKAN PIC-nya di semua jalur baca, tetap read-only. Fixture
+// insertClient menulis sales_pic_id = 'ZZ-BUDI'.
+describeDb('PDT-SALES-BACA-SPV — SPV Sales & Sales Admin membaca semua klien, read-only', () => {
+  const spvSales = () => ({ employeeId: 'ZZ-SPV-SALES', role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
+  const salesAdmin = () => ({ employeeId: 'ZZ-SALES-ADMIN', role: permission.makeRole({ division: 'Sales', level: 'staff', salesAdmin: true }) });
+  const salesLain = () => ({ employeeId: 'ZZ-SALES-LAIN', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
+
+  async function fixture(): Promise<{ cpId: number; kirimanId: number }> {
+    const clientId = nextClientId();
+    await insertClient(clientId, OWNER_AM);
+    const cpId = await insertClientPlatform(clientId, 'Shopee');
+    const dikirim = await kirimLaporanPdt(sql, ownerActor(), cpId, '2026-07-01');
+    return { cpId, kirimanId: dikirim.id };
+  }
+
+  it('membaca laporan langsung, riwayat, snapshot, render, dan narasi klien yang bukan PIC-nya', async () => {
+    const { cpId, kirimanId } = await fixture();
+    for (const a of [spvSales(), salesAdmin()]) {
+      await expect(bacaLaporanPdt(sql, a, cpId, '2026-07-01')).resolves.toHaveProperty('platform', 'shopee');
+      const riwayat = await riwayatKirimanPdt(sql, a, cpId);
+      expect(riwayat.map((r) => r.id)).toEqual([kirimanId]);
+      await expect(bacaKirimanLaporanPdt(sql, a, kirimanId)).resolves.toHaveProperty('id', kirimanId);
+      await expect(laporanUntukRenderPdt(sql, a, kirimanId, 'internal')).resolves.toHaveProperty('id', kirimanId);
+      const state = await bacaInsightKiriman(sql, a, kirimanId);
+      expect(state.bolehTerbitkan).toBe(false);
+    }
+  });
+
+  it('staf Sales biasa yang bukan PIC tetap ditolak', async () => {
+    const { cpId, kirimanId } = await fixture();
+    await expect(bacaLaporanPdt(sql, salesLain(), cpId, '2026-07-01')).rejects.toThrow(ForbiddenError);
+    await expect(bacaKirimanLaporanPdt(sql, salesLain(), kirimanId)).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+  });
+
+  it('SPV Sales dan Sales Admin TIDAK boleh kirim, menyunting narasi, menerbitkan, mencabut, atau membaca riwayat unggahan', async () => {
+    const { cpId, kirimanId } = await fixture();
+    for (const a of [spvSales(), salesAdmin()]) {
+      await expect(kirimLaporanPdt(sql, a, cpId, '2026-07-01')).rejects.toThrow(ForbiddenError);
+      await expect(simpanInsightKiriman(sql, a, kirimanId, {
+        ringkasan: 'x', poin: ['p'], rekomendasi_tinggi: [], rekomendasi_sedang: [], outlook: 'o', indikator: [],
+      })).rejects.toThrow(ForbiddenError);
+      await expect(resetInsightKiriman(sql, a, kirimanId)).rejects.toThrow(ForbiddenError);
+      await expect(terbitkanKiriman(sql, a, kirimanId)).rejects.toThrow(ForbiddenError);
+      await expect(cabutKiriman(sql, a, kirimanId, 'alasan')).rejects.toThrow(ForbiddenError);
+      await expect(listRiwayatBatchPdt(sql, a, cpId)).rejects.toThrow(ForbiddenError);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PDT-LEAD-TIM-BACA (2026-12-18) — Lead Account membaca laporan PDT klien yang
+// AM pemiliknya (`assigned_am_id`) anggota timnya (`lead_team_members`),
+// READ-ONLY. Tim dimuat dari TABEL oleh domain (`withLeadTeam`), bukan dari
+// aktor pemanggil — aktor di sini sengaja TANPA `teamMemberIds`.
+// ---------------------------------------------------------------------------
+describeDb('PDT-LEAD-TIM-BACA — Lead Account membaca laporan klien anggota timnya, read-only', () => {
+  const LEAD = 'ZPDT-LEADTIM-DB';
+  const AM_LUAR = 'ZPDT-AM-LUAR-DB';
+  const leadAccount = () => ({ employeeId: LEAD, role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+  const leadCreative = () => ({ employeeId: LEAD, role: permission.makeRole({ division: 'Creative', level: 'lead' }) });
+
+  beforeAll(async () => {
+    if (!sql) return;
+    await sql`
+      insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+      values (${LEAD}, 'Lead Account Uji PDT', 'zpdt-leadtim-db@mea.co.id', 'Account', 'Lead Account', true, 'SYSTEM'),
+             (${AM_LUAR}, 'AM Luar Tim Uji PDT', 'zpdt-am-luar-db@mea.co.id', 'Account', 'Account Manager', true, 'SYSTEM')
+      on conflict (employee_id) do nothing`;
+    await sql`
+      insert into lead_team_members (lead_employee_id, member_employee_id, aktif, created_by)
+      values (${LEAD}, ${OWNER_AM}, true, 'SYSTEM')
+      on conflict (lead_employee_id, member_employee_id) do update set aktif = true`;
+  });
+
+  afterAll(async () => {
+    if (!sql) return;
+    await sql`delete from lead_team_members where lead_employee_id = ${LEAD}`;
+    await sql`delete from employees where employee_id in (${LEAD}, ${AM_LUAR})`;
+  });
+
+  async function fixture(am: string = OWNER_AM): Promise<{ cpId: number; kirimanId: number }> {
+    const clientId = nextClientId();
+    await insertClient(clientId, am);
+    const cpId = await insertClientPlatform(clientId, 'Shopee');
+    const pengirim = { employeeId: am, role: permission.makeRole({ division: 'Account', level: 'staff' }) };
+    const dikirim = await kirimLaporanPdt(sql, pengirim, cpId, '2026-07-01');
+    return { cpId, kirimanId: dikirim.id };
+  }
+
+  it('membaca laporan langsung, riwayat kiriman, snapshot, render, dan narasi klien milik AM anggota timnya', async () => {
+    const { cpId, kirimanId } = await fixture();
+    await expect(bacaLaporanPdt(sql, leadAccount(), cpId, '2026-07-01')).resolves.toHaveProperty('platform', 'shopee');
+    const riwayat = await riwayatKirimanPdt(sql, leadAccount(), cpId);
+    expect(riwayat.map((r) => r.id)).toEqual([kirimanId]);
+    await expect(bacaKirimanLaporanPdt(sql, leadAccount(), kirimanId)).resolves.toHaveProperty('id', kirimanId);
+    await expect(laporanUntukRenderPdt(sql, leadAccount(), kirimanId, 'internal')).resolves.toHaveProperty('id', kirimanId);
+    const state = await bacaInsightKiriman(sql, leadAccount(), kirimanId);
+    expect(state.bolehTerbitkan).toBe(false);
+  });
+
+  it('klien di luar timnya ditolak di setiap jalur baca', async () => {
+    const { cpId, kirimanId } = await fixture(AM_LUAR);
+    await expect(bacaLaporanPdt(sql, leadAccount(), cpId, '2026-07-01')).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+    await expect(riwayatKirimanPdt(sql, leadAccount(), cpId)).rejects.toThrow(ForbiddenError);
+    await expect(bacaKirimanLaporanPdt(sql, leadAccount(), kirimanId)).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+    await expect(laporanUntukRenderPdt(sql, leadAccount(), kirimanId, 'internal')).rejects.toThrow(ForbiddenError);
+    await expect(bacaInsightKiriman(sql, leadAccount(), kirimanId)).rejects.toThrow(ForbiddenError);
+  });
+
+  it('anggota tim NONAKTIF tidak lagi membuka laporan kliennya', async () => {
+    const { cpId } = await fixture();
+    await sql`update lead_team_members set aktif = false where lead_employee_id = ${LEAD} and member_employee_id = ${OWNER_AM}`;
+    try {
+      await expect(bacaLaporanPdt(sql, leadAccount(), cpId, '2026-07-01')).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+    } finally {
+      await sql`update lead_team_members set aktif = true where lead_employee_id = ${LEAD} and member_employee_id = ${OWNER_AM}`;
+    }
+  });
+
+  it('Lead divisi non-Account dengan tim yang sama tetap ditolak', async () => {
+    const { cpId, kirimanId } = await fixture();
+    await expect(bacaLaporanPdt(sql, leadCreative(), cpId, '2026-07-01')).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+    await expect(bacaKirimanLaporanPdt(sql, leadCreative(), kirimanId)).rejects.toThrow(MSG_LAPORAN_FORBIDDEN);
+  });
+
+  it('Lead Account TIDAK boleh unggah, kirim, menyunting narasi, menerbitkan (ulang), atau mencabut klien anggota timnya', async () => {
+    const { cpId, kirimanId } = await fixture();
+    await expect(previewUploadBatch(sql, leadAccount(), cpId, [])).rejects.toThrow(ForbiddenError);
+    await expect(kirimLaporanPdt(sql, leadAccount(), cpId, '2026-07-01')).rejects.toThrow(ForbiddenError);
+    await expect(simpanInsightKiriman(sql, leadAccount(), kirimanId, {
+      ringkasan: 'x', poin: ['p'], rekomendasi_tinggi: [], rekomendasi_sedang: [], outlook: 'o', indikator: [],
+    })).rejects.toThrow(ForbiddenError);
+    await expect(resetInsightKiriman(sql, leadAccount(), kirimanId)).rejects.toThrow(ForbiddenError);
+    await expect(terbitkanKiriman(sql, leadAccount(), kirimanId)).rejects.toThrow(ForbiddenError);
+    await expect(terbitkanUlangKiriman(sql, leadAccount(), kirimanId)).rejects.toThrow(ForbiddenError);
+    await expect(cabutKiriman(sql, leadAccount(), kirimanId, 'alasan')).rejects.toThrow(ForbiddenError);
   });
 });

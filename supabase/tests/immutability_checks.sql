@@ -88,7 +88,19 @@ BEGIN
                              -- M21 Tugas Grok Bot (20261224010000): chat, hasil,
                              -- link referensi, dan log tool call append-only.
                              'grok_messages', 'grok_results', 'grok_task_links',
-                             'grok_tool_calls'] LOOP
+                             'grok_tool_calls',
+                             -- M22 Brand Deck (20261231010000): kiriman beku,
+                             -- narasi dan isian append-only, konfig berversi.
+                             'brand_deck_kiriman', 'brand_deck_narasi',
+                             'brand_deck_isian', 'brand_deck_konfig',
+                             -- Draft Kontrak Otomatis (20270101110000): versi
+                             -- dokumen (path docx + snapshot isian) append-only.
+                             'kontrak_draft_versi',
+                             -- M23 Master Deck AM (20270101170000): riwayat
+                             -- dokumen (awal, operasi sunting, penyegaran data).
+                             'master_deck_revisi',
+                             -- M23 §2A Master Deck Lite (20270101210000): gambar slot.
+                             'master_deck_gambar'] LOOP
         ASSERT (
             SELECT count(*) FROM information_schema.triggers
             WHERE event_object_table = t AND action_statement LIKE '%forbid_mutation%'

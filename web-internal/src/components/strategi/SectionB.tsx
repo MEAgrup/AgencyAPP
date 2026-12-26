@@ -25,6 +25,7 @@ import {
   CHANNELS,
   COMPETITOR_EDGES,
   ENTRY_POINTS,
+  KOMPETITOR_AKTIVITAS,
   KOMPETITOR_MAX,
   LIVE_HOSTS,
   PLATFORM_PROGRAMS,
@@ -86,6 +87,12 @@ export interface KompetitorDraft {
   url: string;
   harga_sebanding: string;
   estimasi_penjualan_bulan: string;
+  // M22-K6 (2026-11-26) — opsional; kosong tetap kosong ('' / []).
+  isi_kemasan: string;
+  satuan: string;
+  rating: string;
+  aktivitas: string[];
+  tanggal_pengamatan: string;
 }
 
 /** One entry per contracted channel — the complete B-0…B-9 + E-2 payload. */
@@ -419,6 +426,11 @@ export function channelsDraftOf(d: StrategiDetail): ChannelDraft[] {
       url: k.url,
       harga_sebanding: k.harga_sebanding,
       estimasi_penjualan_bulan: k.estimasi_penjualan_bulan,
+      isi_kemasan: k.isi_kemasan ?? '',
+      satuan: k.satuan ?? '',
+      rating: k.rating ?? '',
+      aktivitas: k.aktivitas ?? [],
+      tanggal_pengamatan: k.tanggal_pengamatan ?? '',
     })),
     kompetitor_lebih_baik: c.kompetitor_lebih_baik ?? [],
     kompetitor_catatan: c.kompetitor_catatan ?? '',
@@ -549,6 +561,11 @@ export function channelDraftToBody(ch: ChannelDraft) {
         url: k.url,
         harga_sebanding: k.harga_sebanding,
         estimasi_penjualan_bulan: k.estimasi_penjualan_bulan,
+        isi_kemasan: k.isi_kemasan.trim() || null,
+        satuan: k.satuan.trim() || null,
+        rating: k.rating.trim() || null,
+        aktivitas: k.aktivitas,
+        tanggal_pengamatan: k.tanggal_pengamatan.trim() || null,
       })),
     kompetitor_lebih_baik: ch.kompetitor_lebih_baik,
     kompetitor_catatan: ch.kompetitor_catatan || null,
@@ -633,6 +650,16 @@ const COMPETITOR_EDGE_LABELS: Record<string, string> = {
   iklan: 'Iklan',
   live: 'Live',
   bundling: 'Bundling',
+};
+
+/** B-9.1 aktivitas kompetitor (M22-K6). */
+const KOMPETITOR_AKTIVITAS_LABELS: Record<string, string> = {
+  live: 'Live',
+  affiliate: 'Affiliate',
+  voucher: 'Voucher',
+  bundling: 'Bundling',
+  iklan: 'Iklan',
+  konten: 'Konten',
 };
 
 const ENTRY_LABELS: Record<string, string> = {
@@ -2273,7 +2300,17 @@ export default function SectionB({
               min={1}
               max={KOMPETITOR_MAX}
               onChange={(rows) => setCh({ kompetitor: rows })}
-              blank={() => ({ nama: '', url: '', harga_sebanding: '', estimasi_penjualan_bulan: '' })}
+              blank={() => ({
+                nama: '',
+                url: '',
+                harga_sebanding: '',
+                estimasi_penjualan_bulan: '',
+                isi_kemasan: '',
+                satuan: '',
+                rating: '',
+                aktivitas: [],
+                tanggal_pengamatan: '',
+              })}
               disabled={disabled}
               addLabel="Tambah kompetitor"
               empty="Belum ada kompetitor."
@@ -2314,6 +2351,71 @@ export default function SectionB({
                       onChange={(e) => set({ estimasi_penjualan_bulan: e.target.value })}
                     />
                   </label>
+                  {/* M22-K6 (2026-11-26) — kolom opsional, semuanya boleh kosong. */}
+                  <label className="field">
+                    <span className="muted" style={{ fontSize: 12 }}>Isi kemasan</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={row.isi_kemasan}
+                      disabled={disabled}
+                      onChange={(e) => set({ isi_kemasan: e.target.value })}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="muted" style={{ fontSize: 12 }}>Satuan</span>
+                    <input
+                      value={row.satuan}
+                      disabled={disabled}
+                      placeholder="mis. lembar, kapsul, ml"
+                      onChange={(e) => set({ satuan: e.target.value })}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="muted" style={{ fontSize: 12 }}>Rating</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={5}
+                      step={0.01}
+                      value={row.rating}
+                      disabled={disabled}
+                      placeholder="0–5"
+                      onChange={(e) => set({ rating: e.target.value })}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="muted" style={{ fontSize: 12 }}>Tanggal pengamatan</span>
+                    <input
+                      type="date"
+                      value={row.tanggal_pengamatan}
+                      disabled={disabled}
+                      onChange={(e) => set({ tanggal_pengamatan: e.target.value })}
+                    />
+                  </label>
+                  <div className="field">
+                    <span className="muted" style={{ fontSize: 12 }}>Aktivitas</span>
+                    <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+                      {KOMPETITOR_AKTIVITAS.map((a) => (
+                        <label key={a} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={row.aktivitas.includes(a)}
+                            disabled={disabled}
+                            onChange={(ev) =>
+                              set({
+                                aktivitas: ev.target.checked
+                                  ? [...row.aktivitas, a]
+                                  : row.aktivitas.filter((x) => x !== a),
+                              })
+                            }
+                          />
+                          <span>{KOMPETITOR_AKTIVITAS_LABELS[a] ?? a}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
             </RepeatList>

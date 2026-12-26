@@ -31,7 +31,7 @@ import {
 } from './marketing';
 
 const mktStaff = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: MARKETING_DIVISION, level: 'staff' }) });
-const mktLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: MARKETING_DIVISION, level: 'lead' }) });
+const mktLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: MARKETING_DIVISION, level: 'spv' }) });
 const salesStaff = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
 const od = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Management', level: 'staff', od: true }) });
 const director = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Management', level: 'staff', director: true }) });

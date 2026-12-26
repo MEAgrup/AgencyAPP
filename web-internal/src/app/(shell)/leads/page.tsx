@@ -105,13 +105,13 @@ export default function LeadsPage() {
   // Staff tidak diberi tab ini; status pengajuannya sendiri terbaca di halaman
   // detail lead-nya. Endpoint-nya sendiri tidak ber-gate — aktor tanpa hak
   // hanya menerima antrian kosong (kebijakan RLS lead_delete_requests_select).
-  const canSeeDeleteQueue = Boolean(role?.level === 'lead') || isOD || isDirector;
+  const canSeeDeleteQueue = Boolean(role?.level === 'spv') || isOD || isDirector;
   // Cermin permission.isLead: Director di mana saja, atau level 'lead'. Divisi
   // asal lead-nya dicek PER BARIS oleh server — daftar antrian bisa memuat lead
   // divisi lain untuk OD/Director, jadi tombolnya ada tapi server yang memutus.
   // Sengaja TIDAK menambah `!odOnly`: approveDelete tidak memanggil canWrite,
   // dan OD berlapis di atas akun Lead memang boleh meng-ACC dari scope divisinya.
-  const canDecideDelete = isDirector || role?.level === 'lead';
+  const canDecideDelete = isDirector || role?.level === 'spv';
 
   // "Lead Saya" ikut gate yang sama dengan Database — ia memakai endpoint yang
   // sama (`GET /leads?mine=`), hanya dengan pertanyaan yang berbeda. Ia DIDAHULUKAN

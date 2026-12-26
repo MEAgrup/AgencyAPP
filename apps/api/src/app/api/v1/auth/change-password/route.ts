@@ -80,6 +80,12 @@ export async function POST(request: Request): Promise<Response> {
 
     // The grant needs the email; the JWT carries only claims, so read the profile.
     const isContact = permission.isClientContactActor(actor);
+    // HRIS-connected employees sign in with the HRIS password (Jarvis); their
+    // GoTrue password is never used, so a change here would be meaningless
+    // (keputusan 2026-12-15). Vendors and client contacts are never connected.
+    if (!isContact && actor.employeeId && (await auth.isHrisConnected(db(), actor.employeeId))) {
+      throw new BadRequestError(auth.MSG_HRIS_PASSWORD);
+    }
     const email = isContact
       ? (await clientPortalAuth.getClientContactMe(db(), actor)).email
       : (await readAsActor(actor, (sql) => auth.getMe(sql, actor))).employee.email;

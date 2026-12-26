@@ -41,10 +41,10 @@ export interface NavItem {
 
 /**
  * Sub-grup: satu tingkat lipatan DI DALAM sebuah seksi (Sidebar IA v3 §5.2 —
- * "max depth 2"). Hanya `Papan Divisi` yang memakainya, dan itu batasnya:
- * sub-grup tidak boleh memuat sub-grup lagi, karena `NavSubGroup.items` sengaja
- * bertipe `NavItem[]`, bukan `NavNode[]`. Kedalaman dibatasi oleh TIPE-nya, tak
- * perlu dijaga lewat konvensi.
+ * "max depth 2"). Dua sub-grup memakainya, keduanya di Delivery: `Papan Divisi`
+ * dan (sejak IA v4) `Produksi Creative`. Sub-grup tidak boleh memuat sub-grup
+ * lagi, karena `NavSubGroup.items` sengaja bertipe `NavItem[]`, bukan
+ * `NavNode[]`. Kedalaman dibatasi oleh TIPE-nya, tak perlu dijaga lewat konvensi.
  */
 export interface NavSubGroup {
   label: string;
@@ -99,7 +99,7 @@ function canReadAll(role: Role): boolean {
 
 /** isLead — lead/SPV level of one division (packages/core permission.isLead). */
 function isLead(role: Role, division: string): boolean {
-  return role.level === 'lead' && inDivision(role, division);
+  return role.level === 'spv' && inDivision(role, division);
 }
 
 /**
@@ -124,6 +124,12 @@ function divisionQueue(division: string): (role: Role) => boolean {
 // ---------------------------------------------------------------------------
 // The table. Every gate names the server gate it mirrors; every UNGATED item
 // says why it is universal, so the next reader never has to re-derive it.
+//
+// Sidebar IA v4 (keputusan pemilik 2026-12-23, `docs/CDPS_Sidebar_IA_v4.md`):
+// grup disusun menurut PEKERJAAN DIVISI. Yang berubah di v4 HANYA grup, urutan,
+// dan dua pintu baru (Jadwal Produksi, Antrean SMO & Content Strategist) —
+// TIDAK ADA satu pun gerbang `access` yang berubah. Setiap baris yang pindah
+// grup membawa gerbangnya apa adanya.
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
@@ -159,9 +165,15 @@ const BERANDA: NavNode[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// AKUISISI — Wave 1 stream A (M0 Sales + M1 Leads) + Wave 3 (M2, M3)
+// SALES & MARKETING — Wave 1 stream A (M0 Sales + M1 Leads) + Wave 3 (M2, M3).
+//
+// Di v3 grup ini bernama "Akuisisi". v4 membubarkan grup "Katalog & Penawaran":
+// Kalkulator Penawaran pulang ke sini (alat closing Sales), Master Service List
+// pindah ke "Alat & Referensi". Dua menu KINERJA-nya (Kinerja Sales, Performa
+// Marketing) pindah ke "Tim & Kinerja" — di sinilah Finance dulu melihat judul
+// grup "Akuisisi" hanya untuk satu menu.
 // ---------------------------------------------------------------------------
-const AKUISISI: NavNode[] = [
+const SALES_MARKETING: NavNode[] = [
   // Gerbang server keras: `leads.canReadPool` (Sales level apa pun) +
   // `leads.leadListScope` (Marketing level apa pun, Sales lead). Divisi lain
   // dapat 403, bukan daftar kosong. Apakah Sales STAFF juga boleh menjangkau
@@ -171,41 +183,27 @@ const AKUISISI: NavNode[] = [
   { href: '/leads', label: 'Leads', access: ownedBy(SALES, MARKETING) },
   // M0 §9: workspace attempt adalah milik Sales.
   { href: '/sales', label: 'Sales Workspace', access: ownedBy(SALES) },
-  // Mirror gerbang yang sudah ada di dalam marketing/page.tsx.
-  { href: '/marketing', label: 'Campaign Marketing', access: ownedBy(MARKETING) },
-  // Kinerja Sales (M0 §7.1): dashboard closing rate/deal cycle/OKR. `ownedBy`
-  // sudah mencakup OD/Director; scope per-baris (staff = sendiri, lead/SPV =
-  // divisi) tugas `salesperf.scopeFor`, bukan tugas menu.
-  //
-  // FINANCE ikut sejak 2026-09-10 (permintaan pemilik, PR-3): halaman ini
-  // memuat tab **Laporan Penjualan** yang gerbangnya `canViewSalesReport`, dan
-  // Finance ada di dalamnya. Tab lain di halaman itu tetap 403 untuk Finance
-  // dan memang tidak dirender untuknya — menyembunyikan seluruh menunya justru
-  // membuat satu-satunya laporan yang diminta pemilik tak bisa dijangkau.
-  { href: '/sales/kinerja', label: 'Kinerja Sales', access: ownedBy(SALES, FINANCE) },
-  { href: '/marketing/performance', label: 'Performa Marketing', access: ownedBy(MARKETING) },
-];
-
-// ---------------------------------------------------------------------------
-// KATALOG & PENAWARAN
-// ---------------------------------------------------------------------------
-const KATALOG: NavNode[] = [
-  // Baca MSL terbuka untuk aktor terautentikasi mana pun; hanya menyunting yang
-  // bergerbang (`msl.canEditMasterServices`).
-  { href: '/master-services', label: 'Master Service List' },
   // Alat closing M0 (pratinjau penawaran memberi makan form Closing).
   // Milik Sales per PERMISSIONS.md "M0 Sales".
   { href: '/sales/kalkulator', label: 'Kalkulator Penawaran', access: ownedBy(SALES) },
+  // Mirror gerbang yang sudah ada di dalam marketing/page.tsx.
+  { href: '/marketing', label: 'Campaign Marketing', access: ownedBy(MARKETING) },
 ];
 
 // ---------------------------------------------------------------------------
-// KLIEN
+// KLIEN — data klien: siapa kliennya, sehat atau tidak, dan pintu portalnya.
+// Alat LAPORAN-nya (PDT, Master Deck) punya grup sendiri di bawah.
 // ---------------------------------------------------------------------------
 const KLIEN: NavNode[] = [
   // Wave 1 — stream B (M4/M5). M4: Sales PIC + anggota alokasi, AM yang
   // ditugaskan (Account), dan PIC Komisi/Pembayaran (Finance). Barisnya sendiri
   // ter-scope RLS (`clients_select`).
   { href: '/clients', label: 'Direktori Klien', access: ownedBy(SALES, ACCOUNT, FINANCE) },
+  // M13 `health.canScope`: Account (level apa pun) + OD/Director. BEDA dari
+  // "Pantauan Risiko Klien" di bawah: halaman ini punya aksi **Pemindaian Skor**
+  // (trigger scan M13), bukan sekadar membaca snapshot (keputusan pemilik
+  // 2026-09-04 — keduanya dipertahankan).
+  { href: '/health', label: 'Client Health', access: ownedBy(ACCOUNT) },
   // M15-C1 Rule 11 — semua klien × Client Health terakhir (band, tren, komponen
   // penarik, AM). Read-only, urut At Risk dulu. Sengaja BUKAN read-everywhere
   // biasa: gerbangnya persis seperti yang dikirim `portal.go`.
@@ -214,15 +212,57 @@ const KLIEN: NavNode[] = [
     label: 'Pantauan Risiko Klien',
     access: (role) => Boolean(role.director || role.od),
   },
-  // M13 `health.canScope`: Account (level apa pun) + OD/Director. BEDA dari
-  // "Pantauan Risiko Klien" di atas: halaman ini punya aksi **Pemindaian Skor**
-  // (trigger scan M13), bukan sekadar membaca snapshot (keputusan pemilik
-  // 2026-09-04 — keduanya dipertahankan).
-  { href: '/health', label: 'Client Health', access: ownedBy(ACCOUNT) },
+  // Gelombang C — Showcase Klien Terbaik. Gerbangnya mencerminkan
+  // `domain/showcase.canReadShowcase`, dan ia adalah pengecualian PERTAMA yang
+  // memberi divisi Sales akses ke data klien di luar `/clients`
+  // (keputusan pemilik C-1, 2026-09-07 — pengecualian terhadap Role Matrix
+  // Fase 0 §4). Ditulis `ownedBy(ACCOUNT, SALES)` dan BUKAN dengan
+  // menambahkan SALES ke baris lain di grup ini: pengecualiannya berlaku
+  // untuk SATU halaman, dan bentuk penulisannya harus membuat itu terlihat.
+  {
+    href: '/showcase',
+    label: 'Showcase Klien Terbaik',
+    // Pemilik 2026-12-19: seluruh tim Sales harus bisa melihat Showcase.
+    // Sales Admin ikut eksplisit (peran berlapis), dan SPV dengan divisi
+    // tambahan Account/Sales juga — cermin `showcase.canReadShowcase`.
+    access: (role) =>
+      ownedBy(ACCOUNT, SALES)(role)
+      || Boolean(role.sales_admin)
+      || (role.level === 'spv'
+        && (role.spv_divisi_tambahan ?? []).some((d) =>
+          [ACCOUNT, SALES].some((n) => n.toLowerCase() === d.toLowerCase()))),
+  },
+  // M15-C2: menyediakan kontak Client Portal. Otoritas yang sama dengan
+  // mengelola kontaknya sendiri (canManageOneClientContact) — Account
+  // lead/Director untuk Klien mana pun, Account staff (AM) untuk miliknya —
+  // plus OD read-only, mencerminkan pembagian yang sama dengan vendor-accounts.
+  // v4: PINDAH dari "Admin". Ini pekerjaan AM atas kliennya, bukan pengaturan
+  // sistem; di Admin ia membuat setiap AM melihat judul grup Admin.
+  {
+    href: '/admin/client-contacts',
+    label: 'Akses Portal Klien',
+    access: (role) => Boolean(role.director || role.od || role.division === 'Account'),
+  },
+];
+
+// ---------------------------------------------------------------------------
+// LAPORAN KLIEN — grup BARU di v4: data toko masuk, laporan dan deck keluar.
+//
+// Dipisah dari "Klien" karena pemakainya berbeda: divisi Ads memegang ketiga
+// menu ini tanpa memegang Direktori Klien, dan di v3 ia melihat judul grup
+// "Klien" untuk halaman yang sebenarnya alat laporan.
+// ---------------------------------------------------------------------------
+const LAPORAN_KLIEN: NavNode[] = [
+  // G1-09 sub-langkah 3 — halaman upload batch PDT (Flow A langkah 2-6).
+  // Gerbang baris sesungguhnya (`canUploadBatch`: AM pemilik toko, atau
+  // lead/Director Account) ada di server; menu memakai `ownedBy(ACCOUNT)`,
+  // pola SAMA "Laporan PDT" di bawah (AM pemilik adalah pemakai utama).
+  // Sales TIDAK melihat menu ini (PDT-SALES-BACA hanya membuka Laporan).
+  { href: '/account/pdt/upload', label: 'Upload Data Toko (PDT)', access: ownedBy(ACCOUNT, ADS) },
   // G2-01 — laporan PDT (Pusat Data Toko) per toko klien (Flow B langkah 1,
   // PDT-21 Rule 21). Gerbang baris sesungguhnya (`canKirimLaporan`: AM pemilik
   // toko, atau lead/Director Account) ada di server; menu ini memakai
-  // `ownedBy(ACCOUNT)` — pola sama `/health` di atas — karena memangkas lebih
+  // `ownedBy(ACCOUNT)` — pola sama `/health` — karena memangkas lebih
   // sempit akan menyembunyikan halaman dari AM yang justru pemiliknya
   // (kepala berkas ini: "hiding something reachable = a silent regression").
   // PDT-ADS-BANTU-AM (keputusan pemilik 2026-10-01): divisi Ads ikut melihat
@@ -234,72 +274,91 @@ const KLIEN: NavNode[] = [
   // Sales ikut melihat menu ini, READ-ONLY dan hanya untuk klien yang ia
   // pegang sebagai Sales PIC. Gerbang barisnya `pdt.canBacaLaporanPdt` di
   // server + arm RLS Sales PIC (migrasi 20261228010000); halaman menyembunyikan
-  // Kirim/Terbitkan/Edit Narasi/Upload untuk Sales. Menu Upload di bawah TETAP
+  // Kirim/Terbitkan/Edit Narasi/Upload untuk Sales. Menu Upload di atas TETAP
   // tertutup bagi Sales.
   { href: '/account/pdt/laporan', label: 'Laporan PDT', access: ownedBy(ACCOUNT, ADS, SALES) },
-  // G1-09 sub-langkah 3 — halaman upload batch PDT (Flow A langkah 2-6).
-  // Gerbang baris sesungguhnya (`canUploadBatch`: AM pemilik toko, atau
-  // lead/Director Account) ada di server; menu memakai `ownedBy(ACCOUNT)`,
-  // pola SAMA "Laporan PDT" di atas (AM pemilik adalah pemakai utama).
-  { href: '/account/pdt/upload', label: 'Upload Data Toko (PDT)', access: ownedBy(ACCOUNT, ADS) },
-  // Gelombang C — Showcase Klien Terbaik. Gerbangnya mencerminkan
-  // `domain/showcase.canReadShowcase`, dan ia adalah **satu-satunya baris di
-  // seluruh tabel ini yang memberi divisi Sales akses ke data klien**
-  // (keputusan pemilik C-1, 2026-09-07 — pengecualian pertama terhadap Role
-  // Matrix Fase 0 §4). Ditulis `ownedBy(ACCOUNT, SALES)` dan BUKAN dengan
-  // menambahkan SALES ke baris `/clients` di atas: pengecualiannya berlaku
-  // untuk SATU halaman, dan bentuk penulisannya harus membuat itu terlihat.
-  { href: '/showcase', label: 'Showcase Klien Terbaik', access: ownedBy(ACCOUNT, SALES) },
+  // M23 Master Deck AM — deck Onboarding / Weekly / Monthly per toko. Cermin
+  // `masterdeck.canBacaMasterDeck` = pembaca Laporan PDT (Account, Ads, Sales
+  // PIC read-only) ∪ OD/Director; baris sesungguhnya disaring server + RLS.
+  { href: '/account/master-deck', label: 'Master Deck AM', access: ownedBy(ACCOUNT, ADS, SALES) },
 ];
 
 // ---------------------------------------------------------------------------
-// DELIVERY — Wave 2 (M6, M12, M7, M8, M9, M10) + alat divisi Ads
+// DELIVERY — Wave 2 (M6, M12, M7, M8, M9, M10) + pekerjaan Account atas
+// order masuk (Bridge MSDPS, Product Exchange).
 // ---------------------------------------------------------------------------
 
 /**
- * Papan Divisi — sub-grup (kedalaman 2, satu-satunya di menu ini).
+ * Papan Divisi — sub-grup (kedalaman 2): tujuh papan, satu per divisi delivery.
  *
  * IA v3 §5.6 "auto-scope": eksekutor kanal hanya melihat papan divisinya
- * sendiri, sementara AM/Head/Direktur melihat ketujuhnya. Itu **bukan aturan
- * baru** — ia jatuh langsung dari `divisionQueue` yang sudah mencerminkan
- * `account.listDivisionQueue`; yang v3 tambahkan hanyalah membungkusnya jadi
- * satu sub-grup yang bisa dilipat. Keanggotaan divisi datang dari Role Mapping
- * (`role.division`), tidak pernah dari daftar hardcoded.
+ * sendiri, sementara SPV Account/Direktur melihat ketujuhnya. Itu **bukan
+ * aturan baru** — ia jatuh langsung dari `divisionQueue` yang sudah
+ * mencerminkan `account.listDivisionQueue`. Keanggotaan divisi datang dari
+ * Role Mapping (`role.division`), tidak pernah dari daftar hardcoded.
+ *
+ * v4: sub-grup yang hanya menyisakan SATU papan untuk sebuah peran dirender
+ * sebagai tautan biasa (lihat `visibleNav`) — staff KOL langsung melihat "KOL"
+ * di grup Delivery, tanpa lipatan "Papan Divisi" berisi satu baris.
  */
-const PAPAN_DIVISI: NavSubGroup[] = [
-  {
-    label: 'Papan Divisi',
-    items: [
-      // M6: workspace AM. Account staff masuk lewat Strategi mereka sendiri
-      // (`account.listStrategies` punya arm AM), Account lead lewat antrean
-      // Intake yang belum ditugaskan (`account.canReadIntake`).
-      { href: '/account', label: 'Account & Service', access: ownedBy(ACCOUNT) },
-      // AI Optimizer (M17, DECISIONS.md 2026-09-01): gerbang baca yang sama
-      // dengan papan di bawah, tapi belum punya halaman papan sendiri — ia
-      // mendarat di antrean Task Execution generik, sudah terfilter lewat
-      // `?division=`. Tukar href-nya kalau halaman khusus dibangun.
-      { href: '/tasks?division=AI+Optimizer', label: 'AI Optimizer', access: divisionQueue(AI_OPTIMIZER) },
-      // Lima papan antrean Brief yang punya halaman sendiri — lihat divisionQueue().
-      { href: '/ads', label: 'Ads', access: divisionQueue(ADS) },
-      { href: '/creative', label: 'Creative', access: divisionQueue(CREATIVE) },
-      // PR-B (OD 20 Nov 2026) — menu kerja per peran Creative. Peran (SMO /
-      // Content Strategist / Content Creator) adalah data runtime
-      // (`creative_peran_pic`), bukan role JWT, jadi menu dibuka untuk seluruh
-      // papan Creative; isi tiap halaman di-scope server (listTahapTugas).
-      { href: '/creative/content-strategist', label: 'Content Strategist', access: divisionQueue(CREATIVE) },
-      { href: '/creative/videographer', label: 'Videographer / Content Creator', access: divisionQueue(CREATIVE) },
-      { href: '/creative/smo', label: 'Social Media Officer', access: divisionQueue(CREATIVE) },
-      // Cermin `creativeTahap.canSeeOverview`: OD/Director, Leader Creative, Account lead.
-      { href: '/creative/overview', label: 'Leader Overview Dashboard', access: (role) => canReadAll(role) || isLead(role, CREATIVE) || isLead(role, ACCOUNT) },
-      { href: '/kol', label: 'KOL', access: divisionQueue(KOL) },
-      { href: '/livestream', label: 'Live Stream', access: divisionQueue(LIVE_STREAM) },
-      // M18 — Store Operation dapat papannya sendiri: unit kerjanya adalah baris
-      // SKU, dan antrean generik `/tasks` tidak punya tempat untuk itu (satu
-      // Brief "optimasi 7 SKU" terbaca sebagai satu baris atom).
-      { href: '/store-ops', label: 'Store Operation', access: divisionQueue(STORE_OPS) },
-    ],
-  },
-];
+const PAPAN_DIVISI: NavSubGroup = {
+  label: 'Papan Divisi',
+  items: [
+    // M6: workspace AM. Account staff masuk lewat Strategi mereka sendiri
+    // (`account.listStrategies` punya arm AM), Account lead lewat antrean
+    // Intake yang belum ditugaskan (`account.canReadIntake`).
+    { href: '/account', label: 'Account & Service', access: ownedBy(ACCOUNT) },
+    // AI Optimizer (M17, DECISIONS.md 2026-09-01): gerbang baca yang sama
+    // dengan papan di bawah, tapi belum punya halaman papan sendiri — ia
+    // mendarat di antrean Task Execution generik, sudah terfilter lewat
+    // `?division=`. Tukar href-nya kalau halaman khusus dibangun.
+    { href: '/tasks?division=AI+Optimizer', label: 'AI Optimizer', access: divisionQueue(AI_OPTIMIZER) },
+    // Papan antrean Brief yang punya halaman sendiri — lihat divisionQueue().
+    { href: '/ads', label: 'Ads', access: divisionQueue(ADS) },
+    { href: '/creative', label: 'Creative', access: divisionQueue(CREATIVE) },
+    { href: '/kol', label: 'KOL', access: divisionQueue(KOL) },
+    { href: '/livestream', label: 'Live Stream', access: divisionQueue(LIVE_STREAM) },
+    // M18 — Store Operation dapat papannya sendiri: unit kerjanya adalah baris
+    // SKU, dan antrean generik `/tasks` tidak punya tempat untuk itu (satu
+    // Brief "optimasi 7 SKU" terbaca sebagai satu baris atom).
+    { href: '/store-ops', label: 'Store Operation', access: divisionQueue(STORE_OPS) },
+  ],
+};
+
+/**
+ * Produksi Creative — sub-grup KEDUA (v4). Menu kerja di dalam divisi Creative:
+ * jadwal, tiga halaman peran, antrean SMO & Content Strategist, dan overview
+ * Leader. Di v3 empat di antaranya menumpang di "Papan Divisi", sehingga
+ * sub-grup itu memuat sebelas baris dan tujuh papannya tidak lagi terbaca
+ * sebagai tujuh papan.
+ */
+const PRODUKSI_CREATIVE: NavSubGroup = {
+  label: 'Produksi Creative',
+  items: [
+    // M19 Creative Daily Ops — jadwal harian per studio. PINTU BARU di v4
+    // (keputusan pemilik 2026-12-23): halamannya sudah ada sejak M19 tapi hanya
+    // terjangkau lewat tombol di `/creative`. Cermin `dailyops.canReadSchedule`:
+    // read-all, SPV Creative, atau orang divisi Creative. SPV ACCOUNT TIDAK
+    // termasuk (beda dari papan `/creative`, yang memakai `divisionQueue`) —
+    // server menjawab `MSG_BACA_JADWAL_FORBIDDEN` untuknya.
+    { href: '/creative/schedule', label: 'Jadwal Produksi', access: ownedBy(CREATIVE) },
+    // PR-B (OD 20 Nov 2026) — menu kerja per peran Creative. Peran (SMO /
+    // Content Strategist / Content Creator) adalah data runtime
+    // (`creative_peran_pic`), bukan role JWT, jadi menu dibuka untuk seluruh
+    // papan Creative; isi tiap halaman di-scope server (listTahapTugas).
+    // Menampilkan HANYA menu peran milik orangnya butuh `/me` mengirim peran
+    // itu — tahap dua, belum dikerjakan (IA v4 §6).
+    { href: '/creative/content-strategist', label: 'Content Strategist', access: divisionQueue(CREATIVE) },
+    { href: '/creative/videographer', label: 'Videographer / Content Creator', access: divisionQueue(CREATIVE) },
+    { href: '/creative/smo', label: 'Social Media Officer', access: divisionQueue(CREATIVE) },
+    // M19 antrean SMO & Content Strategist (mesin #34). PINTU BARU di v4, sama
+    // seperti Jadwal Produksi di atas. Cermin `scs.canReadQueue` — predikatnya
+    // identik dengan `dailyops.canReadSchedule`, jadi SPV Account juga tidak.
+    { href: '/creative/scs', label: 'Antrean SMO & Content Strategist', access: ownedBy(CREATIVE) },
+    // Cermin `creativeTahap.canSeeOverview`: OD/Director, Leader Creative, Account lead.
+    { href: '/creative/overview', label: 'Leader Overview Dashboard', access: (role) => canReadAll(role) || isLead(role, CREATIVE) || isLead(role, ACCOUNT) },
+  ],
+};
 
 const DELIVERY: NavNode[] = [
   // M12: `/my-tasks` ber-scope diri sendiri, dan Task PIC adalah staff divisi
@@ -336,53 +395,36 @@ const DELIVERY: NavNode[] = [
       // masih terbuka) jadi ia tidak dapat gerbang ini.
       isLead(role, AI_OPTIMIZER),
   },
-  ...PAPAN_DIVISI,
-  // Dua alat kerja divisi Ads (Gelombang 3 & 4) DIPINDAH ke grup "MEA AI Tools"
-  // atas permintaan pemilik 2026-09-06 — lihat catatan di grup itu.
-];
-
-// ---------------------------------------------------------------------------
-// MEA AI TOOLS — alat bantu kerja divisi.
-//
-// Grup ini dulu berisi DUA alat HTML self-contained yang di-embed lewat iframe
-// (`/tools/[slug]`): "AM - baseline riset" (MEA Video Factory) dan "AM Co-Pilot"
-// (MEA AM Cockpit). Keduanya **dipensiunkan** 2026-09-21 (`docs/DECISIONS.md`
-// "PENSIUN-AMTOOLS") berikut registry `embedded-tools.ts`, halaman
-// `/tools/[slug]`, dan asetnya di `public/tools/`. Jangan menghidupkannya lagi
-// tanpa ketokan baru — pensiunnya disengaja, bukan kelalaian.
-//
-// Yang tersisa adalah dua alat Ads, halaman React ber-API biasa.
-//
-// ⚠️ Berbeda dari sisa tabel ini, di grup ini setiap baris WAJIB bergerbang:
-// judul grup hanya muncul untuk divisi yang benar-benar punya akses (`visibleNav`
-// membuang seksi yang kosong), jadi satu baris tanpa `access` akan membocorkan
-// judul grup ke SEMUA divisi. Dikunci oleh tes di `nav.test.ts`.
-// ---------------------------------------------------------------------------
-const MEA_AI_TOOLS: NavNode[] = [
-  // Dua alat Ads, DIPINDAH ke sini dari grup Delivery atas permintaan pemilik
-  // 2026-09-06 (DECISIONS.md) — mencabut keputusan 2026-09-04 yang menahannya di
-  // Delivery "karena keduanya halaman React ber-API, bukan HTML embed". Alasan
-  // pencabutannya: pengelompokan itu memakai CARA BANGUN sebagai kriteria,
-  // sedangkan pemilik memakai CARA PAKAI — bagi penggunanya semua baris di grup
-  // ini sama-sama "alat bantu AI MEA".
-  //
-  // Predikatnya dicocokkan SECARA REFERENSI oleh `nav.test.ts` —
-  // `canUseSkuScreener`/`canUseAdsScanner` adalah predikat yang sama yang
-  // dipakai halamannya sendiri, bukan salinan.
-  //
-  // Href TIDAK berubah (`/ads/screening`, `/ads/scanner`): tautan sudah beredar
-  // dan tes anti-regresi memakukannya. Yang berubah hanya label + grup.
-  //
-  // Dua baris terpisah dengan sengaja: keduanya menjawab pertanyaan berbeda di
-  // titik funnel yang berbeda (SKU mana yang layak diiklankan sama sekali vs
-  // bagaimana performa budget yang sudah dibelanjakan minggu ini), membaca
-  // export yang berbeda, dan menyimpan ke tabel yang berbeda.
-  { href: '/ads/screening', label: 'Shopee Screening SKU', access: canUseSkuScreener },
-  { href: '/ads/scanner', label: 'TikTok Ads Scanner', access: canUseAdsScanner },
-  // M21 Tugas Grok Bot (docs/decisions/2026-11-09-tugas-grok-bot.md). Bergerbang
-  // `canUseGrokBot` — mati selama NEXT_PUBLIC_GROKBOT_ENABLED != '1', jadi judul
-  // grup tidak bocor sebelum pemilik menyalakan modulnya.
-  { href: '/grok-bot', label: 'Tugas Grok Bot', access: canUseGrokBot },
+  // Bridge MSDPS→CDPS Fase 1 — inbox order eksternal dari MEAGO!/MCN MEA.
+  // Gerbang D10 (dibaca ulang, lihat DECISIONS.md 2026-09-10): lead Account
+  // ATAU Director — sama persis `bridge.canDecideOrder`. OD melihat lewat
+  // `canReadAll` (read-only everywhere, Fase 0 §4) tapi tidak bisa
+  // Accept/Reject — itu digerbang lagi di halamannya sendiri.
+  // v4: PINDAH dari "Keuangan". Inbox ini adalah pintu masuk order ke delivery
+  // dan dikerjakan SPV Account; Finance tidak pernah melihatnya.
+  { href: '/bridge/inbox', label: 'Bridge MSDPS (MEAGO!)', access: (role) => canReadAll(role) || isLead(role, ACCOUNT) },
+  // M3-B — halaman Kandidat PX. AM (divisi Account, staff maupun lead) melihat
+  // kliennya sendiri; Director menembus lintas-divisi. Cermin scope
+  // `productexchange.listKandidat` (AM=miliknya, Lead Account/Director=semua) —
+  // OD SENGAJA tidak di sini (beda dari `/px/katalog` di bawah): halaman ini
+  // adalah alat kerja AM (konfirmasi kategori), bukan bacaan lintas-divisi.
+  // v4: PINDAH dari "Admin" bersama Katalog PX — keduanya pekerjaan Account.
+  {
+    href: '/px/kandidat',
+    label: 'Kandidat PX',
+    access: (role) => Boolean(role.director) || role.division === 'Account',
+  },
+  // M3-B — Katalog PX + laporan kreator_kosong. Lead Account/Director/OD saja
+  // (`productexchange.canLihatKatalogPx`) — AM staff TIDAK melihat halaman
+  // ini (beda dari `/px/kandidat` di atas): katalog adalah bacaan agregat
+  // lintas klien, bukan alat kerja per-klien.
+  {
+    href: '/px/katalog',
+    label: 'Katalog PX',
+    access: (role) => Boolean(role.director || role.od) || (role.level === 'spv' && role.division === 'Account'),
+  },
+  PAPAN_DIVISI,
+  PRODUKSI_CREATIVE,
   // ANCHOR-NAV-DELIVERY (F-1/F-7) — titik sisip entri nav Jalur B (Delivery:
   // Creative/Ads/KOL/tasks). Tambahkan DI SINI; anchor Jalur A ada di ujung
   // `KEUANGAN` di bawah, hunk terpisah, supaya dua jalur paralel tidak pernah
@@ -392,13 +434,21 @@ const MEA_AI_TOOLS: NavNode[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// KEUANGAN — Wave 1 stream B (M5)
+// KEUANGAN — Wave 1 stream B (M5). Sejak v4 isinya HANYA pekerjaan Finance:
+// Bridge MSDPS pindah ke Delivery, Peta Layanan Kontrak ke Alat & Referensi.
 // ---------------------------------------------------------------------------
 const KEUANGAN: NavNode[] = [
   // M5 §8.1: hanya Finance yang menetapkan Payment Status otoritatif, dan
   // catatan pra-verifikasi "visible to Finance only".
   { href: '/finance', label: 'Finance', access: ownedBy(FINANCE) },
+  // Refund layanan (Yulianti 2026-12-06, keputusan 2026-12-11): pengajuan dari
+  // tombol Refund / Ajukan Refund di Delivery Klien. Gerbang = `refund.
+  // canViewRefundQueue` (Finance semua level + OD/Director).
+  { href: '/finance/refund', label: 'Antrean Refund', access: ownedBy(FINANCE) },
   { href: '/finance/reminders', label: 'Reminder Pembayaran', access: ownedBy(FINANCE) },
+  // Rekap selisih pembayaran yang tidak ditagih ulang (Syifa, 2026-12-01).
+  // Gerbang sama dengan antrean Finance (`finance.canReadFinanceQueue`).
+  { href: '/finance/selisih-pembayaran', label: 'Rekap Selisih Pembayaran', access: ownedBy(FINANCE) },
   // D-3 tutup buku. Gerbangnya SENGAJA lebih sempit dari `ownedBy(FINANCE)`:
   // RLS `book_periods` hanya membuka bacaan untuk read-all atau LEAD, jadi
   // staf Finance yang melihat menunya akan mendarat di halaman kosong — menu
@@ -410,12 +460,6 @@ const KEUANGAN: NavNode[] = [
     label: 'Tutup Buku',
     access: (role) => canReadAll(role) || isLead(role, FINANCE),
   },
-  // Bridge MSDPS→CDPS Fase 1 — inbox order eksternal dari MEAGO!/MCN MEA.
-  // Gerbang D10 (dibaca ulang, lihat DECISIONS.md 2026-09-10): lead Account
-  // ATAU Director — sama persis `bridge.canDecideOrder`. OD melihat lewat
-  // `canReadAll` (read-only everywhere, Fase 0 §4) tapi tidak bisa
-  // Accept/Reject — itu digerbang lagi di halamannya sendiri.
-  { href: '/bridge/inbox', label: 'Bridge MSDPS (MEAGO!)', access: (role) => canReadAll(role) || isLead(role, ACCOUNT) },
   // ANCHOR-NAV-KEUANGAN (F-1/F-7) — titik sisip entri nav Jalur A (Uang &
   // Klien: finance/permintaan/contracts/sales, termasuk antrean Permintaan
   // Finance A-2). Anchor Jalur B ada di ujung `DELIVERY` di atas. Aturan yang
@@ -423,9 +467,16 @@ const KEUANGAN: NavNode[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// TIM — Wave 3 (M14, M15-C1)
+// TIM & KINERJA — Wave 3 (M14, M15-C1) + semua menu "bagaimana tim saya".
+//
+// Di v3 grup ini bernama "Tim". v4 mengumpulkan ke sini menu kinerja yang dulu
+// tersebar (Kinerja Sales, Performa Marketing dari "Akuisisi") dan dua menu
+// atasan yang dulu membuat setiap Lead/SPV melihat grup "Admin" untuk satu-dua
+// baris (Tim Lead, Adopsi Sistem). "Kinerja Saya" SENGAJA tinggal di Beranda:
+// ia halaman kedua yang paling sering dibuka semua orang, dan memindahkannya ke
+// grup yang terlipat menambah satu klik untuk seluruh perusahaan.
 // ---------------------------------------------------------------------------
-const TIM: NavNode[] = [
+const TIM_KINERJA: NavNode[] = [
   // Penugasan Internal — atasan menugaskan anggota timnya, di luar rantai
   // Klien→Service→Brief. TANPA GERBANG dengan sengaja: setiap karyawan di setiap
   // divisi bisa diberi satu, dan scope bacanya murni per-baris (sendiri / divisi
@@ -437,20 +488,116 @@ const TIM: NavNode[] = [
   // M15-C1 Rule 10 — landing SPV/Lead: rollup skor divisi, daftar klien divisi,
   // antrean block-request. Gerbangnya mirror `portal.go` dan sengaja BUKAN
   // read-everywhere: Director + lead divisi, jadi OD berlapis tidak dapat.
+  // + SEMUA Sales (keputusan 2026-11-27 `sales-pic-delivery-klien-baca`): Sales
+  // staff hanya mendapat board Progres Layanan klien yang ia closing (server
+  // memfilter `sales_pic_id`), bukan rollup skor tim.
   {
     href: '/portal/team',
     label: 'Kinerja Divisi',
-    access: (role) => Boolean(role.director) || role.level === 'lead',
+    // 2026-12-15: SPV (rollup se-divisi) dan Lead (rollup timnya, disempitkan RLS).
+    access: (role) => Boolean(role.director) || role.level === 'spv' || role.level === 'lead' || role.division === 'Sales',
   },
   // M14: setiap staff melihat skornya sendiri dengan rincian penuh. Universal.
   // BEDA dari "Kinerja Divisi" di atas: halaman ini universal (bukan hanya lead)
   // dan memuat halaman Konfigurasi bobot (keputusan pemilik 2026-09-04 —
   // keduanya dipertahankan).
   { href: '/performance', label: 'Team Performance' },
+  // Kinerja Sales (M0 §7.1): dashboard closing rate/deal cycle/OKR. `ownedBy`
+  // sudah mencakup OD/Director; scope per-baris (staff = sendiri, lead/SPV =
+  // divisi) tugas `salesperf.scopeFor`, bukan tugas menu.
+  //
+  // FINANCE ikut sejak 2026-09-10 (permintaan pemilik, PR-3): halaman ini
+  // memuat tab **Laporan Penjualan** yang gerbangnya `canViewSalesReport`, dan
+  // Finance ada di dalamnya. Tab lain di halaman itu tetap 403 untuk Finance
+  // dan memang tidak dirender untuknya — menyembunyikan seluruh menunya justru
+  // membuat satu-satunya laporan yang diminta pemilik tak bisa dijangkau.
+  { href: '/sales/kinerja', label: 'Kinerja Sales', access: ownedBy(SALES, FINANCE) },
+  { href: '/marketing/performance', label: 'Performa Marketing', access: ownedBy(MARKETING) },
+  // Tim Lead (keputusan 2026-12-15): Direktur & SPV sedivisi mengatur anggota
+  // tim; OD/HR membaca; Lead melihat timnya sendiri. Server menggerbang.
+  // v4: PINDAH dari "Admin" — ini menu atasan atas timnya, bukan pengaturan
+  // sistem. Alamatnya tetap `/admin/tim-lead`.
+  {
+    href: '/admin/tim-lead',
+    label: 'Tim Lead',
+    access: (role) =>
+      Boolean(role.director || role.od) || role.division === 'HR' || role.level === 'spv' || role.level === 'lead',
+  },
+  // Adopsi Sistem (pemilik 2026-09-10): jam pemakaian, sesi, page view, dan
+  // cakupan fitur per anggota per bulan. Cermin `adopsi.canViewAdopsi` —
+  // OD/Director seluruh agensi, lead divisi HANYA divisinya (ketokan pemilik
+  // 2026-09-11, `PR4-SIAPA-BOLEH-LIHAT`). Menu ini cuma memutuskan apakah
+  // pintunya terlihat; penyaringan barisnya ada di server (`adopsiScopeFor`),
+  // dan itulah satu-satunya tempat cakupan diputuskan.
+  // v4: PINDAH dari "Admin", alasan yang sama dengan Tim Lead di atas.
+  {
+    href: '/admin/adopsi',
+    label: 'Adopsi Sistem',
+    access: (role) => Boolean(role.director || role.od) || (role.level === 'spv' && role.division !== ''),
+  },
 ];
 
 // ---------------------------------------------------------------------------
-// ADMIN
+// ALAT & REFERENSI — alat bantu kerja dan bahan rujukan.
+//
+// Riwayat nama: "Alat Bantu AM" → "MEA AI Tools" (permintaan pemilik
+// 2026-09-04) → "Alat & Referensi" (keputusan pemilik 2026-12-23, IA v4). Nama
+// lama tidak lagi cocok dengan isinya begitu dua bahan rujukan masuk: Master
+// Service List dan Peta Layanan Kontrak bukan alat AI.
+//
+// Grup ini dulu berisi DUA alat HTML self-contained yang di-embed lewat iframe
+// (`/tools/[slug]`): "AM - baseline riset" (MEA Video Factory) dan "AM Co-Pilot"
+// (MEA AM Cockpit). Keduanya **dipensiunkan** 2026-09-21 (`docs/DECISIONS.md`
+// "PENSIUN-AMTOOLS") berikut registry `embedded-tools.ts`, halaman
+// `/tools/[slug]`, dan asetnya di `public/tools/`. Jangan menghidupkannya lagi
+// tanpa ketokan baru — pensiunnya disengaja, bukan kelalaian.
+//
+// ⚠️ Aturan "setiap baris di grup ini WAJIB bergerbang" dari v3 SUDAH TIDAK
+// BERLAKU: Master Service List universal, jadi judul grup ini memang tampil
+// untuk semua orang. Itu disengaja — tujuannya justru memberi MSL rumah yang
+// tidak menjadi grup-satu-menu di sidebar setiap divisi.
+// ---------------------------------------------------------------------------
+const ALAT_REFERENSI: NavNode[] = [
+  // Baca MSL terbuka untuk aktor terautentikasi mana pun; hanya menyunting yang
+  // bergerbang (`msl.canEditMasterServices`). v4: PINDAH dari grup "Katalog &
+  // Penawaran" yang dibubarkan.
+  { href: '/master-services', label: 'Master Service List' },
+  // Draft Kontrak (SPK) Otomatis: laporan peta nama jasa → paket (follow-up 3,
+  // 16 Des 2026) — READ-ONLY untuk semua (`kontrak.canBacaKatalog`); peta diisi
+  // migrasi seed. Sales & Finance melihat nama jasa mana yang perlu pilih paket manual.
+  // v4: PINDAH dari "Keuangan". Dibaca Sales DAN Finance, jadi di grup milik
+  // salah satunya ia selalu jadi menu tunggal bagi yang lain.
+  {
+    href: '/kontrak/peta',
+    label: 'Peta Layanan Kontrak',
+    access: (role) => canReadAll(role) || !!role.sales_admin || ownedBy(SALES, FINANCE)(role),
+  },
+  // M21 Tugas Grok Bot (docs/decisions/2026-11-09-tugas-grok-bot.md). Bergerbang
+  // `canUseGrokBot` — mati selama NEXT_PUBLIC_GROKBOT_ENABLED != '1'.
+  { href: '/grok-bot', label: 'Tugas Grok Bot', access: canUseGrokBot },
+  // Dua alat Ads, dipindah ke grup ini dari Delivery atas permintaan pemilik
+  // 2026-09-06 (DECISIONS.md): pemilik mengelompokkan menurut CARA PAKAI, bukan
+  // cara bangun — bagi penggunanya ini "alat bantu", bukan papan kerja.
+  //
+  // Predikatnya dicocokkan SECARA REFERENSI oleh `nav.test.ts` —
+  // `canUseSkuScreener`/`canUseAdsScanner` adalah predikat yang sama yang
+  // dipakai halamannya sendiri, bukan salinan.
+  //
+  // Href TIDAK berubah (`/ads/screening`, `/ads/scanner`): tautan sudah beredar
+  // dan tes anti-regresi memakukannya.
+  //
+  // Dua baris terpisah dengan sengaja: keduanya menjawab pertanyaan berbeda di
+  // titik funnel yang berbeda (SKU mana yang layak diiklankan sama sekali vs
+  // bagaimana performa budget yang sudah dibelanjakan minggu ini), membaca
+  // export yang berbeda, dan menyimpan ke tabel yang berbeda.
+  { href: '/ads/screening', label: 'Shopee Screening SKU', access: canUseSkuScreener },
+  { href: '/ads/scanner', label: 'TikTok Ads Scanner', access: canUseAdsScanner },
+];
+
+// ---------------------------------------------------------------------------
+// ADMIN — pengaturan sistem dan kalibrasi. Sejak v4 tidak ada lagi alat kerja
+// harian di sini, jadi grup ini hanya terlihat oleh HR, SPV Account, OD dan
+// Director.
 // ---------------------------------------------------------------------------
 /**
  * Divisi CDPS yang memikul pekerjaan roster karyawan (mutasi, tambah karyawan,
@@ -481,23 +628,30 @@ const ADMIN: NavNode[] = [
     label: 'Role Mapping',
     access: (role) => Boolean(role.director || role.od),
   },
-  // Adopsi Sistem (pemilik 2026-09-10): jam pemakaian, sesi, page view, dan
-  // cakupan fitur per anggota per bulan. Cermin `adopsi.canViewAdopsi` —
-  // OD/Director seluruh agensi, lead divisi HANYA divisinya (ketokan pemilik
-  // 2026-09-11, `PR4-SIAPA-BOLEH-LIHAT`). Menu ini cuma memutuskan apakah
-  // pintunya terlihat; penyaringan barisnya ada di server (`adopsiScopeFor`),
-  // dan itulah satu-satunya tempat cakupan diputuskan.
-  {
-    href: '/admin/adopsi',
-    label: 'Adopsi Sistem',
-    access: (role) => Boolean(role.director || role.od) || (role.level === 'lead' && role.division !== ''),
-  },
   // Kalender hari libur di balik setiap hitungan "hari kerja" (SLA Kelola Klien).
   // Gerbang yang sama dengan sisa bidang admin: Director menulis, OD membaca.
   {
     href: '/admin/hari-libur',
     label: 'Hari Libur',
     access: (role) => Boolean(role.director || role.od),
+  },
+  // Template pertanyaan Interview per jenis jasa (2026-11-19). Tulis = Head of
+  // Account / Director (`interviewTemplate.canManageTemplate`); OD membaca.
+  // Server juga mengizinkan staf Account membaca (form interview butuh itu),
+  // tapi pintu ADMIN-nya hanya untuk yang mengelola + OD.
+  {
+    href: '/admin/interview-template',
+    label: 'Template Pertanyaan Interview',
+    access: (role) => Boolean(role.director || role.od) || (role.level === 'spv' && role.division === 'Account'),
+  },
+  // Tindak lanjut LT-61: menyediakan login vendor sendiri. Otoritas yang sama
+  // dengan vendor.canManageVendor (Account lead / Director) — yang mengelola
+  // catatan vendor mengelola apakah ia bisa login — plus OD read-only.
+  {
+    href: '/admin/vendor-accounts',
+    label: 'Akun Vendor',
+    access: (role) =>
+      Boolean(role.director || role.od || (role.level === 'spv' && role.division === 'Account')),
   },
   // PX-M2a — kalibrasi kelayakan SKU Product Exchange. Director-only untuk
   // MEMBACA dan MENULIS (`productexchange.canKelolaPolicy`), preseden
@@ -516,70 +670,24 @@ const ADMIN: NavNode[] = [
     label: 'Benchmark Skor PDT',
     access: (role) => Boolean(role.director),
   },
-  // M3-B — halaman Kandidat PX. AM (divisi Account, staff maupun lead) melihat
-  // kliennya sendiri; Director menembus lintas-divisi. Cermin scope
-  // `productexchange.listKandidat` (AM=miliknya, Lead Account/Director=semua) —
-  // OD SENGAJA tidak di sini (beda dari `/px/katalog` di bawah): halaman ini
-  // adalah alat kerja AM (konfirmasi kategori), bukan bacaan lintas-divisi.
-  {
-    href: '/px/kandidat',
-    label: 'Kandidat PX',
-    access: (role) => Boolean(role.director) || role.division === 'Account',
-  },
-  // M3-B — Katalog PX + laporan kreator_kosong. Lead Account/Director/OD saja
-  // (`productexchange.canLihatKatalogPx`) — AM staff TIDAK melihat halaman
-  // ini (beda dari `/px/kandidat` di atas): katalog adalah bacaan agregat
-  // lintas klien, bukan alat kerja per-klien.
-  {
-    href: '/px/katalog',
-    label: 'Katalog PX',
-    access: (role) => Boolean(role.director || role.od) || (role.level === 'lead' && role.division === 'Account'),
-  },
-  // Template pertanyaan Interview per jenis jasa (2026-11-19). Tulis = Head of
-  // Account / Director (`interviewTemplate.canManageTemplate`); OD membaca.
-  // Server juga mengizinkan staf Account membaca (form interview butuh itu),
-  // tapi pintu ADMIN-nya hanya untuk yang mengelola + OD.
-  {
-    href: '/admin/interview-template',
-    label: 'Template Pertanyaan Interview',
-    access: (role) => Boolean(role.director || role.od) || (role.level === 'lead' && role.division === 'Account'),
-  },
-  // Tindak lanjut LT-61: menyediakan login vendor sendiri. Otoritas yang sama
-  // dengan vendor.canManageVendor (Account lead / Director) — yang mengelola
-  // catatan vendor mengelola apakah ia bisa login — plus OD read-only.
-  {
-    href: '/admin/vendor-accounts',
-    label: 'Akun Vendor',
-    access: (role) =>
-      Boolean(role.director || role.od || (role.level === 'lead' && role.division === 'Account')),
-  },
-  // M15-C2: menyediakan kontak Client Portal. Otoritas yang sama dengan
-  // mengelola kontaknya sendiri (canManageOneClientContact) — Account
-  // lead/Director untuk Klien mana pun, Account staff (AM) untuk miliknya —
-  // plus OD read-only, mencerminkan pembagian yang sama dengan vendor-accounts.
-  {
-    href: '/admin/client-contacts',
-    label: 'Akses Portal Klien',
-    access: (role) => Boolean(role.director || role.od || role.division === 'Account'),
-  },
 ];
 
 /**
- * Model navigasi penuh, sebelum penyaringan peran — Sidebar IA v3 §2:
- * sembilan grup, semuanya berjudul (tidak ada lagi blok tanpa judul di atas).
+ * Model navigasi penuh, sebelum penyaringan peran — Sidebar IA v4 §2:
+ * sembilan grup, semuanya berjudul.
  *
  * `Notifikasi`, `Ganti Password` dan `Keluar` sengaja TIDAK di sini: ketiganya
  * pindah ke header (IA v3 §2 "Avatar menu"), dan `Header.tsx` sudah memuatnya.
  */
 export const NAV_SECTIONS: NavSection[] = [
   { title: 'Beranda', items: BERANDA },
-  { title: 'Akuisisi', items: AKUISISI },
-  { title: 'Katalog & Penawaran', items: KATALOG },
+  { title: 'Sales & Marketing', items: SALES_MARKETING },
   { title: 'Klien', items: KLIEN },
+  { title: 'Laporan Klien', items: LAPORAN_KLIEN },
   { title: 'Delivery', items: DELIVERY },
-  { title: 'MEA AI Tools', items: MEA_AI_TOOLS },
   { title: 'Keuangan', items: KEUANGAN },
-  { title: 'Tim', items: TIM },
+  { title: 'Tim & Kinerja', items: TIM_KINERJA },
+  { title: 'Alat & Referensi', items: ALAT_REFERENSI },
   { title: 'Admin', items: ADMIN },
 ];
 
@@ -607,6 +715,11 @@ export function canAccess(role: Role | null, item: NavItem): boolean {
  * visibleNav mengembalikan seksi yang boleh dilihat peran ini, membuang item
  * yang bergerbang keluar, sub-grup yang jadi kosong, dan seksi yang tak
  * menyisakan apa pun (jadi tak ada judul kosong yang ter-render).
+ *
+ * IA v4: sub-grup yang hanya menyisakan SATU tautan untuk peran ini diratakan
+ * menjadi tautan biasa. Lipatan "Papan Divisi" berisi satu papan adalah satu
+ * klik tambahan tanpa isi — staff KOL cukup melihat "KOL". Yang melihat dua
+ * papan atau lebih (SPV Account, OD, Director) tetap mendapat sub-grupnya.
  */
 export function visibleNav(role: Role | null): NavSection[] {
   return NAV_SECTIONS.map((section) => ({
@@ -615,7 +728,8 @@ export function visibleNav(role: Role | null): NavSection[] {
       .map((node): NavNode | null => {
         if (!isSubGroup(node)) return canAccess(role, node) ? node : null;
         const items = node.items.filter((item) => canAccess(role, item));
-        return items.length > 0 ? { ...node, items } : null;
+        if (items.length === 0) return null;
+        return items.length === 1 ? items[0] : { ...node, items };
       })
       .filter((node): node is NavNode => node !== null),
   })).filter((section) => section.items.length > 0);
@@ -661,7 +775,7 @@ export function isActiveHref(pathname: string, href: string): boolean {
  * kelas cacat yang sama yang dilarang kepala `CLAUDE.md` untuk stack Go yang
  * diarsipkan. Jadi pelapornya yang membawa kedua angka itu.
  *
- * `navFeatureOf` memakai `isActiveHref`, penyorot rute yang sama dengan yang
+ * `navFeatureOf` memakai `activeHrefOf`, penyorot rute yang sama dengan yang
  * dipakai rail — jadi "menu mana yang sedang dibuka" punya SATU jawaban di
  * seluruh aplikasi. Konsekuensi yang ikut: item ber-query-string
  * (`/tasks?division=…`) tidak pernah cocok, persis seperti ia tidak pernah
@@ -672,12 +786,7 @@ export function isActiveHref(pathname: string, href: string): boolean {
  * dalam) — bukan "tidak diketahui".
  */
 export function navFeatureOf(role: Role | null, pathname: string): string | null {
-  let best: string | null = null;
-  for (const item of visibleLinks(role)) {
-    if (!isActiveHref(pathname, item.href)) continue;
-    if (best === null || item.href.length > best.length) best = item.href;
-  }
-  return best;
+  return activeHrefOf(visibleNav(role), pathname);
 }
 
 /** Berapa entri menu yang terlihat peran ini — PENYEBUT cakupan fitur (lihat `navFeatureOf`). */
@@ -691,14 +800,40 @@ export function linksOf(node: NavNode): NavItem[] {
 }
 
 /**
- * Judul seksi yang memuat rute aktif, atau null — grup inilah yang terbuka saat
- * halaman dimuat (§5.1).
+ * Href entri menu yang PALING SPESIFIK untuk rute ini, atau null.
+ *
+ * `isActiveHref` mencocokkan awalan, jadi `/sales/kinerja` cocok dengan
+ * `/sales/kinerja` DAN `/sales`. Selama keduanya satu grup itu hanya membuat dua
+ * baris tersorot; sejak IA v4 keduanya beda grup (Sales & Marketing vs Tim &
+ * Kinerja), dan "yang pertama cocok" akan membuka grup yang SALAH. Pasangan lain
+ * yang sama: `/portal` vs `/portal/team` vs `/portal/management`, `/marketing`
+ * vs `/marketing/performance`, `/account` vs `/account/pdt/*`, `/creative` vs
+ * `/creative/*`. Yang terpanjang menang — satu aturan untuk sorotan menu, grup
+ * yang terbuka, dan pelapor Adopsi (`navFeatureOf`).
  */
-export function sectionOfRoute(sections: NavSection[], pathname: string): string | null {
+export function activeHrefOf(sections: NavSection[], pathname: string): string | null {
+  let best: string | null = null;
   for (const s of sections) {
     for (const node of s.items) {
-      if (linksOf(node).some((i) => isActiveHref(pathname, i.href))) return s.title;
+      for (const item of linksOf(node)) {
+        if (!isActiveHref(pathname, item.href)) continue;
+        if (best === null || item.href.length > best.length) best = item.href;
+      }
     }
+  }
+  return best;
+}
+
+/**
+ * Judul seksi yang memuat rute aktif, atau null — grup inilah yang terbuka saat
+ * halaman dimuat (§5.1). Memakai `activeHrefOf`, jadi grup yang terbuka selalu
+ * grup milik menu yang tersorot.
+ */
+export function sectionOfRoute(sections: NavSection[], pathname: string): string | null {
+  const active = activeHrefOf(sections, pathname);
+  if (active === null) return null;
+  for (const s of sections) {
+    if (s.items.some((node) => linksOf(node).some((i) => i.href === active))) return s.title;
   }
   return null;
 }

@@ -529,9 +529,19 @@ describe('ekstrakBarisTtVideo', () => {
     expect(ekstrakBarisTtVideo(aoa, 1, null)).toEqual([
       {
         platformContentId: 'V1', creatorPlatformId: 'KR-1', creatorHandle: 'Kreator A', isAkunToko: false,
-        vv: 10000, likes: 500, dibagikan: 20, klikProduk: 15, gmv: 2000000,
+        vv: 10000, likes: 500, dibagikan: 20, klikProduk: 15, gmv: 2000000, judul: 'caption',
       },
     ]);
+  });
+
+  it('judul = "Informasi Video": spasi dirapatkan, kosong/"-" ⇒ null, dipotong 300 karakter', () => {
+    const baris = (judul: string) => ['KR-1', 'V1', '', '', '0', '0', '0', '0', 'Kreator A', judul, '0', '0'];
+    const judulDari = (j: string) => ekstrakBarisTtVideo([HEADER_TT_VIDEO, baris(j)], 1, null)[0].judul;
+    // Bentuk asli ekspor Avitaskin Agu 2026: caption berakhir spasi dan memuat baris baru.
+    expect(judulDari('KOK BISA SAMPAI DIBILANG MIRIP LELE?!\nSIMAK YUK BUND 😩  #avitaskin ')).toBe('KOK BISA SAMPAI DIBILANG MIRIP LELE?! SIMAK YUK BUND 😩 #avitaskin');
+    expect(judulDari('   ')).toBeNull();
+    expect(judulDari('-')).toBeNull();
+    expect(judulDari('x'.repeat(500))).toHaveLength(300);
   });
 
   it('konvensi Seller Center (titik ribuan, koma desimal) — bukan Ads Manager', () => {
@@ -566,7 +576,7 @@ describe('ekstrakBarisTtVideo', () => {
     const headerMinimal = ['ID Video'];
     const aoa = [headerMinimal, ['V1']];
     expect(ekstrakBarisTtVideo(aoa, 1, null)).toEqual([
-      { platformContentId: 'V1', creatorPlatformId: null, creatorHandle: null, isAkunToko: false, vv: null, likes: null, dibagikan: null, klikProduk: null, gmv: null },
+      { platformContentId: 'V1', creatorPlatformId: null, creatorHandle: null, isAkunToko: false, vv: null, likes: null, dibagikan: null, klikProduk: null, gmv: null, judul: null },
     ]);
   });
 });
@@ -631,6 +641,8 @@ describe('ekstrakBarisShopeeLive (modul KESEMBILAN, sesi 24)', () => {
 
 // Header persis kolomDipanen tt_live (real sample "Live Analysis*.xlsx", "Tiktok - Avitaskin.zip").
 const HEADER_TT_LIVE = ['ID Kreator', 'Kreator', 'Waktu Live', 'Durasi', 'GMV dari LIVE (Rp)', 'Produk Terjual', 'Penonton', 'CTOR'];
+// Sama, ditambah dua penyusun CTOR yang dipanen sejak parser versi 11 (urutan kolom ekspor asli Avitaskin Agu 2026).
+const HEADER_TT_LIVE_V11 = ['ID Kreator', 'Kreator', 'Waktu Live', 'Durasi', 'GMV dari LIVE (Rp)', 'Produk Terjual', 'Pesanan Dibayar', 'CTOR', 'Penonton', 'Klik Produk'];
 
 describe('ekstrakBarisTtLive (modul KESEPULUH, G1-09-2BII-TTLIVE DITUTUP via sample asli)', () => {
   it('memetakan platformContentId dari idKreator + digit mentah Waktu Live (bukan hanya salah satu), field lain terisi', () => {
@@ -643,8 +655,29 @@ describe('ekstrakBarisTtLive (modul KESEPULUH, G1-09-2BII-TTLIVE DITUTUP via sam
         platformContentId: '6916141288326202370-202607311906',
         creatorPlatformId: '6916141288326202370', creatorHandle: 'bidanku.afita', isAkunToko: false,
         vv: 7048, gmv: 556308, durasiDetik: 2 * 3600 + 53 * 60,
+        // 19.06 WIB = 12.06 UTC (jam ekspor dianggap WIB — disetujui pemilik 2026-12-19).
+        waktuPosting: new Date('2026-07-31T12:06:00.000Z'), klikProduk: null, pesanan: null,
       },
     ]);
+  });
+
+  it('parser versi 11: Klik Produk + Pesanan Dibayar terbaca (penyusun CTOR), jam WIB → instant UTC', () => {
+    // Baris ASLI Avitaskin Agu 2026 (bidanku.afita, 2026/08/31/ 08:00): CTOR berkas 3,85% = 4 ÷ 104.
+    const aoa = [
+      HEADER_TT_LIVE_V11,
+      ['6916141288326202370', 'bidanku.afita', '2026/08/31/ 08:00', '3h 29min', '957246', '2', '4', '3.85%', '5612', '104'],
+      // Sesi tanggal 1 dini hari WIB jatuh ke tanggal terakhir bulan sebelumnya dalam UTC.
+      ['6916141288326202370', 'bidanku.afita', '2026/08/01/ 05:30', '1h 0min', '0', '0', '0', '0.00%', '10', '0'],
+    ];
+    const [a, b] = ekstrakBarisTtLive(aoa, 1, null);
+    expect(a.klikProduk).toBe(104);
+    expect(a.pesanan).toBe(4);
+    expect(a.pesanan! / a.klikProduk!).toBeCloseTo(0.0385, 4);
+    expect(a.waktuPosting.toISOString()).toBe('2026-08-31T01:00:00.000Z');
+    expect(a.platformContentId).toBe('6916141288326202370-202608310800');
+    expect(b.waktuPosting.toISOString()).toBe('2026-07-31T22:30:00.000Z');
+    expect(b.klikProduk).toBe(0);
+    expect(b.pesanan).toBe(0);
   });
 
   it('dua kreator BERBEDA live di menit yang SAMA tetap dua baris terpisah (idKreator bagian identitas, bukan waktu saja)', () => {
@@ -697,6 +730,7 @@ describe('ekstrakBarisTtLive (modul KESEPULUH, G1-09-2BII-TTLIVE DITUTUP via sam
       {
         platformContentId: 'KR-1-202607011000', creatorPlatformId: 'KR-1', creatorHandle: null, isAkunToko: false,
         vv: null, gmv: null, durasiDetik: null,
+        waktuPosting: new Date('2026-07-01T03:00:00.000Z'), klikProduk: null, pesanan: null,
       },
     ]);
   });
@@ -741,6 +775,7 @@ describe('ekstrakBarisTtAffiliateVideo (M9-OA-4 — sumber Attributed GMV KOL)',
         likes: 7,
         gmv: 1250000,
         durasiDetik: 43,
+        judul: 'judul video',
       },
     ]);
   });
@@ -810,7 +845,7 @@ describe('ekstrakBarisTtAffiliateVideo (M9-OA-4 — sumber Attributed GMV KOL)',
   it('kolom opsional hilang ⇒ null untuk field itu (bukan 0); Date/Video ID tetap wajib', () => {
     const headerMinimal = ['Date', 'Video ID'];
     expect(ekstrakBarisTtAffiliateVideo([headerMinimal, ['2026-08-01-2026-08-31', 'VID-1']], 1)).toEqual([
-      { platformContentId: 'VID-1', creatorHandle: null, shopId: null, vv: null, likes: null, gmv: null, durasiDetik: null },
+      { platformContentId: 'VID-1', creatorHandle: null, shopId: null, vv: null, likes: null, gmv: null, durasiDetik: null, judul: null },
     ]);
   });
 
@@ -1305,8 +1340,49 @@ describe('ekstrakBarisFaktaSkuShopeeParentSku (B33-PARENT-SKU)', () => {
         // kenapa kuadran Shopee tidak boleh memakai `dilihat` sebagai sumbu-X
         // (migrasi `20261128010000`).
         pengunjung: 32949,
+        // Fixture Juli ini berhenti di kolom ke-28, jadi dua kolom unik terbaca dan
+        // dua kolom keranjang (ke-34/35 berkas asli) tidak — lihat tes Agustus di bawah.
+        impresiUnik: 310174,
+        klikUnik: 37894,
+        pengunjungAtc: null,
+        atc: null,
       },
     ]);
+  });
+
+  it('parser versi 11: empat kolom funnel dari header 40 kolom ASLI (Fim Motor Agu 2026)', () => {
+    // Header dan baris parent disalin apa adanya dari `Produk dengan Performa Terbaik`
+    // yang pemilik kirim 2026-12-19. ORANG vs UNIT pada baris yang sama: 4.910 orang
+    // memasukkan 11.108 unit ke keranjang; 197.314 orang melihat vs 768.556 tayangan.
+    const header = [
+      ...HEADER_PARENT_SKU_ASLI,
+      'Halaman Produk Dilihat', 'Pengunjung Melihat Tanpa Membeli', 'Tingkat Pengunjung Melihat Tanpa Membeli',
+      'Klik Pencarian', 'Suka', 'Pengunjung Produk (Menambahkan Produk ke Keranjang)',
+      'Dimasukkan ke Keranjang (Produk)', 'Tingkat Konversi Produk Dimasukkan ke Keranjang',
+      'Tingkat Pesanan Berulang (Pesanan Dibuat)', '% Pembelian Ulang (Pesanan Siap Dikirim)',
+      'Rata-rata hari Pesanan Berulang (Pesanan Dibuat)', 'Rata-rata Hari Pembelian Terulang (Pesanan Siap Dikirim)',
+    ];
+    const parent = [
+      '22571212550', 'Cover Body Kasar Atas Bawah Kolong Samping Tengah Vario 125 150 LED 2015 2016 2017',
+      'Normal', '-', '-', '-', '-', '-', '101.889.030', '94.102.682', '768556', '46307', '6,03%', '2,25%', '2,12%',
+      '1041', '982', '1469', '1359', '861', '823', '4,19%', '4,00%', '97.876', '95.828', '197314', '23815', '20551',
+      '50208', '3402', '16,55%', '13920', '101', '4910', '11108', '23,89%', '17,29%', '16,19%', '1', '1',
+    ];
+    // Baris varian asli: kolom keranjangnya TERISI (194 / 211) — harus tetap dibuang.
+    const varian = [
+      '22571212550', 'Cover Body Kasar Atas Bawah Kolong Samping Tengah Vario 125 150 LED 2015 2016 2017',
+      'Normal', '195500017909', 'COVER RADIATOR', 'Normal', 'NR02-B44-358-82AA', '', '983.363', '901.739',
+      '-', '-', '-', '-', '-', '-', '-', '36', '33', '34', '32', '-', '-', '-', '-', '-', '-', '-',
+      '-', '-', '-', '-', '-', '194', '211', '-', '2,86%', '3,03%', '14', '14',
+    ];
+    expect(header).toHaveLength(40);
+    const hasil = ekstrakBarisFaktaSkuShopeeParentSku([header, parent, varian], 1);
+    expect(hasil).toHaveLength(1);
+    expect(hasil[0]).toMatchObject({
+      dilihat: 768556, klik: 46307, pengunjung: 20551,
+      impresiUnik: 197314, klikUnik: 23815, pengunjungAtc: 4910, atc: 11108,
+      pesananDibuat: 1041, pesananSiapDikirim: 982,
+    });
   });
 
   it('baris VARIAN dibuang — kalau tidak, kunci unik per produk tabrakan', () => {
@@ -1368,8 +1444,13 @@ describe('ekstrakBarisShopeeAmsProduk (modul KEDELAPAN, sesi 23)', () => {
       ['22571212550', 'Cover Body Vario 125', '54587884', '120', '95', '2729394', '7.5'],
     ];
     expect(ekstrakBarisShopeeAmsProduk(aoa, 1)).toEqual([
-      { platformProductId: '22571212550', gmv: 54587884, produkTerjual: 120, pesanan: 95 },
+      { platformProductId: '22571212550', hargaSatuan: null, gmv: 54587884, produkTerjual: 120, pesanan: 95 },
     ]);
+  });
+
+  it('Harga(Rp) → hargaSatuan; nol/kosong ⇒ null (nol bukan harga)', () => {
+    const aoa = [['Kode Item', 'Harga(Rp)'], ['PRD-1', '149,000'], ['PRD-2', '0'], ['PRD-3', '']];
+    expect(ekstrakBarisShopeeAmsProduk(aoa, 1).map((b) => b.hargaSatuan)).toEqual([149000, null, null]);
   });
 
   it('konvensi Ads Manager (titik desimal, koma ribuan) — bukan Seller Center', () => {
@@ -1395,7 +1476,7 @@ describe('ekstrakBarisShopeeAmsProduk (modul KEDELAPAN, sesi 23)', () => {
     const headerMinimal = ['Kode Item'];
     const aoa = [headerMinimal, ['PRD-1']];
     expect(ekstrakBarisShopeeAmsProduk(aoa, 1)).toEqual([
-      { platformProductId: 'PRD-1', gmv: null, produkTerjual: null, pesanan: null },
+      { platformProductId: 'PRD-1', hargaSatuan: null, gmv: null, produkTerjual: null, pesanan: null },
     ]);
   });
 });
@@ -2094,25 +2175,30 @@ describe('invarian alias (sesi 43) — setiap modul ber-alias WAJIB punya ekstra
     const DILAYANI_SUBSTRING = new Set([
       'shopee_video_ringkasan', // `ekstrakVideoPeriodeShopee` → `parseVideo`: 'penonton efektif' cocok ke kedua ejaan
     ]);
+    // 2026-12-11 — header dikanonkan di HULU (`kanonkanHeaderAoa`, dipanggil `@cdps/domain`
+    // `bangunSatuPreviewBerkas` begitu modul diketahui): seluruh sel header — termasuk baris
+    // "Data harian" dan setiap sheet tambahan — sudah ditulis ulang ke ejaan kanonik SEBELUM
+    // ekstraktor exact-match mana pun berjalan. Dibuktikan tes `kanonkanHeaderAoa` (header.test.ts).
+    const DILAYANI_KANONISASI_HULU = new Set(['shopee_shop_stats', 'shopee_live', 'tt_shop_analytics', 'tt_shop_analytics_tokopedia', 'tt_ads_product', 'tt_ads_live', 'tt_ads_product_kampanye', 'tt_ads_live_kampanye']);
     const modulBerAlias = new Set(PDT_KOLOM_ALIAS.map((a) => a.modulKode));
     for (const kode of modulBerAlias) {
       expect(
-        DILAYANI_PENCARI_KOLOM.has(kode) || TANPA_KONSUMEN_EKSTRAKTOR.has(kode) || DILAYANI_SUBSTRING.has(kode),
+        DILAYANI_PENCARI_KOLOM.has(kode) || TANPA_KONSUMEN_EKSTRAKTOR.has(kode) || DILAYANI_SUBSTRING.has(kode) || DILAYANI_KANONISASI_HULU.has(kode),
         `modul '${kode}' punya alias tapi tidak terdaftar di salah satu himpunan — ` +
           'tambahkan `pencariKolom` di ekstraktornya, atau catat di sini kenapa ia tidak punya konsumen',
       ).toBe(true);
     }
   });
 
-  it('setiap alias menunjuk kolom kanonik yang BENAR-BENAR ada di kolomDipanen modulnya', () => {
+  it('setiap alias menunjuk kolom kanonik yang BENAR-BENAR ada di kolomDipanen atau tanda tangan modulnya', () => {
     // Alias yang kolom kanoniknya salah ketik tidak pernah bisa dipakai — ia
     // lolos review karena bentuknya benar, lalu diam selamanya.
     for (const a of PDT_KOLOM_ALIAS) {
       const modul = PDT_MODULES.find((m) => m.kode === a.modulKode);
       expect(modul, `alias menunjuk modul tak dikenal: ${a.modulKode}`).toBeDefined();
       expect(
-        modul!.kolomDipanen,
-        `alias '${a.alias}' menunjuk kolom kanonik '${a.kolomKanonik}' yang tidak ada di kolomDipanen ${a.modulKode}`,
+        [...modul!.kolomDipanen, ...(modul!.tandaTanganKolom.must ?? [])],
+        `alias '${a.alias}' menunjuk kolom kanonik '${a.kolomKanonik}' yang tidak ada di kolomDipanen/tanda tangan ${a.modulKode}`,
       ).toContain(a.kolomKanonik);
     }
   });

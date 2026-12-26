@@ -71,6 +71,52 @@ export async function passwordGrant(
 }
 
 /**
+ * adminMintSession issues a GoTrue session for an employee WITHOUT their
+ * password, used by the Jarvis login path after Jarvis has verified the HRIS
+ * password. It asks GoTrue (service role) for a one-time magic-link token hash —
+ * no email is sent — then verifies it to obtain a normal session. The resulting
+ * access token still passes through `custom_access_token_hook`, so it carries
+ * the same CDPS claims as a password login.
+ */
+export async function adminMintSession(email: string, fetchImpl?: FetchLike): Promise<GoTrueSession> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
+  if (!url || !serviceKey) {
+    throw new Error('Supabase URL / service role key not configured');
+  }
+  const doFetch = fetchImpl ?? fetch;
+  const headers = {
+    'Content-Type': 'application/json',
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+  };
+
+  const genRes = await doFetch(`${url}/auth/v1/admin/generate_link`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ type: 'magiclink', email }),
+  });
+  if (!genRes.ok) {
+    throw new Error(`GoTrue generate_link failed: ${genRes.status}`);
+  }
+  const gen = (await genRes.json()) as { hashed_token?: string; properties?: { hashed_token?: string } };
+  const tokenHash = gen.properties?.hashed_token ?? gen.hashed_token;
+  if (!tokenHash) {
+    throw new Error('GoTrue generate_link returned no token hash');
+  }
+
+  const verRes = await doFetch(`${url}/auth/v1/verify`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ type: 'magiclink', token_hash: tokenHash }),
+  });
+  if (!verRes.ok) {
+    throw new Error(`GoTrue verify failed: ${verRes.status}`);
+  }
+  return (await verRes.json()) as GoTrueSession;
+}
+
+/**
  * refreshGrant exchanges a refresh token for a NEW session via GoTrue's
  * `token?grant_type=refresh_token` endpoint — the mirror image of
  * `passwordGrant` above, deliberately kept in the same shape so the two read

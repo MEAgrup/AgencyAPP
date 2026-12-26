@@ -36,9 +36,12 @@ function fmtRoas(roas: number | null): string {
 export default function ScoringSidebar({
   preview,
   persisted,
+  tokoBaru = false,
 }: {
   preview: PreviewResult;
   persisted: InterviewKualifikasi | null;
+  /** LSEB-53: sesi ditandai "Toko Baru" — baseline 0 karena belum ada histori. */
+  tokoBaru?: boolean;
 }) {
   const h = preview.hasil;
   const perBlok = (h?.skorPerBlok ?? {}) as Record<string, number>;
@@ -51,6 +54,13 @@ export default function ScoringSidebar({
           <span className={`badge badge-${verdictTone(h.verdict)}`}>{VERDICT_LABELS[h.verdict] ?? h.verdict}</span>
         )}
       </div>
+
+      {tokoBaru && (
+        <p className="alert alertInfo" style={{ fontSize: 12, marginTop: 0 }}>
+          <strong>Toko Baru</strong> — baseline 0 karena toko baru (belum ada histori 3 bulan). Bulan yang tidak ada
+          datanya dihitung 0. Berbeda dari toko lama yang memang tidak ada penjualan.
+        </p>
+      )}
 
       {!preview.ready ? (
         <div className="stack" style={{ gap: 8 }}>

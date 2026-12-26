@@ -146,7 +146,7 @@ dDb('prod_slots_select — cakupan baca jadwal produksi', () => {
     // Ini lengan yang paling mudah salah: `private.jwt_division_owns_client`
     // akan mengosongkan daftar ini SEPENUHNYA (ia mencocokkan PIC klien, yang
     // orang Sales/Account), jadi Leader Video tidak melihat jadwalnya sendiri.
-    expect(await slotTerlihat({ employeeId: LEAD, division: 'Creative', level: 'lead' }))
+    expect(await slotTerlihat({ employeeId: LEAD, division: 'Creative', level: 'spv' }))
       .toEqual(SEMUA);
   });
 
@@ -158,7 +158,7 @@ dDb('prod_slots_select — cakupan baca jadwal produksi', () => {
   });
 
   it('lead divisi LAIN melihat NOL — jadwal produksi Creative bukan urusannya', async () => {
-    expect(await slotTerlihat({ employeeId: 'EMP-ZDR-ADS', division: 'Ads', level: 'lead' }))
+    expect(await slotTerlihat({ employeeId: 'EMP-ZDR-ADS', division: 'Ads', level: 'spv' }))
       .toEqual([]);
   });
 
@@ -167,7 +167,7 @@ dDb('prod_slots_select — cakupan baca jadwal produksi', () => {
     // ketokannya: menambahkan lengan AM "karena kelihatannya berguna" adalah
     // menciptakan izin yang tidak pernah diketok siapa pun.
     expect(await slotTerlihat({ employeeId: AM, division: 'Account', level: 'staff' })).toEqual([]);
-    expect(await slotTerlihat({ employeeId: AM, division: 'Account', level: 'lead' })).toEqual([]);
+    expect(await slotTerlihat({ employeeId: AM, division: 'Account', level: 'spv' })).toEqual([]);
   });
 
   it('pembuatnya melihat barisnya walau bukan PIC-nya', async () => {
@@ -189,7 +189,7 @@ dDb('pic_unavailability_select — cakupan baca ketidaktersediaan', () => {
   });
 
   it('lead Creative melihat seluruh divisinya', async () => {
-    expect(await unavTerlihat({ employeeId: LEAD, division: 'Creative', level: 'lead' }))
+    expect(await unavTerlihat({ employeeId: LEAD, division: 'Creative', level: 'spv' }))
       .toEqual([PIC, PIC_LAIN]);
   });
 
@@ -201,9 +201,9 @@ dDb('pic_unavailability_select — cakupan baca ketidaktersediaan', () => {
   });
 
   it('divisi lain melihat NOL', async () => {
-    expect(await unavTerlihat({ employeeId: 'EMP-ZDR-ADS', division: 'Ads', level: 'lead' }))
+    expect(await unavTerlihat({ employeeId: 'EMP-ZDR-ADS', division: 'Ads', level: 'spv' }))
       .toEqual([]);
-    expect(await unavTerlihat({ employeeId: AM, division: 'Account', level: 'lead' })).toEqual([]);
+    expect(await unavTerlihat({ employeeId: AM, division: 'Account', level: 'spv' })).toEqual([]);
   });
 });
 
@@ -303,11 +303,11 @@ dDb('nama klien & nama PIC — resolver, BUKAN `left join` (OBS UAT 2026-09-09)'
   const leadActor = (): Actor => ({
     employeeId: LEAD,
     divisi: 'Creative',
-    role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+    role: permission.makeRole({ division: 'Creative', level: 'spv' }),
   });
 
   it('lead Creative mendapat NAMA klien & NAMA PIC, bukan id mentah', async () => {
-    const hari = await withClaims(sql, claims({ employeeId: LEAD, division: 'Creative', level: 'lead' }),
+    const hari = await withClaims(sql, claims({ employeeId: LEAD, division: 'Creative', level: 'spv' }),
       (tx) => daySchedule(tx, leadActor(), '2026-09-10'));
 
     const slots = hari.studios.flatMap((st) => st.slots).filter((sl) => sl.id.startsWith('SLOT-ZDR-'));
@@ -322,7 +322,7 @@ dDb('nama klien & nama PIC — resolver, BUKAN `left join` (OBS UAT 2026-09-09)'
   });
 
   it('blok "tidak tersedia" juga ber-NAMA untuk lead', async () => {
-    const hari = await withClaims(sql, claims({ employeeId: LEAD, division: 'Creative', level: 'lead' }),
+    const hari = await withClaims(sql, claims({ employeeId: LEAD, division: 'Creative', level: 'spv' }),
       (tx) => daySchedule(tx, leadActor(), '2026-09-10'));
     const kita = hari.tidakTersedia.filter((u) => u.employeeId.startsWith('EMP-ZDR-'));
     expect(kita.length).toBeGreaterThan(0);
@@ -330,7 +330,7 @@ dDb('nama klien & nama PIC — resolver, BUKAN `left join` (OBS UAT 2026-09-09)'
   });
 
   it('rekap penyelesaian hari-sama ber-NAMA untuk lead', async () => {
-    const rows = (await withClaims(sql, claims({ employeeId: LEAD, division: 'Creative', level: 'lead' }),
+    const rows = (await withClaims(sql, claims({ employeeId: LEAD, division: 'Creative', level: 'spv' }),
       (tx) => sameDaySummary(tx, leadActor(), '2026-09-10', '2026-09-10')))
       .filter((r) => r.employeeId.startsWith('EMP-ZDR-'));
     expect(rows.length).toBeGreaterThan(0);

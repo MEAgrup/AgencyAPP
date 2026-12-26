@@ -22,6 +22,7 @@
  * depend on run history (the trap HANDOFF_M6ABC_SESI1 §5 warns about).
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { deleteRisetAwalFixtures, seedRisetAwalSelesai } from './__fixtures__/riset-awal';
 import { ident, interview as iv, pdt as pdtCore, permission, visibility } from '@cdps/core';
 import * as interview from './interview';
 import { createClient, type Sql } from '@cdps/db';
@@ -33,10 +34,13 @@ import {
   ValidationError,
   createBrief,
   guardBriefCreation,
+  setStrategyRequirement,
   type BriefInput,
 } from './account';
 import { decideGate, DECISION_TANPA_PLAN } from './plangate';
 import {
+  MSG_RISET_AWAL_BELUM_SELESAI,
+  risetAwalSelesai,
   MSG_AKSES_BLOCKER_DATE,
   MSG_AKSES_BLOCKER_STATUS,
   MSG_AKSES_DUPLICATE,
@@ -156,7 +160,14 @@ import {
   computeHargaRataRata,
   listKatalogPilar,
   updateHeader,
+  BOTTLENECK_KINDS,
+  KOMPETITOR_AKTIVITAS,
+  KOMPETITOR_MAX,
+  kompetitorToJson,
+  kompetitorsOf,
+  validateChannel,
   type ChannelInput,
+  type StrategiKompetitor,
 } from './strategi';
 
 const am = (id = 'ZZ-AM') => ({
@@ -166,11 +177,11 @@ const am = (id = 'ZZ-AM') => ({
 const otherAm = () => am('ZZ-AM2');
 const spv = () => ({
   employeeId: 'ZZ-SPV',
-  role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const creativeLead = () => ({
   employeeId: 'ZZ-CRV',
-  role: permission.makeRole({ division: 'Creative', level: 'lead' }),
+  role: permission.makeRole({ division: 'Creative', level: 'spv' }),
 });
 const director = () => ({
   employeeId: 'ZZ-DIR',
@@ -332,6 +343,7 @@ afterEach(async () => {
   await sql`delete from briefs where created_by like 'ZZ-%'`;
   await sql`delete from services where created_by like 'ZZ-%'`;
   await sql`delete from contracts where created_by like 'ZZ-%'`;
+  await deleteRisetAwalFixtures(sql);
   await sql`delete from clients where created_by like 'ZZ-%'`;
   // The ZZ-AM employee the RAB-09 prefill test seeds (interview FK) — after the
   // interviews that reference it are gone.
@@ -352,6 +364,7 @@ async function seedService(tier = 'plan_wajib'): Promise<string> {
        sales_pic_id, commission_payment_pic_id, assigned_am_id, released_to_account_at, created_by)
     values (${clientId}, 'Rani', 'Alpha Digital', 'Bandung', 'https://shopee.co.id/alpha',
             'Home Living', 0, 0, 0, 'ZZ-SALES', 'ZZ-SALES', 'ZZ-AM', now(), 'ZZ-AM')`;
+  await seedRisetAwalSelesai(sql, clientId);
   const msv = await sql<{ service_id: string; version_no: number }[]>`
     select service_id, version_no from master_service_versions
      where name = 'Ads Management' order by version_no desc limit 1`;
@@ -1695,12 +1708,46 @@ describeDb('Section B — A-06 (groups B-2 … B-9)', () => {
       saveChannels(sql, am(), s.id, [{ ...SHOPEE, topSku: [sku, sku, sku, sku, sku, sku] }]),
     ).rejects.toThrow(ValidationError);
     const k = SHOPEE.kompetitor![0];
+    // M22-K6 (2026-11-26): batas B-9.1 naik 3 → 5. Enam ditolak, lima diterima.
     await expect(
-      saveChannels(sql, am(), s.id, [{ ...SHOPEE, kompetitor: [k, k, k, k] }]),
-    ).rejects.toThrow(ValidationError);
+      saveChannels(sql, am(), s.id, [{ ...SHOPEE, kompetitor: [k, k, k, k, k, k] }]),
+    ).rejects.toThrow(/maksimal 5 kompetitor \(B-9\.1\)/);
+    const lima = await saveChannels(sql, am(), s.id, [{ ...SHOPEE, kompetitor: [k, k, k, k, k] }]);
+    expect(lima.channels[0].kompetitor).toHaveLength(5);
     // One row is fine: a store with four active SKUs cannot honestly name five.
     const ok = await saveChannels(sql, am(), s.id, [SHOPEE]);
     expect(ok.channels[0].topSku).toHaveLength(1);
+  });
+
+  it('M22-K6 — kunci kompetitor opsional tersimpan dan terbaca kembali utuh (jsonb)', async () => {
+    const serviceId = await seedService();
+    const s = await createStrategi(sql, am(), serviceId, HEADER);
+    const lengkap = {
+      ...SHOPEE.kompetitor![0],
+      isiKemasan: '10',
+      satuan: 'lembar',
+      rating: '4.85',
+      aktivitas: ['live', 'voucher'] as StrategiKompetitor['aktivitas'],
+      tanggalPengamatan: '2026-11-20',
+    };
+    const saved = await saveChannels(sql, am(), s.id, [
+      { ...SHOPEE, kompetitor: [lengkap, SHOPEE.kompetitor![0]] },
+    ]);
+    expect(saved.channels[0].kompetitor[0]).toMatchObject({
+      isiKemasan: '10',
+      satuan: 'lembar',
+      rating: '4.85',
+      aktivitas: ['live', 'voucher'],
+      tanggalPengamatan: '2026-11-20',
+    });
+    // Baris tanpa kunci baru terbaca null/[] — bukan undefined.
+    expect(saved.channels[0].kompetitor[1]).toMatchObject({
+      isiKemasan: null,
+      satuan: null,
+      rating: null,
+      aktivitas: [],
+      tanggalPengamatan: null,
+    });
   });
 
   it('keeps `0` a valid answer where blank is not (Rule 5)', async () => {
@@ -5582,6 +5629,7 @@ describeDb('A-3 — approval → Brief, the seam (Account #5)', () => {
     quantityTarget: 12,
     dueDate: '2026-08-15',
     priority: 'High',
+    creativeNeedType: 'script',
   });
 
   const statusOf = async (serviceId: string): Promise<string> =>
@@ -5716,6 +5764,89 @@ describeDb('A-3 — approval → Brief, the seam (Account #5)', () => {
     // throwing and rolling the whole revision approval back.
     await approveStrategi(sql, spv(), v2.id);
     expect(await statusOf(serviceId)).toBe('[Briefed]');
+  });
+});
+
+// ===========================================================================
+// LSEB-48 (keputusan pemilik 2026-12-17) — Riset Awal → Strategi → Brief.
+// Gerbang keras: Strategi tidak bisa dibuat sebelum Riset Awal klien disubmit;
+// Brief layanan plan_wajib tetap terkunci sampai Strategi Aktif; layanan
+// tanpa_plan pada klien yang sama tetap langsung Brief; SPV/Director boleh
+// melepas plan_wajib ke Direct (kasus khusus, beralasan, ter-audit).
+// ===========================================================================
+describeDb('LSEB-48 — Riset Awal → Strategi → Brief', () => {
+  const clientOf = async (serviceId: string): Promise<string> =>
+    (await sql<{ client_id: string }[]>`select client_id from services where id = ${serviceId}`)[0].client_id;
+  const hapusRisetAwal = async (clientId: string): Promise<void> => {
+    await sql`delete from interview where id = ${'RA-FIX-' + clientId}`;
+  };
+  const strategiCount = async (clientId: string): Promise<number> =>
+    (await sql<{ n: number }[]>`select count(*)::int as n from strategi where client_id = ${clientId}`)[0].n;
+
+  it('menolak Buat Strategi saat Riset Awal belum ada, tanpa menulis apa pun', async () => {
+    const serviceId = await seedService('plan_wajib');
+    const clientId = await clientOf(serviceId);
+    await hapusRisetAwal(clientId);
+    expect(await risetAwalSelesai(sql, clientId)).toBe(false);
+    await expect(createStrategi(sql, am(), serviceId, HEADER)).rejects.toThrow(MSG_RISET_AWAL_BELUM_SELESAI);
+    expect(await strategiCount(clientId)).toBe(0);
+    await expect(guardBriefCreation(sql, serviceId)).rejects.toThrow(MSG_STRATEGY_REQUIRED);
+  });
+
+  it('Riset Awal yang masih Berjalan (belum disubmit) tetap ditolak', async () => {
+    const serviceId = await seedService('plan_wajib');
+    const clientId = await clientOf(serviceId);
+    await hapusRisetAwal(clientId);
+    await sql`
+      insert into interview (id, client_id, am_pengisi_id, status, alasan_pembatalan, created_by)
+      values (${'RA-FIX-' + clientId}, ${clientId}, 'RA-FIX-AM', 'Dibatalkan', 'fixture', 'ZZ-AM')`;
+    await sql`
+      insert into interview_riset_awal (interview_id, status, dimulai_oleh)
+      values (${'RA-FIX-' + clientId}, 'Berjalan', 'RA-FIX-AM')`;
+    await expect(createStrategi(sql, am(), serviceId, HEADER)).rejects.toThrow(MSG_RISET_AWAL_BELUM_SELESAI);
+  });
+
+  it('Rule 1a (ditentukan_am) juga ditolak tanpa Riset Awal — dan tidak meninggalkan override', async () => {
+    const serviceId = await seedService('ditentukan_am');
+    await hapusRisetAwal(await clientOf(serviceId));
+    await expect(createStrategi(sql, am(), serviceId, HEADER)).rejects.toThrow(MSG_RISET_AWAL_BELUM_SELESAI);
+    const [row] = await sql<{ requires_strategy_plan_override: boolean | null }[]>`
+      select requires_strategy_plan_override from services where id = ${serviceId}`;
+    expect(row.requires_strategy_plan_override).toBeNull();
+  });
+
+  it('setelah Riset Awal disubmit: Strategi bisa dibuat, Brief tetap terkunci sampai Strategi Aktif', async () => {
+    const serviceId = await seedService('plan_wajib');
+    expect(await risetAwalSelesai(sql, await clientOf(serviceId))).toBe(true);
+    const strg = await createStrategi(sql, am(), serviceId, HEADER);
+    expect(strg.status).toBe('Draft');
+    await expect(guardBriefCreation(sql, serviceId)).rejects.toThrow(MSG_STRATEGY_REQUIRED);
+  });
+
+  it('klien campuran (O57): layanan tanpa_plan langsung Brief walau Riset Awal belum ada; plan_wajib tetap tertahan', async () => {
+    const wajib = await seedService('plan_wajib');
+    const clientId = await clientOf(wajib);
+    await hapusRisetAwal(clientId);
+    const tanpa = `${wajib}-T`;
+    await sql`
+      insert into services
+        (id, client_id, master_service_id, master_version_no, name, standard_price,
+         commission_rule, status, requires_strategy_plan, plan_tier, created_by)
+      select ${tanpa}, sv.client_id, sv.master_service_id, sv.master_version_no,
+             'Layanan Tanpa Plan', sv.standard_price, sv.commission_rule, '[Awaiting Onboarding]',
+             false, 'tanpa_plan', 'ZZ-AM'
+        from services sv where sv.id = ${wajib}`;
+    await expect(guardBriefCreation(sql, tanpa)).resolves.toBeUndefined();
+    await expect(guardBriefCreation(sql, wajib)).rejects.toThrow(MSG_STRATEGY_REQUIRED);
+    await expect(createStrategi(sql, am(), wajib, HEADER)).rejects.toThrow(MSG_RISET_AWAL_BELUM_SELESAI);
+  });
+
+  it('override SPV plan_wajib → Direct (kasus khusus) membuka Brief tanpa Riset Awal; AM pemilik tetap ditolak', async () => {
+    const serviceId = await seedService('plan_wajib');
+    await hapusRisetAwal(await clientOf(serviceId));
+    await expect(setStrategyRequirement(sql, am(), serviceId, false, 'cukup brief')).rejects.toThrow();
+    await setStrategyRequirement(sql, spv(), serviceId, false, 'kasus khusus disetujui SPV');
+    await expect(guardBriefCreation(sql, serviceId)).resolves.toBeUndefined();
   });
 });
 
@@ -5872,5 +6003,145 @@ describeDb('listKatalogPilar — daftar pilihan pilar tanpa Riset Awal', () => {
     for (const aktor of [am(), otherAm(), spv(), creativeLead(), director(), od()]) {
       expect((await listKatalogPilar(sql, aktor)).length).toBe(20);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// M22-K6 / M22-K17 (keputusan 2026-11-26; `CDPS_Module22_Brand_Deck.md` §6.1) —
+// murni, tanpa DB: bentuk kompetitor B-9.1 yang diperluas dan enum hambatan C-1.
+// ---------------------------------------------------------------------------
+describe('M22-K6 — kompetitor B-9.1 diperluas (validasi murni)', () => {
+  const dasar: StrategiKompetitor = {
+    nama: 'Toko X',
+    url: 'https://shopee.co.id/x',
+    hargaSebanding: '89000',
+    estimasiPenjualanBulan: '300000000',
+  };
+  const dengan = (k: Partial<StrategiKompetitor>, n = 1): ChannelInput => ({
+    ...SHOPEE,
+    kompetitor: Array.from({ length: n }, () => ({ ...dasar, ...k })),
+  });
+
+  it('batasnya 5: lima diterima, enam ditolak', () => {
+    expect(KOMPETITOR_MAX).toBe(5);
+    expect(() => validateChannel(dengan({}, 5))).not.toThrow();
+    expect(() => validateChannel(dengan({}, 6))).toThrow(ValidationError);
+    expect(() => validateChannel(dengan({}, 6))).toThrow('[maksimal 5 kompetitor (B-9.1)]');
+  });
+
+  it('kunci baru lengkap dan sah diterima; kosong juga sah', () => {
+    expect(() =>
+      validateChannel(
+        dengan({
+          isiKemasan: '10',
+          satuan: 'lembar',
+          rating: '4.85',
+          aktivitas: [...KOMPETITOR_AKTIVITAS],
+          tanggalPengamatan: '2026-11-20',
+        }),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      validateChannel(
+        dengan({ isiKemasan: null, satuan: null, rating: '', aktivitas: [], tanggalPengamatan: '' }),
+      ),
+    ).not.toThrow();
+    expect(() => validateChannel(dengan({ rating: '5' }))).not.toThrow();
+    expect(() => validateChannel(dengan({ rating: '0' }))).not.toThrow();
+  });
+
+  it('rating di luar 0–5 atau lebih dari dua desimal ditolak', () => {
+    expect(() => validateChannel(dengan({ rating: '5.01' }))).toThrow(
+      '[Rating kompetitor "Toko X" (B-9.1) harus bernilai antara 0 dan 5]',
+    );
+    expect(() => validateChannel(dengan({ rating: '-1' }))).toThrow(ValidationError);
+    expect(() => validateChannel(dengan({ rating: '4.855' }))).toThrow(
+      '[Rating kompetitor "Toko X" (B-9.1) maksimal dua desimal]',
+    );
+    expect(() => validateChannel(dengan({ rating: '4,8' }))).toThrow(/Rating kompetitor "Toko X"/);
+  });
+
+  it('aktivitas di luar daftar ditolak', () => {
+    expect(() =>
+      validateChannel(dengan({ aktivitas: ['live', 'tiktok'] as StrategiKompetitor['aktivitas'] })),
+    ).toThrow('[Aktivitas kompetitor "Toko X" (B-9.1) tidak valid]');
+  });
+
+  it('isi kemasan ≤ 0 atau bukan angka ditolak', () => {
+    expect(() => validateChannel(dengan({ isiKemasan: '0' }))).toThrow(
+      '[Isi kemasan kompetitor "Toko X" (B-9.1) harus lebih dari 0]',
+    );
+    expect(() => validateChannel(dengan({ isiKemasan: '-3' }))).toThrow(ValidationError);
+    expect(() => validateChannel(dengan({ isiKemasan: 'sepuluh' }))).toThrow(
+      /Isi kemasan kompetitor "Toko X" \(B-9\.1\) harus berupa angka/,
+    );
+    expect(() => validateChannel(dengan({ isiKemasan: '0.5' }))).not.toThrow();
+  });
+
+  it('tanggal pengamatan wajib YYYY-MM-DD yang ada di kalender', () => {
+    const pesan = '[Tanggal pengamatan kompetitor "Toko X" (B-9.1) tidak valid]';
+    expect(() => validateChannel(dengan({ tanggalPengamatan: '20-11-2026' }))).toThrow(pesan);
+    expect(() => validateChannel(dengan({ tanggalPengamatan: '2026-02-30' }))).toThrow(pesan);
+  });
+
+  it('round-trip jsonb: kompetitorToJson → kompetitorsOf mempertahankan kunci baru', () => {
+    const k: StrategiKompetitor = {
+      ...dasar,
+      isiKemasan: '10',
+      satuan: ' lembar ',
+      rating: '4.80',
+      aktivitas: ['affiliate', 'konten'],
+      tanggalPengamatan: '2026-11-20',
+    };
+    const json = kompetitorToJson(k);
+    expect(json).toEqual({
+      nama: 'Toko X',
+      url: 'https://shopee.co.id/x',
+      harga_sebanding: '89000',
+      estimasi_penjualan_bulan: '300000000',
+      isi_kemasan: '10',
+      satuan: 'lembar',
+      rating: '4.80',
+      aktivitas: ['affiliate', 'konten'],
+      tanggal_pengamatan: '2026-11-20',
+    });
+    // Lewat JSON sungguhan, seperti kolom jsonb.
+    expect(kompetitorsOf(JSON.parse(JSON.stringify([json])))).toEqual([
+      { ...k, satuan: 'lembar' },
+    ]);
+  });
+
+  it('baris lama tanpa kunci baru terbaca null/[] dan disimpan ulang eksplisit', () => {
+    const [lama] = kompetitorsOf([
+      { nama: 'Lama', url: '', harga_sebanding: '1', estimasi_penjualan_bulan: '2' },
+    ]);
+    expect(lama).toEqual({
+      nama: 'Lama',
+      url: '',
+      hargaSebanding: '1',
+      estimasiPenjualanBulan: '2',
+      isiKemasan: null,
+      satuan: null,
+      rating: null,
+      aktivitas: [],
+      tanggalPengamatan: null,
+    });
+    expect(kompetitorToJson(dasar)).toMatchObject({
+      isi_kemasan: null,
+      satuan: null,
+      rating: null,
+      aktivitas: [],
+      tanggal_pengamatan: null,
+    });
+  });
+});
+
+describe('M22-K17 — enum hambatan C-1 diperluas', () => {
+  it('memuat efisiensi_iklan dan creator, tanpa membuang nilai lama', () => {
+    expect(BOTTLENECK_KINDS).toContain('efisiensi_iklan');
+    expect(BOTTLENECK_KINDS).toContain('creator');
+    for (const lama of ['trafik', 'konversi', 'aov', 'repeat_order', 'margin', 'operasional', 'konten', 'harga', 'listing'])
+      expect(BOTTLENECK_KINDS).toContain(lama);
+    expect(BOTTLENECK_KINDS).toHaveLength(11);
   });
 });

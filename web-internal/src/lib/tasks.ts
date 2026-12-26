@@ -243,12 +243,11 @@ export function startTask(source: TaskSource, id: string): Promise<TransitionRes
   return api.post<TransitionResult>(`${actionBase(source, id)}/start`);
 }
 
-// Asset submit REQUIRES {output_link}; Brief-as-task submit takes no body.
+// Both sources send {output_link}. Asset: always required. Brief-as-task:
+// "Link hasil pengerjaan", required only for BRIEF_OUTPUT_LINK_REQUIRED_DIVISIONS
+// (server-enforced), optional otherwise — an empty string means "no link".
 export function submitTask(source: TaskSource, id: string, outputLink?: string): Promise<TransitionResult> {
-  if (source === 'asset') {
-    return api.post<TransitionResult>(`${actionBase(source, id)}/submit`, { output_link: outputLink ?? '' });
-  }
-  return api.post<TransitionResult>(`${actionBase(source, id)}/submit`);
+  return api.post<TransitionResult>(`${actionBase(source, id)}/submit`, { output_link: (outputLink ?? '').trim() });
 }
 
 export function reworkTask(source: TaskSource, id: string): Promise<TransitionResult> {

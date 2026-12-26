@@ -81,6 +81,11 @@ export function actorClaims(actor: permission.Actor): string {
       // `jwt_is_sales_admin()`. Hanya dikirim bila true, sama seperti
       // `employee_claims` yang tidak memberi siapa pun arti lain dari absen.
       ...(permission.isSalesAdmin(actor) ? { sales_admin: true } : {}),
+      // SPV multi-divisi (2026-12-16) — dibaca `jwt_spv_divisi_tambahan()`.
+      // Hanya dikirim bila ada, sama seperti `employee_claims`.
+      ...(actor.role.spvDivisiTambahan && actor.role.spvDivisiTambahan.length > 0
+        ? { spv_divisi_tambahan: [...actor.role.spvDivisiTambahan] }
+        : {}),
     },
   });
 }

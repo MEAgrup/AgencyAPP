@@ -46,7 +46,7 @@ const SECTION_LABEL = new Map(INTERVIEW_SECTIONS.map((s) => [s.key, s.label]));
 
 export default function InterviewTemplatePage() {
   const { role } = useAuth();
-  const canWrite = !!role?.director || (role?.division === 'Account' && role?.level === 'lead');
+  const canWrite = !!role?.director || (role?.division === 'Account' && role?.level === 'spv');
 
   const [services, setServices] = useState<MasterService[] | null>(null);
   const [serviceId, setServiceId] = useState('');

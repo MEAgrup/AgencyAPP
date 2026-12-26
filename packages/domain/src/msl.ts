@@ -481,7 +481,7 @@ export function canEditMasterServices(a: Actor): boolean {
   if (a.role.director) {
     return true;
   }
-  return a.role.division === SALES_DIVISION && a.role.level === permission.LevelLead;
+  return permission.inDivision(a, SALES_DIVISION) && a.role.level === permission.LevelSpv;
 }
 
 /** Create/update fields for one master-service version. */
@@ -898,7 +898,15 @@ export async function createService(sql: Sql, actor: Actor, inp: ServiceInput, n
   if (!canEditMasterServices(actor)) {
     throw new ForbiddenError();
   }
-  const norm = normalizeInput(inp);
+  // LSEB-48 (keputusan pemilik 2026-12-17): layanan BARU default `plan_wajib`
+  // (Riset Awal + Strategi wajib) kecuali penulisnya memilih tier lain secara
+  // eksplisit. Hanya saat create — `updateService` (full replace) tidak
+  // menebak tier yang tidak dikirim.
+  const norm = normalizeInput(
+    inp.planTier === undefined && inp.requiresStrategyPlan === undefined
+      ? { ...inp, planTier: TIER_PLAN_WAJIB }
+      : inp,
+  );
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const id = await ex.ident.identNext('MSV', now);
@@ -995,7 +1003,7 @@ async function repinUnstartedServices(
          and sv.plan_tier <> ${norm.planTier}
          and not exists (select 1 from service_plan_gate g where g.service_id = sv.id)
          and not exists (select 1 from strategy_plans sp where sp.service_id = sv.id)
-         and not exists (select 1 from strategi s where s.contract_id = sv.contract_id)
+         and not exists (select 1 from strategi s where s.contract_id = payung_contract_of(sv.contract_id))
        for update of sv
     )
     update services sv

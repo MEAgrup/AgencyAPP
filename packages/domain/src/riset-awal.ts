@@ -145,6 +145,70 @@ function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
+
+/**
+ * LSEB-53 — Toko Baru: Omzet 3 bulan terakhir = JUMLAH GMV bulan yang sudah ada
+ * datanya (maksimal 3 bulan terakhir). Bulan yang tidak ada datanya dianggap 0
+ * karena toko baru — bukan dikali 3 seperti rata-rata bulanan toko lama.
+ *
+ *  - Ada baris riwayat bulanan ⇒ jumlah GMV sampai 3 baris terakhir yang berisi
+ *    angka (0 ikut dihitung sebagai data).
+ *  - Tidak ada riwayat ⇒ pakai GMV/bulan yang diisi (dianggap satu-satunya bulan
+ *    yang ada datanya); kosong ⇒ 0.
+ */
+export function omzet3BulanTokoBaru(
+  hist: readonly baseline.HistRow[] | null | undefined,
+  gmvBulanFallback: number | null | undefined,
+): { total: number; bulanTerisi: number } {
+  const num = (v: unknown): number | null => {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    const t = String(v ?? '').trim();
+    if (t === '') return null;
+    const g = Number(t.replace(/[^\d.-]/g, ''));
+    return Number.isFinite(g) ? g : null;
+  };
+  const rows = (hist ?? []).map((h) => num(h.gmv)).filter((g): g is number => g !== null);
+  if (rows.length > 0) {
+    const last3 = rows.slice(-3);
+    return { total: last3.reduce((acc, g) => acc + Math.max(g, 0), 0), bulanTerisi: last3.length };
+  }
+  if (isFiniteNumber(gmvBulanFallback)) {
+    return { total: Math.max(gmvBulanFallback, 0), bulanTerisi: gmvBulanFallback > 0 ? 1 : 0 };
+  }
+  return { total: 0, bulanTerisi: 0 };
+}
+
+/** LSEB-53: untuk Toko Baru, usulan B1-5 = jumlah bulan yang ada (sisanya 0), dan
+ *  B2-9 / B1-5 yang tidak terisi tetap diusulkan 0 supaya bisa dikonfirmasi. */
+function terapkanTokoBaru(
+  isian: IsianUsulan[],
+  hist: readonly baseline.HistRow[] | null | undefined,
+  gmvBulanFallback: number | null | undefined,
+  sumber: 'analisa' | 'manual',
+): IsianUsulan[] {
+  const { total, bulanTerisi } = omzet3BulanTokoBaru(hist, gmvBulanFallback);
+  const minor = rupiahToMinor(total);
+  const out = isian.filter((f) => f.fieldKey !== 'B1-5');
+  out.push({
+    section: 'B1', fieldKey: 'B1-5', sumber,
+    nilaiTeks: null, nilaiAngka: null, nilaiUang: minor,
+    nilaiUsulan: {
+      nilai_uang: minor.toString(),
+      toko_baru: true,
+      bulan_terisi: bulanTerisi,
+      rumus: 'toko baru: omzet_3bln = jumlah GMV bulan yang ada datanya; bulan tanpa data = 0',
+    },
+  });
+  if (!out.some((f) => f.fieldKey === 'B2-9')) {
+    out.push({
+      section: 'B2', fieldKey: 'B2-9', sumber,
+      nilaiTeks: null, nilaiAngka: null, nilaiUang: 0n,
+      nilaiUsulan: { nilai_uang: '0', toko_baru: true, catatan: 'AOV 0 karena toko baru' },
+    });
+  }
+  return out;
+}
+
 /**
  * Derive the interview-field proposals from an `analisa_penuh` engine payload.
  * Missing metrics (a column the export did not carry) are simply not proposed —
@@ -246,6 +310,9 @@ export interface ManualBaselineInput {
   periodeMulai?: string | null;
   periodeAkhir?: string | null;
   tanggalAmbil?: string | null;
+  /** LSEB-53: riwayat GMV per bulan (opsional). Untuk Toko Baru, Omzet 3 bulan =
+   *  jumlah GMV bulan yang ada datanya; bulan yang tidak ada dianggap 0. */
+  hist?: baseline.HistRow[];
 }
 
 export interface SumberBerkasInput {
@@ -394,16 +461,16 @@ function numOrNull(v: unknown): number | null {
 async function loadInterviewScope(
   sql: Queryable,
   id: string,
-): Promise<{ ownerAm: string | null; clientId: string; targetGmv: number | null }> {
+): Promise<{ ownerAm: string | null; clientId: string; targetGmv: number | null; tokoBaru: boolean }> {
   // target_gmv (numeric IDR/month) rides along so submitBaseline can propose B6-3
   // from the client's captured Target GMV without a second round-trip.
-  const rows = await sql<{ assigned_am_id: string | null; client_id: string; target_gmv: string | number | null }[]>`
-    select c.assigned_am_id, i.client_id, c.target_gmv
+  const rows = await sql<{ assigned_am_id: string | null; client_id: string; target_gmv: string | number | null; toko_baru: boolean | null }[]>`
+    select c.assigned_am_id, i.client_id, c.target_gmv, i.toko_baru
       from interview i
       join clients c on c.id = i.client_id
      where i.id = ${id}`;
   if (rows.length === 0) throw new NotFoundError(MSG_NOT_FOUND);
-  return { ownerAm: rows[0].assigned_am_id, clientId: rows[0].client_id, targetGmv: numOrNull(rows[0].target_gmv) };
+  return { ownerAm: rows[0].assigned_am_id, clientId: rows[0].client_id, targetGmv: numOrNull(rows[0].target_gmv), tokoBaru: rows[0].toko_baru === true };
 }
 
 // ---------------------------------------------------------------------------
@@ -411,7 +478,7 @@ async function loadInterviewScope(
 // ---------------------------------------------------------------------------
 export async function submitBaseline(sql: Sql, actor: Actor, id: string, input: SubmitBaselineInput): Promise<BaselineView> {
   return withTransaction(sql, async (tx) => {
-    const { ownerAm, clientId, targetGmv } = await loadInterviewScope(tx, id);
+    const { ownerAm, clientId, targetGmv, tokoBaru } = await loadInterviewScope(tx, id);
     if (!canWriteInterview(actor, ownerAm)) throw new ForbiddenError(MSG_FORBIDDEN);
     if (!input.clientPlatformId) throw new ValidationError(MSG_INCOMPLETE);
 
@@ -513,6 +580,10 @@ export async function submitBaseline(sql: Sql, actor: Actor, id: string, input: 
       // `gmv_baseline.runrate_3m` bernama sama dan bersatuan sama di kedua
       // payload — itulah gunanya paritas bentuk.
       isian = deriveIsianFromPayload(rp as unknown as BaselinePayloadLike);
+      if (tokoBaru) {
+        const rr = (rp as { gmv_baseline?: { runrate_3m?: number | null } | null }).gmv_baseline?.runrate_3m;
+        isian = terapkanTokoBaru(isian, a.hist ?? [], isFiniteNumber(rr) ? rr : null, 'analisa');
+      }
       const byName = new Map(result.terdeteksi.map((t) => [t.filename, t.module]));
       berkasRows = a.files.map((f) => ({
         namaBerkas: f.filename,
@@ -583,6 +654,10 @@ export async function submitBaseline(sql: Sql, actor: Actor, id: string, input: 
       kelengkapan = rp.kelengkapan_file ?? null;
       periodeReferensi = rp.klien.periode_referensi ? { bulan: rp.klien.periode_referensi } : null;
       isian = deriveIsianFromPayload(rp as unknown as BaselinePayloadLike);
+      if (tokoBaru) {
+        const rr = (rp as { gmv_baseline?: { runrate_3m?: number | null } | null }).gmv_baseline?.runrate_3m;
+        isian = terapkanTokoBaru(isian, a.hist ?? [], isFiniteNumber(rr) ? rr : null, 'analisa');
+      }
       // Provenance rows come from the uploaded files themselves (sha256 + detected type).
       berkasRows = berkasMeta.map(({ file, type, rows, periode }) => ({
         namaBerkas: file.filename,
@@ -597,7 +672,17 @@ export async function submitBaseline(sql: Sql, actor: Actor, id: string, input: 
     } else {
       // analisa_tipis (Tokopedia) + manual (everyone else): no engine, so the store
       // is belum_dapat_diukur with no score (CHECK ck_analisa_manual_null / _skor).
-      const m = input.manual;
+      let m = input.manual;
+      // LSEB-53: Toko Baru — kolom baseline yang dikosongkan dianggap 0 (bulan
+      // yang belum ada datanya), jadi entri manual tidak diblokir.
+      if (tokoBaru) {
+        const z = (v: number | null | undefined) => (isFiniteNumber(v) ? v : 0);
+        m = {
+          ...(m ?? {}),
+          gmvBulan: z(m?.gmvBulan), order: z(m?.order), aov: z(m?.aov),
+          skuTotal: z(m?.skuTotal), belanjaIklan: z(m?.belanjaIklan), roas: z(m?.roas),
+        };
+      }
       if (!m || !isFiniteNumber(m.gmvBulan) || !isFiniteNumber(m.order) || !isFiniteNumber(m.aov)
         || !isFiniteNumber(m.skuTotal) || !isFiniteNumber(m.belanjaIklan) || !isFiniteNumber(m.roas)) {
         throw new ValidationError(MSG_MANUAL_INCOMPLETE);
@@ -619,6 +704,7 @@ export async function submitBaseline(sql: Sql, actor: Actor, id: string, input: 
         },
       };
       isian = deriveIsianFromManual(m);
+      if (tokoBaru) isian = terapkanTokoBaru(isian, m.hist ?? [], m.gmvBulan, 'manual');
       // A manual entry may still attach an export as provenance (Rule 5).
       berkasRows = input.sumberBerkas ?? [];
     }

@@ -76,7 +76,7 @@ const adsBrief = (): BriefInput => ({
 });
 const creativeBrief = (): BriefInput => ({
   title: 'Konten Promo', assignedDivision: 'Creative', deliverableType: 'Video',
-  quantityTarget: 3, dueDate: '2026-10-15', priority: 'High',
+  quantityTarget: 3, dueDate: '2026-10-15', priority: 'High', creativeNeedType: 'script',
 });
 
 afterAll(async () => {
@@ -117,7 +117,7 @@ describeDb('butir 2 — brief yang dikembalikan = HOLD', () => {
     const b = await createBrief(sql, am(amId), svcId, adsBrief());
     await startTask(sql, ads(), b.id);
     await briefIntake.reviewIntake(sql, ads(), b.id, { keputusan: 'Dikembalikan', alasanKode: 'Brief kurang jelas' });
-    await expect(submitTask(sql, ads(), b.id)).rejects.toThrow(MSG_BRIEF_DITAHAN);
+    await expect(submitTask(sql, ads(), b.id, 'https://drive.google.com/hasil')).rejects.toThrow(MSG_BRIEF_DITAHAN);
   });
 });
 
@@ -151,6 +151,9 @@ describeDb('butir 1 — AM merevisi & mengirim ulang', () => {
 
     // Divisi menilai ulang — putaran 2 — dan kali ini menerima.
     await briefIntake.reviewIntake(sql, ads(), b.id, { keputusan: 'Diterima' });
+    // "Terima" oleh Advertiser = ambil sendiri → ia tercatat PIC (bug PIC "—", Tim OD 2026-11-24).
+    const pic = await sql<{ assigned_pic: string | null }[]>`select assigned_pic from briefs where id = ${b.id}`;
+    expect(pic[0].assigned_pic).toBe('ZZ-BI-ADS');
     const ov = await getStageOverview(sql, am(amId), b.id);
     expect(ov.reviews.map((r) => [r.putaran, r.keputusan])).toEqual([[1, 'Dikembalikan'], [2, 'Diterima']]);
     expect(ov.kirimUlang).toHaveLength(1);

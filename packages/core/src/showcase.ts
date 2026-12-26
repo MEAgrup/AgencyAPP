@@ -39,8 +39,10 @@
  * boleh masuk materi pitch untuk klien yang izinnya sudah ada, dan C-1 membuka
  * halaman ini ke divisi Sales. Modul ini karena itu memisahkan dua pertanyaan
  * yang mudah tertukar: **layak** (ambang performa) dan **boleh** (izin). Seorang
- * klien bisa layak tapi belum boleh — dan yang Sales lihat hanya irisan
- * keduanya. Pemisahan itu ada di TIPE (`lolosAmbang` vs `berizin`), supaya
+ * klien bisa layak tapi belum boleh. Sejak pemilik 2026-12-19 halaman Showcase
+ * menampilkan semua klien yang LAYAK (termasuk ke Sales), dan izin menentukan
+ * siapa yang BOLEH masuk materi pitch saat data ditarik. Pemisahan itu ada di
+ * TIPE (`lolosAmbang` vs `berizin`), supaya
  * penelepon yang lupa menyaring salah satunya ditolak kompiler, bukan ditemukan
  * belakangan sebagai angka klien di tangan divisi yang tidak memilikinya.
  */
@@ -70,7 +72,7 @@ export const AMBANG_MIN_PERIODE = 3;
  * berubah bersamanya di satu tempat — bukan tersebar di JSX.
  */
 export const AMBANG_SUMBER =
-  'Ambang diketok pemilik 2026-09-07 (gerbang C-4): skor ≥ 8,0 pada laporan terakhir — batas bawah label SEHAT di mesin laporan klien — dan minimal 3 periode laporan ber-skor.';
+  'Ambang diketok pemilik 2026-09-07 (gerbang C-4): skor ≥ 8,0 pada laporan terakhir — batas bawah label SEHAT di mesin laporan — dan minimal 3 periode Laporan PDT terbit yang ber-skor.';
 
 /** Kalimat ambang untuk kepala halaman — satu baris, angka dari konstanta di atas. */
 export const AMBANG_KALIMAT =
@@ -90,10 +92,10 @@ export type AlasanTidakLolos =
 
 /** Kalimat Bahasa Indonesia per alasan, dipakai halaman apa adanya. */
 export const ALASAN_KALIMAT: Readonly<Record<AlasanTidakLolos, string>> = {
-  belum_ada_laporan: 'belum ada laporan klien sama sekali',
-  laporan_belum_berskor: 'laporan sudah ada tapi belum ber-skor',
-  periode_kurang: `baru punya kurang dari ${AMBANG_MIN_PERIODE} periode laporan ber-skor`,
-  skor_kurang: `skor laporan terakhir di bawah ${AMBANG_SKOR_MIN.toFixed(1).replace('.', ',')}`,
+  belum_ada_laporan: 'belum ada Laporan PDT yang sudah terbit ke klien',
+  laporan_belum_berskor: 'Laporan PDT yang terbit sudah ada tapi belum ber-skor',
+  periode_kurang: `baru punya kurang dari ${AMBANG_MIN_PERIODE} periode Laporan PDT terbit yang ber-skor`,
+  skor_kurang: `skor Laporan PDT terbit terakhir di bawah ${AMBANG_SKOR_MIN.toFixed(1).replace('.', ',')}`,
 };
 
 /**
@@ -107,7 +109,7 @@ export const ALASAN_KALIMAT: Readonly<Record<AlasanTidakLolos, string>> = {
  * sekadar belum lengkap ke kelas yang sama dengan klien yang benar-benar buruk.
  */
 export interface LaporanRingkas {
-  /** Kunci baris laporan (`client_reports.id`), untuk penelusuran balik. */
+  /** Kunci baris laporan (`pdt_laporan_kiriman.id`), untuk penelusuran balik. */
   id: number;
   periodeMulai: string; // ISO yyyy-mm-dd
   periodeAkhir: string; // ISO yyyy-mm-dd
@@ -210,11 +212,11 @@ function tren(awal: number, akhir: number): Tren {
  * setiap yang tidak.
  *
  * Ia TIDAK menyaring izin. Itu keputusan sengaja: izin (C-3) adalah gerbang
- * VISIBILITAS yang bergantung pada siapa yang melihat — Account melihat kliennya
- * sendiri berizin atau tidak (supaya ia tahu izin mana yang perlu diminta),
- * sementara Sales hanya melihat yang berizin. Menyaringnya di sini akan
- * menyembunyikan pekerjaan itu dari orang yang seharusnya melakukannya. Yang
- * menyaring adalah domain, dengan `berizin` yang setiap baris bawa.
+ * pemakaian saat data DITARIK ke materi pitch — bukan gerbang visibilitas di
+ * halaman (pemilik 2026-12-19: tampilkan data dulu di menu Showcase; izin pitch
+ * baru dibutuhkan kalau datanya ditarik tim lain). Setiap baris membawa
+ * `berizin` apa adanya supaya tabel bisa menampilkan badge-nya, dan domain
+ * (`materiPitch`) yang menyaring dokumen yang diunduh.
  *
  * Urutan hasil: skor terakhir turun, lalu GMV run-rate terakhir turun, lalu
  * `clientId` naik. Tiga tingkat supaya urutannya deterministik — dua klien
@@ -274,7 +276,19 @@ export function pilihKlienShowcase(klien: readonly KlienLaporan[]): ShowcaseHasi
             ? 1
             : 0,
   );
-  tersisih.sort((a, b) => (a.clientId < b.clientId ? -1 : a.clientId > b.clientId ? 1 : 0));
+  // Pemilik 2026-12-19 (t282u): "Urutan untuk ditampilkan, buat dari point
+  // tertinggi". Daftar "Belum memenuhi ambang" sebelumnya diurut clientId
+  // (urutan pendaftaran klien), bukan poinnya. Kini skor terakhir turun —
+  // klien tanpa skor (belum ada laporan ber-skor) selalu di bawah — lalu
+  // clientId naik sebagai tie-breaker deterministik.
+  tersisih.sort((a, b) => {
+    if (a.skorTerakhir === null || b.skorTerakhir === null) {
+      if (a.skorTerakhir !== b.skorTerakhir) return a.skorTerakhir === null ? 1 : -1;
+    } else if (a.skorTerakhir !== b.skorTerakhir) {
+      return b.skorTerakhir - a.skorTerakhir;
+    }
+    return a.clientId < b.clientId ? -1 : a.clientId > b.clientId ? 1 : 0;
+  });
 
   return {
     klien: lolos,
@@ -391,7 +405,7 @@ ${baris}
     <p class="lead">${esc(AMBANG_KALIMAT)}</p>
 ${isi}
     <footer>
-      Angka dihitung dari laporan performa klien MEA Agency dan tidak pernah diketik ulang.<br>
+      Angka dihitung dari Laporan PDT MEA Agency yang sudah terbit ke klien dan tidak pernah diketik ulang.<br>
       Hanya memuat klien yang telah memberikan izin pemakaian angkanya.<br>
       Dibuat ${esc(opts.dibuatPada)} oleh ${esc(opts.dibuatOleh)}.
     </footer>

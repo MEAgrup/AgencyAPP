@@ -160,7 +160,7 @@ Bucket 2 (derived-add — `report/metrik.ts:361` `videoRows`, dimensi Video 0.18
 
 | Kolom | Konsumen | Dampak bila hilang |
 |---|---|---|
-| `Informasi Video` | -- konsumen: report.dim_video(0.18) — caption/judul video (Rule O71: caption kosong ≠ video dibuang, `ID Video` tetap identitas) | `requireCols` throw di `:361` |
+| `Informasi Video` | -- konsumen: report.dim_video(0.18) — caption/judul video (Rule O71: caption kosong ≠ video dibuang, `ID Video` tetap identitas); **sejak 2026-12-19 ditulis ke pdt_fact_content.judul** (Master Deck slide 16 / L4) | `requireCols` throw di `:361` |
 | `GPM (Rp)` | -- konsumen: report.dim_video(0.18) — "Avg GPM" per video | idem |
 | `GMV dari video (Rp)` | -- konsumen: report.dim_video(0.18), pdt_fact_content.gmv | idem — dimensi 0.18 mati |
 
@@ -170,7 +170,7 @@ Bucket 1:
 | Kolom | Konsumen |
 |---|---|
 | `ID Kreator` | -- konsumen: pdt_fact_content.creator_platform_id [PX] |
-| `Waktu Live` | -- konsumen: pdt_fact_content.waktu_posting |
+| `Waktu Live` | -- konsumen: pdt_fact_content.platform_content_id (digit mentah) + `waktu_posting` — **TERISI sejak parser versi 11 (2026-12-19), jam dianggap WIB**; konsumen: Laporan PDT "Top 10 Sesi LIVE", Master Deck slot LIVE terbaik |
 | `Durasi` | -- konsumen: pdt_fact_content.durasi_detik |
 | `GMV dari LIVE (Rp)` | -- konsumen: pdt_fact_content.gmv, report.dim_live(0.22) |
 | `Produk Terjual` | -- konsumen: pdt_fact_content (turunan) |
@@ -182,6 +182,8 @@ Bucket 2 (derived-add — `report/metrik.ts:299-311` `liveReport`, `baseline/met
 | `Penonton` | -- konsumen: report.dim_live(0.22), copilot L3 | rata-rata penonton per sesi tidak terhitung |
 | `CTOR` | -- konsumen: copilot L3 (`baseline/metrik.ts:188` `ctorMed`) | median CTOR LIVE hilang |
 | `Kreator` (alias: `Nama panggilan`) | -- konsumen: `is_akun_toko` — pemisah toko-vs-afiliasi | sesi LIVE tak bisa dipisah toko vs kreator afiliasi |
+| `Klik Produk` | -- konsumen: pdt_fact_content.klik_produk — penyebut CTOR LIVE (Master Deck L4) — **DITAMBAHKAN 2026-12-19, PDT-PANEN-FUNNEL-JUDUL-JAM** | CTOR LIVE tidak terhitung |
+| `Pesanan Dibayar` | -- konsumen: pdt_fact_content.pesanan — pembilang CTOR LIVE (berkas asli: 4 ÷ 104 = 3,85% = kolom `CTOR` baris yang sama) — **DITAMBAHKAN 2026-12-19** | CTOR LIVE tidak terhitung |
 
 ### 1.7 `tt_shop_analytics` — `Shop Analytics_Key metrics_*.xlsx`
 ⚠️ P-01 terbuka (§6 handoff) — belum boleh jadi satu-satunya sisi rekonsiliasi; `tt_orders` kanonik.
@@ -321,8 +323,8 @@ Bucket 2 (dipanen ke berkas mentah, **belum punya kolom tujuan** di `pdt_fact_co
 | `Creator follower count` | -- konsumen: pemutus seri pemilihan baris ganda | pemilihan jatuh ke kemunculan pertama |
 | `Product ID` / `Product name` | -- konsumen: calon `sku_id` setelah SKU master TikTok ada | nol hari ini |
 | `Shop code` / `Shop name` | -- konsumen: label tampilan | nol |
-| `Video name` | -- konsumen: caption/judul video | nol |
-| `Post time` | -- konsumen: calon `waktu_posting` — **DITAHAN**, zona waktu dashboard TikTok belum terverifikasi (alasan sama `tt_live`) | nol hari ini |
+| `Video name` | -- konsumen: pdt_fact_content.judul (sejak 2026-12-19; hanya mengisi yang kosong — `Informasi Video` `tt_video` didahulukan) | judul video afiliasi kosong |
+| `Post time` | -- konsumen: calon `waktu_posting` — **DITAHAN**, zona waktu ekspor sisi partner belum terverifikasi (anggapan WIB 2026-12-19 hanya disetujui untuk `Waktu Live` `tt_live`) | nol hari ini |
 | `Creator video-attributed orders` / `Affiliate video orders` / `Creator-attributed items sold` | -- konsumen: belum ada (nol kolom pesanan/unit di `pdt_fact_content`) | nol |
 | `Estimated affiliate partner commission ` (**berakhir spasi**, ejaan asli TikTok) / `Actual affiliate partner commission` | -- konsumen: calon komisi partner MCN | nol hari ini |
 | `Video product RPM` | -- konsumen: belum ada | nol |
@@ -357,9 +359,11 @@ Bucket 2 (derived-add — `report/shopee/metrik.ts:250` `pengunjung_produk`, sum
 | `Pengunjung Produk (Kunjungan)` (alias: `pengunjung produk`) | -- konsumen: dim product_performance(0.14), sumbu X 4-kuadran Shopee (`report/shopee/metrik.ts:747-749` `computeQuadrants`) | sumbu traffic kuadran kolaps → dimensi 0.14 tak bisa dihitung |
 | `Produk` | -- konsumen: pdt_fact_sku_period.nama_produk (TAMPILAN UI saja, Rule 20) — **DITAMBAHKAN 2026-09-20, B33-PARENT-SKU** | B-3.3 Top SKU menampilkan `platform_product_id` mentah, bukan nama produk |
 | `Produk (Pesanan Dibuat)` / `Produk (Pesanan Siap Dikirim)` | -- konsumen: pdt_fact_sku_period.produk_terjual per basis — **UNIT terjual**, B-3.3 kolom "unit terjual" + turunan harga rata-rata (B33-HARGA-JUAL) | B-3.3 unit terjual & harga jual kosong (laporan pemilik 2026-09-20) |
+| `Produk Unik Dilihat` / `Produk Unik Diklik` | -- konsumen: pdt_fact_sku_period.impresi_unik / klik_unik — ORANG, bukan tayangan (`Jumlah Produk Dilihat` 768.556 vs unik 197.314 pada baris yang sama); Master Deck slide 07 "Impresi produk" + rasio klik — **DITAMBAHKAN 2026-12-19, PDT-PANEN-FUNNEL-JUDUL-JAM (arahan pemilik)** | slide 07 Shopee: impresi produk `[perlu data]` |
+| `Pengunjung Produk (Menambahkan Produk ke Keranjang)` / `Dimasukkan ke Keranjang (Produk)` | -- konsumen: pdt_fact_sku_period.pengunjung_atc (ORANG) / atc (UNIT) — 4.910 orang vs 11.108 unit pada baris yang sama; Master Deck slide 07 "Tambah ke keranjang" — **DITAMBAHKAN 2026-12-19** | slide 07 Shopee: keranjang `[perlu data]` |
 | `Pesanan Dibuat` / `Pesanan Siap Dikirim` | -- konsumen: pdt_fact_sku_period.pesanan per basis — jumlah PESANAN, **bukan** unit (sample asli: 1.798 pesanan memuat 2.586 unit pada produk yang sama) | dim conversion tak punya penyebut pesanan per-SKU |
 
-> **Kelima kolom di atas OPSIONAL dengan sengaja** (migrasi `20261123010000`).
+> **Kelima kolom B33 dan empat kolom funnel 2026-12-19 OPSIONAL dengan sengaja** (migrasi `20261123010000`, `20270101180000`).
 > Modul ini `wajib: true`: kolom WAJIB yang hilang menjatuhkan berkas ke `gagal`,
 > membuangnya dari `terparse`, dan ikut menggagalkan pasangan rekonsiliasi Shopee
 > seluruh batch — menukar satu kolom B-3.3 yang kosong dengan pintu upload yang
@@ -595,7 +599,8 @@ Bucket 1: `Periode Waktu`, `Pengunjung`, `Jumlah Chat`, `Chat Dibalas`, `Waktu R
 Bucket 1: `Kode Item` (`shopee_ams_produk`) / `ID Affiliates`+`Username Affiliate`
 (`shopee_ams_afiliasi`), `Omzet Penjualan(Rp)`, **`Estimasi Komisi(Rp)`**, `ROI` ⇒ sinyal PX sisi
 Shopee / `pdt_fact_creator_period` Shopee (afiliasi saja — `shopee_ams_produk` grain PER PRODUK,
-lihat catatan `fakta.ts` kenapa saudaranya TIDAK dipetakan ke tabel per-kreator ini). `Estimasi
+lihat catatan `fakta.ts` kenapa saudaranya TIDAK dipetakan ke tabel per-kreator ini). `Harga(Rp)` (`shopee_ams_produk`,
+opsional, sejak versi parser 12) ⇒ `pdt_fact_sku_period.harga_satuan`, konsumen: `price_segment` PX. `Estimasi
 Komisi(Rp)` di sini adalah sumber **`commission_pct`** Shopee untuk PX Flow D (celah PX #1, §4) —
 sudah bucket 1, bukan tambahan baru. Tidak ada baris bucket 2.
 

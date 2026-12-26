@@ -12,7 +12,6 @@ import {
   createMetric,
   createOptimization,
   endCampaign,
-  getBrief,
   getCampaign,
   isRoasTarget,
   launchCampaign,
@@ -21,12 +20,13 @@ import {
   listOptimizations,
   pauseCampaign,
   unlinkAsset,
-  type AdsBrief,
   type Campaign,
   type MetricEntry,
   type Optimization,
 } from '@/lib/ads';
 import AssetPicker from '@/components/AssetPicker';
+import VideoWinningTable from '@/components/ads/VideoWinningTable';
+import { linkRiset } from '@/lib/ads-riset';
 
 function formatDate(value: string | null | undefined) {
   if (!value) return '—';
@@ -52,7 +52,7 @@ export default function AdCampaignDetailPage({ params }: { params: Promise<{ id:
   // compare case-insensitively. UX-only gate; backend re-checks on every write.
   const canManage = Boolean(
     role &&
-      ((role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead')) ||
+      ((role.division.toLowerCase() === 'ads' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv')) ||
         role.director),
   );
   // Optimization may also be logged by the owning AM (m8 brief §1.11). The campaign
@@ -65,8 +65,6 @@ export default function AdCampaignDetailPage({ params }: { params: Promise<{ id:
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-
-  const [brief, setBrief] = useState<AdsBrief | null>(null);
 
   const [metrics, setMetrics] = useState<MetricEntry[]>([]);
   const [metricsError, setMetricsError] = useState<string | null>(null);
@@ -119,13 +117,6 @@ export default function AdCampaignDetailPage({ params }: { params: Promise<{ id:
     try {
       const c = await getCampaign(id);
       setCampaign(c);
-      // Best-effort parent-brief context for the launch guardrail; never blocks the page.
-      try {
-        const b = await getBrief(c.brief_id);
-        setBrief(b);
-      } catch {
-        setBrief(null);
-      }
     } catch (err) {
       setLoadError(errorMessage(err));
     } finally {
@@ -323,9 +314,9 @@ export default function AdCampaignDetailPage({ params }: { params: Promise<{ id:
               carries it (see the screening page's own header for why the client
               is a field there and not a picker). */}
           <p className="muted" style={{ marginTop: 4 }}>
-            <Link href={`/ads/screening?client=${encodeURIComponent(campaign.client_id)}`}>
-              Shopee Screening SKU klien ini &rarr;
-            </Link>
+            <Link href={linkRiset(campaign.client_id).shopee}>Riset SKU Shopee klien ini &rarr;</Link>
+            {' '}&middot;{' '}
+            <Link href={linkRiset(campaign.client_id).tiktok}>Riset SKU &amp; video TikTok &rarr;</Link>
           </p>
         </div>
         <div className="row" style={{ gap: 8 }}>
@@ -399,6 +390,34 @@ export default function AdCampaignDetailPage({ params }: { params: Promise<{ id:
         </div>
       </section>
 
+      {campaign.riset && (
+        <section className="card">
+          <div className="cardHeader">
+            <h2>Riset yang Dipakai</h2>
+            <span className="muted" style={{ fontSize: 12 }}>{campaign.riset.run_id}</span>
+          </div>
+          {campaign.riset.sku.length > 0 && (
+            <ul>
+              {campaign.riset.sku.map((s) => (
+                <li key={s.kode}>
+                  {s.nama} <span className="muted" style={{ fontSize: 12 }}>
+                    ({s.label}
+                    {s.budget_harian !== null && `, saran ${formatIDR(s.budget_harian)}/hari`}
+                    {s.cpc_maks !== null && `, CPC maksimum ${formatIDR(s.cpc_maks)}`})
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {campaign.riset.video.length > 0 && (
+            <VideoWinningTable
+              videos={campaign.riset.video}
+              namaSku={new Map(campaign.riset.sku.map((s) => [s.kode, s.nama]))}
+            />
+          )}
+        </section>
+      )}
+
       {/* Metrik computed read-only */}
       <section className="card">
         <div className="cardHeader">
@@ -447,12 +466,6 @@ export default function AdCampaignDetailPage({ params }: { params: Promise<{ id:
             Tautkan aset kreatif hanya bila iklan ini memakai creative dari tim Creative (mis. video TikTok).
             Kampanye tetap bisa diluncurkan tanpa aset.
           </p>
-        )}
-        {canLaunch && brief && brief.status !== '[Approved]' && (
-          <div className="alert alertError" role="alert">
-            Brief setup ({brief.id}) berstatus {brief.status} &mdash; kampanye tidak dapat diluncurkan
-            sebelum brief [Approved].
-          </div>
         )}
 
         {campaign.linked_asset_ids.length === 0 ? (

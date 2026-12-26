@@ -132,7 +132,7 @@ dDb('Kinerja Sales — lengan Sales-lead & Finance pada tiga tabel uang', () => 
   });
 
   it('Head Sales melihat ketiganya — INILAH yang berisi 0.00 sebelum migrasi', async () => {
-    const v = await terlihat({ employeeId: 'EMP-ZSP-HEAD', division: 'Sales', level: 'lead' });
+    const v = await terlihat({ employeeId: 'EMP-ZSP-HEAD', division: 'Sales', level: 'spv' });
     // `layanan` DULU 0 di sini, dan itu dicatat sebagai disengaja: rekap
     // layanan dianggap permukaan Finance saja. Pembacaan itu salah terhadap
     // permintaan pemiliknya, yang berbunyi "laporan penjualan … service list …
@@ -155,7 +155,7 @@ dDb('Kinerja Sales — lengan Sales-lead & Finance pada tiga tabel uang', () => 
     // staf, dan policy yang hanya mengenal lead membuat antreannya kosong bagi
     // orang yang benar-benar mengerjakannya.
     const staff = await terlihat({ employeeId: 'EMP-ZSP-FIN', division: 'Finance', level: 'staff' });
-    const lead = await terlihat({ employeeId: 'EMP-ZSP-FINL', division: 'Finance', level: 'lead' });
+    const lead = await terlihat({ employeeId: 'EMP-ZSP-FINL', division: 'Finance', level: 'spv' });
     expect(staff).toEqual({ alokasi: 1, kontrak: 1, layanan: 1 });
     expect(lead).toEqual({ alokasi: 1, kontrak: 1, layanan: 1 });
   });
@@ -169,7 +169,7 @@ dDb('Kinerja Sales — lengan Sales-lead & Finance pada tiga tabel uang', () => 
   });
 
   it('batas ATAS — lead divisi LAIN (Creative) tetap nol pada alokasi & kontrak', async () => {
-    const v = await terlihat({ employeeId: 'EMP-ZSP-CRE', division: 'Creative', level: 'lead' });
+    const v = await terlihat({ employeeId: 'EMP-ZSP-CRE', division: 'Creative', level: 'spv' });
     expect(v.alokasi).toBe(0);
     expect(v.kontrak).toBe(0);
   });

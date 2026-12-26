@@ -367,10 +367,20 @@ export const COMPETITOR_EDGES = [
   'bundling',
 ] as const;
 
+/** B-9.1 — aktivitas toko kompetitor yang teramati (M22-K6, 2026-11-26). */
+export const KOMPETITOR_AKTIVITAS = [
+  'live',
+  'affiliate',
+  'voucher',
+  'bundling',
+  'iklan',
+  'konten',
+] as const;
+
 /** B-3.3 cap — at most 5 top SKUs. */
 export const TOP_SKU_MAX = 5;
-/** B-9.1 cap — at most 3 competing stores. */
-export const KOMPETITOR_MAX = 3;
+/** B-9.1 cap — at most 5 competing stores (⟳ 2026-11-26 M22-K6: was 3). */
+export const KOMPETITOR_MAX = 5;
 
 // --- Section C (A-07) ---
 
@@ -385,6 +395,9 @@ export const BOTTLENECK_KINDS = [
   'konten',
   'harga',
   'listing',
+  // ⟳ 2026-11-26 (M22-K17).
+  'efisiensi_iklan',
+  'creator',
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -436,12 +449,18 @@ export interface StrategiVoucher {
   syarat: string;
 }
 
-/** B-9.1 — a competing store. At most 3. */
+/** B-9.1 — a competing store. At most 5 (M22-K6). */
 export interface StrategiKompetitor {
   nama: string;
   url: string;
   harga_sebanding: string;
   estimasi_penjualan_bulan: string;
+  // M22-K6 (2026-11-26) — opsional; server mengirim `null`/`[]` bila kosong.
+  isi_kemasan: string | null;
+  satuan: string | null;
+  rating: string | null;
+  aktivitas: string[];
+  tanggal_pengamatan: string | null;
 }
 
 export type BusinessModel =
@@ -1143,6 +1162,8 @@ export interface StrategiChannelBaselineSuggestion {
 
 export interface StrategiBaselinePrefill {
   interview_id: string;
+  /** LSEB-53: Interview sumber baseline ditandai Toko Baru. */
+  toko_baru?: boolean;
   channels: StrategiChannelBaselineSuggestion[];
 }
 

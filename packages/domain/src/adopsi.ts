@@ -128,7 +128,7 @@ export function adopsiScopeFor(actor: Actor): AdopsiScope | null {
   // cabang Director sudah ditangani di atas, jadi yang tersisa di sini murni
   // lead divisi. Divisi kosong (karyawan yang belum ter-map `role_mappings`)
   // bukan lead divisi mana pun dan tidak mendapat apa-apa.
-  if (actor.role.division !== '' && permission.isLead(actor, actor.role.division)) {
+  if (actor.role.division !== '' && permission.isSpv(actor, actor.role.division)) {
     return { division: actor.role.division };
   }
   return null;

@@ -169,6 +169,29 @@ M6D supplies the raw signal (recap close status + `pernah_ditutup_otomatis` flag
 M14 computes the grade. Live-stream is a vendor, not an M14-scored staff role — its note obligation is tracked
 in M6D but carries no M14 weight. Tracked as **D-14** in `docs/backlog/M6D_BACKLOG.md`.
 
+## 10. Amendment note — Brand Deck Discipline component (M22 Fase 5, owner 2026-11-26) — ⛔ **withdrawn 2026-12-22**
+
+> Brand Deck is retired (`docs/decisions/2026-12-22-pensiun-brand-deck.md`). `brand_deck_discipline` is no longer scored; its 10% returns **proportionally** to the other AM components (÷0.90), i.e. back to the post-X-12 profile 36.45 / 18.225 / 18.225 / 8.1 / 9 / 10 when the weights were never tuned (up to 0.002 rounding). Existing snapshots are not recomputed. The text below is history.
+
+`docs/decisions/2026-11-26-m22-skor-am-brand-deck-discipline.md`.
+
+- **New AM component** `brand_deck_discipline` ("Disiplin Brand Analysis"). It is the % of the AM's Brand Analysis obligations (M22 §2.13) that have a deadline in the scoring month that has already passed, and whose `penuh` deck was published on time (≤ 14 days).
+- A raw 0–100 percentage with no period target.
+- Excluded and redistributed (Rule 6) when the AM has no obligation due.
+- **Weight 10%**, carved **proportionally ×0.90** from the existing AM profile (same pattern as X-12, D-14 and RM-9a). The post-X-12 default 36.45 / 18.225 / 18.225 / 8.1 / 9 / 10 becomes:
+
+| Component | Weight |
+|---|---|
+| `chr_average` | 32.804 (absorbs rounding) |
+| `complaint_resolution_speed` | 16.403 |
+| `revision_escalation_rate` | 16.403 |
+| `recap_discipline` | 7.29 |
+| `kecepatan_review_am` | 8.1 |
+| `plan_periode_discipline` | 9 |
+| `brand_deck_discipline` | **10** |
+
+The migration writes this as UPDATE ×0.9 on the existing rows, so a Director-tuned profile keeps its proportions.
+
 ---
 
 **Next:** Module 15 — Client Portal + Team Portal.

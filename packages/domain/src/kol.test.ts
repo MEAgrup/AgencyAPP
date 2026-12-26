@@ -54,9 +54,9 @@ import {
 } from './kol';
 
 const kolStaff = (id = 'ZZ-COORD'): Actor => ({ employeeId: id, divisi: 'KOL', role: permission.makeRole({ division: 'KOL', level: 'staff' }) });
-const kolLead = (id = 'ZZ-KLEAD'): Actor => ({ employeeId: id, divisi: 'KOL', role: permission.makeRole({ division: 'KOL', level: 'lead' }) });
+const kolLead = (id = 'ZZ-KLEAD'): Actor => ({ employeeId: id, divisi: 'KOL', role: permission.makeRole({ division: 'KOL', level: 'spv' }) });
 const am = (id = 'ZZ-SINTA'): Actor => ({ employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = (): Actor => ({ employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = (): Actor => ({ employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const finance = (): Actor => ({ employeeId: 'ZZ-FIN', divisi: 'Finance', role: permission.makeRole({ division: 'Finance', level: 'staff' }) });
 const director = (): Actor => ({ employeeId: 'ZZ-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) });
 
@@ -411,6 +411,81 @@ describeDb('coordinator / SLA / hours (§3 / §7)', () => {
     await setSlaTarget(sql, kolLead(), b.id, 48);
     await logHours(sql, kolStaff('ZZ-COORD2'), b.id, 5); // the assigned coordinator
     expect((await getBooking(sql, kolLead(), b.id)).hoursLogged).toBe(5);
+  });
+});
+
+// PIC Brief KOL = Coordinator booking pertama, hanya bila Brief belum ber-PIC
+// (laporan Yulianti 14-12; DECISIONS 2026-12-15 pic-brief-kol-dari-coordinator).
+const picBrief = async (id: string): Promise<string | null> =>
+  (await sql<{ assigned_pic: string | null }[]>`select assigned_pic from briefs where id = ${id}`)[0].assigned_pic;
+const picAudit = async (id: string): Promise<{ assigned_pic: string; assigned_by: string; via: string }[]> =>
+  (await sql<{ before_json: unknown; after_json: { assigned_pic: string; assigned_by: string; via: string } }[]>`
+    select before_json, after_json from audit_log
+     where entity_type = 'brief' and entity_id = ${id} and action = 'pic_assigned' order by created_at`)
+    .map((r) => r.after_json);
+
+describeDb('PIC Brief KOL dari Coordinator booking (Yulianti 14-12)', () => {
+  it('Lead KOL memilih Coordinator → PIC Brief kosong terisi + audit pic_assigned via coordinator_booking', async () => {
+    const { briefId } = await kolBrief();
+    expect(await picBrief(briefId)).toBeNull();
+    await createBooking(sql, kolLead(), briefId, { ...goodInput(), assignedCoordinator: 'ZZ-COORD' });
+    expect(await picBrief(briefId)).toBe('ZZ-COORD');
+    expect(await picAudit(briefId)).toEqual([{ assigned_pic: 'ZZ-COORD', assigned_by: 'ZZ-KLEAD', via: 'coordinator_booking' }]);
+    const before = await sql<{ before_json: { assigned_pic: unknown } }[]>`
+      select before_json from audit_log where entity_type = 'brief' and entity_id = ${briefId} and action = 'pic_assigned'`;
+    expect(before[0].before_json).toEqual({ assigned_pic: null });
+  });
+
+  it('staff KOL self-claim (Coordinator kosong) → PIC Brief = staff itu', async () => {
+    const { briefId } = await kolBrief();
+    await createBooking(sql, kolStaff('ZZ-COORD'), briefId, goodInput());
+    expect(await picBrief(briefId)).toBe('ZZ-COORD');
+    expect((await picAudit(briefId)).map((a) => a.via)).toEqual(['coordinator_booking']);
+  });
+
+  it('PIC Brief yang sudah terisi tidak pernah ditimpa oleh booking berikutnya', async () => {
+    const { briefId } = await kolBrief(2);
+    await registerCoord('ZZ-A');
+    await sql`update briefs set assigned_pic = 'ZZ-A' where id = ${briefId}`;
+    await createBooking(sql, kolLead(), briefId, { ...goodInput(), assignedCoordinator: 'ZZ-COORD' });
+    expect(await picBrief(briefId)).toBe('ZZ-A');
+    expect(await picAudit(briefId)).toEqual([]);
+    // Booking kedua dengan Coordinator lain pada Brief yang kini ber-PIC juga tidak mengganti.
+    const { briefId: b2 } = await kolBrief(2);
+    await registerCoord('ZZ-COORD2');
+    await createBooking(sql, kolLead(), b2, { ...goodInput(), assignedCoordinator: 'ZZ-COORD' });
+    await createBooking(sql, kolLead(), b2, { ...goodInput(), assignedCoordinator: 'ZZ-COORD2' });
+    expect(await picBrief(b2)).toBe('ZZ-COORD');
+    expect((await picAudit(b2)).length).toBe(1);
+  });
+
+  it('booking tanpa Coordinator oleh SPV/Director → PIC Brief tetap kosong', async () => {
+    const { briefId } = await kolBrief();
+    await createBooking(sql, kolLead(), briefId, goodInput());
+    await createBooking(sql, director(), briefId, goodInput());
+    expect(await picBrief(briefId)).toBeNull();
+    expect(await picAudit(briefId)).toEqual([]);
+  });
+
+  it('assignCoordinator: Brief tanpa PIC → terisi; Brief ber-PIC → tidak berubah (termasuk reassign)', async () => {
+    const { briefId } = await kolBrief();
+    const b = await createBooking(sql, kolLead(), briefId, goodInput());
+    expect(await picBrief(briefId)).toBeNull();
+    await registerCoord('ZZ-COORD2');
+    await assignCoordinator(sql, kolLead(), b.id, 'ZZ-COORD', '');
+    expect(await picBrief(briefId)).toBe('ZZ-COORD');
+    expect(await picAudit(briefId)).toEqual([{ assigned_pic: 'ZZ-COORD', assigned_by: 'ZZ-KLEAD', via: 'coordinator_booking' }]);
+    await assignCoordinator(sql, kolLead(), b.id, 'ZZ-COORD2', 'cuti');
+    expect(await picBrief(briefId)).toBe('ZZ-COORD');
+    expect((await picAudit(briefId)).length).toBe(1);
+
+    const { briefId: pinned } = await kolBrief();
+    await registerCoord('ZZ-A');
+    await sql`update briefs set assigned_pic = 'ZZ-A' where id = ${pinned}`;
+    const b2 = await createBooking(sql, kolLead(), pinned, goodInput());
+    await assignCoordinator(sql, kolLead(), b2.id, 'ZZ-COORD', '');
+    expect(await picBrief(pinned)).toBe('ZZ-A');
+    expect(await picAudit(pinned)).toEqual([]);
   });
 });
 

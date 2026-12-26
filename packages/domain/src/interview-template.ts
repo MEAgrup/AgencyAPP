@@ -34,6 +34,8 @@ export { ForbiddenError, NotFoundError, ValidationError };
 
 const ENTITY = 'interview_pertanyaan_template';
 const VOIDED_SERVICE = '[Cancelled — Service Voided]';
+/** Refund (2026-12-11) — terminal, diperlakukan sama dengan Voided. */
+const REFUNDED_SERVICE = '[Cancelled — Service Refunded]';
 
 // ---------------------------------------------------------------------------
 // Pesan BI (CLAUDE.md §5)
@@ -62,12 +64,12 @@ const LABEL_MAX = 500;
 
 /** canManageTemplate: Head of Account (lead divisi Account) atau Director. OD tidak (read-only). */
 export function canManageTemplate(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION);
+  return permission.isSpv(actor, ACCOUNT_DIVISION);
 }
 
 /** canReadTemplate: siapa pun yang mengelola, OD/Director, dan staf divisi Account (AM pengisi form). */
 export function canReadTemplate(actor: Actor): boolean {
-  return canManageTemplate(actor) || permission.canReadAll(actor) || actor.role.division === ACCOUNT_DIVISION;
+  return canManageTemplate(actor) || permission.canReadAll(actor) || permission.inDivision(actor, ACCOUNT_DIVISION);
 }
 
 // ---------------------------------------------------------------------------
@@ -346,7 +348,7 @@ export async function getInterviewForm(sql: Queryable, actor: Actor, interviewId
     select id, master_service_id, name
       from services
      where client_id = ${clientId}
-       and (status <> ${VOIDED_SERVICE} or id = ${serviceId})
+       and (status not in (${VOIDED_SERVICE}, ${REFUNDED_SERVICE}) or id = ${serviceId})
      order by (id = ${serviceId}) desc nulls last, created_at, id`;
   if (services.length === 0) return [];
 

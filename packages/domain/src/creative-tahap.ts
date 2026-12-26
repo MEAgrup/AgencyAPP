@@ -39,6 +39,8 @@ import {
   type Actor,
 } from './creative';
 import { peranOf, type PeranCreative } from './creative-qc';
+import { ASSET_VIA_CG_LOLOS, ensureBriefOutputs } from './creative';
+import { ENTITY_CREATIVE_BRIEF, ENTITY_STORE_OPS_QC, STORE_OPS_DIVISION, storeOpsAktif } from './creative-qc-notify';
 
 export const TAHAP = ['content_guideline', 'content_idea', 'script', 'shooting', 'editing', 'posting'] as const;
 export type Tahap = (typeof TAHAP)[number];
@@ -91,7 +93,16 @@ export const MSG_TUGAS_NOT_FOUND = '[tugas tahap tidak ditemukan]';
 export const MSG_BUKAN_PIC_TUGAS = '[hanya PIC tugas ini atau Leader Creative yang dapat mengerjakannya]';
 export const MSG_QC_SCRIPT_FORBIDDEN = '[hanya Content Strategist (bukan pembuat script) atau Leader Creative yang dapat QC script ini]';
 export const MSG_APPROVE_GUIDELINE_FORBIDDEN = '[hanya Leader Creative yang dapat menyetujui Content Guideline]';
-export const MSG_APPROVAL_SCRIPT_FORBIDDEN = '[hanya Account Manager pemilik klien yang dapat menyetujui script ini]';
+/**
+ * LSEB-28: "AM pemilik klien" = `clients.assigned_am_id`, yang berisi AM ATAU
+ * CRO (CRO dipetakan ke divisi Account). Pesannya kini menyebut keduanya.
+ */
+export const MSG_APPROVAL_SCRIPT_FORBIDDEN = '[hanya Account Manager / CRO pemilik klien yang dapat memutus review script ini]';
+export const MSG_STORE_OPS_SCRIPT_FORBIDDEN = '[hanya Store Operation yang dapat memutus QC script ini]';
+export const MSG_SCRIPT_MENUNGGU_STORE_OPS = '[script masih menunggu QC Store Operation]';
+export const MSG_SCRIPT_BUKAN_POSISI_STORE_OPS = '[script ini tidak sedang menunggu QC Store Operation]';
+export const MSG_SCRIPT_TERUSKAN_HANYA_DARI_REVIEW_AM =
+  '[script hanya dapat diteruskan ke Store Operation dari posisi Menunggu Review AM/CRO]';
 export const MSG_LINK_WAJIB = '[link hasil wajib diisi]';
 export const MSG_LINK_PUBLIKASI_WAJIB = '[link publikasi wajib diisi untuk menyelesaikan posting]';
 export const MSG_CATATAN_TAHAP_WAJIB = '[catatan revisi wajib diisi untuk setiap tugas yang dikembalikan]';
@@ -110,7 +121,7 @@ function validYmd(v: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
-const isCreativeLead = (a: Actor): boolean => permission.isLead(a, CREATIVE_DIVISION);
+const isCreativeLead = (a: Actor): boolean => permission.isSpv(a, CREATIVE_DIVISION);
 
 /** Leader Video (lead Creative, termasuk via layered role) / Director. */
 export function canAssignTahap(actor: Actor): boolean {
@@ -121,8 +132,58 @@ export function canAssignTahap(actor: Actor): boolean {
 // Aksi
 // ---------------------------------------------------------------------------
 
-export type TahapAksi = 'mulai' | 'submit' | 'qc_lolos' | 'qc_revisi' | 'am_approve' | 'am_revisi' | 'kerjakan_ulang';
-export const TAHAP_AKSI: readonly TahapAksi[] = ['mulai', 'submit', 'qc_lolos', 'qc_revisi', 'am_approve', 'am_revisi', 'kerjakan_ulang'];
+export type TahapAksi =
+  | 'mulai' | 'submit' | 'qc_lolos' | 'qc_revisi' | 'am_approve' | 'am_revisi' | 'kerjakan_ulang'
+  // LSEB-28 — review script oleh Account + Store Ops.
+  | 'am_teruskan_store_ops' | 'store_ops_lolos' | 'store_ops_revisi';
+export const TAHAP_AKSI: readonly TahapAksi[] = [
+  'mulai', 'submit', 'qc_lolos', 'qc_revisi', 'am_approve', 'am_revisi', 'kerjakan_ulang',
+  'am_teruskan_store_ops', 'store_ops_lolos', 'store_ops_revisi',
+];
+
+/** Aksi review Account/Store Ops atas script [Menunggu Approval AM] (dicatat di `script_review_langkah`). */
+export const AKSI_REVIEW_SCRIPT: readonly TahapAksi[] = [
+  'am_approve', 'am_revisi', 'am_teruskan_store_ops', 'store_ops_lolos', 'store_ops_revisi',
+];
+
+/** Aksi yang wajib catatan per baris. */
+export const AKSI_WAJIB_CATATAN: readonly TahapAksi[] = ['qc_revisi', 'am_revisi', 'store_ops_revisi'];
+
+/**
+ * Posisi review script di dalam [Menunggu Approval AM] (LSEB-28), diturunkan
+ * dari baris terakhir `script_review_langkah` (`v_script_review_posisi`).
+ */
+export type ScriptReviewPosisi = 'am_review' | 'store_ops_qc' | 'am_final';
+
+/** Langkah × keputusan log review per aksi. */
+export const LANGKAH_REVIEW: Partial<Record<TahapAksi, { langkah: 'am_review' | 'store_ops_qc'; keputusan: string }>> = {
+  am_approve: { langkah: 'am_review', keputusan: 'approve' },
+  am_revisi: { langkah: 'am_review', keputusan: 'revisi' },
+  am_teruskan_store_ops: { langkah: 'am_review', keputusan: 'teruskan_store_ops' },
+  store_ops_lolos: { langkah: 'store_ops_qc', keputusan: 'lolos' },
+  store_ops_revisi: { langkah: 'store_ops_qc', keputusan: 'revisi' },
+};
+
+/**
+ * posisiReviewError — apakah posisi review script mengizinkan aksi ini? `null`
+ * = boleh. Posisi `null` pada script [Menunggu Approval AM] dibaca `am_review`
+ * (tugas lama sebelum LSEB-28). Pure — diuji tanpa DB.
+ */
+export function posisiReviewError(aksi: TahapAksi, posisi: ScriptReviewPosisi | null): string | null {
+  const p = posisi ?? 'am_review';
+  switch (aksi) {
+    case 'am_approve':
+    case 'am_revisi':
+      return p === 'store_ops_qc' ? MSG_SCRIPT_MENUNGGU_STORE_OPS : null;
+    case 'am_teruskan_store_ops':
+      return p === 'am_review' ? null : MSG_SCRIPT_TERUSKAN_HANYA_DARI_REVIEW_AM;
+    case 'store_ops_lolos':
+    case 'store_ops_revisi':
+      return p === 'store_ops_qc' ? null : MSG_SCRIPT_BUKAN_POSISI_STORE_OPS;
+    default:
+      return null;
+  }
+}
 
 export function isTahapAksi(v: string): v is TahapAksi {
   return (TAHAP_AKSI as readonly string[]).includes(v);
@@ -157,6 +218,13 @@ export function edgeForAksi(aksi: TahapAksi, tahap: Tahap): { from: string; to: 
       return tahap === 'script' ? { from: ST_MENUNGGU_AM, to: ST_REVISI } : null;
     case 'kerjakan_ulang':
       return { from: ST_REVISI, to: ST_SEDANG };
+    // LSEB-28 — meneruskan / meloloskan QC Store Ops TIDAK memindah status
+    // (posisi review = log), jadi from === to dan tidak ada sm_transition.
+    case 'am_teruskan_store_ops':
+    case 'store_ops_lolos':
+      return tahap === 'script' ? { from: ST_MENUNGGU_AM, to: ST_MENUNGGU_AM } : null;
+    case 'store_ops_revisi':
+      return tahap === 'script' ? { from: ST_MENUNGGU_AM, to: ST_REVISI } : null;
   }
 }
 
@@ -167,8 +235,13 @@ export function edgeForAksi(aksi: TahapAksi, tahap: Tahap): { from: string; to: 
  *   mulai / submit / kerjakan_ulang   PIC tugas · Leader Creative · Director
  *   qc_lolos / qc_revisi (script)     Content Strategist yang BUKAN PIC script · Leader · Director
  *   qc_lolos / qc_revisi (guideline)  Leader · Director (approval Leader)
- *   am_approve / am_revisi (script)   AM pemilik klien · Director
+ *   am_approve / am_revisi /
+ *   am_teruskan_store_ops (script)    AM/CRO pemilik klien (`clients.assigned_am_id`) · Director
+ *   store_ops_lolos / store_ops_revisi Store Operation (staff/lead) · Director
  *   OD                                nol tombol
+ *
+ * LSEB-28: pola izin sengaja SAMA dengan rantai QC aset PR-A (`canQcAksi`):
+ * pemilik klien + Director; Head of Account TIDAK ditambahkan.
  */
 export function canTahapAksi(actor: Actor, aksi: TahapAksi, ctx: TahapGateCtx): string | null {
   if (ctx.tahap === 'editing') return MSG_EDITING_LEWAT_ASET;
@@ -183,13 +256,17 @@ export function canTahapAksi(actor: Actor, aksi: TahapAksi, ctx: TahapGateCtx): 
     case 'qc_revisi':
       if (ctx.tahap === 'content_guideline') return lead ? null : MSG_APPROVE_GUIDELINE_FORBIDDEN;
       if (lead) return null;
-      return actor.role.division === CREATIVE_DIVISION
+      return permission.inDivision(actor, CREATIVE_DIVISION)
         && ctx.peranAktor.includes('content_strategist')
         && actor.employeeId !== ctx.pic
         ? null : MSG_QC_SCRIPT_FORBIDDEN;
     case 'am_approve':
     case 'am_revisi':
+    case 'am_teruskan_store_ops':
       return ctx.ownerAm !== '' && actor.employeeId === ctx.ownerAm ? null : MSG_APPROVAL_SCRIPT_FORBIDDEN;
+    case 'store_ops_lolos':
+    case 'store_ops_revisi':
+      return permission.inDivision(actor, STORE_OPS_DIVISION) && actor.employeeId !== '' ? null : MSG_STORE_OPS_SCRIPT_FORBIDDEN;
   }
 }
 
@@ -224,6 +301,10 @@ export interface TahapTugas {
   createdBy: string;
   createdAt: Date;
   updatedAt: Date;
+  /** LSEB-28 — posisi review script [Menunggu Approval AM]; `null` selain itu. */
+  reviewPosisi: ScriptReviewPosisi | null;
+  /** LSEB-28 — Jenis Kebutuhan Creative Brief; `null` = Brief lama. */
+  briefJenisKebutuhan: string | null;
 }
 
 interface TugasDbRow {
@@ -233,7 +314,7 @@ interface TugasDbRow {
   pic_nama: string | null; due_date: string | null; due_efektif: string | null; instruksi: string | null;
   output_link: string | null; referensi_tugas_id: string | null; referensi_link: string | null;
   status: string; status_efektif: string; catatan_terakhir: string | null; created_by: string;
-  created_at: Date; updated_at: Date;
+  created_at: Date; updated_at: Date; review_posisi: ScriptReviewPosisi | null; creative_need_type: string | null;
 }
 
 function toTugas(r: TugasDbRow, today: string): TahapTugas {
@@ -246,7 +327,8 @@ function toTugas(r: TugasDbRow, today: string): TahapTugas {
     dueDate: r.due_date, dueEfektif: r.due_efektif, overdue, instruksi: r.instruksi, outputLink: r.output_link,
     referensiTugasId: r.referensi_tugas_id, referensiLink: r.referensi_link, status: r.status,
     statusEfektif: r.status_efektif, catatanTerakhir: r.catatan_terakhir, createdBy: r.created_by,
-    createdAt: r.created_at, updatedAt: r.updated_at,
+    createdAt: r.created_at, updatedAt: r.updated_at, reviewPosisi: r.review_posisi ?? null,
+    briefJenisKebutuhan: r.creative_need_type ?? null,
   };
 }
 
@@ -259,11 +341,13 @@ export interface TahapFilter {
   /** Status EFEKTIF. */
   status?: readonly string[];
   ids?: readonly string[];
+  /** LSEB-28 — posisi review script (am_review | store_ops_qc | am_final). */
+  reviewPosisi?: readonly string[];
 }
 
 /** Siapa melihat SEMUA tugas tahap: OD/Director, Leader Creative, Account lead. */
 export function seesAllTahap(actor: Actor): boolean {
-  return permission.canReadAll(actor) || isCreativeLead(actor) || permission.isLead(actor, 'Account');
+  return permission.canReadAll(actor) || isCreativeLead(actor) || permission.isSpv(actor, 'Account');
 }
 
 function todayWib(now: Date = new Date()): string {
@@ -279,8 +363,10 @@ function todayWib(now: Date = new Date()): string {
 export async function listTahapTugas(sql: Queryable, actor: Actor, f: TahapFilter = {}): Promise<TahapTugas[]> {
   const semua = seesAllTahap(actor);
   const peran = semua ? [] : await peranOf(sql, actor.employeeId);
-  const isCs = actor.role.division === CREATIVE_DIVISION && peran.includes('content_strategist');
-  const isSmo = actor.role.division === CREATIVE_DIVISION && peran.includes('smo');
+  const isCs = permission.inDivision(actor, CREATIVE_DIVISION) && peran.includes('content_strategist');
+  const isSmo = permission.inDivision(actor, CREATIVE_DIVISION) && peran.includes('smo');
+  const isStoreOps = permission.inDivision(actor, STORE_OPS_DIVISION) && actor.employeeId !== '';
+  const posisi = f.reviewPosisi && f.reviewPosisi.length > 0 ? [...f.reviewPosisi] : null;
   const tahap = f.tahap && f.tahap.length > 0 ? [...f.tahap] : null;
   const status = f.status && f.status.length > 0 ? [...f.status] : null;
   const ids = f.ids && f.ids.length > 0 ? [...f.ids] : null;
@@ -295,8 +381,9 @@ export async function listTahapTugas(sql: Queryable, actor: Actor, f: TahapFilte
            (select l.after_json->>'catatan' from audit_log l
              where l.entity_type = ${ENTITY} and l.entity_id = v.id and l.action = ${AUDIT_CATATAN}
              order by l.created_at desc, l.id desc limit 1) as catatan_terakhir,
-           v.created_by, v.created_at, v.updated_at
+           v.created_by, v.created_at, v.updated_at, rp.posisi as review_posisi, b.creative_need_type
       from v_creative_tahap_tugas v
+      left join v_script_review_posisi rp on rp.tugas_id = v.id
       join briefs b on b.id = v.brief_id
       join services sv on sv.id = b.service_id
       join clients c on c.id = sv.client_id
@@ -307,12 +394,14 @@ export async function listTahapTugas(sql: Queryable, actor: Actor, f: TahapFilte
        and (${status}::text[] is null or v.status_efektif = any(${status}::text[]))
        and (${ids}::text[] is null or v.id = any(${ids}::text[]))
        and (${f.saya === true} = false or v.pic_employee_id = ${me})
+       and (${posisi}::text[] is null or rp.posisi = any(${posisi}::text[]))
        and (${semua}
             or v.pic_employee_id = ${me}
             or v.created_by = ${me}
             or (${isCs} and v.tahap in ('script', 'content_guideline'))
             or (${isSmo} and v.tahap in ('posting', 'content_idea'))
-            or private.brief_owner_am(v.brief_id) = ${me})
+            or private.brief_owner_am(v.brief_id) = ${me}
+            or (${isStoreOps} and v.tahap = 'script' and private.tahap_tugas_pernah_ke_store_ops(v.id)))
      order by (v.due_efektif is null) asc, v.due_efektif asc, v.brief_id, a.sequence_no nulls first, v.tahap`;
   const today = todayWib();
   return rows.map((r) => toTugas(r, today));
@@ -485,6 +574,8 @@ interface LockedTugas {
   pic_employee_id: string | null;
   output_link: string | null;
   owner_am: string | null;
+  creative_need_type: string | null;
+  review_posisi: ScriptReviewPosisi | null;
 }
 
 /**
@@ -503,11 +594,13 @@ export async function aksiTahapBatch(
     const ids = baris.map((b) => b.tugasId);
     const locked = await tx<LockedTugas[]>`
       select t.id, t.brief_id, t.tahap, t.status, t.pic_employee_id, t.output_link,
-             private.brief_owner_am(t.brief_id) as owner_am
+             private.brief_owner_am(t.brief_id) as owner_am, b.creative_need_type,
+             (select rp.posisi from v_script_review_posisi rp where rp.tugas_id = t.id) as review_posisi
         from creative_tahap_tugas t
+        join briefs b on b.id = t.brief_id
        where t.id = any(${ids})
        order by t.id
-       for update`;
+       for update of t`;
     const map = new Map(locked.map((t) => [t.id, t]));
     const peranAktor = await peranOf(tx, actor.employeeId);
 
@@ -522,11 +615,13 @@ export async function aksiTahapBatch(
       if (gate !== null) return fail(gate);
       const edge = edgeForAksi(aksi, t.tahap);
       if (edge === null || t.status !== edge.from) return fail(bi.TRANSITION_NOT_ALLOWED);
+      const posisiErr = posisiReviewError(aksi, t.review_posisi);
+      if (posisiErr !== null) return fail(posisiErr);
       if (aksi === 'submit') {
         const link = (b.outputLink ?? '').trim() || (t.output_link ?? '').trim();
         if (link === '') return fail(t.tahap === 'posting' ? MSG_LINK_PUBLIKASI_WAJIB : MSG_LINK_WAJIB);
       }
-      if ((aksi === 'qc_revisi' || aksi === 'am_revisi') && (b.catatan ?? '').trim() === '') {
+      if (AKSI_WAJIB_CATATAN.includes(aksi) && (b.catatan ?? '').trim() === '') {
         return fail(MSG_CATATAN_TAHAP_WAJIB);
       }
       return { rowNumber: i + 1, tugasId: b.tugasId, applied: true, fromStatus: t.status, toStatus: edge.to, reason: '' };
@@ -547,18 +642,53 @@ export async function aksiTahapBatch(
           beforeJson: { output_link: t.output_link }, afterJson: { output_link: link }, createdBy: actor.employeeId,
         });
       }
-      const res = await statemachine.transition(ex.sm, {
-        machine: MACHINE, entityType: ENTITY, table: TABLE, entityId: t.id, to: edge.to, actor,
-      });
-      if (!res.ok) {
-        throw res.code === 'role_denied' ? new ForbiddenError(res.message) : new ConflictError(res.message);
-      }
       const catatan = (b.catatan ?? '').trim();
+      if (edge.from !== edge.to) {
+        const res = await statemachine.transition(ex.sm, {
+          machine: MACHINE, entityType: ENTITY, table: TABLE, entityId: t.id, to: edge.to, actor,
+        });
+        if (!res.ok) {
+          throw res.code === 'role_denied' ? new ForbiddenError(res.message) : new ConflictError(res.message);
+        }
+      }
+      // LSEB-28 — keputusan review Account/Store Ops: satu baris log append-only
+      // (posisi review diturunkan darinya) + audit agar riwayat tugas lengkap
+      // walau statusnya tidak berpindah (teruskan / lolos Store Ops).
+      const lr = LANGKAH_REVIEW[aksi];
+      if (lr && t.tahap === 'script') {
+        await tx`
+          insert into script_review_langkah (tugas_id, langkah, keputusan, catatan, output_link_snapshot, actor_id)
+          values (${t.id}, ${lr.langkah}, ${lr.keputusan}, ${catatan === '' ? null : catatan},
+                  ${t.output_link}, ${actor.employeeId})`;
+        if (edge.from === edge.to) {
+          await ex.audit.insertAudit({
+            entityType: ENTITY, entityId: t.id, actorEmployeeId: actor.employeeId, action: `review_script.${aksi}`,
+            beforeJson: { status: t.status, posisi: t.review_posisi ?? 'am_review' },
+            afterJson: { status: t.status, posisi: aksi === 'am_teruskan_store_ops' ? 'store_ops_qc' : 'am_final' },
+            createdBy: actor.employeeId,
+          });
+        }
+      }
       if (catatan !== '') {
         await ex.audit.insertAudit({
           entityType: ENTITY, entityId: t.id, actorEmployeeId: actor.employeeId, action: AUDIT_CATATAN,
           beforeJson: null, afterJson: { aksi, catatan }, createdBy: actor.employeeId,
         });
+      }
+    }
+
+    // LSEB-28 Bug 1 — Content Guideline Brief ber-jenis `script` lolos QC ⇒
+    // output (Asset) dibuat sampai Quantity/Target (idempoten), sehingga Brief
+    // langsung muncul di "Output yang Belum Punya Penulis Script". Brief
+    // `content_idea` / Brief lama (NULL) tidak disentuh — alurnya tetap.
+    if (aksi === 'qc_lolos') {
+      const briefScript = new Set(
+        [...map.values()]
+          .filter((t) => t.tahap === 'content_guideline' && t.creative_need_type === 'script')
+          .map((t) => t.brief_id),
+      );
+      for (const briefId of briefScript) {
+        await ensureBriefOutputs(tx, actor, briefId, ASSET_VIA_CG_LOLOS);
       }
     }
 
@@ -580,9 +710,27 @@ export async function aksiTahapBatch(
         const cs = scripts ? await csAktif(tx) : [];
         await emit(notification.EVENTS.TahapMenungguQc, cs, CREATIVE_DIVISION);
       }
-      if (to.includes(ST_MENUNGGU_AM)) {
+      if (aksi === 'qc_lolos' && to.includes(ST_MENUNGGU_AM)) {
         const am = list[0].owner_am ?? '';
         if (am !== '') await emit(notification.EVENTS.TahapMenungguApprovalAm, [am]);
+      }
+      if (aksi === 'am_teruskan_store_ops') {
+        const so = await storeOpsAktif(tx);
+        if (so.length > 0) {
+          await notification.emit(ex.notify, {
+            event: notification.EVENTS.ScriptDiteruskanStoreOps, entityType: ENTITY_STORE_OPS_QC, entityId: briefId,
+            actor: actor.employeeId, explicitRecipients: so,
+          });
+        }
+      }
+      if (aksi === 'store_ops_lolos') {
+        const am = list[0].owner_am ?? '';
+        if (am !== '') {
+          await notification.emit(ex.notify, {
+            event: notification.EVENTS.ScriptLolosQcStoreOps, entityType: ENTITY_CREATIVE_BRIEF, entityId: briefId,
+            actor: actor.employeeId, explicitRecipients: [am],
+          });
+        }
       }
       if (to.includes(ST_REVISI)) {
         await emit(notification.EVENTS.TahapRevisi,
@@ -616,7 +764,25 @@ export interface HandoverItem {
   /** Link rujukan tahap sebelumnya (guideline/script/footage/aset final). */
   linkReferensi: string | null;
   dueBrief: string | null;
+  /** LSEB-28 — Divisi Tujuan Brief (selalu Creative di antrean ini; ditampilkan untuk penelusuran). */
+  divisiTujuan: string;
+  /** LSEB-28 — Jenis Kebutuhan Creative Brief; `null` = Brief lama. */
+  jenisKebutuhan: string | null;
+  /**
+   * LSEB-28 poin 3 — dari mana baris ini berasal (turunan saat baca, nol kolom):
+   *   `content_guideline` aset dibuat otomatis saat CG lolos QC (Brief Script)
+   *   `breakdown_manual`  aset dibuat lewat Breakdown Asset di halaman Brief
+   *   `brief`             baris level Brief (antrean Guideline / Idea)
+   */
+  asal: HandoverAsal;
+  /** Nama pembuat aset (breakdown manual) — `null` untuk baris level Brief. */
+  asetDibuatOleh: string | null;
+  /** Status tugas Content Guideline / Content Idea Brief (`null` = belum ada). */
+  statusGuideline: string | null;
+  statusIdea: string | null;
 }
+
+export type HandoverAsal = 'content_guideline' | 'breakdown_manual' | 'brief';
 
 export interface HandoverQueues {
   perluGuideline: HandoverItem[];
@@ -632,32 +798,67 @@ export function canSeeHandover(actor: Actor): boolean {
 }
 
 /**
+ * Antrean level Brief mana yang memuat Brief ber-jenis kebutuhan ini (LSEB-28).
+ * Pure — dipakai SQL di bawah lewat parameter dan diuji langsung.
+ *   script       → Content Guideline saja
+ *   content_idea → Content Idea saja
+ *   NULL (lama)  → keduanya (perilaku sebelum LSEB-28 dipertahankan)
+ */
+export function masukAntreanBrief(tahap: 'content_guideline' | 'content_idea', jenis: string | null): boolean {
+  if (jenis === 'script') return tahap === 'content_guideline';
+  if (jenis === 'content_idea') return tahap === 'content_idea';
+  return true;
+}
+
+interface HandoverRow {
+  brief_id: string; brief_title: string; client_nama: string; due: string | null;
+  divisi: string; jenis: string | null; st_guideline: string | null; st_idea: string | null;
+}
+interface HandoverAssetRow extends HandoverRow {
+  asset_id: string; sequence_no: number; link: string | null; via: string | null; dibuat_oleh: string | null;
+}
+
+/**
  * listHandover — pekerjaan yang SIAP ditugaskan tahap berikutnya (PIC tetap
  * dipilih Leader). Brief Creative aktif saja (bukan [Approved]/void). SERVICE-ROLE.
+ *
+ * LSEB-28:
+ *   - Brief `script` tidak pernah masuk antrean Content Idea; Brief
+ *     `content_idea` tidak masuk antrean Content Guideline (`masukAntreanBrief`).
+ *   - Output Brief `script` baru masuk "perlu script" sesudah Content Guideline
+ *     [Selesai] (lolos QC Leader) — tidak ada script tanpa guideline.
+ *   - Setiap baris membawa asal + jenis kebutuhan untuk penelusuran.
  */
 export async function listHandover(sql: Queryable, actor: Actor): Promise<HandoverQueues> {
   if (!canSeeHandover(actor)) throw new ForbiddenError(MSG_TAHAP_READ_FORBIDDEN);
-  const briefLevel = (tahap: Tahap) => sql<{
-    brief_id: string; brief_title: string; client_nama: string; due: string | null;
-  }[]>`
-    select b.id as brief_id, b.title as brief_title, c.toko as client_nama, to_char(b.due_date, 'YYYY-MM-DD') as due
+  const kolomBrief = sql`
+    b.id as brief_id, b.title as brief_title, c.toko as client_nama, to_char(b.due_date, 'YYYY-MM-DD') as due,
+    b.assigned_division as divisi, b.creative_need_type as jenis,
+    (select t.status from creative_tahap_tugas t where t.brief_id = b.id and t.tahap = 'content_guideline' limit 1) as st_guideline,
+    (select t.status from creative_tahap_tugas t where t.brief_id = b.id and t.tahap = 'content_idea' limit 1) as st_idea`;
+  const briefLevel = (tahap: 'content_guideline' | 'content_idea') => sql<HandoverRow[]>`
+    select ${kolomBrief}
       from briefs b join services sv on sv.id = b.service_id join clients c on c.id = sv.client_id
      where b.assigned_division = ${CREATIVE_DIVISION}
        and b.status not in ('[Approved]', '[Cancelled — Service Voided]')
        and not exists (select 1 from creative_tahap_tugas t where t.brief_id = b.id and t.tahap = ${tahap})
+       and (b.creative_need_type is null
+            or (${tahap}::text = 'content_guideline' and b.creative_need_type = 'script')
+            or (${tahap}::text = 'content_idea' and b.creative_need_type = 'content_idea'))
      order by b.due_date asc nulls last, b.id`;
-  const assetLevel = (tahap: Tahap, syarat: 'none' | 'script' | 'shooting' | 'approved') => sql<{
-    brief_id: string; brief_title: string; client_nama: string; due: string | null;
-    asset_id: string; sequence_no: number; link: string | null;
-  }[]>`
-    select b.id as brief_id, b.title as brief_title, c.toko as client_nama, to_char(b.due_date, 'YYYY-MM-DD') as due,
+  const assetLevel = (tahap: Tahap, syarat: 'none' | 'script' | 'shooting' | 'approved') => sql<HandoverAssetRow[]>`
+    select ${kolomBrief},
            a.id as asset_id, a.sequence_no,
            case ${syarat}
              when 'script' then (select t.output_link from creative_tahap_tugas t where t.asset_id = a.id and t.tahap = 'script')
              when 'shooting' then (select t.output_link from creative_tahap_tugas t where t.asset_id = a.id and t.tahap = 'shooting')
              when 'approved' then a.output_link
              else (select t.output_link from creative_tahap_tugas t where t.brief_id = b.id and t.tahap = 'content_guideline' limit 1)
-           end as link
+           end as link,
+           (select l.after_json->>'via' from audit_log l
+             where l.entity_type = 'asset' and l.entity_id = a.id and l.action = 'create'
+             order by l.created_at asc, l.id asc limit 1) as via,
+           private.employee_display_name(a.created_by) as dibuat_oleh
       from assets a
       join briefs b on b.id = a.brief_id
       join services sv on sv.id = b.service_id
@@ -668,6 +869,9 @@ export async function listHandover(sql: Queryable, actor: Actor): Promise<Handov
        and not exists (select 1 from creative_tahap_tugas t where t.asset_id = a.id and t.tahap = ${tahap})
        and (case ${syarat}
               when 'none' then a.status <> '[Approved]'
+                and (b.creative_need_type is distinct from 'script'
+                     or exists (select 1 from creative_tahap_tugas t
+                                 where t.brief_id = b.id and t.tahap = 'content_guideline' and t.status = ${ST_SELESAI}))
               when 'script' then exists (select 1 from creative_tahap_tugas t
                                           where t.asset_id = a.id and t.tahap = 'script' and t.status = ${ST_SELESAI})
               when 'shooting' then exists (select 1 from creative_tahap_tugas t
@@ -675,11 +879,18 @@ export async function listHandover(sql: Queryable, actor: Actor): Promise<Handov
               when 'approved' then a.status = '[Approved]'
               else false end)
      order by b.due_date asc nulls last, b.id, a.sequence_no`;
-  const toB = (r: { brief_id: string; brief_title: string; client_nama: string; due: string | null }): HandoverItem =>
-    ({ briefId: r.brief_id, briefTitle: r.brief_title, clientNama: r.client_nama, assetId: null, assetSequenceNo: null, linkReferensi: null, dueBrief: r.due });
-  const toA = (r: { brief_id: string; brief_title: string; client_nama: string; due: string | null; asset_id: string; sequence_no: number; link: string | null }): HandoverItem =>
-    ({ briefId: r.brief_id, briefTitle: r.brief_title, clientNama: r.client_nama, assetId: r.asset_id,
-       assetSequenceNo: Number(r.sequence_no), linkReferensi: r.link, dueBrief: r.due });
+  const base = (r: HandoverRow) => ({
+    briefId: r.brief_id, briefTitle: r.brief_title, clientNama: r.client_nama, dueBrief: r.due,
+    divisiTujuan: r.divisi, jenisKebutuhan: r.jenis, statusGuideline: r.st_guideline, statusIdea: r.st_idea,
+  });
+  const toB = (r: HandoverRow): HandoverItem => ({
+    ...base(r), assetId: null, assetSequenceNo: null, linkReferensi: null, asal: 'brief', asetDibuatOleh: null,
+  });
+  const toA = (r: HandoverAssetRow): HandoverItem => ({
+    ...base(r), assetId: r.asset_id, assetSequenceNo: Number(r.sequence_no), linkReferensi: r.link,
+    asal: r.via === ASSET_VIA_CG_LOLOS ? 'content_guideline' : 'breakdown_manual',
+    asetDibuatOleh: r.via === ASSET_VIA_CG_LOLOS ? null : r.dibuat_oleh,
+  });
   return {
     perluGuideline: (await briefLevel('content_guideline')).map(toB),
     perluIdea: (await briefLevel('content_idea')).map(toB),

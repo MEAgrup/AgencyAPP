@@ -16,6 +16,11 @@
  */
 
 /** How an event's recipients are resolved (mirror of the Go resolvers). */
+/**
+ * `leads*` = atasan divisi: SPV divisi (termasuk yang merangkap), Lead yang
+ * timnya memuat aktor/penerima eksplisit, dan jabatan ber-level lead —
+ * `private.atasan_divisi`, dipakai `notify_emit` (keputusan 2026-12-25).
+ */
 export type Resolver = 'explicit' | 'leadsOfDivision' | 'explicitOrLeads';
 
 /**
@@ -272,6 +277,68 @@ export const EVENTS = {
   TahapRevisi: 'm7.tahap.revisi', // -> PIC + Leader Creative
   TahapSelesai: 'm7.tahap.selesai', // -> Leader Creative (handover)
 
+  // ----- catalog v27 (Brand Deck M22) — 3 event -----
+  // PENSIUN 2026-12-22 (docs/decisions/2026-12-22-pensiun-brand-deck.md): kelima event
+  // branddeck.* tidak dipancarkan lagi. Tetap terdaftar karena baris
+  // `notifications` lama merujuknya dan registry DB tidak pernah menyusut.
+  BrandDeckDiajukan: 'branddeck.diajukan', // -> Lead Account
+  BrandDeckDikembalikan: 'branddeck.dikembalikan', // -> pengaju
+  BrandDeckTerbit: 'branddeck.terbit', // -> pengaju + AM pemilik
+
+  // ----- catalog v28 (Brand Deck M22 Fase 6) — 2 event tenggat -----
+  // PENSIUN — job harian emitternya dicabut 20270101200000_pensiun_brand_deck.sql.
+  BrandDeckTenggatMendekat: 'branddeck.tenggat_mendekat', // -> AM pemilik (H-3)
+  BrandDeckLewatTenggat: 'branddeck.lewat_tenggat', // -> AM pemilik + Lead Account
+
+  // ----- catalog v29 (Payment History) — 1 event -----
+  // Emitter: packages/domain/src/paymenthistory.ts createPenyesuaian, dalam
+  // transaksi yang sama dengan INSERT baris PAD-. Ditandai terbaca untuk semua
+  // penerima saat refund/alih jasa diputus (verifikasiPenyesuaian).
+  PenyesuaianMenungguVerifikasi: 'm5.penyesuaian.menunggu_verifikasi', // -> Finance + Director (bukan penginput)
+
+  // ----- catalog v30 (LSEB-28 review script Account) — 2 event -----
+  // Emitter: packages/domain/src/creative-tahap.ts aksiTahapBatch. Satu emisi
+  // per Brief per batch. Revisi memakai m7.tahap.revisi, loloskan m7.tahap.selesai.
+  ScriptDiteruskanStoreOps: 'm7.script.diteruskan_store_ops', // -> Store Operation
+  ScriptLolosQcStoreOps: 'm7.script.lolos_qc_store_ops', // -> AM/CRO pemilik klien
+
+  // ----- catalog v31 (Refund layanan) — 3 event -----
+  // Emitter: packages/domain/src/refund.ts, dalam transaksi yang sama dengan
+  // tulisan RFD-. `diajukan` ditandai terbaca untuk semua penerima saat diputus.
+  RefundDiajukan: 'm5.refund.diajukan', // -> Finance + Director (bukan pengaju)
+  RefundDisetujui: 'm5.refund.disetujui', // -> pengaju + Sales PIC
+  RefundDitolak: 'm5.refund.ditolak', // -> pengaju + Sales PIC
+
+  // ----- catalog v32 (PIC Task M12 ditetapkan) — 1 event -----
+  // Emitter: packages/domain/src/task.ts `assign` (Kelola Task › Tetapkan PIC,
+  // Brief-as-task dan Asset), dalam transaksi yang sama dengan update + audit
+  // `pic_assigned`. Hanya ke PIC BARU; PIC sama / aktor sendiri ⇒ nol emisi.
+  TaskPicDitugaskan: 'm12.task.pic_ditugaskan', // -> PIC baru
+
+  // ----- catalog v33 (Draft Kontrak Otomatis) — 4 event -----
+  // Emitter: packages/domain/src/kontrak.ts. Isi notifikasi hanya id draft +
+  // varian — TIDAK PERNAH NIK/NPWP/nominal (keputusan 2026-12-15).
+  KontrakDraftDibuat: 'm0.kontrak.draft_dibuat', // -> pemilik attempt / Sales PIC + alokasi
+  KontrakPerluReview: 'm0.kontrak.perlu_review', // -> Sales Head yang dikonfigurasi (Director bila belum diatur)
+  KontrakPerluParafDireksi: 'm0.kontrak.perlu_paraf_direksi', // -> Director
+  KontrakFinal: 'm0.kontrak.final', // -> pemilik attempt / Sales PIC
+
+  // ----- catalog v34 (Advertiser ditugaskan) — 1 event -----
+  // Emitter: packages/domain/src/account.ts `assignIntakeAdvertisers`, dalam
+  // transaksi yang sama dengan update + audit `advertiser_assigned`. Satu
+  // notifikasi per advertiser per klien; advertiser yang sama ⇒ nol emisi.
+  AdvertiserDitugaskan: 'm8.advertiser.ditugaskan', // -> advertiser baru
+
+  // ----- catalog v35 (Upload PDT perlu diperbaiki) — 1 event -----
+  // Emitter: packages/domain/src/pdt.ts beritahuPerbaikanUpload().
+  PdtUploadPerluPerbaikan: 'pdt.upload.perlu_perbaikan', // -> pengunggah + AM pemilik klien + Lead Account
+
+  // ----- catalog v36 (Pengingat Laporan PDT wajib) — 2 event -----
+  // Emitter: packages/domain/src/pdt-wajib.ts tickPengingat (job harian
+  // /internal/pdt/laporan-wajib/tick). Satu notifikasi per AM per bulan laporan.
+  PdtLaporanWajibPengingat: 'pdt.laporan.wajib_pengingat', // -> AM (SPV Account bila klien tanpa AM)
+  PdtLaporanWajibTerlambat: 'pdt.laporan.wajib_terlambat', // -> AM + Lead timnya + SPV Account
+
 } as const;
 
 /** A cataloged event type. */
@@ -473,6 +540,77 @@ export const CATALOG_VERSIONS: readonly CatalogVersion[] = [
     eventCount: 5,
     decisionRef: 'docs/DECISIONS.md 2026-11-24 (Tugas tahap Creative — docs/decisions/2026-11-24-creative-tahap-tugas.md, disetujui Yohan)',
   },
+  {
+    version: 27,
+    description: 'Brand Deck M22 — 3 event (branddeck.diajukan, branddeck.dikembalikan, branddeck.terbit).',
+    eventCount: 3,
+    decisionRef: 'docs/DECISIONS.md 2026-11-26 (Brand Deck M22 — docs/decisions/2026-11-26-m22-k12-modul-m22-prefix-bdk.md, PRD M22 §6.5, disetujui Yohan)',
+  },
+  {
+    version: 28,
+    description:
+      'Brand Deck M22 Fase 6 — 2 event tenggat Brand Analysis (branddeck.tenggat_mendekat H-3 → AM; branddeck.lewat_tenggat → AM + Lead Account). Emitter: job harian brand_deck_tenggat_tick.',
+    eventCount: 2,
+    decisionRef:
+      'docs/DECISIONS.md 2026-11-26 (M22 Fase 6 — docs/decisions/2026-11-26-m22-notif-tenggat-brand-analysis.md, jawaban pemilik atas pertanyaan 2 & 3 laporan Fase 5)',
+  },
+  {
+    version: 29,
+    description:
+      'Payment History — 1 event (m5.penyesuaian.menunggu_verifikasi → Finance + Director, bukan penginput; ditandai terbaca saat diputus).',
+    eventCount: 1,
+    decisionRef: 'docs/DECISIONS.md 2026-11-28 (Payment History — docs/decisions/2026-11-28-payment-history.md, keputusan Yohan butir f)',
+  },
+  {
+    version: 30,
+    description:
+      'Review script Account — 2 event (m7.script.diteruskan_store_ops → Store Operation; m7.script.lolos_qc_store_ops → AM/CRO pemilik klien).',
+    eventCount: 2,
+    decisionRef: 'docs/DECISIONS.md 2026-12-11 (LSEB-28 — docs/decisions/2026-12-11-lseb28-jenis-kebutuhan-creative-review-script.md)',
+  },
+  {
+    version: 31,
+    description:
+      'Refund layanan — 3 event (m5.refund.diajukan → Finance + Director; m5.refund.disetujui / m5.refund.ditolak → pengaju + Sales PIC).',
+    eventCount: 3,
+    decisionRef: 'docs/DECISIONS.md 2026-12-11 (Refund layanan — docs/decisions/2026-12-11-refund-layanan.md)',
+  },
+  {
+    version: 32,
+    description:
+      'PIC Task M12 ditetapkan — 1 event (m12.task.pic_ditugaskan → PIC baru Brief-as-task / Asset lewat Kelola Task › Tetapkan PIC).',
+    eventCount: 1,
+    decisionRef:
+      'docs/DECISIONS.md 2026-12-16 (Notifikasi PIC Task ditetapkan — docs/decisions/2026-12-16-notifikasi-pic-task-ditetapkan.md, keluhan Meryntan 15-12)',
+  },
+  {
+    version: 33,
+    description:
+      'Draft Kontrak Otomatis — 4 event (m0.kontrak.draft_dibuat → pemilik attempt/Sales PIC + alokasi; m0.kontrak.perlu_review → Sales Head yang dikonfigurasi (Director bila belum diatur); m0.kontrak.perlu_paraf_direksi → Director; m0.kontrak.final → pemilik attempt/Sales PIC).',
+    eventCount: 4,
+    decisionRef: 'docs/DECISIONS.md 2026-12-15 (Draft Kontrak Otomatis — docs/decisions/2026-12-15-draft-kontrak-otomatis.md)',
+  },
+  {
+    version: 34,
+    description:
+      'Advertiser ditugaskan — 1 event (m8.advertiser.ditugaskan → advertiser yang baru ditetapkan untuk layanan klien).',
+    eventCount: 1,
+    decisionRef:
+      'docs/DECISIONS.md 2026-12-23 (Advertiser ditugaskan — docs/decisions/2026-12-23-alur-advertiser-dan-kampanye-otomatis.md)',
+  },
+  {
+    version: 35,
+    description: 'Upload PDT perlu diperbaiki — 1 event (pdt.upload.perlu_perbaikan → pengunggah + AM pemilik klien + Lead Account).',
+    eventCount: 1,
+    decisionRef: 'docs/DECISIONS.md 2026-12-23 (docs/decisions/2026-12-23-pdt-notif-upload-perlu-perbaikan.md)',
+  },
+  {
+    version: 36,
+    description:
+      'Pengingat Laporan PDT wajib — 2 event (pdt.laporan.wajib_pengingat → AM pemilik klien, SPV Account bila klien tanpa AM; pdt.laporan.wajib_terlambat → AM pemilik klien + Lead timnya + SPV Account).',
+    eventCount: 2,
+    decisionRef: 'docs/DECISIONS.md 2026-12-23 (Laporan PDT wajib — docs/decisions/2026-12-23-laporan-pdt-wajib-jasa-lama-pengingat.md)',
+  },
 ] as const;
 
 /** The catalog version currently in force. */
@@ -492,6 +630,11 @@ export interface CatalogEntry {
   resolver: Resolver;
   /** Catalog version that introduced this event. */
   version: number;
+  /**
+   * Pengingat rutin: resolver divisi TIDAK diperluas ke SPV / Lead tim
+   * (`notif_events.ke_atasan = false`, keputusan 2026-12-25).
+   */
+  rutin?: true;
 }
 
 /**
@@ -544,9 +687,9 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
   [EVENTS.StrategiRevisiDisarankan]: { description: 'Pemicu H-2 menyala atau asumsi D-8 flip ke Gugur — ke AM + SPV', resolver: 'explicitOrLeads', version: 2 },
   [EVENTS.PlanPeriodeAktif]: { description: 'Periode Plan aktif (manual atau otomatis) — ke AM + lead divisi yang punya baris', resolver: 'explicitOrLeads', version: 2 },
   [EVENTS.PlanTargetDiturunkan]: { description: 'Penyesuaian target ke bawah — ke SPV (>10% = permintaan persetujuan)', resolver: 'leadsOfDivision', version: 2 },
-  [EVENTS.PlanBarisBelumDieksekusi]: { description: 'Baris tanpa Brief di tengah periode — ke AM + SPV', resolver: 'explicitOrLeads', version: 2 },
+  [EVENTS.PlanBarisBelumDieksekusi]: { description: 'Baris tanpa Brief di tengah periode — ke AM + SPV', resolver: 'explicitOrLeads', version: 2, rutin: true },
   [EVENTS.PlanKeberatanKapasitas]: { description: 'Divisi mengajukan keberatan kapasitas — ke AM + SPV', resolver: 'explicitOrLeads', version: 2 },
-  [EVENTS.PlanRealisasiBelumLengkap]: { description: 'GMV manual belum diisi 5 hari setelah tutup — ke AM + SPV', resolver: 'explicitOrLeads', version: 2 },
+  [EVENTS.PlanRealisasiBelumLengkap]: { description: 'GMV manual belum diisi 5 hari setelah tutup — ke AM + SPV', resolver: 'explicitOrLeads', version: 2, rutin: true },
   [EVENTS.PlanPeriodeDitutup]: { description: 'Periode ditutup (termasuk auto-close, dengan flag) — ke AM, SPV, Finance', resolver: 'explicitOrLeads', version: 2 },
   [EVENTS.GateOverrideDicatat]: { description: 'Keputusan AM menyimpang dari rekomendasi gerbang — ke SPV', resolver: 'leadsOfDivision', version: 2 },
   [EVENTS.PlanSekarangDisarankan]: { description: 'Pemicu keras muncul pada service tanpa Plan — ke AM + SPV', resolver: 'explicitOrLeads', version: 2 },
@@ -580,9 +723,9 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
   // explicit; only lead/SPV of a division -> leadsOfDivision; explicit AND
   // lead/SPV -> explicitOrLeads.
   [EVENTS.RekapMingguanTerbuka]: { description: 'Rekap hasil mingguan dibuka (job Senin 00:00 WIB) — ke AM/CRO pemilik klien', resolver: 'explicit', version: 7 },
-  [EVENTS.RekapMingguanBelumDikonfirmasi]: { description: 'Rekap belum dikonfirmasi N=2 hari kerja setelah minggu tutup — ke AM/CRO + SPV', resolver: 'explicitOrLeads', version: 7 },
+  [EVENTS.RekapMingguanBelumDikonfirmasi]: { description: 'Rekap belum dikonfirmasi N=2 hari kerja setelah minggu tutup — ke AM/CRO + SPV', resolver: 'explicitOrLeads', version: 7, rutin: true },
   [EVENTS.RekapSengketaAngka]: { description: 'AM mengajukan Sengketa Angka atas angka otomatis (RM-B6/RM-C) — ke SPV', resolver: 'leadsOfDivision', version: 7 },
-  [EVENTS.CatatanDivisiBelumDiisi]: { description: 'Divisi berutang catatan mingguan wajib (RM-8) belum mengisi saat rekap tutup — ke lead divisi + AM', resolver: 'explicitOrLeads', version: 7 },
+  [EVENTS.CatatanDivisiBelumDiisi]: { description: 'Divisi berutang catatan mingguan wajib (RM-8) belum mengisi saat rekap tutup — ke lead divisi + AM', resolver: 'explicitOrLeads', version: 7, rutin: true },
 
   // --- v8 (T-2c) — Hold Service two-step. Descriptions/resolvers must match the
   // migration seed (20260814080000_t2b_hold_twostep.sql). ---
@@ -632,8 +775,8 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
   // (event_type, catalog_version, resolver) set-equal TS↔DB. ---
   [EVENTS.BriefSiapReviewAm]: { description: 'Brief lolos QC internal divisi dan menunggu review AM — ke AM pemilik klien', resolver: 'explicit', version: 15 },
   [EVENTS.BriefSelesai]: { description: 'Rollup Brief mencapai selesai — ke AM pemilik klien', resolver: 'explicit', version: 15 },
-  [EVENTS.BookingJatuhTempo]: { description: 'Booking KOL mendekati (H-1) atau melewati jatuh tempo — ke koordinator KOL + AM pemilik klien', resolver: 'explicitOrLeads', version: 15 },
-  [EVENTS.CampaignMendekatiAkhir]: { description: 'Campaign KOL mendekati tanggal akhir — ke koordinator KOL + AM pemilik klien', resolver: 'explicitOrLeads', version: 15 },
+  [EVENTS.BookingJatuhTempo]: { description: 'Booking KOL mendekati (H-1) atau melewati jatuh tempo — ke koordinator KOL + AM pemilik klien', resolver: 'explicitOrLeads', version: 15, rutin: true },
+  [EVENTS.CampaignMendekatiAkhir]: { description: 'Campaign KOL mendekati tanggal akhir — ke koordinator KOL + AM pemilik klien', resolver: 'explicitOrLeads', version: 15, rutin: true },
 
   // --- v16 (Bridge MSDPS→CDPS Fase 1). Description/resolver WAJIB sama
   // persis dengan seed migrasi 20261007010000_bridge_msdps_fase1.sql. ---
@@ -798,6 +941,115 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
     description: 'Tugas tahap selesai, tahap berikutnya siap ditugaskan — ke Leader Creative',
     resolver: 'leadsOfDivision',
     version: 26,
+  },
+  // --- v27 Brand Deck M22 (PRD §6.5), 20261231010000_m22_brand_deck.sql. ---
+  [EVENTS.BrandDeckDiajukan]: {
+    description: 'Brand Deck diajukan untuk ditinjau — ke Lead Account',
+    resolver: 'leadsOfDivision',
+    version: 27,
+  },
+  [EVENTS.BrandDeckDikembalikan]: {
+    description: 'Brand Deck dikembalikan ke Draf dengan alasan — ke pengaju',
+    resolver: 'explicit',
+    version: 27,
+  },
+  [EVENTS.BrandDeckTerbit]: {
+    description: 'Brand Deck diterbitkan — ke pengaju dan AM pemilik klien',
+    resolver: 'explicit',
+    version: 27,
+  },
+  [EVENTS.BrandDeckTenggatMendekat]: {
+    description: 'Tenggat Brand Analysis tinggal ≤ 3 hari dan deck penuh belum terbit — ke AM pemilik klien',
+    resolver: 'explicit',
+    version: 28,
+  },
+  [EVENTS.BrandDeckLewatTenggat]: {
+    description: 'Tenggat Brand Analysis terlewat tanpa deck penuh terbit — ke AM pemilik klien dan Lead Account',
+    resolver: 'explicitOrLeads',
+    version: 28,
+  },
+  // --- v29 Payment History, 20261231090000_payment_history_notif.sql. ---
+  [EVENTS.PenyesuaianMenungguVerifikasi]: {
+    description: 'Refund / alih jasa baru menunggu verifikasi — ke Finance dan Director (bukan penginput)',
+    resolver: 'explicit',
+    version: 29,
+  },
+  // --- v30 LSEB-28 review script Account, 20261231150000_lseb28_*.sql. ---
+  [EVENTS.ScriptDiteruskanStoreOps]: {
+    description: 'Script diteruskan AM/CRO ke QC Store Operation — ke Store Operation',
+    resolver: 'explicit',
+    version: 30,
+  },
+  [EVENTS.ScriptLolosQcStoreOps]: {
+    description: 'Script lolos QC Store Operation, siap diputus — ke AM/CRO pemilik klien',
+    resolver: 'explicit',
+    version: 30,
+  },
+  // --- v31 Refund layanan, 20261231160000_refund_layanan.sql. ---
+  [EVENTS.RefundDiajukan]: {
+    description: 'Pengajuan refund layanan baru menunggu verifikasi — ke Finance dan Director (bukan pengaju)',
+    resolver: 'explicit',
+    version: 31,
+  },
+  [EVENTS.RefundDisetujui]: {
+    description: 'Refund layanan disetujui dan diproses Finance — ke pengaju (AM/CRO) dan Sales PIC',
+    resolver: 'explicit',
+    version: 31,
+  },
+  [EVENTS.RefundDitolak]: {
+    description: 'Pengajuan refund layanan ditolak Finance (dengan Catatan Finance) — ke pengaju dan Sales PIC',
+    resolver: 'explicit',
+    version: 31,
+  },
+  // --- v32 PIC Task M12, 20261231200000_notif_pic_task_ditetapkan.sql. ---
+  [EVENTS.TaskPicDitugaskan]: {
+    description: 'PIC Task (Brief/Asset) ditetapkan atau diganti lewat Kelola Task — ke PIC baru',
+    resolver: 'explicit',
+    version: 32,
+  },
+  // --- v33 Draft Kontrak Otomatis, 20270101110000_draft_kontrak_otomatis.sql. ---
+  [EVENTS.KontrakDraftDibuat]: {
+    description: 'Draft kontrak (SPK) dibuat otomatis — ke pemilik attempt / Sales PIC dan anggota alokasi',
+    resolver: 'explicit',
+    version: 33,
+  },
+  [EVENTS.KontrakPerluReview]: {
+    description: 'Draft kontrak diajukan untuk direview sebelum Final — ke Sales Head yang dikonfigurasi (Director bila belum diatur)',
+    resolver: 'explicit',
+    version: 33,
+  },
+  [EVENTS.KontrakPerluParafDireksi]: {
+    description: 'Draft kontrak memuat penyimpangan KUNING yang menunggu persetujuan Direksi — ke Director',
+    resolver: 'explicit',
+    version: 33,
+  },
+  [EVENTS.KontrakFinal]: {
+    description: 'Draft kontrak difinalkan dan diberi nomor SPK — ke pemilik attempt / Sales PIC',
+    resolver: 'explicit',
+    version: 33,
+  },
+  // --- v34 Advertiser ditugaskan, 20270102010000_ads_alur_advertiser.sql. ---
+  [EVENTS.AdvertiserDitugaskan]: {
+    description: 'Advertiser ditetapkan untuk layanan klien (Assign Advertiser) — ke advertiser baru',
+    resolver: 'explicit',
+    version: 34,
+  },
+  // --- v35 Upload PDT perlu diperbaiki, 20270102020000_pdt_upload_perlu_perbaikan_notif.sql. ---
+  [EVENTS.PdtUploadPerluPerbaikan]: {
+    description: 'Batch Upload PDT berhenti atau memuat berkas yang salah — ke pengunggah + AM pemilik klien + Lead Account',
+    resolver: 'explicit',
+    version: 35,
+  },
+  // --- v36 Pengingat Laporan PDT wajib, 20270102040000_notif_laporan_pdt_wajib.sql. ---
+  [EVENTS.PdtLaporanWajibPengingat]: {
+    description: 'Laporan PDT wajib bulan lalu belum terbit, sebelum tenggat — ke AM pemilik klien (SPV Account bila klien tanpa AM)',
+    resolver: 'explicitOrLeads',
+    version: 36,
+  },
+  [EVENTS.PdtLaporanWajibTerlambat]: {
+    description: 'Laporan PDT wajib lewat tenggat dan belum terbit — ke AM pemilik klien + Lead timnya + SPV Account',
+    resolver: 'explicitOrLeads',
+    version: 36,
   },
 };
 

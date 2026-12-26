@@ -13,7 +13,7 @@ const am = (id = 'ZZ-CL-AM'): Actor => ({
   employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }),
 });
 const head = (): Actor => ({
-  employeeId: 'ZZ-CL-HEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  employeeId: 'ZZ-CL-HEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const ads = (): Actor => ({
   employeeId: 'ZZ-CL-ADS', divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }),

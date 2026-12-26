@@ -17,6 +17,7 @@
 
 import { api } from '@/lib/api';
 import type { PlanTier, Role } from '@/lib/types';
+import { matchesSearch, normalizeSearch } from '@/lib/table-pager';
 
 // ---------------------------------------------------------------------------
 // Cluster 1 — Intake & AM assignment (account.go)
@@ -30,13 +31,48 @@ export interface IntakeClient {
   kategori: string;
   service_count: number;
   /** Services bought (M6 §3 Flow 2), oldest Service ID first; [] when none. */
-  services: { service_id: string; name: string }[];
+  services: IntakeService[];
   released_to_account_at: string | null; // RFC3339 or null (explicit *time.Time)
+  /** LSEB-52: PIC KOL default klien ('' = belum ditugaskan). */
+  assigned_kol_id: string;
+  assigned_kol_nama: string;
+}
+
+/** One Service on an intake row (+ LSEB-52 PIC Advertiser default; '' = belum). */
+export interface IntakeService {
+  service_id: string;
+  name: string;
+  assigned_advertiser_id: string;
+  assigned_advertiser_nama: string;
+}
+
+/** LSEB-52 — hasil Assign Advertiser (per layanan) dari Antrean Intake. */
+export interface IntakeAdvertiserAssignment {
+  client_id: string;
+  assignments: { service_id: string; previous_advertiser: string | null; assigned_advertiser: string }[];
+  briefs_filled: number;
+  assigned_by: string;
+}
+
+/** LSEB-52 — hasil Assign KOL (level klien) dari Antrean Intake. */
+export interface IntakeKolAssignment {
+  client_id: string;
+  previous_kol: string | null;
+  assigned_kol: string;
+  briefs_filled: number;
+  assigned_by: string;
 }
 
 export interface AMWorkload {
   am_employee_id: string;
   active_client_count: number;
+  /** Klien aktif di balik angka itu (2026-11-27) — dibuka dengan mengklik angkanya. */
+  clients: AMWorkloadClient[];
+}
+
+export interface AMWorkloadClient {
+  client_id: string;
+  toko: string;
 }
 
 export interface Assignment {
@@ -188,6 +224,13 @@ export interface ServiceQueueRow {
   /** the client's target GMV — anchor + ±20% baseline for a new Strategy (QA revisi). */
   client_target_gmv: string | null;
   released_to_account_at: string | null;
+  /**
+   * LSEB-48 (2026-12-17) — Riset Awal klien sudah disubmit. Strategi baru untuk
+   * layanan wajib hanya bisa dibuat setelah ini `true` (gerbang server
+   * `createStrategi`); UI mengunci tombolnya dan mengarahkan AM ke
+   * "Mulai Riset & Interview".
+   */
+  riset_awal_selesai: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -211,6 +254,8 @@ export interface BriefInput {
   budget?: string | null;
   /** A-req-2 (K-3) — Brief Creative sumber; picker aset Ads menyaring ke situ. */
   source_creative_brief_id?: string | null;
+  /** LSEB-28 — wajib bila assigned_division = Creative; jangan dikirim untuk divisi lain. */
+  creative_need_type?: string;
   strategy_id: string; // "" for Direct-path service; STR-id for plan-gated
   assigned_division: string;
   assigned_pic?: string;
@@ -263,7 +308,29 @@ export type { TransitionResult };
 // Divisions a Strategy can involve / a Brief can target (§4/§5). Live Stream is a
 // valid target but its Brief is dispatched straight to the vendor tracker (M10)
 // and never appears on the standard kanban.
-export const BRIEF_DIVISIONS = ['Creative', 'Ads', 'KOL', 'Live Stream'] as const;
+//
+// AI Optimizer (M17) dan Store Operation (M18) sudah `briefAssignable` di
+// registry (`packages/core/src/division.ts`) dan diterima `validateBrief`
+// server-side; daftar form ini saja yang ketinggalan (request Head of Account,
+// 4 Nov 2026). Antreannya: `/tasks?division=AI+Optimizer` dan `/store-ops`.
+// Nilai yang dikirim tetap label registry — label tampilan ada di
+// `BRIEF_DIVISION_LABEL`. Harus tetap himpunan bagian `DIVISI_KERJA`
+// (`lib/divisions.ts`); `account.test.ts` memakunya.
+export const BRIEF_DIVISIONS = ['Creative', 'Ads', 'KOL', 'Live Stream', 'AI Optimizer', 'Store Operation'] as const;
+
+// Label tampilan di picker Divisi Tujuan. "Administrative Assistant" adalah nama
+// operasional role Store Operation (keputusan pemilik 2026-11-24, rantai QC
+// Creative) — yang tersimpan di `briefs.assigned_division` tetap
+// `'Store Operation'`, karena itulah nama di `division_registry`,
+// `role_mappings.division`, dan antrean `/store-ops`.
+export const BRIEF_DIVISION_LABEL: Readonly<Record<string, string>> = {
+  'Store Operation': 'Administrative Assistant (Store Operation)',
+};
+
+/** Label tampilan satu divisi Brief; default = nama divisinya sendiri. */
+export function briefDivisionLabel(division: string): string {
+  return BRIEF_DIVISION_LABEL[division] ?? division;
+}
 
 // Divisions whose queue renders on the standard kanban board (§7). Live Stream
 // is intentionally excluded (Brief born [Dispatched to Vendor], routed to M10).
@@ -319,7 +386,7 @@ export const COMPLAINT_RESOLVED = '[Resolved]';
 export const ACCOUNT_DIVISION = 'Account';
 
 export function isAccountLead(role: Role | null): boolean {
-  return !!role && role.division.toLowerCase() === 'account' && role.level === 'lead';
+  return !!role && role.division.toLowerCase() === 'account' && role.level === 'spv';
 }
 
 export function isAccountStaff(role: Role | null): boolean {
@@ -334,6 +401,59 @@ export function canManageAssignment(role: Role | null): boolean {
 /** Intake queue + workload: Account lead, OD, or Director. Staff AM is denied. */
 export function canReadIntake(role: Role | null): boolean {
   return isAccountLead(role) || !!role?.od || !!role?.director;
+}
+
+/** Divisi CDPS PIC Advertiser / KOL (LSEB-52). */
+export const ADS_DIVISION = 'Ads';
+export const KOL_DIVISION = 'KOL';
+
+/**
+ * spvMencakup — Director, atau SPV yang mencakup `division` lewat divisi utama
+ * ATAU divisi SPV tambahan (keputusan 2026-12-16). Sengaja TIDAK bergantung pada
+ * "Divisi aktif" di header: `role.division` bisa berisi divisi aktif, jadi
+ * cakupan penuh (`divisiCakupan` dari useAuth + `spv_divisi_tambahan`) ikut
+ * diperiksa. Cermin `permission.isSpv` di server.
+ */
+export function spvMencakup(role: Role | null, division: string, divisiCakupan: readonly string[] = []): boolean {
+  if (!role) return false;
+  if (role.director) return true;
+  if (role.level !== 'spv' || division === '') return false;
+  return (
+    role.division === division ||
+    divisiCakupan.includes(division) ||
+    (role.spv_divisi_tambahan ?? []).includes(division)
+  );
+}
+
+/**
+ * LSEB-52 Assign Advertiser (Antrean Intake): cermin `account.canAssignIntakeAdvertiser`
+ * = gerbang Tetapkan PIC Brief Ads — Director, SPV Ads, atau SPV/Head Account.
+ */
+export function canAssignIntakeAdvertiser(role: Role | null, divisiCakupan: readonly string[] = []): boolean {
+  return spvMencakup(role, ADS_DIVISION, divisiCakupan) || spvMencakup(role, ACCOUNT_DIVISION, divisiCakupan);
+}
+
+/** LSEB-52 Assign KOL (Antrean Intake): Director atau SPV yang mencakup divisi KOL. */
+export function canAssignIntakeKol(role: Role | null, divisiCakupan: readonly string[] = []): boolean {
+  return spvMencakup(role, KOL_DIVISION, divisiCakupan);
+}
+
+/**
+ * Payload Assign Advertiser. `mode === 'satu'` = satu PIC untuk SEMUA layanan
+ * (level klien); `'per_layanan'` = hanya layanan yang dipilih advertiser-nya.
+ */
+export function buildAdvertiserAssignments(
+  services: readonly { service_id: string }[],
+  mode: 'satu' | 'per_layanan',
+  satuId: string,
+  perLayanan: Readonly<Record<string, string>>,
+): { service_id: string; advertiser_id: string }[] {
+  if (mode === 'satu') {
+    return satuId === '' ? [] : services.map((sv) => ({ service_id: sv.service_id, advertiser_id: satuId }));
+  }
+  return services
+    .map((sv) => ({ service_id: sv.service_id, advertiser_id: perLayanan[sv.service_id] ?? '' }))
+    .filter((x) => x.advertiser_id !== '');
 }
 
 /** Approve / request-revision on Strategy: Account lead or Director. */
@@ -368,6 +488,19 @@ export function assignAM(clientId: string, amId: string): Promise<Assignment> {
   return api.post<Assignment>(`/clients/${clientId}/assign-am`, { am_id: amId });
 }
 
+/** LSEB-52 — POST /clients/{id}/assign-advertiser (PIC Advertiser per layanan). */
+export function assignIntakeAdvertisers(
+  clientId: string,
+  assignments: { service_id: string; advertiser_id: string }[],
+): Promise<IntakeAdvertiserAssignment> {
+  return api.post<IntakeAdvertiserAssignment>(`/clients/${clientId}/assign-advertiser`, { assignments });
+}
+
+/** LSEB-52 — POST /clients/{id}/assign-kol (PIC KOL level klien). */
+export function assignIntakeKol(clientId: string, kolId: string): Promise<IntakeKolAssignment> {
+  return api.post<IntakeKolAssignment>(`/clients/${clientId}/assign-kol`, { kol_id: kolId });
+}
+
 export function reassignAM(clientId: string, amId: string, reason: string): Promise<Assignment> {
   return api.post<Assignment>(`/clients/${clientId}/reassign-am`, { am_id: amId, reason });
 }
@@ -392,6 +525,8 @@ export const SERVICE_STRATEGY_APPROVED = '[Strategy Approved]';
 export const SERVICE_BRIEFED = '[Briefed]';
 export const SERVICE_IN_EXECUTION = '[In Execution]';
 export const SERVICE_VOIDED = '[Cancelled — Service Voided]';
+/** Refund layanan (keputusan 2026-12-11) — terminal, sejajar Voided. */
+export const SERVICE_REFUNDED = '[Cancelled — Service Refunded]';
 
 /**
  * What the AM has to do next on one Service. Derived, never stored — and derived
@@ -456,6 +591,9 @@ export function nextOnboardingStep(s: ServiceQueueRow): OnboardingStep {
   if (s.status === SERVICE_VOIDED) {
     return { kind: 'none', label: 'Service di-void' };
   }
+  if (s.status === SERVICE_REFUNDED) {
+    return { kind: 'none', label: 'Service di-refund' };
+  }
   if (s.status === SERVICE_AWAITING_ONBOARDING) {
     // M6C Rule 1 comes FIRST: a `ditentukan_am` Service nobody has answered is
     // not Direct, it is UNANSWERED, and Brief creation is blocked until the G-B
@@ -476,6 +614,13 @@ export function nextOnboardingStep(s: ServiceQueueRow): OnboardingStep {
       // `strategy_id` (the STR- row) is null and always will be.
       if (s.strategi_id !== null) {
         return strategiOnboardingStep(s.strategi_status);
+      }
+      // LSEB-48: Strategi baru menunggu Riset Awal klien disubmit — tombolnya
+      // terkunci di server, jadi label langkah berikutnya menyebut Riset Awal,
+      // bukan menawarkan pintu yang pasti ditolak. `=== false` (bukan falsy)
+      // supaya baris lama tanpa kolom ini tidak salah diberi label.
+      if (s.riset_awal_selesai === false) {
+        return { kind: 'draft_strategy', label: 'Selesaikan Riset Awal dulu' };
       }
       if (s.strategy_id === null) {
         return { kind: 'draft_strategy', label: 'Buat Strategy & Plan' };
@@ -534,6 +679,43 @@ export function groupServiceQueueByClient(rows: ServiceQueueRow[]): ServiceQueue
     group.rows.push(row);
   }
   return order.map((id) => byClient.get(id)!);
+}
+
+/** Toggle kartu Antrean Layanan Klien: `Perlu Dikelola` / `Semua`. */
+export type ServiceQueueFilter = 'onboarding' | 'all';
+
+/**
+ * Kotak cari Antrean Intake (feedback Yulianti 6 Des 2026): nama klien/toko,
+ * nama PIC, plus Client ID & Service ID supaya ID yang ditempel juga ketemu.
+ */
+export function matchesIntakeSearch(c: IntakeClient, query: string): boolean {
+  return matchesSearch(
+    [c.toko, c.nama_pic, c.client_id, ...c.services.flatMap((sv) => [sv.service_id, sv.name])],
+    query,
+  );
+}
+
+/** Satu baris layanan cocok dengan kata kunci (toko, PIC, Client/Service ID, nama layanan). */
+export function matchesServiceRowSearch(s: ServiceQueueRow, query: string): boolean {
+  return matchesSearch([s.toko, s.nama_pic, s.client_id, s.service_id, s.name], query);
+}
+
+/**
+ * Urutan wajib Antrean Layanan Klien: toggle → search → grup per klien.
+ * Pencarian dicocokkan di LEVEL KLIEN: bila satu layanan klien multi-layanan
+ * cocok, SEMUA layanan klien itu yang lolos toggle ikut tampil, supaya
+ * keterangan "N layanan dalam 1 order" tetap benar. Pagination sesudahnya
+ * dihitung per grup (lihat `paginate`), jadi satu klien tidak pernah terbelah.
+ */
+export function filterServiceQueueGroups(
+  rows: ServiceQueueRow[],
+  filter: ServiceQueueFilter,
+  query: string,
+): ServiceQueueGroup[] {
+  const toggled = filter === 'onboarding' ? rows.filter(needsOnboarding) : rows;
+  const groups = groupServiceQueueByClient(toggled);
+  if (normalizeSearch(query) === '') return groups;
+  return groups.filter((g) => g.rows.some((r) => matchesServiceRowSearch(r, query)));
 }
 
 // ---------------------------------------------------------------------------

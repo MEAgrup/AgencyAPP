@@ -22,6 +22,7 @@ import {
   ForbiddenError,
   getCampaign,
   gmvTargetBelowStandard,
+  hariAktifDalamRentang,
   hasBudgetSignOff,
   hasKpiSignOff,
   launchCampaign,
@@ -31,6 +32,7 @@ import {
   logMetricEntry,
   logOptimization,
   MSG_KPI_BELOW_STANDARD,
+  mulaiKampanyeOtomatis,
   NotFoundError,
   parseGmvTarget,
   parseRoasTarget,
@@ -51,9 +53,9 @@ import {
 import { submitTask } from './task';
 
 const adsStaff = (id = 'ZZ-ADV'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-const adsLead = (id = 'ZZ-ADSLEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const adsLead = (id = 'ZZ-ADSLEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const am = (id = 'ZZ-SINTA'): Actor => ({ employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
-const accountLead = (): Actor => ({ employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }) });
+const accountLead = (): Actor => ({ employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }) });
 const creativeStaff = (): Actor => ({ employeeId: 'ZZ-C', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });
 const od = (): Actor => ({ employeeId: 'ZZ-OD', divisi: 'Management', role: permission.makeRole({ od: true }) });
 const director = (): Actor => ({ employeeId: 'ZZ-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) });
@@ -177,6 +179,8 @@ const goodInput = (): CampaignInput => ({
   platform: 'Shopee Ads', objective: 'Sales', budget: '8000000', startDate: '2026-07-01', endDate: '2026-08-31',
   targetKpi: 'ROAS ≥ 4x', tipeIklan: 'GMV Max Product',
 });
+/** Tanggal mulai di masa depan: lahir dan TINGGAL di `[Setting]` (ADS-MULAI-OTOMATIS). */
+const belumMulai = (): CampaignInput => ({ ...goodInput(), startDate: '2099-01-01', endDate: null });
 
 const setBriefStatus = async (briefId: string, status: string): Promise<void> => {
   await sql`update briefs set status = ${status} where id = ${briefId}`;
@@ -299,7 +303,7 @@ describeDb('B-5 / K-3 — kampanye membawa Brief Creative sumbernya', () => {
 describeDb('createCampaign (§4 Rule 1)', () => {
   it('creates a campaign under an Ads Brief [In Progress], born [Setting] with IDR display', async () => {
     const { briefId } = await adsBrief();
-    const c = await createCampaign(sql, adsStaff(), briefId, goodInput());
+    const c = await createCampaign(sql, adsStaff(), briefId, belumMulai());
     expect(c.status).toBe('[Setting]'); // M16 LT-40 — new birth status, not [Paused]
     expect(c.tipeIklan).toBe('GMV Max Product');
     expect(c.additionalDays).toBe(0);
@@ -403,15 +407,15 @@ describeDb('Creative-Asset linkage (§4 Rule 2)', () => {
 
 describeDb('lifecycle (§2 / §4 Flow 2)', () => {
   // ADS-REVISI-UI R5: zero linked assets no longer blocks launch (ads-revisi-ui.test.ts).
-  it('launch is gated on Brief [Approved] + all linked assets [Approved]; then pause/end', async () => {
+  // ADS-MULAI-OTOMATIS (2026-12-23): persetujuan Brief bukan gerbang lagi.
+  it('launch is gated on linked assets [Approved], NOT on the Brief; then pause/end', async () => {
     const { clientId, briefId } = await adsBrief();
-    const c = await createCampaign(sql, adsStaff(), briefId, goodInput());
-    // No linked asset + brief not approved → launch blocked.
-    await expect(launchCampaign(sql, adsStaff(), c.id)).rejects.toBeInstanceOf(ConflictError);
+    const c = await createCampaign(sql, adsStaff(), briefId, belumMulai());
     const asset = await approvedAsset(clientId);
     await linkAsset(sql, adsStaff(), c.id, asset);
-    await expect(launchCampaign(sql, adsStaff(), c.id)).rejects.toBeInstanceOf(ConflictError); // brief not approved
-    await setBriefStatus(briefId, '[Approved]');
+    await sql`update assets set status = '[Revision Requested]' where id = ${asset}`;
+    await expect(launchCampaign(sql, adsStaff(), c.id)).rejects.toBeInstanceOf(ConflictError);
+    await sql`update assets set status = '[Approved]' where id = ${asset}`;
     expect((await launchCampaign(sql, adsStaff(), c.id)).ok).toBe(true);
     expect(await campaignStatus(c.id)).toBe('[Active]');
     expect((await pauseCampaign(sql, adsStaff(), c.id)).ok).toBe(true);
@@ -438,9 +442,8 @@ describe('periodeIklan (pure)', () => {
 describeDb('Mulai Iklan / Selesai Iklan — periode iklan aktual', () => {
   it('Mulai Iklan mencatat tanggal sekali (resume tidak menggeser), Selesai Iklan mencatat akhir + audit', async () => {
     const { clientId, briefId } = await adsBrief();
-    const c = await createCampaign(sql, adsStaff(), briefId, goodInput());
+    const c = await createCampaign(sql, adsStaff(), briefId, belumMulai());
     await linkAsset(sql, adsStaff(), c.id, await approvedAsset(clientId));
-    await setBriefStatus(briefId, '[Approved]');
 
     await expect(launchCampaign(sql, adsStaff(), c.id, { tanggal: '2999-01-01' }))
       .rejects.toThrow(MSG_TANGGAL_IKLAN_MASA_DEPAN);
@@ -476,12 +479,84 @@ describeDb('Mulai Iklan / Selesai Iklan — periode iklan aktual', () => {
 
   it('kampanye yang diakhiri dari [Setting] tidak punya periode iklan', async () => {
     const { briefId } = await adsBrief();
-    const c = await createCampaign(sql, adsStaff(), briefId, goodInput());
+    const c = await createCampaign(sql, adsStaff(), briefId, belumMulai());
     await endCampaign(sql, adsStaff(), c.id, { tanggal: '2026-09-20' });
     const got = await getCampaign(sql, adsStaff(), c.id);
     expect(got.iklanMulai).toBe('');
     expect(got.iklanSelesai).toBe('');
     expect(got.hariIklanBerjalan).toBeNull();
+  });
+});
+
+describe('hariAktifDalamRentang (pure)', () => {
+  const t = (action: string, ymd: string) => ({ action, createdAt: new Date(`${ymd}T05:00:00Z`) });
+  it('tanpa jeda = seluruh hari kalender inklusif; rentang terbalik = 0', () => {
+    expect(hariAktifDalamRentang([], '2026-08-01', '2026-08-31')).toBe(31);
+    expect(hariAktifDalamRentang([], '2026-08-31', '2026-08-01')).toBe(0);
+  });
+  it('jeda yang menutup seluruh rentang = 0; yang menyentuh sebagian hanya memotong bagiannya', () => {
+    const jeda = [t('transition:[Active]->[Paused]', '2026-07-20'), t('transition:[Paused]->[Active]', '2026-09-05')];
+    expect(hariAktifDalamRentang(jeda, '2026-08-01', '2026-08-31')).toBe(0);
+    expect(hariAktifDalamRentang(jeda, '2026-07-01', '2026-07-31')).toBe(19);
+    expect(hariAktifDalamRentang(jeda, '2026-09-01', '2026-09-30')).toBe(26);
+  });
+  it('jeda yang masih terbuka, atau ditutup langsung ke [Ended], berlaku sampai akhir rentang', () => {
+    const terbuka = [t('transition:[Active]->[Paused]', '2026-08-11')];
+    expect(hariAktifDalamRentang(terbuka, '2026-08-01', '2026-08-31')).toBe(10);
+    expect(hariAktifDalamRentang([...terbuka, t('transition:[Paused]->[Ended]', '2026-08-20')], '2026-08-01', '2026-08-31')).toBe(10);
+  });
+});
+
+describeDb('ADS-MULAI-OTOMATIS — kampanye jalan tanpa tombol', () => {
+  const setelanLama = async (briefId: string, mulai: string): Promise<string> => {
+    // Kampanye `[Setting]` peninggalan sebelum aturan ini: dibuat bertanggal
+    // depan, lalu tanggalnya dimundurkan (mesin statusnya tidak disentuh).
+    const c = await createCampaign(sql, adsStaff(), briefId, belumMulai());
+    await sql`update ad_campaigns set start_date = ${mulai} where id = ${c.id}`;
+    return c.id;
+  };
+
+  it('tanggal mulai sudah tiba → langsung [Active], iklan_mulai = tanggal itu, walau Brief belum disetujui', async () => {
+    const { briefId } = await adsBrief();
+    const c = await createCampaign(sql, adsStaff(), briefId, goodInput());
+    expect(c.status).toBe('[Active]');
+    expect(c.iklanMulai).toBe('2026-07-01');
+    const audit = await sql<{ actor_employee_id: string }[]>`
+      select actor_employee_id from audit_log
+       where entity_type = 'ad_campaign' and entity_id = ${c.id} and action = 'transition:[Setting]->[Active]'`;
+    expect(audit.map((a) => a.actor_employee_id)).toEqual(['ZZ-ADV']);
+  });
+
+  it('tick memulai yang tertunda sekali saja, dan tidak menyentuh yang belum waktunya / dijeda / Brief-nya batal', async () => {
+    const { briefId } = await adsBrief();
+    const lama = await setelanLama(briefId, '2026-09-01');
+    const depan = (await createCampaign(sql, adsStaff(), briefId, belumMulai())).id;
+    const dijeda = (await createCampaign(sql, adsStaff(), briefId, goodInput())).id;
+    await pauseCampaign(sql, adsStaff(), dijeda);
+    const batal = await adsBrief();
+    const milikBatal = await setelanLama(batal.briefId, '2026-09-01');
+    await setBriefStatus(batal.briefId, '[Cancelled — Service Voided]');
+
+    const r = await mulaiKampanyeOtomatis(sql, '2026-12-23');
+    expect(r.dimulai).toContain(lama);
+    expect(r.gagal).toEqual([]);
+    expect(await campaignStatus(lama)).toBe('[Active]');
+    expect((await getCampaign(sql, adsStaff(), lama)).iklanMulai).toBe('2026-09-01');
+    expect(await campaignStatus(depan)).toBe('[Setting]');
+    expect(await campaignStatus(dijeda)).toBe('[Paused]');
+    expect(await campaignStatus(milikBatal)).toBe('[Setting]');
+    expect((await mulaiKampanyeOtomatis(sql, '2026-12-23')).dimulai).not.toContain(lama);
+  });
+
+  it('aset tertaut yang belum [Approved] menahan tick, dan dilaporkan sebagai tertahan', async () => {
+    const { clientId, briefId } = await adsBrief();
+    const id = await setelanLama(briefId, '2026-09-01');
+    const asset = await approvedAsset(clientId);
+    await linkAsset(sql, adsStaff(), id, asset);
+    await sql`update assets set status = '[Revision Requested]' where id = ${asset}`;
+    const r = await mulaiKampanyeOtomatis(sql, '2026-12-23');
+    expect(r.tertahan).toContain(id);
+    expect(await campaignStatus(id)).toBe('[Setting]');
   });
 });
 
@@ -631,12 +706,12 @@ describeDb('submit guard (§4 Rule 3) + reads', () => {
     // Register the Advertiser as the brief PIC and drive the brief so submitTask is reachable.
     await sql`update briefs set assigned_pic = 'ZZ-ADV' where id = ${briefId}`;
     // Brief is [In Progress]; submit blocked (ads.ConflictError from the M8 guard).
-    await expect(submitTask(sql, adsStaff(), briefId)).rejects.toBeInstanceOf(ConflictError);
+    await expect(submitTask(sql, adsStaff(), briefId, 'https://drive.google.com/hasil')).rejects.toBeInstanceOf(ConflictError);
     // Create a campaign + link an asset → submit passes.
     const c = await createCampaign(sql, adsStaff(), briefId, goodInput());
     const asset = await approvedAsset(clientId);
     await linkAsset(sql, adsStaff(), c.id, asset);
-    expect((await submitTask(sql, adsStaff(), briefId)).ok).toBe(true);
+    expect((await submitTask(sql, adsStaff(), briefId, 'https://drive.google.com/hasil')).ok).toBe(true);
   });
 
   it('read gates + listMetricEntries', async () => {
@@ -849,20 +924,21 @@ describeDb('listWeeklyReports / fileWeeklyReport', () => {
 describeDb('M16 LT-40/LT-41: state [Setting] + Tipe Iklan', () => {
   it('rejects Setting -> Paused directly (no such edge) but allows Setting -> Ended (cancel before ever launching)', async () => {
     const { briefId } = await adsBrief();
-    const c = await createCampaign(sql, adsStaff(), briefId, goodInput());
+    const c = await createCampaign(sql, adsStaff(), briefId, belumMulai());
     expect(c.status).toBe('[Setting]');
     // Preserves the [Paused]->[Ended] precedent for [Setting] too — a campaign
     // may be cancelled before ever launching.
     expect((await endCampaign(sql, adsStaff(), c.id)).ok).toBe(true);
   });
 
-  it('Setting -> Active still gated on Brief [Approved] + linked Assets [Approved] (same guard as Paused->Active)', async () => {
+  it('Setting -> Active still gated on linked Assets [Approved] (same guard as Paused->Active)', async () => {
     const { clientId, briefId } = await adsBrief();
-    const c = await createCampaign(sql, adsStaff(), briefId, goodInput());
-    await expect(launchCampaign(sql, adsStaff(), c.id)).rejects.toBeInstanceOf(ConflictError);
+    const c = await createCampaign(sql, adsStaff(), briefId, belumMulai());
     const asset = await approvedAsset(clientId);
     await linkAsset(sql, adsStaff(), c.id, asset);
-    await sql`update briefs set status = '[Approved]' where id = ${briefId}`;
+    await sql`update assets set status = '[Revision Requested]' where id = ${asset}`;
+    await expect(launchCampaign(sql, adsStaff(), c.id)).rejects.toBeInstanceOf(ConflictError);
+    await sql`update assets set status = '[Approved]' where id = ${asset}`;
     expect((await launchCampaign(sql, adsStaff(), c.id)).ok).toBe(true);
     expect(await campaignStatus(c.id)).toBe('[Active]');
   });
@@ -887,7 +963,9 @@ describeDb('M16 LT-42: Ads Management Date (end_date turunan)', () => {
     const msvId = await seedMasterService(1); // 1 BULAN, bukan 30 hari
     await sql`update services set master_service_id = ${msvId}, master_version_no = 1
               where id = (select service_id from briefs where id = ${briefId})`;
-    const c = await createCampaign(sql, adsStaff(), briefId, goodInput()); // startDate 2026-07-01
+    // Tanpa aktivasi sungguhan: riwayat jedanya disusun sintetis di bawah.
+    const c = await createCampaign(sql, adsStaff(), briefId, belumMulai());
+    await sql`update ad_campaigns set start_date = '2026-07-01' where id = ${c.id}`;
 
     let d = await computeAdsManagementEndDate(sql, adsStaff(), c.id);
     expect(d.startDate).toBe('2026-07-01');
@@ -930,7 +1008,7 @@ describeDb('M16 LT-42: Ads Management Date (end_date turunan)', () => {
     const msvId = await seedMasterService(1);
     await sql`update services set master_service_id = ${msvId}, master_version_no = 1
               where id = (select service_id from briefs where id = ${briefId})`;
-    const c = await createCampaign(sql, adsStaff(), briefId, goodInput());
+    const c = await createCampaign(sql, adsStaff(), briefId, belumMulai());
     await sql`update ad_campaigns set start_date = '2026-01-31' where id = ${c.id}`;
 
     const d = await computeAdsManagementEndDate(sql, adsStaff(), c.id);

@@ -7,8 +7,10 @@ import { errorMessage } from '@/lib/api';
 import { createInterview } from '@/lib/interview';
 import { useAuth } from '@/lib/auth-context';
 import PlanGatePanel from '@/components/PlanGatePanel';
+import { KewajibanLaporanPdt } from '@/components/PdtWajib';
 import {
   BRIEF_DIVISIONS,
+  briefDivisionLabel,
   GMV_ADJ_APPROVED,
   GMV_ADJ_PENDING,
   GMV_TOLERANCE,
@@ -32,7 +34,7 @@ import {
   type Strategy,
 } from '@/lib/account';
 import StatusBadge from '@/components/StatusBadge';
-import { briefDisplayStatus } from '@/lib/brief';
+import { briefDisplayStatus, creativeNeedLabel, CREATIVE_NEED_LABEL, CREATIVE_NEED_TYPES } from '@/lib/brief';
 import { formatIDR } from '@/lib/money';
 import { createStrategi, listStrategi, type Strategi } from '@/lib/strategi';
 import { getContract, type Contract } from '@/lib/contract';
@@ -195,6 +197,8 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
   const [bBudget, setBBudget] = useState('');
   // A-req-2 (K-3) — Brief Creative sumber aset untuk Brief Ads.
   const [bSumber, setBSumber] = useState('');
+  // LSEB-28 — Jenis Kebutuhan Creative, wajib bila Divisi Tujuan = Creative.
+  const [bJenis, setBJenis] = useState('');
   const [bSubmitting, setBSubmitting] = useState(false);
   const [bError, setBError] = useState<string | null>(null);
   const [bMessage, setBMessage] = useState<string | null>(null);
@@ -341,7 +345,9 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
     try {
       const res = await setStrategyRequirement(id, reqValue, reqReason);
       setReqMessage(
-        `Kebutuhan Strategy & Plan diset ke ${res.requires_strategy_plan ? 'wajib' : 'tidak wajib'} (pin MSL: ${res.pinned_requires_strategy_plan ? 'wajib' : 'tidak wajib'}).`,
+        res.requires_strategy_plan
+          ? 'Layanan tetap wajib Riset Awal & Strategi.'
+          : 'Layanan dipindahkan ke jalur tanpa Strategi — Brief bisa langsung dibuat.',
       );
       setReqReason('');
       // The execution path just changed — refetch so the header, the next-step
@@ -380,17 +386,18 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
 
   async function handleOpenInterview() {
     if (!service) return;
-    // Opening Kelola Klien STARTS riset awal (langkah 1); the call resumes this
-    // service's open session if there is one, so the clock is never reset.
-    if (!window.confirm('Mulai Riset & Interview untuk layanan ini? Riset awal mulai terhitung sejak sekarang.')) {
+    // Opening Kelola Klien STARTS riset awal (langkah 1); the call resumes the
+    // CLIENT's open session if there is one, so the clock is never reset.
+    // Amandemen O57 (2026-12-11): one Interview per client, covering every
+    // Service/platform — not one per Service.
+    if (!window.confirm('Mulai Riset & Interview untuk klien ini (satu sesi untuk semua layanan)? Riset awal mulai terhitung sejak sekarang.')) {
       return;
     }
     setInterviewError(null);
     setCreatingInterview(true);
     try {
-      // Link the interview to this Service (and its client). Only client_id +
-      // service_id are set; the contract is not required to open one.
-      const detail = await createInterview({ client_id: service.client_id, service_id: id });
+      // Client-level session (service_id = null): the form is multi-service.
+      const detail = await createInterview({ client_id: service.client_id, service_id: null });
       router.push(`/account/interview/${detail.interview.id}`);
     } catch (err) {
       setInterviewError(errorMessage(err));
@@ -421,6 +428,10 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
     e.preventDefault();
     setBError(null);
     setBMessage(null);
+    if (bDivision === 'Creative' && bJenis === '') {
+      setBError('[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]');
+      return;
+    }
     setBSubmitting(true);
     try {
       const res = await createBrief(id, {
@@ -450,6 +461,8 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
         budget: bBudget || undefined,
         // K-3 hanya berlaku untuk Brief Ads; divisi lain nol penunjuk sumber.
         source_creative_brief_id: bDivision === 'Ads' && bSumber ? bSumber : undefined,
+        // LSEB-28 — hanya Creative; divisi lain ditolak server bila dikirim.
+        creative_need_type: bDivision === 'Creative' ? bJenis : undefined,
       });
       setBMessage(`Brief ${res.id} berhasil dibuat.`);
       setBTitle('');
@@ -463,6 +476,7 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
       setBAkhir('');
       setBBudget('');
       setBSumber('');
+      setBJenis('');
       await load();
     } catch (err) {
       setBError(errorMessage(err));
@@ -583,6 +597,14 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
         </section>
       )}
 
+      {/* PDT-WAJIB-STRG — `key` memuat ulang kartu begitu jalur STRG layanan berubah. */}
+      {service && (
+        <KewajibanLaporanPdt
+          key={`${service.requires_strategy_plan}-${service.plan_determination_pending}`}
+          serviceId={id}
+        />
+      )}
+
       {/* "Riset & Interview Klien" launch. The interview qualifies the client and
           feeds the Strategy that follows, so its entry point belongs on the
           Service hub too — not only on the Client Record. Without a door here the
@@ -609,6 +631,47 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
           </button>
         </section>
       )}
+
+      {/* LSEB-48 (keputusan pemilik 2026-12-17) — kasus khusus: SPV/Head Account
+          atau Director boleh memindahkan layanan ber-tier Plan Wajib ke jalur
+          tanpa Strategi (langsung Buat Brief), dengan alasan tertulis yang masuk
+          audit (`strategy_requirement_override`). AM/staff tidak melihat pintu
+          ini dan server tetap menolak mereka (MSG_TIER_LOCKED). */}
+      {service &&
+        !readOnly &&
+        (isAccountLead(role) || !!role?.director) &&
+        service.status === SERVICE_AWAITING_ONBOARDING &&
+        service.plan_tier === 'plan_wajib' &&
+        service.requires_strategy_plan && (
+          <section className="card">
+            <div className="cardHeader">
+              <h2>Kasus khusus &middot; Jalur tanpa Strategi</h2>
+            </div>
+            <p className="muted" style={{ fontSize: 13 }}>
+              Layanan ini <strong>wajib Riset Awal &amp; Strategi</strong> sebelum Brief. Untuk kasus
+              khusus, SPV/Head Account atau Director dapat memindahkannya ke jalur langsung Buat
+              Brief. Alasan wajib diisi dan tercatat di riwayat layanan.
+            </p>
+            <form className="form" onSubmit={handleOverride}>
+              {reqError && <div className="alert alertError" role="alert">{reqError}</div>}
+              {reqMessage && <div className="alert alertSuccess" role="status">{reqMessage}</div>}
+              <div className="field">
+                <label htmlFor="req-reason">Alasan kasus khusus</label>
+                <input
+                  id="req-reason"
+                  required
+                  value={reqReason}
+                  onChange={(e) => setReqReason(e.target.value)}
+                />
+              </div>
+              <div>
+                <button type="submit" className="btn btnSecondary" disabled={reqSubmitting}>
+                  {reqSubmitting ? 'Menyimpan…' : 'Pindahkan ke jalur tanpa Strategi'}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
 
       {/* M6C — the plan-gate determination. Mounted ABOVE Strategy & Plan because
           it is the gate that decides whether a Strategy is needed at all. Shown
@@ -806,7 +869,22 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
                 </span>
               </div>
               <div>
-                <button type="submit" className="btn btnPrimary" disabled={stgSubmitting}>
+                {/* LSEB-48 (keputusan pemilik 2026-12-17): Riset Awal → Strategi.
+                    Server menolak createStrategi tanpa Riset Awal yang disubmit
+                    (MSG_RISET_AWAL_BELUM_SELESAI); tombol dikunci di sini supaya
+                    AM diarahkan ke langkahnya, bukan ke pesan error. */}
+                {service?.riset_awal_selesai === false && (
+                  <div className="alert alertWarning" role="status" style={{ marginBottom: 8 }}>
+                    Riset Awal klien ini belum selesai. Selesaikan dan submit Riset Awal lewat
+                    tombol <strong>Mulai Riset &amp; Interview</strong> di atas, lalu kembali ke sini
+                    untuk membuat Strategi.
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  className="btn btnPrimary"
+                  disabled={stgSubmitting || service?.riset_awal_selesai === false}
+                >
                   {stgSubmitting ? 'Membuat…' : 'Buat Strategi (STRG-)'}
                 </button>
               </div>
@@ -953,10 +1031,28 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
                   onChange={(e) => setBDivision(e.target.value)}
                 >
                   {BRIEF_DIVISIONS.map((div) => (
-                    <option key={div} value={div}>{div}</option>
+                    <option key={div} value={div}>{briefDivisionLabel(div)}</option>
                   ))}
                 </select>
               </div>
+              {/* LSEB-28 — jalur Script vs Content Idea dibedakan SEJAK AWAL:
+                  Script → antrean Content Guideline (Content Strategist);
+                  Content Idea → antrean Content Idea (Social Media Officer). */}
+              {bDivision === 'Creative' && (
+                <div className="field">
+                  <label htmlFor="b-jenis-creative">Jenis Kebutuhan Creative *</label>
+                  <select id="b-jenis-creative" required value={bJenis} onChange={(e) => setBJenis(e.target.value)}>
+                    <option value="">— pilih —</option>
+                    {CREATIVE_NEED_TYPES.map((v) => (
+                      <option key={v} value={v}>{CREATIVE_NEED_LABEL[v]}</option>
+                    ))}
+                  </select>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    {bJenis === 'script' && 'Masuk ke Content Strategist › Brief yang Belum Punya Content Guideline.'}
+                    {bJenis === 'content_idea' && 'Masuk ke Social Media Officer › Brief yang Belum Punya Content Idea.'}
+                  </span>
+                </div>
+              )}
               {/* K-1 (ketokan pemilik 2026-09-07): AM memilih DIVISI, bukan nama
                   staff. Field PIC-nya dihapus dari sini — tapi TIDAK dihapus
                   diam-diam. Field yang hilang tanpa penjelasan terbaca seperti
@@ -965,9 +1061,9 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
                   ketiadaan yang diam tidak bisa dibedakan dari kerusakan — jadi
                   ketiadaan ini bersuara. */}
               <div className="field">
-                <label>PIC divisi {bDivision}</label>
+                <label>PIC divisi {briefDivisionLabel(bDivision)}</label>
                 <span className="muted" style={{ fontSize: 12 }}>
-                  Ditetapkan lead divisi {bDivision} setelah Brief diterima, bukan di sini.
+                  Ditetapkan lead divisi {briefDivisionLabel(bDivision)} setelah Brief diterima, bukan di sini.
                   Anda memilih divisi tujuannya; pembagian ke orangnya wewenang lead divisi itu.
                 </span>
               </div>
@@ -1130,7 +1226,14 @@ export default function ServiceHubPage({ params }: { params: Promise<{ id: strin
                       <Link href={`/account/briefs/${b.id}`}>{b.id}</Link>
                     </td>
                     <td>{b.title}</td>
-                    <td>{b.assigned_division}</td>
+                    <td>
+                      {briefDivisionLabel(b.assigned_division)}
+                      {b.assigned_division === 'Creative' && (
+                        <div className="muted" style={{ fontSize: 11 }}>
+                          {creativeNeedLabel(b.creative_need_type, b.assigned_division)}
+                        </div>
+                      )}
+                    </td>
                     <td>{b.deliverable_type}</td>
                     <td>{b.due_date || '—'}</td>
                     <td>{b.priority}</td>

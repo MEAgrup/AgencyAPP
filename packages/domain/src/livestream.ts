@@ -218,7 +218,7 @@ export function canSeeSession(actor: Actor, ownerAM: string | null, sessionVendo
   if (permission.canReadAll(actor)) {
     return true; // OD / Director
   }
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) {
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) {
     return true; // Account lead / SPV (division-wide)
   }
   if (canVendorWriteSession(actor, sessionVendorId)) {

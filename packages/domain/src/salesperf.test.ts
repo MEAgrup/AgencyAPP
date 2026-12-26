@@ -36,10 +36,10 @@ import {
 } from './salesperf';
 
 const salesStaff = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
-const salesLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+const salesLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
 const marketingStaff = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Marketing', level: 'staff' }) });
 const financeStaff = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Finance', level: 'staff' }) });
-const financeLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Finance', level: 'lead' }) });
+const financeLead = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Finance', level: 'spv' }) });
 const odActor = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Management', level: 'staff', od: true }) });
 const director = (id: string): Actor => ({ employeeId: id, role: permission.makeRole({ division: 'Management', level: 'staff', director: true }) });
 
@@ -755,7 +755,11 @@ describeDb('Paket V — Void mengurangi closing Sales', () => {
       expect(jul).toBeDefined(); // a bucket that has ONLY void data still renders (no crash on avgDealCycleDays etc.)
       expect(jul.omzetKotor).toBe('0.00');
       expect(jul.nilaiVoid).toBe('8000000.00');
-      expect(jul.omzetBersih).toBe('-8000000.00'); // sanctioned negative (Q-V2)
+      // Refund layanan (keputusan 2026-12-11 `refund-layanan`, catatan Yulianti):
+      // Void TIDAK lagi mengurangi Omzet Bersih — uang void tetap diterima.
+      // Nilai Void tetap tampil sebagai informasi (baris di atas).
+      expect(jul.omzetBersih).toBe('0.00');
+      expect(jul.nilaiRefund).toBe('0.00');
       expect(jul.klien).toBe('0.00');
       expect(jul.klienVoid).toBe('1.00');
       expect(jul.klienBersih).toBe('-1.00');
@@ -785,7 +789,7 @@ describeDb('Paket V — Void mengurangi closing Sales', () => {
       const julRow = julReport.rows.find((r) => r.salespersonId === SLS1)!;
       expect(julRow.omzetKotor).toBe('0.00');
       expect(julRow.nilaiVoid).toBe('8000000.00');
-      expect(julRow.omzetBersih).toBe('-8000000.00');
+      expect(julRow.omzetBersih).toBe('0.00'); // 2026-12-11: Void tidak mengurangi Omzet Bersih
       expect(julRow.klien).toBe('0.00');
       expect(julRow.klienVoid).toBe('1.00');
       expect(julRow.klienBersih).toBe('-1.00');
@@ -851,7 +855,9 @@ describeDb('Paket V — Void mengurangi closing Sales', () => {
       const omzetKotorFromThis = BigInt(r.omzetKotor.replace('.', '')) - 1000000000n; // minus base CLI's 10.000.000,00
       expect(omzetKotorFromThis).toBe(1000000000n); // Rp 10.000.000,00 — Total Agreed, untouched by the void
       const omzetBersihFromThis = omzetKotorFromThis - nilaiVoid;
-      expect(omzetBersihFromThis).toBe(400000000n); // Rp 4.000.000,00 — Kotor − Void
+      // Aritmetika lokal tes ini saja (Kotor − Nilai Void); sejak 2026-12-11 field
+      // `omzetBersih` = Kotor − Refund — Void tidak lagi mengurangi.
+      expect(omzetBersihFromThis).toBe(400000000n);
     } finally {
       await sql`delete from services where id in (${SVC_KEEP}, ${SVC_VOID})`;
       await sql`delete from transactions where id = ${TRXV}`;

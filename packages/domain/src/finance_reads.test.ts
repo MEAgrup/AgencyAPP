@@ -49,7 +49,7 @@ const financeStaff = (): Actor => ({
 });
 const financeLead = (): Actor => ({
   employeeId: 'ZZ-FINLEAD', divisi: 'Finance',
-  role: permission.makeRole({ division: 'Finance', level: 'lead' }),
+  role: permission.makeRole({ division: 'Finance', level: 'spv' }),
 });
 const director = (): Actor => ({
   employeeId: 'ZZ-DIR', divisi: 'Management',
@@ -61,11 +61,11 @@ const od = (): Actor => ({
 });
 const accountLead = (): Actor => ({
   employeeId: 'ZZ-ACCLEAD', divisi: 'Account',
-  role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const salesLead = (): Actor => ({
   employeeId: 'ZZ-SLEAD', divisi: 'Sales',
-  role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 const budi = (): Actor => ({
   employeeId: 'ZZ-BUDI', divisi: 'Sales',
@@ -169,6 +169,7 @@ async function closedDeal(
   await sales.submitNegotiation(sql, budi(), attempt.id, [], true);
   const res = await sales.close(sql, budi(), attempt.id, {
     contractAttachment: 'https://drive/spk-test.pdf',
+    catatanClosing: 'Catatan closing test',
     parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
     paymentScheme: scheme,
     installments,
@@ -234,6 +235,7 @@ describeDb('financeQueue', () => {
   it('KEEPS a partially-verified transaction in the queue, with the shortfall visible', async () => {
     const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_SEBAGIAN);
     await verifyPayment(sql, financeStaff(), {
+      perluDitagihKembali: true,
       transactionId, amount: '4000000', receivedDate: '2026-06-03', proofOfPayment: 'https://drive/p1.pdf',
     });
 
@@ -251,7 +253,7 @@ describeDb('financeQueue', () => {
   it('drops a transaction only when it is [Lunas] — settlement is the single exit', async () => {
     const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_SEBAGIAN);
     await attachContract(sql, budi(), transactionId, 'https://drive/contract.pdf');
-    await verifyPayment(sql, financeStaff(), { transactionId, amount: '4000000', receivedDate: '2026-06-03' });
+    await verifyPayment(sql, financeStaff(), { perluDitagihKembali: true, transactionId, amount: '4000000', receivedDate: '2026-06-03' });
     expect((await financeQueue(sql, financeStaff())).map((r) => r.id)).toContain(transactionId);
 
     await verifyPayment(sql, financeStaff(), { transactionId, amount: '5000000', receivedDate: '2026-06-20' });
@@ -274,6 +276,7 @@ describeDb('financeQueue', () => {
     // `order by id` would put it on top, so this only passes if status leads.
     const partial = await closedDeal(sales.PAYMENT_SCHEME_SEBAGIAN);
     await verifyPayment(sql, financeStaff(), {
+      perluDitagihKembali: true,
       transactionId: partial.transactionId, amount: '1000000', receivedDate: '2026-06-03',
     });
     const fresh = await closedDeal(sales.PAYMENT_SCHEME_LUNAS);
@@ -407,6 +410,7 @@ describeDb('scheduleOutstanding', () => {
   async function partiallyPaid(): Promise<string> {
     const { transactionId } = await closedDeal(sales.PAYMENT_SCHEME_SEBAGIAN);
     await verifyPayment(sql, financeStaff(), {
+      perluDitagihKembali: true,
       transactionId, amount: '4000000', receivedDate: '2026-06-03',
     });
     return transactionId;

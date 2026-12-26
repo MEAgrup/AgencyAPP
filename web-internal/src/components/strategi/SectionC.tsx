@@ -141,6 +141,9 @@ const BOTTLENECK_LABELS: Record<string, string> = {
   konten: 'Konten',
   harga: 'Harga',
   listing: 'Kualitas listing',
+  // M22-K17 (2026-11-26).
+  efisiensi_iklan: 'Efisiensi iklan',
+  creator: 'Creator',
 };
 
 // ---- Component ------------------------------------------------------------

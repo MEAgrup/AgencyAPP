@@ -18,6 +18,7 @@ import {
 } from '@/lib/permintaan';
 import StatusBadge from '@/components/StatusBadge';
 import KlienBelumLunasPanel from '@/components/bridge/KlienBelumLunasPanel';
+import AntreanRefundPanel from '@/components/refund/AntreanRefundPanel';
 
 export default function FinanceQueuePage() {
   const [trxs, setTrxs] = useState<Transaction[] | null>(null);
@@ -113,11 +114,19 @@ export default function FinanceQueuePage() {
       <div>
         <h1>Finance</h1>
         <p className="muted">
+          Antrean transaksi yang belum lunas, ditambah antrean pengajuan refund dari Delivery Klien.
+        </p>
+        <p className="muted">
           Antrean transaksi yang belum lunas (M5 §8.1) — menunggu verifikasi lebih dulu, lalu yang
           sudah terverifikasi sebagian dan masih punya kekurangan pembayaran. Transaksi yang sudah lunas
           tetapi <strong>Belum SPK</strong> tetap tampil di paling bawah sampai link kontraknya dilengkapi.
         </p>
       </div>
+
+      {/* Refund layanan (keputusan 2026-12-11 `refund-layanan`) — section
+          PALING ATAS per mockup Yulianti; Antrean Transaksi Belum Lunas di
+          bawah tidak berubah. */}
+      <AntreanRefundPanel />
 
       {/* A-2 — Permintaan (REQ-) bertujuan Finance. Ditaruh DI ATAS antrean
           transaksi karena ini kotak masuk yang menunggu aksi Finance, sementara

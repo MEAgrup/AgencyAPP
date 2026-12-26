@@ -5,7 +5,8 @@
  * the SAME `PLAN_TICK_SECRET`/`CRON_SECRET` every other tick uses.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { GET, POST } from './route';
+import { PDT_REPARSE_MAX_DURASI_DETIK } from '@/lib/pdt-reparse-antrean';
+import { GET, POST, maxDuration } from './route';
 
 const URL = 'http://localhost/api/v1/internal/pdt/reparse/tick';
 const prev = process.env.PLAN_TICK_SECRET;
@@ -57,5 +58,13 @@ describe('POST /internal/pdt/reparse/tick — secret gate', () => {
     process.env.CRON_SECRET = 's3cr3t-token';
     const res = await GET(get({ authorization: 'Bearer wrong' }));
     expect(res.status).toBe(401);
+  });
+});
+
+describe('/internal/pdt/reparse/tick — batas waktu function', () => {
+  // `maxDuration` harus literal di route (Next membacanya statis); anggaran antrean dihitung
+  // dari konstanta yang sama — keduanya tidak boleh bergeser sendiri-sendiri.
+  it('maxDuration route = PDT_REPARSE_MAX_DURASI_DETIK', () => {
+    expect(maxDuration).toBe(PDT_REPARSE_MAX_DURASI_DETIK);
   });
 });

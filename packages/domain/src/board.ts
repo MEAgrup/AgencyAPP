@@ -32,9 +32,13 @@
 
 import { bi, notification, permission, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import { withLeadTeam } from './leadteam';
 
 /** Authenticated employee + resolved role. */
 export type Actor = permission.Actor;
+
+/** Divisi Sales — Sales PIC klien membaca board kliennya (2026-11-27). */
+const SALES_DIVISION = 'Sales';
 
 /** The CDPS division that owns the Client relationship. */
 export const ACCOUNT_DIVISION = 'Account';
@@ -229,12 +233,12 @@ export function canCreateDependency(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) {
     return true;
   }
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) {
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) {
     return true;
   }
   return (
-    actor.role.division === ACCOUNT_DIVISION &&
-    actor.role.level === permission.LevelStaff &&
+    permission.inDivision(actor, ACCOUNT_DIVISION) &&
+    permission.isStaffOrTeamLead(actor) &&
     ownerAm !== '' &&
     actor.employeeId === ownerAm
   );
@@ -397,20 +401,30 @@ async function loadDependency(sql: Queryable, depId: string): Promise<Dependency
  * per-session PIC, so LS ownership is via the Brief's assigned PIC (covered by the
  * Brief PIC count).
  */
-export async function canSeeClient(sql: Queryable, actor: Actor, clientId: string): Promise<boolean> {
+export async function canSeeClient(sql: Queryable, actor0: Actor, clientId: string): Promise<boolean> {
+  const actor = await withLeadTeam(sql, actor0);
   if (permission.canReadAll(actor)) {
     return true; // OD / Director
   }
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
     return true; // Account lead/SPV
   }
-  const owner = await sql<{ assigned_am_id: string | null }[]>`
-    select assigned_am_id from clients where id = ${clientId}`;
+  const owner = await sql<{ assigned_am_id: string | null; sales_pic_id: string | null }[]>`
+    select assigned_am_id, sales_pic_id from clients where id = ${clientId}`;
   if (owner.length === 0) {
     return false;
   }
   if ((owner[0].assigned_am_id ?? '') === actor.employeeId) {
     return true; // owning AM
+  }
+  if (permission.isTeamLeadOfAny(actor, [owner[0].assigned_am_id, owner[0].sales_pic_id])) {
+    return true; // Lead (tim, 2026-12-15) — cermin clients_lead_tim
+  }
+  // Sales PIC klien (yang closing), read-only — keputusan 2026-11-27
+  // `sales-pic-delivery-klien-baca`. Cermin RLS `jwt_is_sales_pic_client`:
+  // divisi Sales DAN clients.sales_pic_id = aktor.
+  if (permission.inDivision(actor, SALES_DIVISION) && actor.employeeId !== '' && owner[0].sales_pic_id === actor.employeeId) {
+    return true;
   }
   // Division staff/lead who is PIC of some unit of this Client.
   const rows = await sql<{ n: string }[]>`
@@ -559,6 +573,39 @@ export function briefTaskUniversal(status: string): string {
     default:
       return UC_UNKNOWN;
   }
+}
+
+/**
+ * creativeBriefUniversal — LSEB-28 Bug 2. Kolom Universal sebuah Brief CREATIVE
+ * dengan memperhitungkan tugas tahap (mesin #38), bukan hanya status roll-up
+ * aset (yang tetap [To Do] selama aset belum dikerjakan — script yang menunggu
+ * review Account dulu tampil di "To Do" tanpa aksi).
+ *
+ *   1. Brief Done tetap Done.
+ *   2. Ada script [Menunggu Approval AM] (termasuk posisi Store Ops) ⇒ Awaiting Review.
+ *   3. Roll-up aset sudah Awaiting Review / Blocked/Revision ⇒ dipertahankan.
+ *   4. Ada tugas tahap [Revisi] ⇒ Blocked/Revision.
+ *   5. Roll-up masih To Do tapi sudah ada tugas tahap ⇒ In Progress.
+ *   6. Selain itu: roll-up aset apa adanya.
+ *
+ * Pure. `tugas` = pasangan tahap + status efektif (`private.brief_tahap_ringkas`).
+ */
+export function creativeBriefUniversal(nativeStatus: string, tugas: readonly { tahap: string; status: string }[]): string {
+  const uc = briefTaskUniversal(nativeStatus);
+  if (uc === UC_DONE) return uc;
+  if (tugas.some((t) => t.tahap === 'script' && t.status === '[Menunggu Approval AM]')) return UC_AWAITING_REV;
+  if (uc === UC_AWAITING_REV || uc === UC_BLOCKED_REV) return uc;
+  if (tugas.some((t) => t.status === '[Revisi]')) return UC_BLOCKED_REV;
+  if (uc === UC_TODO && tugas.length > 0) return UC_IN_PROGRESS;
+  return uc;
+}
+
+/** Parse `tahap|status` dari `private.brief_tahap_ringkas`. */
+function parseTahapRingkas(rows: readonly string[] | null): { tahap: string; status: string }[] {
+  return (rows ?? []).map((r) => {
+    const i = r.indexOf('|');
+    return { tahap: r.slice(0, i), status: r.slice(i + 1) };
+  });
 }
 
 /**
@@ -726,7 +773,13 @@ async function fillBriefCard(sql: Queryable, c: Card, today: string): Promise<vo
       c.universalColumn = lsBriefUniversal(statuses);
       break;
     }
-    default: // Creative / Ads — brief.status already reflects the Asset roll-up.
+    case 'Creative': {
+      // LSEB-28 — roll-up aset + tugas tahap (script menunggu review Account).
+      const r = await sql<{ ringkas: string[] | null }[]>`select private.brief_tahap_ringkas(${c.briefId}) as ringkas`;
+      c.universalColumn = creativeBriefUniversal(c.nativeStatus, parseTahapRingkas(r[0]?.ringkas ?? null));
+      break;
+    }
+    default: // Ads — brief.status already reflects the roll-up.
       c.universalColumn = briefTaskUniversal(c.nativeStatus);
   }
   // Overdue vs Brief due date (§5.3 / §6.5): due date passed (WIB) and the Brief is not Done.
@@ -772,11 +825,14 @@ async function childStatuses(sql: Queryable, table: 'creator_bookings' | 'live_s
  * Column (§5.2). Read scope is intrinsically "own"; OD/Director/Account-lead may pass
  * a target employee to view that person's tasks.
  */
-export async function myTasks(sql: Queryable, actor: Actor, forEmployee = ''): Promise<Card[]> {
+export async function myTasks(sql: Queryable, actor0: Actor, forEmployee = ''): Promise<Card[]> {
+  const actor = await withLeadTeam(sql, actor0);
   let target = (forEmployee ?? '').trim();
   if (target === '' || target === actor.employeeId) {
     target = actor.employeeId;
-  } else if (!(permission.canReadAll(actor) || permission.canReadDivision(actor, ACCOUNT_DIVISION))) {
+  } else if (!(permission.canReadAll(actor) || permission.canReadDivision(actor, ACCOUNT_DIVISION)
+    // Lead (tim, 2026-12-15): tugas anggota timnya, lintas divisi.
+    || permission.isTeamLeadOf(actor, target))) {
     throw new ForbiddenError(MSG_DEP_VIEW_FORBIDDEN); // Staff = own tasks only (§5.4 / Role Matrix).
   }
 
@@ -786,26 +842,32 @@ export async function myTasks(sql: Queryable, actor: Actor, forEmployee = ''): P
   // P-2 (kecepatan loading): empat sumber unit kerja, satu `target` yang sama,
   // nol ketergantungan data di antaranya. Dikirim bersama; urutan kartu tetap
   // ditentukan oleh urutan perulangan di bawah, bukan oleh urutan kedatangan.
+  //
+  // client_id lewat `private.service_client_id` (SECURITY DEFINER), BUKAN
+  // `join services`: endpoint ini dibaca `readAsActor` (RLS menyala) dan
+  // `services_select` tidak punya lengan untuk staff divisi eksekusi — join
+  // itu membuang seluruh baris sehingga Task Saya tampak kosong (Meryntan
+  // 15-12). Penerapan O52 (b); `docs/decisions/2026-12-16-task-saya-tanpa-join-services.md`.
   const [briefRows, assetRows, bkgRows, lssRows] = await Promise.all([
     // Brief-as-task units the actor PICs (Ads and any single-unit Brief).
     sql<{ id: string; division: string; status: string; due_date: string | null; client_id: string }[]>`
-      select b.id, b.assigned_division as division, b.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, sv.client_id
-        from briefs b join services sv on sv.id = b.service_id
+      select b.id, b.assigned_division as division, b.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, private.service_client_id(b.service_id) as client_id
+        from briefs b
        where b.assigned_pic = ${target} order by b.id asc`,
     // Creative Assets the actor PICs.
     sql<{ id: string; division: string; status: string; due_date: string | null; client_id: string; brief_id: string }[]>`
-      select a.id, b.assigned_division as division, a.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, sv.client_id, a.brief_id
-        from assets a join briefs b on b.id = a.brief_id join services sv on sv.id = b.service_id
+      select a.id, b.assigned_division as division, a.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, private.service_client_id(b.service_id) as client_id, a.brief_id
+        from assets a join briefs b on b.id = a.brief_id
        where a.assigned_pic = ${target} order by a.id asc`,
     // KOL Bookings the actor coordinates.
     sql<{ id: string; division: string; status: string; due_date: string | null; client_id: string; brief_id: string }[]>`
-      select k.id, b.assigned_division as division, k.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, sv.client_id, k.brief_id
-        from creator_bookings k join briefs b on b.id = k.brief_id join services sv on sv.id = b.service_id
+      select k.id, b.assigned_division as division, k.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, private.service_client_id(b.service_id) as client_id, k.brief_id
+        from creator_bookings k join briefs b on b.id = k.brief_id
        where k.assigned_coordinator = ${target} order by k.id asc`,
     // Live Stream Sessions of Briefs the actor PICs (LS has no per-session PIC; the AM on the LS Brief owns them).
     sql<{ id: string; division: string; status: string; due_date: string | null; client_id: string; brief_id: string }[]>`
-      select l.id, b.assigned_division as division, l.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, sv.client_id, l.brief_id
-        from live_stream_sessions l join briefs b on b.id = l.brief_id join services sv on sv.id = b.service_id
+      select l.id, b.assigned_division as division, l.status, to_char(b.due_date,'YYYY-MM-DD') as due_date, private.service_client_id(b.service_id) as client_id, l.brief_id
+        from live_stream_sessions l join briefs b on b.id = l.brief_id
        where b.assigned_pic = ${target} order by l.id asc`,
   ]);
 

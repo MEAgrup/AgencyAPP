@@ -443,7 +443,10 @@ export interface PreviewResult {
  * feeding the scorer garbage (an empty enum would index a points map as
  * `undefined` and produce NaN).
  */
-export function buildScoreInput(draft: InterviewDraft): { input: KualifikasiInput | null; missing: PreviewMissing[] } {
+export function buildScoreInput(
+  draft: InterviewDraft,
+  opts: { tokoBaru?: boolean } = {},
+): { input: KualifikasiInput | null; missing: PreviewMissing[] } {
   const missing: PreviewMissing[] = [];
   const need = (fieldKey: string) => {
     const f = INTERVIEW_FIELDS.find((x) => x.fieldKey === fieldKey)!;
@@ -454,6 +457,18 @@ export function buildScoreInput(draft: InterviewDraft): { input: KualifikasiInpu
   const enumVal = <T extends string>(fieldKey: string): T | undefined => {
     const raw = (draft[fieldKey]?.raw ?? '').trim();
     return raw === '' ? (need(fieldKey) as undefined) : (raw as T);
+  };
+  // LSEB-53: angka 0 adalah isian SAH untuk uang baseline (AOV, omzet 3 bulan) —
+  // toko baru belum punya histori, dan toko lama bisa memang tanpa penjualan.
+  // Hanya kosong / tidak valid / negatif yang dianggap belum lengkap. Saat
+  // "Toko Baru" dicentang, AOV / omzet yang kosong dianggap 0 (bulan yang tidak
+  // ada datanya = 0 karena toko baru).
+  const baselineMoneyVal = (fieldKey: string): bigint | undefined => {
+    const raw = (draft[fieldKey]?.raw ?? '').trim();
+    if (raw === '') return opts.tokoBaru ? 0n : (need(fieldKey) as undefined);
+    const minor = rupiahToMinor(raw);
+    if (minor === null || minor < 0n) return need(fieldKey) as undefined;
+    return minor;
   };
   const moneyVal = (fieldKey: string, requirePositive: boolean): bigint | undefined => {
     const minor = rupiahToMinor(draft[fieldKey]?.raw ?? '');
@@ -480,7 +495,7 @@ export function buildScoreInput(draft: InterviewDraft): { input: KualifikasiInpu
   }
 
   const modelBisnis = enumVal<ModelBisnis>('B1-4');
-  const aov = moneyVal('B2-9', true);
+  const aov = baselineMoneyVal('B2-9');
   const ruangHarga = enumVal<RuangHarga>('B3-3');
   const kesanggupanLonjakan = enumVal<KesanggupanLonjakan>('B2-13');
   const siklusBeliUlang = enumVal<SiklusBeliUlang>('B2-11');
@@ -490,7 +505,7 @@ export function buildScoreInput(draft: InterviewDraft): { input: KualifikasiInpu
   const penangananChat = enumVal<PenangananChat>('B4-9');
   const kecepatanApproval = enumVal<KecepatanApproval>('B7-6');
   const kesiapanAkses = enumVal<KesiapanAkses>('B7-3');
-  const omzet = moneyVal('B1-5', true);
+  const omzet = baselineMoneyVal('B1-5');
   const targetOmzet = moneyVal('B6-3', true);
   const dayaTahanBudget = enumVal<DayaTahanBudget>('B6-5');
 
@@ -531,8 +546,8 @@ export function buildScoreInput(draft: InterviewDraft): { input: KualifikasiInpu
  * submit (preview = submit). It never mutates anything — the sidebar reads it on
  * every keystroke.
  */
-export function previewKualifikasi(draft: InterviewDraft): PreviewResult {
-  const { input, missing } = buildScoreInput(draft);
+export function previewKualifikasi(draft: InterviewDraft, opts: { tokoBaru?: boolean } = {}): PreviewResult {
+  const { input, missing } = buildScoreInput(draft, opts);
   if (input === null) return { ready: false, hasil: null, missing };
   try {
     return { ready: true, hasil: hitungKualifikasi(input), missing: [] };

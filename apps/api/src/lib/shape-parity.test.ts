@@ -192,9 +192,9 @@ const FE_FILES = [
   // itu hidup empat kali (account/tasks/creative/kol) dengan hanya SATU yang
   // di-anchor di sini; lihat `ONE_BRIEF` di bawah, yang menjaga agar tidak
   // lahir yang kelima.
-  'account.ts', 'adopsi.ts', 'ads.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'creative-qc.ts', 'creative-tahap.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
+  'account.ts', 'adopsi.ts', 'ads.ts', 'ads-riset.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'creative-qc.ts', 'creative-tahap.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
   'finance.ts', 'health.ts', 'interview.ts', 'kol.ts', 'leads.ts', 'marketing.ts', 'milestone.ts',
-  'livestream.ts', 'penugasan.ts', 'grokbot.ts', 'permintaan.ts', 'plan.ts',
+  'livestream.ts', 'masterdeck.ts', 'payment-history.ts', 'refund.ts', 'kontrak.ts', 'penugasan.ts', 'grokbot.ts', 'permintaan.ts', 'plan.ts',
   'pdt.ts', 'performance.ts', 'portal.ts', 'px.ts', 'recap.ts', 'renewal.ts', 'riset-awal.ts', 'sales.ts', 'salesperf.ts', 'showcase.ts', 'skuscreener.ts', 'adsscanner.ts', 'stage.ts', 'storeops.ts', 'strategi.ts', 'tasks.ts', 'tutupbuku.ts', 'types.ts',
   // web-client-portal (M15-C2) — the external realm's own app, see FE_LIB_PORTAL.
   'klien/types.ts',
@@ -357,6 +357,18 @@ function walkPairs(): { pairs: Pair[]; unfollowed: Unfollowed[] } {
  * next endpoint cannot quietly ship an unchecked shape.
  */
 const WIRE_TO_FE: Record<string, string> = {
+  // M23 Master Deck AM — masterdeck.ts
+  MasterDeckWire: 'masterdeck.ts::MasterDeck',
+  MasterDeckHitungWire: 'masterdeck.ts::MasterDeckHitung',
+  MasterDeckSlideWire: 'masterdeck.ts::MasterDeckSlide',
+  MasterDeckDetailWire: 'masterdeck.ts::MasterDeckDetail',
+  MasterDeckSlideHtmlWire: 'masterdeck.ts::MasterDeckSlideHtml',
+  MasterDeckSuntingWire: 'masterdeck.ts::MasterDeckSunting',
+  MasterDeckSaranWire: 'masterdeck.ts::MasterDeckSaran',
+  MasterDeckIsiAiWire: 'masterdeck.ts::MasterDeckIsiAi',
+  MasterDeckAiRingkasWire: 'masterdeck.ts::MasterDeckAiRingkas',
+  MasterDeckAiTolakWire: 'masterdeck.ts::MasterDeckAiTolak',
+  MasterDeckAiUsulanWire: 'masterdeck.ts::MasterDeckAiUsulan',
   // M21 Tugas Grok Bot — grokbot.ts
   GrokTaskWire: 'grokbot.ts::GrokTask',
   GrokMessageWire: 'grokbot.ts::GrokMessage',
@@ -462,6 +474,35 @@ const WIRE_TO_FE: Record<string, string> = {
   ScsTaskBody: 'scs.ts::ScsTaskInput',
   ScsKategoriBody: 'scs.ts::KategoriInput',
 
+  // Payment History per klien (Yulianti 2026-11-25).
+  PaymentHistoryWire: 'payment-history.ts::PaymentHistory',
+  PaymentHistoryRingkasanWire: 'payment-history.ts::PaymentHistoryRingkasan',
+  PaymentHistoryRowWire: 'payment-history.ts::PaymentHistoryRow',
+  PenyesuaianWire: 'payment-history.ts::Penyesuaian',
+  // Refund layanan (Yulianti 2026-12-06, keputusan 2026-12-11).
+  RefundWire: 'refund.ts::RefundRequest',
+  RefundDetailWire: 'refund.ts::RefundDetail',
+  RefundResultWire: 'refund.ts::RefundResult',
+  // Draft Kontrak (SPK) Otomatis (keputusan 2026-12-15).
+  KontrakTerminWire: 'kontrak.ts::KontrakTermin',
+  KontrakDataWire: 'kontrak.ts::KontrakData',
+  KontrakCakupanWire: 'kontrak.ts::KontrakCakupan',
+  KontrakDraftWire: 'kontrak.ts::KontrakDraft',
+  KontrakKurungSikuWire: 'kontrak.ts::KontrakKurungSiku',
+  KontrakRingkasanWire: 'kontrak.ts::KontrakRingkasan',
+  KontrakVersiWire: 'kontrak.ts::KontrakVersi',
+  KontrakPenyimpanganWire: 'kontrak.ts::KontrakPenyimpangan',
+  KontrakDraftDetailWire: 'kontrak.ts::KontrakDraftDetail',
+  KontrakSaranWire: 'kontrak.ts::KontrakSaran',
+  KontrakKelengkapanWire: 'kontrak.ts::KontrakKelengkapan',
+  KontrakFinalTerbaruWire: 'kontrak.ts::KontrakFinalTerbaru',
+  KontrakPanelWire: 'kontrak.ts::KontrakPanel',
+  KontrakPetaWire: 'kontrak.ts::KontrakPeta',
+  KontrakPetaLayananWire: 'kontrak.ts::KontrakPetaLayanan',
+  KontrakPaketRingkasWire: 'kontrak.ts::KontrakPaketRingkas',
+  KontrakIsianDefWire: 'kontrak.ts::KontrakIsianDef',
+  KontrakLayananWire: 'kontrak.ts::KontrakLayanan',
+  KontrakPaketKatalogWire: 'kontrak.ts::KontrakPaketKatalog',
   RenewalWire: 'renewal.ts::Renewal',
   RenewalLineWire: 'renewal.ts::RenewalLine',
   RenewalDetailWire: 'renewal.ts::RenewalDetail',
@@ -515,12 +556,18 @@ const WIRE_TO_FE: Record<string, string> = {
   ReminderRowWire: 'finance.ts::ReminderRow',
   OutstandingRowWire: 'finance.ts::OutstandingRow',
   RemindersWire: 'finance.ts::RemindersResponse',
+  SelisihPembayaranRowWire: 'finance.ts::SelisihPembayaranRow',
+  RekapSelisihPembayaranWire: 'finance.ts::RekapSelisihPembayaran',
   FinanceScanResultWire: 'finance.ts::ScanResult',
   SchemeChangeScheduleItemWire: 'finance.ts::SchemeChangeScheduleItem',
   SchemeChangeRequestWire: 'finance.ts::SchemeChangeRequest',
   // M6 account & service
   IntakeClientWire: 'account.ts::IntakeClient',
+  IntakeServiceWire: 'account.ts::IntakeService',
+  IntakeAdvertiserAssignmentWire: 'account.ts::IntakeAdvertiserAssignment',
+  IntakeKolAssignmentWire: 'account.ts::IntakeKolAssignment',
   AMWorkloadWire: 'account.ts::AMWorkload',
+  AMWorkloadClientWire: 'account.ts::AMWorkloadClient',
   AssignmentWire: 'account.ts::Assignment',
   StrategyWire: 'account.ts::Strategy',
   DivisionTaskWire: 'account.ts::DivisionTask',
@@ -621,6 +668,7 @@ const WIRE_TO_FE: Record<string, string> = {
   HariLiburWire: 'types.ts::HariLibur',
   EligibilityPolicyWire: 'px.ts::PxEligibilityPolicy',
   EligibilityPolicyValueWire: 'px.ts::PxEligibilityPolicyValue',
+  PriceSegmentBandWire: 'px.ts::PxPriceSegmentBand',
   // Product Exchange M3-B — Kandidat/Katalog/laporan kreator_kosong.
   PxKandidatWire: 'px.ts::PxKandidat',
   PxKandidatVerdictWire: 'px.ts::PxKandidatVerdict',
@@ -727,6 +775,12 @@ const WIRE_TO_FE: Record<string, string> = {
   ScanHoursReminderResultWire: 'creative.ts::ReminderScanResult',
   // M8 ads
   CampaignWire: 'ads.ts::Campaign',
+  RisetSkuWire: 'ads-riset.ts::RisetSku',
+  RisetVideoWire: 'ads-riset.ts::RisetVideo',
+  RisetKampanyeWire: 'ads-riset.ts::RisetKampanye',
+  HasilRisetWire: 'ads-riset.ts::HasilRiset',
+  KlienAdvertiserWire: 'ads-riset.ts::KlienAdvertiser',
+  PenugasanAdvertiserWire: 'ads-riset.ts::PenugasanAdvertiser',
   // ADS-REVISI-UI R4/R3 (2026-10-05) — daftar kampanye + Target KPI warisan brief.
   CampaignListRowWire: 'ads.ts::CampaignListRow',
   AdsTargetKpiWire: 'ads.ts::AdsTargetKpi',
@@ -807,6 +861,8 @@ const WIRE_TO_FE: Record<string, string> = {
   AssignableEmployeeWire: 'types.ts::AssignableEmployee',
   RoleMappingWire: 'types.ts::RoleMapping',
   LayeredRoleWire: 'types.ts::LayeredRole',
+  LeadTeamMemberWire: 'types.ts::LeadTeamMember',
+  LeadSummaryWire: 'types.ts::LeadSummary',
   CredentialInfoWire: 'types.ts::CredentialInfo',
   AuditEntryWire: 'types.ts::AuditEntry',
   DemoTaskWire: 'types.ts::DemoTask',
@@ -826,6 +882,8 @@ const WIRE_TO_FE: Record<string, string> = {
   PdtPreviewIdentitasWire: 'pdt.ts::PdtPreviewIdentitas',
   PdtPreviewPeriodeWire: 'pdt.ts::PdtPreviewPeriode',
   PdtModuleOptionWire: 'pdt.ts::PdtModuleOption',
+  PdtBerkasKurangWire: 'pdt.ts::PdtBerkasKurang',
+  PdtPerbaikanWire: 'pdt.ts::PdtPerbaikan',
   // PDT G1-09-BODY-BESAR — siapkan unggah (signed upload URL), mendahului langkah 2.
   PdtUploadUrlWire: 'pdt.ts::PdtUploadUrl',
   // PDT G1-09 sub-langkah 2a — commit (menulis pdt_upload_batch/pdt_file sungguhan).
@@ -837,6 +895,10 @@ const WIRE_TO_FE: Record<string, string> = {
   PdtBatchRingkasWire: 'pdt.ts::PdtBatchRingkas',
   // PDT G2-01 lanjutan — payload "laporan" v1 (GET /account/pdt/laporan).
   PdtLaporanWire: 'pdt.ts::PdtLaporan',
+  // PDT-WAJIB-STRG — GET /services/{id}/laporan-pdt & GET /account/pdt/laporan/wajib.
+  PdtLaporanWajibWire: 'pdt.ts::PdtLaporanWajib',
+  PdtKewajibanLayananWire: 'pdt.ts::PdtKewajibanLayanan',
+  PdtTagihanLaporanWire: 'pdt.ts::PdtTagihanLaporan',
   PdtLaporanKpiWire: 'pdt.ts::PdtLaporanKpi',
   PdtLaporanSkorWire: 'pdt.ts::PdtLaporanSkor',
   PdtLaporanDimensiWire: 'pdt.ts::PdtLaporanDimensi',
@@ -965,14 +1027,18 @@ const APPROVED_DIVERGENCE: Record<string, { keys: string[]; decision: string }> 
       'link_toko', 'gmv_baseline', 'target_gmv', 'total_sales', 'marketing_budget',
       'origin_campaign_id', 'commission_payment_pic_id', 'commission_payment_pic_nama', 'transaction_id',
       'platforms', 'sales_allocation', 'services',
+      // Link Riset Awal (2026-11-27) — hanya Identitas & Baseline di Client Record yang membacanya.
+      'link_riset_awal',
       // 'payment_status' (added 2026-09-02 for the Client Record's Payment
       // Intent lock) is the same narrow-roster story as the rest of this
       // list — the roster page never reads it, only GET /clients/{id} does.
       'payment_status',
       // Link kontrak (2026-11-12) — sama: hanya Client Record yang membacanya.
       'contract_attachment', 'belum_spk',
+      // Catatan Closing (2026-11-27) — sama: hanya Identitas & Baseline yang membacanya.
+      'catatan_closing',
     ],
-    decision: 'DECISIONS O43 (a), owner 2026-07-29; 2026-11-12 link-kontrak-diisi-sales-saat-closing',
+    decision: 'DECISIONS O43 (a), owner 2026-07-29; 2026-11-12 link-kontrak-diisi-sales-saat-closing; 2026-11-27 link-riset-awal; 2026-11-27 catatan-closing-wajib',
   },
   /**
    * The reverse of the divergence above: `Client` also carries the roster's

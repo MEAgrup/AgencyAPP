@@ -3,7 +3,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { bi } from '@cdps/core';
-import { account, ads, creative, demo, kol, productexchange, task } from '@cdps/domain';
+import { account, ads, creative, demo, kol, kontrak, productexchange, task } from '@cdps/domain';
+import { KontrakPenyimpananError } from './kontrak-storage';
 import {
   BadRequestError,
   UnauthorizedError,
@@ -50,6 +51,16 @@ describe('mapError', () => {
 
   it('maps BadRequestError to 400', () => {
     expect(mapError(new BadRequestError()).status).toBe(400);
+  });
+
+  it('maps Draft Kontrak errors (2026-12-15) with their BI message', async () => {
+    expect(mapError(new kontrak.ValidationError()).status).toBe(400);
+    expect(mapError(new kontrak.ForbiddenError()).status).toBe(403);
+    expect(mapError(new kontrak.NotFoundError()).status).toBe(404);
+    expect(mapError(new kontrak.ConflictError()).status).toBe(409);
+    const res = mapError(new KontrakPenyimpananError());
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: string }).error).toMatch(/^\[.*\]$/);
   });
 
   it('maps an unknown error to an opaque 500', async () => {

@@ -62,6 +62,13 @@ describeDb('O59-b — notif catalog: DB and TypeScript agree by NAME, not count'
     expect({ onlyInDb, onlyInTs }).toEqual({ onlyInDb: [], onlyInTs: [] });
   });
 
+  it('pengingat rutin: notif_events.ke_atasan mencerminkan CATALOG[..].rutin', async () => {
+    const db = await sql<{ event_type: string }[]>`select event_type from notif_events where not ke_atasan`;
+    const ts = notification.events().filter((e) => notification.CATALOG[e].rutin).sort();
+    expect(db.map((r) => r.event_type).sort()).toEqual(ts);
+    expect(ts).toHaveLength(6);
+  });
+
   it('notif_catalog_versions matches CATALOG_VERSIONS by (version, event_count)', async () => {
     const dbVersions = await sql<
       { version: number; event_count: number }[]

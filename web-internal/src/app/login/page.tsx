@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import type { MeResponse } from '@/lib/types';
+import { getLoginPolicy, loginHint, type LoginPolicy } from '@/lib/login-policy';
 import styles from './page.module.css';
 
 export default function LoginPage() {
@@ -14,6 +15,17 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [policy, setPolicy] = useState<LoginPolicy | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    getLoginPolicy().then((p) => {
+      if (alive) setPolicy(p);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!loading && employee) {
@@ -53,6 +65,7 @@ export default function LoginPage() {
         </div>
         <form className="card form" onSubmit={handleSubmit}>
           <h2>Masuk</h2>
+          {policy && <p className="muted" style={{ marginTop: 0 }}>{loginHint(policy)}</p>}
           {error && <div className="alert alertError" role="alert">{error}</div>}
           <div className="field">
             <label htmlFor="email">Email</label>
@@ -88,8 +101,14 @@ export default function LoginPage() {
           */}
           <details className="muted" style={{ marginTop: 12 }}>
             <summary>Lupa password?</summary>
+            {policy?.jarvis_login && (
+              <p style={{ marginTop: 8 }}>
+                <strong>Karyawan yang login dengan password HRIS:</strong> ganti atau reset
+                password lewat HRIS, bukan di CDPS.
+              </p>
+            )}
             <p style={{ marginTop: 8 }}>
-              Hubungi Director atau Org Development untuk meminta <strong>password
+              Akun lain: hubungi Director atau Org Development untuk meminta <strong>password
               sementara</strong>. Setelah dibuatkan, login dengan password sementara
               itu lalu Anda akan diminta menggantinya di menu <strong>Ganti
               Password</strong>.

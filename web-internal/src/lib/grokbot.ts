@@ -229,7 +229,7 @@ export function grokBotFlagOn(): boolean {
 }
 
 /**
- * canUseGrokBot — gerbang menu "Tugas Grok Bot" (grup MEA AI Tools). Setiap
+ * canUseGrokBot — gerbang menu "Tugas Grok Bot" (grup Alat & Referensi, dulu "MEA AI Tools"). Setiap
  * karyawan ber-divisi boleh membuat tugas; OD/Director membaca semua. Flag mati
  * ⇒ false untuk semua, jadi judul grup tidak bocor. Server tetap memegang
  * gerbang sebenarnya (RLS 4-arm + domain).

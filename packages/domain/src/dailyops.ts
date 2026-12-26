@@ -138,18 +138,18 @@ export class ConflictError extends Error {
  * yang bisa digerbangi adalah bagian dari `M19-SCS-ENGINE` (DECISIONS §Open).
  */
 export function canManageSlot(actor: Actor): boolean {
-  return permission.isLead(actor, DIVISION);
+  return permission.isSpv(actor, DIVISION);
 }
 
 /** Yang menutup slot: PIC-nya sendiri, atau lead divisi (PRD §5.6). */
 export function canEnterActual(actor: Actor, assignedPic: string): boolean {
-  if (permission.isLead(actor, DIVISION)) return true;
+  if (permission.isSpv(actor, DIVISION)) return true;
   return assignedPic !== '' && actor.employeeId === assignedPic;
 }
 
 /** D4 — Leader yang mencatat ketidaktersediaan, BUKAN self-service PIC. */
 export function canWriteUnavailability(actor: Actor): boolean {
-  return permission.isLead(actor, DIVISION);
+  return permission.isSpv(actor, DIVISION);
 }
 
 /**
@@ -163,13 +163,13 @@ export function canWriteUnavailability(actor: Actor): boolean {
  */
 export function canReadSchedule(actor: Actor): boolean {
   return permission.canReadAll(actor)
-    || permission.isLead(actor, DIVISION)
-    || actor.role.division === DIVISION;
+    || permission.isSpv(actor, DIVISION)
+    || permission.inDivision(actor, DIVISION);
 }
 
 /** true ⇒ aktor hanya boleh melihat barisnya sendiri (staff Creative biasa). */
 export function ownRowsOnly(actor: Actor): boolean {
-  return !(permission.canReadAll(actor) || permission.isLead(actor, DIVISION));
+  return !(permission.canReadAll(actor) || permission.isSpv(actor, DIVISION));
 }
 
 // ---------------------------------------------------------------------------

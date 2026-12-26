@@ -24,6 +24,7 @@
 
 import { division, notification, permission, statemachine } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import { withLeadTeam } from './leadteam';
 import { allowedTransitions } from './engine';
 import { computeStageLeadTime, type StageDef, type StageLeadTimeSummary } from './leadtime';
 import { loadTransitions, transitionsOf } from './transitions';
@@ -260,11 +261,12 @@ function canExecuteStage(actor: Actor, targetDivision: string, assignedPic: stri
   if (actor.role.director) {
     return true;
   }
-  if (actor.role.division !== targetDivision || (actor.role.level !== permission.LevelStaff && actor.role.level !== permission.LevelLead)) {
+  if (!permission.inDivision(actor, targetDivision) || (!permission.hasDivisionLevel(actor))) {
     return false;
   }
   if (assignedPic !== '') {
-    return actor.employeeId === assignedPic || actor.role.level === permission.LevelLead;
+    return actor.employeeId === assignedPic || actor.role.level === permission.LevelSpv
+      || permission.isTeamLeadOf(actor, assignedPic); // Lead (tim, 2026-12-15)
   }
   return true;
 }
@@ -274,7 +276,7 @@ function canReviewBrief(actor: Actor, targetDivision: string): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === targetDivision && (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead);
+  return permission.inDivision(actor, targetDivision) && (permission.hasDivisionLevel(actor));
 }
 
 /** canViewBriefStage mirrors `task.canViewTask` (M6 §6/§9.1): OD/Director, owning AM, or the target division. */
@@ -285,7 +287,7 @@ export function canViewBriefStage(actor: Actor, ownerAm: string, targetDivision:
   if (actor.employeeId === ownerAm) {
     return true;
   }
-  return actor.role.division === targetDivision;
+  return permission.inDivision(actor, targetDivision);
 }
 
 function transitionError(res: statemachine.TransitionResult & { ok: false }): Error {
@@ -305,7 +307,8 @@ function transitionError(res: statemachine.TransitionResult & { ok: false }): Er
  * AM (PRD §5.4) — every OTHER advance is silent (7 events would flood the AM
  * once per Brief per stage otherwise).
  */
-export async function advanceStage(sql: Sql, actor: Actor, briefId: string, to: string): Promise<statemachine.TransitionResult> {
+export async function advanceStage(sql: Sql, actor0: Actor, briefId: string, to: string): Promise<statemachine.TransitionResult> {
+  const actor = await withLeadTeam(sql, actor0);
   return withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const r = await lockBriefStage(tx, briefId);
@@ -377,7 +380,8 @@ export interface ReviewOutcome {
  * is exactly `'Cek Brief AM'` — the one condition under which this decision
  * corresponds to a real edge in that pipeline's machine.
  */
-export async function reviewBrief(sql: Sql, actor: Actor, briefId: string, input: ReviewInput): Promise<void> {
+export async function reviewBrief(sql: Sql, actor0: Actor, briefId: string, input: ReviewInput): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   await withTransaction(sql, (tx) => reviewBriefTx(tx, actor, briefId, input));
 }
 
@@ -453,7 +457,8 @@ async function nextStageAfterIntake(tx: Queryable, machineName: string): Promise
 // ---------------------------------------------------------------------------
 
 /** setStageSlaTarget overrides one stage's target_hari_kerja for one Brief. Gate: isLead(division) — pola `task.setSlaTarget`. */
-export async function setStageSlaTarget(sql: Sql, actor: Actor, briefId: string, stageCode: string, days: number): Promise<void> {
+export async function setStageSlaTarget(sql: Sql, actor0: Actor, briefId: string, stageCode: string, days: number): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   if (!(days > 0)) {
     throw new ValidationError(MSG_INVALID_SLA);
   }
@@ -463,7 +468,7 @@ export async function setStageSlaTarget(sql: Sql, actor: Actor, briefId: string,
     if (r.stagePipelineCode === null) {
       throw new ConflictError(MSG_NO_PIPELINE);
     }
-    if (!permission.isLead(actor, r.assignedDivision)) {
+    if (!permission.isSpv(actor, r.assignedDivision)) {
       throw new ForbiddenError(MSG_SLA_FORBIDDEN);
     }
     const def = await stageDefByCode(tx, r.stagePipelineCode, stageCode);
@@ -563,7 +568,8 @@ async function listNextStages(tx: Queryable, pipelineCode: string, from: string)
 }
 
 /** getStageOverview is the GET-route composition: defs + review + full lead-time timeline. */
-export async function getStageOverview(sql: Queryable, actor: Actor, briefId: string): Promise<StageOverview> {
+export async function getStageOverview(sql: Queryable, actor0: Actor, briefId: string): Promise<StageOverview> {
+  const actor = await withLeadTeam(sql, actor0);
   const rows = await sql<{
     id: string; assigned_division: string; stage_pipeline_code: string | null; production_stage: string | null;
     created_at: Date; assigned_am_id: string | null;

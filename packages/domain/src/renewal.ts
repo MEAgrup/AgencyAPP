@@ -51,6 +51,7 @@
  */
 import { money, notification, page, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import * as keyset from './keyset';
 import { effectiveAt, PENGAKUAN_BULAN_BERIKUTNYA } from './msl';
 import {
   AllocationTotalError,
@@ -182,8 +183,8 @@ function rowToRenewal(r: RenewalRow): RenewalRequest {
 /** canWriteRenewal: Director; Sales lead (any); the client's own Sales PIC. */
 export function canWriteRenewal(actor: Actor, salesPicId: string | null): boolean {
   if (actor.role.director) return true;
-  if (actor.role.division !== SALES_DIVISION) return false;
-  if (actor.role.level === permission.LevelLead) return true;
+  if (!permission.inDivision(actor, SALES_DIVISION)) return false;
+  if (actor.role.level === permission.LevelSpv) return true;
   return salesPicId !== null && salesPicId === actor.employeeId;
 }
 
@@ -284,22 +285,21 @@ export async function listRenewals(
 ): Promise<page.Page<RenewalListRow>> {
   const status = filter.status?.trim() ?? '';
   const b = page.sqlBounds(filter.page);
-  const rows = await sql<RenewalListSqlRow[]>`
-    select r.*, c.toko, c.nama_pic,
+  const rows = await sql<(RenewalListSqlRow & page.CursorRow)[]>`
+    select r.*, c.toko, c.nama_pic, ${keyset.cursorAt(sql, 'r')},
            private.employee_display_name(r.proposed_by) as proposed_by_nama
     from renewal_requests r
     join clients c on c.id = r.client_id
     where (${status} = '' or r.status = ${status})
-      and (r.created_at, r.id) < (${b.at}, ${b.id})
+      and ${keyset.after(sql, 'r', b)}
     order by r.created_at desc, r.id desc
     limit ${b.limit}::bigint`;
-  const mapped = rows.map((r) => ({
+  return page.paginate(rows, filter.page, (r) => ({
     ...rowToRenewal(r),
     clientToko: r.toko,
     clientNamaPic: r.nama_pic,
     proposedByNama: r.proposed_by_nama,
   }));
-  return page.paginate(mapped, filter.page, (r) => ({ createdAt: r.createdAt, id: r.id }));
 }
 
 // ---------------------------------------------------------------------------
@@ -708,6 +708,11 @@ export async function executeRenewal(
     //    name/requires_strategy_plan/plan_tier come from the MSL catalog
     //    (effectiveAt) — the proposal only ever pinned price/commission_rule,
     //    same enrichment sales.close() does via loadApprovedLines.
+    //
+    //    `tagihan_komisi` (Yulianti 2026-11-25): SVC tagihan komisi tetap
+    //    lahir (tutup buku D-KOM membacanya), tetapi ditandai supaya antrean
+    //    Account (`account.intakeQueue` / `serviceQueue`) tidak menyajikannya
+    //    sebagai layanan baru yang harus di-onboard. Jenis lain: false.
     const today = tz.dateString(now);
     for (const l of lines) {
       const view = await effectiveAt(tx, l.masterServiceId, today);
@@ -715,11 +720,11 @@ export async function executeRenewal(
       await tx`
         insert into services
           (id, client_id, contract_id, master_service_id, master_version_no, name, standard_price,
-           commission_rule, status, requires_strategy_plan, plan_tier, durasi_bulan, created_by)
+           commission_rule, status, requires_strategy_plan, plan_tier, durasi_bulan, tagihan_komisi, created_by)
         values
           (${svcId}, ${row.client_id}, ${contractId}, ${l.masterServiceId}, ${view.versionNo}, ${view.name}, ${l.proposedPrice},
            ${l.commissionRule}, ${SERVICE_STATUS_AWAITING_ONBOARDING}, ${view.requiresStrategyPlan}, ${view.planTier},
-           ${l.durasiBulan}, ${actor.employeeId})`;
+           ${l.durasiBulan}, ${tagihanSaja}, ${actor.employeeId})`;
     }
 
     // 3) Transaction (TRX-) born awaiting Finance verification.

@@ -77,9 +77,9 @@ dDb('PR-B — creative_tahap_tugas_select', () => {
   });
   it('Leader, AM pemilik, Account lead, OD: semua; divisi lain: nol', async () => {
     const semua = ['content_idea', 'script', 'shooting'];
-    expect(await tahapTerlihat({ employeeId: 'EMP-ZTR-LEAD', division: 'Creative', level: 'lead' })).toEqual(semua);
+    expect(await tahapTerlihat({ employeeId: 'EMP-ZTR-LEAD', division: 'Creative', level: 'spv' })).toEqual(semua);
     expect(await tahapTerlihat({ employeeId: 'EMP-ZTR-AM', division: 'Account', level: 'staff' })).toEqual(semua);
-    expect(await tahapTerlihat({ employeeId: 'EMP-ZTR-AL', division: 'Account', level: 'lead' })).toEqual(semua);
+    expect(await tahapTerlihat({ employeeId: 'EMP-ZTR-AL', division: 'Account', level: 'spv' })).toEqual(semua);
     expect(await tahapTerlihat({ employeeId: 'EMP-ZTR-OD', od: true })).toEqual(semua);
     expect(await tahapTerlihat({ employeeId: 'EMP-ZTR-K', division: 'KOL', level: 'staff' })).toEqual([]);
   });

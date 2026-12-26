@@ -46,9 +46,22 @@
 import { DASH, dec, esc, num, pct, rp } from '../baseline/angka';
 import { ATRIBUSI_IKON, CHART_JS, DOC_CSS, ikon as ikonSvg, PRINT_BOOT, type IconName } from '../docassets';
 import { gauge, grid, jsonForScript, kartuInternal, kosong, kpi, rekCard, rpPendek, tabel, td } from '../report/render';
+import { dateTimeString } from '../tz';
 import { jenisPeriodeLaporan } from './laporan';
 import type { PdtKelengkapanBagian, PdtLaporanInsight, PdtLaporanShopee, PdtLaporanTahap, PdtLaporanTahapBlok, PdtLaporanTiktok, PdtTahapKey } from './laporan';
 import type { PdtKuadranSku } from './kuadran';
+
+/**
+ * Jam mulai sesi LIVE untuk ditampilkan: `waktuPosting` adalah instant UTC
+ * (ISO), sedangkan jam yang AM kenal adalah jam WIB di dasbor — memotong ISO
+ * mentah menampilkan jam yang 7 jam lebih awal. `YYYY-MM-DD HH:mm` WIB; string
+ * kosong bila tidak ada / tidak terbaca (sel-nya lalu tampil sebagai "—").
+ */
+export function waktuSesiWib(iso: string | null): string {
+  if (!iso) return '';
+  const t = new Date(iso);
+  return Number.isNaN(t.getTime()) ? '' : dateTimeString(t).slice(0, 16);
+}
 
 export type RenderMode = 'klien' | 'internal';
 
@@ -250,7 +263,7 @@ function seksiLive(p: Laporan, mode: RenderMode): string {
 function seksiSesiLive(p: Laporan, mode: RenderMode): string {
   const s = p.sesiLive;
   if (!s) return mode === 'internal' ? kosong('Belum ada rincian per sesi LIVE periode ini.') : '';
-  const rows = s.top.map((it) => `<tr class="border-b last:border-0">${td(esc(it.creatorHandle ?? (it.akunToko ? 'Toko' : '-')))}${td(selCell(mode, it.waktuPosting, esc((it.waktuPosting ?? '').slice(0, 16))))}${td(`<b>${it.gmv == null ? DASH : rp(it.gmv)}</b>`, true)}${td(selCell(mode, it.gmvPerJam, it.gmvPerJam == null ? DASH : rp(it.gmvPerJam)), true)}${td(selCell(mode, it.vv, it.vv == null ? DASH : num(it.vv)), true)}</tr>`);
+  const rows = s.top.map((it) => `<tr class="border-b last:border-0">${td(esc(it.creatorHandle ?? (it.akunToko ? 'Toko' : '-')))}${td(selCell(mode, it.waktuPosting, esc(waktuSesiWib(it.waktuPosting))))}${td(`<b>${it.gmv == null ? DASH : rp(it.gmv)}</b>`, true)}${td(selCell(mode, it.gmvPerJam, it.gmvPerJam == null ? DASH : rp(it.gmvPerJam)), true)}${td(selCell(mode, it.vv, it.vv == null ? DASH : num(it.vv)), true)}</tr>`);
   return `<div class="bg-white rounded-xl border border-slate-100 p-5">${tabel(['Kreator / Toko', 'Waktu', 'GMV', 'GMV / Jam', 'Views'], rows, ['l', 'l', 'r', 'r', 'r'])}
   <p class="text-xs text-slate-400 mt-2">${num(s.totalSesi)} sesi sepanjang periode ini; kontribusi ${s.top.length} sesi teratas: ${s.kontribusiTop == null ? DASH : pct(s.kontribusiTop, 1)}.</p></div>`;
 }

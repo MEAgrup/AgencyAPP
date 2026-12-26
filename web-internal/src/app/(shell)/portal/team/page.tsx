@@ -28,13 +28,19 @@ export default function TeamPortalPage() {
   // ber-skor M14 (Sales ikut sejak 2026-11-06) — lead divisi lain (Finance/Marketing) mendapat 404 dari
   // rollup (edge terdokumentasi DECISIONS W3-M15-C1), jadi jangan ditembak.
   const isDirector = Boolean(role?.director);
-  const isLead = role?.level === 'lead';
+  // 2026-12-15: SPV = rollup se-divisi; Lead = rollup timnya (RLS menyempitkan).
+  const isLead = role?.level === 'spv' || role?.level === 'lead';
   const ownDivision = role?.division ?? '';
   const ownScored = (PORTAL_TEAM_DIVISIONS as readonly string[]).some(
     (d) => d.toLowerCase() === ownDivision.toLowerCase(),
   );
   const canView = isDirector || (isLead && ownScored);
   const leadOutOfScope = !isDirector && isLead && !ownScored;
+  // Keputusan 2026-11-27 `sales-pic-delivery-klien-baca`: Sales STAFF membuka
+  // halaman ini tapi HANYA mendapat board Progres Layanan klien yang ia closing
+  // (server memfilter `sales_pic_id`). Rollup skor tim (GET /portal/team) tetap
+  // khusus lead/Director — tidak ditembak untuk staff.
+  const salesStaffView = !isDirector && !isLead && ownDivision.toLowerCase() === 'sales';
 
   const [division, setDivision] = useState<string>('');
   const effectiveDivision = division || (isDirector ? '' : ownScored ? ownDivision : '');
@@ -60,6 +66,21 @@ export default function TeamPortalPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  if (salesStaffView) {
+    return (
+      <div className="stack">
+        <div>
+          <h1>Kinerja Divisi</h1>
+          <p className="muted">
+            Progres layanan klien yang Anda closing (Sales PIC). Klik kartu untuk membuka Unified Board,
+            Delivery Klien, dan Riset &amp; Interview klien tersebut (read-only).
+          </p>
+        </div>
+        <SalesServiceBoardSection />
+      </div>
+    );
+  }
 
   if (!canView) {
     return (

@@ -32,7 +32,7 @@ import { type Queryable } from '@cdps/db';
 import * as board from './board';
 import {
   SERVICE_CLOSURE_REQUESTED, SERVICE_DONE, SERVICE_HOLD_REQUESTED, SERVICE_IN_EXECUTION, SERVICE_ON_HOLD,
-  SERVICE_VOID_REQUESTED, SERVICE_VOIDED,
+  SERVICE_VOID_REQUESTED, SERVICE_VOIDED, SERVICE_REFUNDED,
 } from './client';
 import * as health from './health';
 import * as performance from './performance';
@@ -175,7 +175,7 @@ export interface TeamPortal {
  */
 export async function teamPortal(sql: Queryable, actor: Actor, divisionArg: string, periodId: string): Promise<TeamPortal> {
   const division = divisionArg === '' ? actor.role.division : divisionArg;
-  if (division === '' || !permission.isLead(actor, division)) {
+  if (division === '' || !permission.isSpv(actor, division)) {
     throw new ForbiddenError();
   }
 
@@ -191,6 +191,9 @@ export async function teamPortal(sql: Queryable, actor: Actor, divisionArg: stri
  * teamClients lists the Clients whose board the lead should be able to jump to. An
  * Account lead / Director oversees the whole client book; any other division lead sees
  * the Clients with at least one Brief in that division. Reference rows only.
+ *
+ * O52 (b): read under RLS, so an execution-division SPV reaches Clients from their own
+ * Briefs through `private.*`; a `clients join services` returned zero rows for them.
  */
 async function teamClients(sql: Queryable, division: string): Promise<ClientShortcut[]> {
   const rows =
@@ -200,13 +203,13 @@ async function teamClients(sql: Queryable, division: string): Promise<ClientShor
                  coalesce(private.employee_display_name(nullif(assigned_am_id, '')), '') as assigned_am_nama
             from clients order by id`
       : await sql<{ id: string; toko: string; assigned_am_id: string | null; assigned_am_nama: string }[]>`
-          select distinct c.id, c.toko, coalesce(c.assigned_am_id, '') as assigned_am_id,
-                 coalesce(private.employee_display_name(nullif(c.assigned_am_id, '')), '') as assigned_am_nama
-            from clients c
-            join services sv on sv.client_id = c.id
-            join briefs b on b.service_id = sv.id
-           where b.assigned_division = ${division}
-           order by c.id`;
+          select k.id, private.client_toko(k.id) as toko, coalesce(k.am, '') as assigned_am_id,
+                 coalesce(private.employee_display_name(nullif(k.am, '')), '') as assigned_am_nama
+            from (select distinct private.service_client_id(s.service_id) as id,
+                                  private.service_owner_am(s.service_id) as am
+                    from (select distinct b.service_id from briefs b
+                           where b.assigned_division = ${division}) s) k
+           order by k.id`;
   return rows.map((r) => ({
     clientId: r.id,
     clientName: r.toko,
@@ -234,7 +237,7 @@ export const SALES_DIVISION = 'Sales';
 
 /**
  * Urutan kolom board = urutan mesin Service (STATE_MACHINES §6). Service yang
- * di-void tidak ditampilkan; status di luar daftar ini (tidak terduga) tetap
+ * di-void atau di-refund (2026-12-11) tidak ditampilkan; status di luar daftar ini (tidak terduga) tetap
  * dikirim dan dikelompokkan FE ke kolom "Lainnya", bukan dibuang diam-diam.
  */
 export const SALES_BOARD_STATUSES: readonly string[] = [
@@ -259,9 +262,22 @@ export interface SalesServiceBoard {
   cards: SalesServiceCard[];
 }
 
-/** canViewSalesServiceBoard: Head Sales (lead divisi Sales) atau Director — gerbang yang sama dengan `teamPortal`. */
+/**
+ * canViewSalesServiceBoard: SEMUA divisi Sales (staff maupun lead) atau Director
+ * (keputusan 2026-11-27 `sales-pic-delivery-klien-baca`; sebelumnya hanya Head
+ * Sales). Cakupan barisnya diatur `salesBoardSeesAll`.
+ */
 export function canViewSalesServiceBoard(actor: Actor): boolean {
-  return permission.isLead(actor, SALES_DIVISION);
+  return permission.isSpv(actor, SALES_DIVISION) || permission.inDivision(actor, SALES_DIVISION);
+}
+
+/**
+ * salesBoardSeesAll: Head Sales / Director melihat seluruh layanan; Sales staff
+ * HANYA klien yang ia closing (`clients.sales_pic_id` = dirinya) — difilter di
+ * SQL di bawah, bukan di UI (RLS `services_select`/`clients_select` lapis kedua).
+ */
+export function salesBoardSeesAll(actor: Actor): boolean {
+  return permission.isSpv(actor, SALES_DIVISION);
 }
 
 export async function salesServiceBoard(sql: Queryable, actor: Actor): Promise<SalesServiceBoard> {
@@ -274,7 +290,8 @@ export async function salesServiceBoard(sql: Queryable, actor: Actor): Promise<S
               from client_sales_allocations csa where csa.client_id = c.id) as sales_nama
       from services s
       join clients c on c.id = s.client_id
-     where s.status <> ${SERVICE_VOIDED}
+     where s.status not in (${SERVICE_VOIDED}, ${SERVICE_REFUNDED})
+       and (${salesBoardSeesAll(actor)} or c.sales_pic_id = ${actor.employeeId})
      order by c.toko, c.id, s.id`;
   return {
     statuses: SALES_BOARD_STATUSES,

@@ -24,6 +24,7 @@
 
 import { bi, ident, notification, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import { withLeadTeam } from './leadteam';
 
 export type Actor = permission.Actor;
 
@@ -125,13 +126,25 @@ export class ConflictError extends Error {
  */
 export function canAssign(actor: Actor): boolean {
   if (actor.role.director) return true;
-  return actor.role.level === permission.LevelLead && actor.role.division !== '';
+  // Keputusan 2026-12-15: SPV se-divisi; Lead hanya kepada anggota timnya
+  // (dicek per penerima di `canAssignTo`).
+  if (permission.isTeamLead(actor)) return true;
+  return actor.role.level === permission.LevelSpv && actor.role.division !== '';
 }
 
-/** canAssignToDivision: a lead hands out work inside their own division only. */
+/** canAssignToDivision: SPV hands out work inside their own division only. */
 export function canAssignToDivision(actor: Actor, division: string): boolean {
   if (actor.role.director) return true;
-  return canAssign(actor) && actor.role.division === division;
+  return actor.role.level === permission.LevelSpv && actor.role.division !== '' && permission.inDivision(actor, division);
+}
+
+/**
+ * canAssignTo — gerbang per PENERIMA: SPV/Director per divisi penerima, Lead
+ * bila penerima anggota tim aktifnya (lintas divisi). `actor` harus sudah
+ * melewati `withLeadTeam` agar cabang Lead bisa lolos.
+ */
+export function canAssignTo(actor: Actor, assigneeId: string, division: string): boolean {
+  return canAssignToDivision(actor, division) || permission.isTeamLeadOf(actor, assigneeId);
 }
 
 /**
@@ -141,7 +154,9 @@ export function canAssignToDivision(actor: Actor, division: string): boolean {
  */
 export function canView(actor: Actor, t: { assigneeId: string; assigneeDivision: string; createdBy: string }): boolean {
   if (actor.role.director || actor.role.od) return true;
-  if (actor.role.level === permission.LevelLead && actor.role.division === t.assigneeDivision) return true;
+  if (actor.role.level === permission.LevelSpv && permission.inDivision(actor, t.assigneeDivision)) return true;
+  // Lead (tim): tugas yang PIC-nya atau pemberinya anggota tim — cermin internal_tasks_lead_tim.
+  if (permission.isTeamLeadOfAny(actor, [t.assigneeId, t.createdBy])) return true;
   return actor.employeeId === t.assigneeId || actor.employeeId === t.createdBy;
 }
 
@@ -155,11 +170,16 @@ export function canWork(actor: Actor, t: { assigneeId: string }): boolean {
  * Deliberately NOT the PIC: a PIC who can cancel their own task can erase their
  * own lateness — the same failure mode M12 §5.3a locks `[Blocked]` against.
  */
-export function canCancel(actor: Actor, t: { assigneeDivision: string; createdBy: string }): boolean {
+export function canCancel(
+  actor: Actor,
+  t: { assigneeDivision: string; createdBy: string; assigneeId?: string },
+): boolean {
   if (actor.role.director) return true;
   if (actor.role.od) return false;
   if (actor.employeeId === t.createdBy) return true;
-  return actor.role.level === permission.LevelLead && actor.role.division === t.assigneeDivision;
+  // Lead (tim): atas tugas anggota timnya — tidak atas tugasnya sendiri sebagai PIC.
+  if (t.assigneeId && t.assigneeId !== actor.employeeId && permission.isTeamLeadOf(actor, t.assigneeId)) return true;
+  return actor.role.level === permission.LevelSpv && permission.inDivision(actor, t.assigneeDivision);
 }
 
 // ---------------------------------------------------------------------------
@@ -314,8 +334,11 @@ async function resolveAssignee(tx: Queryable, actor: Actor, assigneeId: string):
   if (!active || division === '' || level === '') throw new ValidationError(MSG_ASSIGNEE_INVALID);
 
   if (actor.role.director) return division;
-  // A lead: own division, staff level only.
-  if (division !== actor.role.division || level !== permission.LevelStaff) {
+  // Lead (tim, 2026-12-15): anggota timnya, divisi apa pun, level apa pun
+  // yang terpetakan — keanggotaan tim adalah penugasan eksplisit Direktur/SPV.
+  if (permission.isTeamLeadOf(actor, assigneeId)) return division;
+  // SPV: own division, staff level only.
+  if (!permission.inDivision(actor, division) || level !== permission.LevelStaff) {
     throw new ValidationError(MSG_ASSIGNEE_INVALID);
   }
   return division;
@@ -327,8 +350,9 @@ async function resolveAssignee(tx: Queryable, actor: Actor, assigneeId: string):
  * mandatory — the ID is minted only after that gate passes (house rule #1).
  * Audited, and the assignee is notified (they otherwise never learn of it).
  */
-export async function createTask(sql: Sql, actor: Actor, input: CreateInput, now = new Date()): Promise<InternalTask> {
-  if (!canAssign(actor)) throw new ForbiddenError();
+export async function createTask(sql: Sql, actor0: Actor, input: CreateInput, now = new Date()): Promise<InternalTask> {
+  if (!canAssign(actor0)) throw new ForbiddenError();
+  const actor = await withLeadTeam(sql, actor0);
 
   const judul = (input.judul ?? '').trim();
   const assigneeId = (input.assigneeId ?? '').trim();
@@ -341,7 +365,7 @@ export async function createTask(sql: Sql, actor: Actor, input: CreateInput, now
 
   return withTransaction(sql, async (tx) => {
     const division = await resolveAssignee(tx, actor, assigneeId);
-    if (!canAssignToDivision(actor, division)) throw new ForbiddenError();
+    if (!canAssignTo(actor, assigneeId, division)) throw new ForbiddenError();
 
     const ex = executors(tx);
     const id = await ex.ident.identNext(TSK_PREFIX, now);
@@ -404,13 +428,16 @@ export async function listTasks(
   now = new Date(),
 ): Promise<InternalTask[]> {
   const readAll = actor.role.director || actor.role.od;
-  const isLead = actor.role.level === permission.LevelLead && actor.role.division !== '';
+  const isSpv = actor.role.level === permission.LevelSpv && actor.role.division !== '';
 
   // Scope predicate, then the optional filters. `${sql}` fragments compose.
-  const scope = readAll
+  // Lead (tim, 2026-12-15): baris = milik sendiri + anggota tim, persis yang
+  // RLS internal_tasks_select ∪ internal_tasks_lead_tim loloskan — predikat
+  // domain `true`, RLS yang menyempitkan (dipanggil via readAsActor).
+  const scope = readAll || permission.isTeamLead(actor)
     ? sql`true`
-    : isLead
-      ? sql`(assignee_division = ${actor.role.division}
+    : isSpv
+      ? sql`(assignee_division = any(${permission.spvDivisions(actor)}::text[])
              or assignee_id = ${actor.employeeId} or created_by = ${actor.employeeId})`
       : sql`(assignee_id = ${actor.employeeId} or created_by = ${actor.employeeId})`;
 
@@ -434,7 +461,8 @@ export async function listTasks(
 }
 
 /** getTask reads one task, gated by canView (404 vs 403 kept distinct). */
-export async function getTask(sql: Queryable, actor: Actor, id: string, now = new Date()): Promise<InternalTask> {
+export async function getTask(sql: Queryable, actor0: Actor, id: string, now = new Date()): Promise<InternalTask> {
+  const actor = await withLeadTeam(sql, actor0);
   const rows = await sql<Row[]>`select id, judul, deskripsi, assignee_id, assignee_division, due_date,
            lampiran_link, link_hasil, status, dimulai_pada, selesai_pada,
            dibatalkan_pada, alasan_pembatalan, created_at, created_by
@@ -544,10 +572,11 @@ export async function completeTask(
  * A cancelled task counts as neither on-time nor late in the discipline rollup.
  */
 export async function cancelTask(
-  sql: Sql, actor: Actor, id: string, alasan: string, now = new Date(),
+  sql: Sql, actor0: Actor, id: string, alasan: string, now = new Date(),
 ): Promise<InternalTask> {
   const why = (alasan ?? '').trim();
   if (why === '') throw new ValidationError(MSG_ALASAN_WAJIB);
+  const actor = await withLeadTeam(sql, actor0);
 
   return withTransaction(sql, async (tx) => {
     const t = await lockTask(tx, id, now);

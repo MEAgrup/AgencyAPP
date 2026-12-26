@@ -26,7 +26,7 @@ export default function HealthPage() {
 
   // canRunScan backend (health.ts canRunScan): Director menang dulu, lalu Account
   // staff/lead. OD layered hanya memblokir jalur non-Director; division 'Account'.
-  const isAccount = role && role.division === 'Account' && (role.level === 'staff' || role.level === 'lead');
+  const isAccount = role && role.division === 'Account' && (role.level === 'staff' || role.level === 'lead' || role.level === 'spv');
   const canScan = role?.director || (isAccount && !role?.od);
 
   const loadPortfolio = useCallback(async () => {

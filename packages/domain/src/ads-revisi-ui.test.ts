@@ -36,7 +36,7 @@ import {
 import { submitTask } from './task';
 
 const adsStaff = (id = 'ZZ-ADV'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-const adsLead = (id = 'ZZ-ADSLEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const adsLead = (id = 'ZZ-ADSLEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const am = (id = 'ZZ-SINTA'): Actor => ({ employeeId: id, divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }) });
 const creativeStaff = (): Actor => ({ employeeId: 'ZZ-C', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'staff' }) });
 
@@ -225,19 +225,18 @@ describeDb('R3 — Target KPI diwarisi dari brief', () => {
 });
 
 describeDb('R5 — aset kreatif opsional', () => {
-  it('brief Ads bisa submit dengan kampanye TANPA aset; Mulai Iklan juga', async () => {
+  it('brief Ads bisa submit dengan kampanye TANPA aset; Mulai Iklan juga, tanpa menunggu AM approve', async () => {
     const { briefId } = await adsBrief();
     await sql`update briefs set assigned_pic = 'ZZ-ADV' where id = ${briefId}`;
-    await expect(submitTask(sql, adsStaff(), briefId)).rejects.toBeInstanceOf(ConflictError); // nol kampanye
-    const c = await createCampaign(sql, adsStaff(), briefId, input());
-    expect((await submitTask(sql, adsStaff(), briefId)).ok).toBe(true);
-    await sql`update briefs set status = '[Approved]' where id = ${briefId}`;
+    await expect(submitTask(sql, adsStaff(), briefId, 'https://drive.google.com/hasil')).rejects.toBeInstanceOf(ConflictError); // nol kampanye
+    const c = await createCampaign(sql, adsStaff(), briefId, input({ startDate: '2099-01-01' }));
+    expect((await submitTask(sql, adsStaff(), briefId, 'https://drive.google.com/hasil')).ok).toBe(true);
     expect((await launchCampaign(sql, adsStaff(), c.id)).ok).toBe(true);
   });
 
   it('aset yang DITAUTKAN tetap harus [Approved] untuk Mulai Iklan', async () => {
     const { clientId, briefId } = await adsBrief();
-    const c = await createCampaign(sql, adsStaff(), briefId, input());
+    const c = await createCampaign(sql, adsStaff(), briefId, input({ startDate: '2099-01-01' }));
     const svc = uid('SVC');
     const cr = uid('BRF');
     const ast = uid('AST');
@@ -253,7 +252,6 @@ describeDb('R5 — aset kreatif opsional', () => {
       values (${ast}, ${cr}, 'Video', 1, '[Approved]', 'ZZ-TEST')`;
     await linkAsset(sql, adsStaff(), c.id, ast);
     await sql`update assets set status = '[Revision Requested]' where id = ${ast}`;
-    await sql`update briefs set status = '[Approved]' where id = ${briefId}`;
     await expect(launchCampaign(sql, adsStaff(), c.id)).rejects.toThrow(MSG_LAUNCH_ASSETS_NOT_APPROVED);
   });
 });
@@ -266,9 +264,7 @@ describeDb('R1 + R4 — estimasi budget & daftar kampanye', () => {
 
   it('getCampaign: jeda yang masih berlangsung mengurangi hari aktif; AM melihat angka yang sama di bawah RLS', async () => {
     const { briefId } = await adsBrief();
-    const c = await createCampaign(sql, adsStaff(), briefId, input());
-    await sql`update briefs set status = '[Approved]' where id = ${briefId}`;
-    await launchCampaign(sql, adsStaff(), c.id, { tanggal: limaHariLalu() });
+    const c = await createCampaign(sql, adsStaff(), briefId, input({ startDate: limaHariLalu() }));
     await pauseCampaign(sql, adsStaff(), c.id); // jeda mulai hari ini
     const got = await getCampaign(sql, adsStaff(), c.id);
     expect(got.hariIklanBerjalan).toBe(6);
@@ -283,7 +279,7 @@ describeDb('R1 + R4 — estimasi budget & daftar kampanye', () => {
   it('listCampaigns: staff = milik sendiri, Lead Ads = divisi (arm RLS baru), divisi lain = nol; cari nama klien/toko', async () => {
     const a = await adsBrief({ toko: 'Toko Batik Rina' });
     const b = await adsBrief({ toko: 'Gold Pigeon Store' });
-    const milikAdv = await createCampaign(sql, adsStaff('ZZ-ADV'), a.briefId, input());
+    const milikAdv = await createCampaign(sql, adsStaff('ZZ-ADV'), a.briefId, input({ startDate: '2099-01-01' }));
     const milikAdv2 = await createCampaign(sql, adsStaff('ZZ-ADV2'), b.briefId, input());
 
     const ids = (rows: { id: string }[]) => rows.map((r) => r.id).filter((id) => id === milikAdv.id || id === milikAdv2.id).sort();
@@ -295,16 +291,16 @@ describeDb('R1 + R4 — estimasi budget & daftar kampanye', () => {
       listCampaigns(tx, adsStaff('ZZ-ADV'), { advertiser: 'ZZ-ADV2' }));
     expect(ids(intip)).toEqual([milikAdv.id]);
 
-    const lead = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'lead'), (tx) => listCampaigns(tx, adsLead()));
+    const lead = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'spv'), (tx) => listCampaigns(tx, adsLead()));
     expect(ids(lead)).toEqual([milikAdv.id, milikAdv2.id].sort());
-    const leadFilter = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'lead'), (tx) =>
+    const leadFilter = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'spv'), (tx) =>
       listCampaigns(tx, adsLead(), { advertiser: 'ZZ-ADV2' }));
     expect(ids(leadFilter)).toEqual([milikAdv2.id]);
 
     const creative = await withClaims(sql, klaim('ZZ-C', 'Creative', 'staff'), (tx) => listCampaigns(tx, creativeStaff()));
     expect(ids(creative)).toEqual([]);
 
-    const cari = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'lead'), (tx) => listCampaigns(tx, adsLead(), { q: 'pigeon' }));
+    const cari = await withClaims(sql, klaim('ZZ-ADSLEAD', 'Ads', 'spv'), (tx) => listCampaigns(tx, adsLead(), { q: 'pigeon' }));
     expect(ids(cari)).toEqual([milikAdv2.id]);
 
     const row = lead.find((r) => r.id === milikAdv.id)!;

@@ -25,6 +25,8 @@ interface Body {
   amount?: string;
   received_date?: string;
   proof_of_payment?: string;
+  /** "Apakah transaksi ini perlu ditagihkan kembali?" — wajib bila nominal < tagihan. */
+  perlu_ditagih_kembali?: boolean | null;
 }
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -38,6 +40,9 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       amount: b.amount ?? '',
       receivedDate: b.received_date ?? '',
       proofOfPayment: b.proof_of_payment,
+      // Hanya boolean asli yang dihitung sebagai jawaban — string "false" dari
+      // klien yang salah tidak boleh diam-diam terbaca "Ya".
+      perluDitagihKembali: typeof b.perlu_ditagih_kembali === 'boolean' ? b.perlu_ditagih_kembali : null,
     });
     // Re-read as the actor so the response reflects post-verification state
     // (payment_status, derived amounts, installment statuses) in one round trip.

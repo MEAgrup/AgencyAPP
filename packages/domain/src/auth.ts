@@ -27,6 +27,27 @@ export interface MeEmployee {
   email: string;
   divisi: string;
   jabatan: string;
+  /**
+   * True when the account is linked to Jarvis/HRIS (`employees.jarvis_id`):
+   * it signs in with the HRIS password, so the UI hides "Ganti Password"
+   * (keputusan 2026-12-15) and the change/reset endpoints refuse it.
+   */
+  hris_connected: boolean;
+}
+
+/** BI message for any password change/reset on an HRIS-connected account. */
+export const MSG_HRIS_PASSWORD = '[akun terhubung ke HRIS, ganti password lewat HRIS]';
+
+/**
+ * isHrisConnected — whether this employee signs in through Jarvis (HRIS
+ * password). Their local GoTrue password is never used, so changing or
+ * resetting it in CDPS would be meaningless; callers refuse with
+ * MSG_HRIS_PASSWORD.
+ */
+export async function isHrisConnected(sql: Queryable, employeeId: string): Promise<boolean> {
+  const rows = await sql<{ c: boolean }[]>`
+    select (jarvis_id is not null) as c from employees where employee_id = ${employeeId}`;
+  return rows[0]?.c === true;
 }
 
 /** The /me payload: profile + the JWT-resolved role. */
@@ -58,7 +79,7 @@ export const MSG_NOT_VENDOR_ACCOUNT = '[akun ini bukan akun vendor]';
  */
 export async function getMe(sql: Queryable, actor: Actor): Promise<Me> {
   const rows = await sql<MeEmployee[]>`
-    select employee_id, nama, email, divisi, jabatan
+    select employee_id, nama, email, divisi, jabatan, (jarvis_id is not null) as hris_connected
     from employees
     where employee_id = ${actor.employeeId} and status_aktif = true`;
   if (rows.length === 0) {
@@ -280,7 +301,7 @@ export function validatePassword(password: string): void {
 export function canManagePasswords(actor: Actor): boolean {
   return (
     actor.role.director ||
-    actor.role.level === permission.LevelLead ||
+    actor.role.level === permission.LevelSpv ||
     permission.canManageHr(actor)
   );
 }
@@ -328,13 +349,13 @@ export async function adminMayManage(sql: Queryable, actor: Actor, targetId: str
   if (permission.canManageHr(actor)) {
     return true;
   }
-  if (actor.role.level !== permission.LevelLead || actor.role.division === '') {
+  if (permission.spvDivisions(actor).length === 0) {
     return false;
   }
   const mapped = await sql<{ division: string }[]>`
     select division from role_mappings
      where divisi = ${rows[0].divisi} and jabatan = ${rows[0].jabatan}`;
-  return mapped.length > 0 && mapped[0].division === actor.role.division;
+  return mapped.length > 0 && permission.isSpvOf(actor, mapped[0].division);
 }
 
 /**
@@ -363,6 +384,9 @@ export async function setPassword(
   }
   if (!(await adminMayManage(sql, actor, target))) {
     throw new ForbiddenError();
+  }
+  if (await isHrisConnected(sql, target)) {
+    throw new PasswordPolicyError(MSG_HRIS_PASSWORD);
   }
   validatePassword(tempPassword);
   const hash = await bcrypt.hash(tempPassword, BCRYPT_COST);
@@ -438,7 +462,9 @@ export async function listCredentials(sql: Queryable, actor: Actor): Promise<Cre
   }
   // Director sees every active employee; a Lead is filtered to their division.
   // `${null}` for a Director makes the predicate a no-op without branching SQL.
-  const scope = actor.role.director ? null : actor.role.division;
+  // SPV multi-divisi (2026-12-16): semua divisi yang dicakup SPV; selain itu divisi utama.
+  const spvDivs = permission.spvDivisions(actor);
+  const scope = actor.role.director ? null : spvDivs.length > 0 ? spvDivs : [actor.role.division];
   const rows = await sql<
     {
       employee_id: string; nama: string; email: string; divisi: string; jabatan: string;
@@ -454,7 +480,7 @@ export async function listCredentials(sql: Queryable, actor: Actor): Promise<Cre
       left join role_mappings rm on rm.divisi = e.divisi and rm.jabatan = e.jabatan
       left join employee_credentials c on c.employee_id = e.employee_id
      where e.status_aktif
-       and (${scope}::text is null or rm.division = ${scope})
+       and (${scope}::text[] is null or rm.division = any(${scope}::text[]))
      order by e.employee_id`;
   return rows.map((r) => ({
     employeeId: r.employee_id,

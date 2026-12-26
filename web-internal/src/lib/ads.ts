@@ -23,6 +23,7 @@
 import { api } from '@/lib/api';
 import type { BadgeTone } from '@/lib/status';
 import type { BriefIntakeState } from '@/lib/brief';
+import type { RisetKampanye } from '@/lib/ads-riset';
 
 // ---------------------------------------------------------------------------
 // Entity shapes
@@ -61,6 +62,8 @@ export interface Campaign {
   // (fallback disengaja — picker yang menyempit lalu diam-diam kosong lebih
   // buruk daripada picker lebar).
   source_creative_brief_id: string;
+  /** Riset yang dipakai saat kampanye dibuat; null = tanpa riset. */
+  riset: RisetKampanye | null;
   total_spend: number;
   total_spend_display: string;
   total_gmv: number;
@@ -167,6 +170,8 @@ export interface AdsBrief {
   assigned_pic_nama: string;
   deliverable_type: string;
   due_date: string;
+  /** Budget dari AM (string desimal rupiah); null = AM tidak mengisinya. */
+  budget: string | null;
   priority: string;
   title: string;
   status: string;
@@ -242,6 +247,8 @@ export interface CampaignInput {
   end_date: string | null; // "YYYY-MM-DD" | null = belum ditentukan (R2)
   target_kpi: string; // diabaikan server bila brief membawa KPI (R3)
   tipe_iklan: string; // M16 LT-41 — mandatory server-side, see TIPE_IKLAN_OPTIONS
+  /** Pilihan dari hasil riset (ID saja; isinya disusun server). null = tanpa riset. */
+  riset: { run_id: string; sku: string[]; video: string[] } | null;
 }
 
 // POST /briefs/{id}/campaigns → Campaign (object directly, not wrapped).
@@ -350,8 +357,7 @@ export function listOptimizations(id: string): Promise<{ data: Optimization[] }>
 }
 
 // GET /briefs/{id} → Brief (object directly) — verified M6 read (lib/tasks.ts).
-// Best-effort parent-brief context for the launch guardrail (brief must be
-// [Approved]); the /ads scope never mutates the brief.
+// Best-effort parent-brief context; the /ads scope never mutates the brief.
 export function getBrief(id: string): Promise<AdsBrief> {
   return api.get<AdsBrief>(`/briefs/${id}`);
 }

@@ -31,7 +31,10 @@
 
 import { bi, money, notification, page, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
+import * as keyset from './keyset';
 import * as finance from './finance';
+import { withLeadTeam } from './leadteam';
+import { laporanPenahanTutup, msgTutupTertahan } from './pdt-wajib';
 
 /** Authenticated employee + resolved role (from @cdps/core permission). */
 export type Actor = permission.Actor;
@@ -184,7 +187,7 @@ export class PlatformInvalidError extends Error {
 /** Profile corrections: Account Lead, OD, or Director (M4-OA-4). */
 export function canEditProfile(actor: Actor): boolean {
   return actor.role.director || actor.role.od ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelLead);
+    (permission.inDivision(actor, ACCOUNT_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 /** GMV baseline: OD or Director only (exceptional correction). */
@@ -194,13 +197,13 @@ export function canEditBaseline(actor: Actor): boolean {
 
 /** Target GMV / Marketing Budget: Account (any level) or Director (M4-OA-6). */
 export function canEditAccountRevisable(actor: Actor): boolean {
-  return actor.role.director || actor.role.division === ACCOUNT_DIVISION;
+  return actor.role.director || permission.inDivision(actor, ACCOUNT_DIVISION);
 }
 
 /** Sales / Commission PIC reassign: Sales Lead or Director. */
 export function canReassignPic(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === SALES_DIVISION && actor.role.level === permission.LevelLead);
+    (permission.inDivision(actor, SALES_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 // ---------------------------------------------------------------------------
@@ -484,13 +487,36 @@ export function isEditableField(key: string): boolean {
 /** Terminal Service statuses (a voided/done Service cannot be re-voided). */
 export const SERVICE_VOIDED = '[Cancelled — Service Voided]';
 export const SERVICE_DONE = 'Done';
+/**
+ * Refund layanan (keputusan 2026-12-11 `refund-layanan`) — terminal, sejajar
+ * Voided. Ditulis HANYA oleh `refund.approveRefund` (Finance/Director).
+ */
+export const SERVICE_REFUNDED = '[Cancelled — Service Refunded]';
+/** Status pengajuan RFD yang masih terbuka — cermin `refund.STATUS_RFD_MENUNGGU`. */
+const RFD_MENUNGGU = '[Menunggu Verifikasi]';
+export const MSG_REFUND_PENDING =
+  '[layanan ini sedang dalam pengajuan refund, tunggu keputusan Finance]';
+
+/**
+ * assertNoPendingRefund — selama ada RFD `[Menunggu Verifikasi]` untuk layanan
+ * ini, Void (instan maupun dua-langkah), Hold, dan Selesai diblok supaya status
+ * layanan tidak berpindah di bawah pengajuan yang sedang ditinjau Finance
+ * (keputusan 2026-12-11 `refund-layanan` §Hold). Dipanggil SESUDAH baris
+ * layanan dikunci `FOR UPDATE`, jadi tidak balapan dengan `refund.requestRefund`
+ * (yang mengunci baris yang sama).
+ */
+async function assertNoPendingRefund(tx: Queryable, serviceId: string): Promise<void> {
+  const rows = await tx<{ id: string }[]>`
+    select id from service_refund_requests where service_id = ${serviceId} and status = ${RFD_MENUNGGU} limit 1`;
+  if (rows.length > 0) throw new ServiceStateError(MSG_REFUND_PENDING);
+}
 /** A Brief already [Approved] is NOT cascade-cancelled (STATE_MACHINES §6). */
 export const BRIEF_APPROVED = '[Approved]';
 
 /** canVoidService: SPV/Account Lead or Director (M4-OA-5). */
 export function canVoidService(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelLead);
+    (permission.inDivision(actor, ACCOUNT_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 /**
@@ -520,7 +546,7 @@ export interface VoidResult {
  * the exact same cascade — pure extraction, no behavior change. Cascade only
  * runs at the moment a Service really becomes Voided, never at request time.
  */
-async function cascadeVoidBriefs(
+export async function cascadeVoidBriefs(
   ex: ReturnType<typeof executors>, tx: Queryable, serviceId: string, actor: Actor,
 ): Promise<{ voidedBriefs: string[]; skippedApprovedBriefs: string[] }> {
   const briefs = await tx<{ id: string; status: string }[]>`
@@ -583,9 +609,10 @@ export async function voidService(sql: Sql, actor: Actor, serviceId: string, rea
     if (svc.length === 0) {
       throw new NotFoundError('service not found');
     }
-    if (svc[0].status === SERVICE_VOIDED || svc[0].status === SERVICE_DONE) {
+    if (svc[0].status === SERVICE_VOIDED || svc[0].status === SERVICE_DONE || svc[0].status === SERVICE_REFUNDED) {
       throw new LockedFieldError(); // already terminal — nothing to void
     }
+    await assertNoPendingRefund(tx, serviceId);
 
     const sres = await statemachine.transition(ex.sm, {
       machine: 'service', entityType: 'service', table: 'services', entityId: serviceId, to: SERVICE_VOIDED, actor,
@@ -635,17 +662,18 @@ export const SERVICE_HOLD_REQUESTED = '[Hold Requested]';
 /** canRequestHold: the owning AM, an Account lead, or Director may REQUEST a hold. */
 export function canRequestHold(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) return true;
-  if (actor.role.division === ACCOUNT_DIVISION) {
-    if (actor.role.level === permission.LevelLead) return true;
-    return actor.employeeId === ownerAm; // owning AM
+  if (permission.inDivision(actor, ACCOUNT_DIVISION)) {
+    if (actor.role.level === permission.LevelSpv) return true;
+    if (actor.employeeId === ownerAm) return true; // owning AM
   }
-  return false;
+  // Lead (tim, 2026-12-15): klien yang AM-nya anggota timnya.
+  return permission.isTeamLeadOf(actor, ownerAm);
 }
 
 /** canApproveHold: Head of Account (Account Lead) or Director — approve / reject / resume. */
 export function canApproveHold(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelLead);
+    (permission.inDivision(actor, ACCOUNT_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 /** A service row with its owning AM (for hold gating + notif recipients). */
@@ -670,13 +698,15 @@ async function moveService(ex: ReturnType<typeof executors>, serviceId: string, 
  * AM / Account lead / Director, reason mandatory, audited; notifies Head of
  * Account. A Service not [In Execution] is rejected (ServiceStateError → 409).
  */
-export async function requestHold(sql: Sql, actor: Actor, serviceId: string, reason: string): Promise<void> {
+export async function requestHold(sql: Sql, actor0: Actor, serviceId: string, reason: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   const why = (reason ?? '').trim();
   if (why === '') throw new IncompleteError();
   await withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const svc = await lockServiceWithOwner(tx, serviceId);
     if (!canRequestHold(actor, svc.ownerAm)) throw new ForbiddenError(bi.TRANSITION_ROLE_DENIED);
+    await assertNoPendingRefund(tx, serviceId);
     if (svc.status !== SERVICE_IN_EXECUTION) throw new ServiceStateError();
     await moveService(ex, serviceId, SERVICE_HOLD_REQUESTED, actor);
     await ex.audit.insertAudit({
@@ -893,17 +923,18 @@ export const SERVICE_VOID_REQUESTED = '[Void Requested]';
 /** canRequestVoid: the owning AM, an Account lead, or Director may REQUEST a void. */
 export function canRequestVoid(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) return true;
-  if (actor.role.division === ACCOUNT_DIVISION) {
-    if (actor.role.level === permission.LevelLead) return true;
-    return actor.employeeId === ownerAm; // owning AM
+  if (permission.inDivision(actor, ACCOUNT_DIVISION)) {
+    if (actor.role.level === permission.LevelSpv) return true;
+    if (actor.employeeId === ownerAm) return true; // owning AM
   }
-  return false;
+  // Lead (tim, 2026-12-15): klien yang AM-nya anggota timnya.
+  return permission.isTeamLeadOf(actor, ownerAm);
 }
 
 /** canApproveVoid: Head of Account (Account Lead) or Director — approve / reject. */
 export function canApproveVoid(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelLead);
+    (permission.inDivision(actor, ACCOUNT_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 /**
@@ -915,13 +946,15 @@ export function canApproveVoid(actor: Actor): boolean {
  * later read back to recover which origin this request came from — it is not
  * incidental bookkeeping.
  */
-export async function requestVoid(sql: Sql, actor: Actor, serviceId: string, reason: string): Promise<void> {
+export async function requestVoid(sql: Sql, actor0: Actor, serviceId: string, reason: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   const why = (reason ?? '').trim();
   if (why === '') throw new IncompleteError();
   await withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const svc = await lockServiceWithOwner(tx, serviceId);
     if (!canRequestVoid(actor, svc.ownerAm)) throw new ForbiddenError(bi.TRANSITION_ROLE_DENIED);
+    await assertNoPendingRefund(tx, serviceId);
     if (svc.status !== SERVICE_IN_EXECUTION && svc.status !== SERVICE_ON_HOLD) throw new ServiceStateError();
     await moveService(ex, serviceId, SERVICE_VOID_REQUESTED, actor);
     await ex.audit.insertAudit({
@@ -1122,11 +1155,12 @@ export const MSG_SERVICE_CLOSURE_BRIEFS_INCOMPLETE =
 /** canRequestClosure: the owning AM, an Account lead, or Director may REQUEST closure. */
 export function canRequestClosure(actor: Actor, ownerAm: string): boolean {
   if (actor.role.director) return true;
-  if (actor.role.division === ACCOUNT_DIVISION) {
-    if (actor.role.level === permission.LevelLead) return true;
-    return actor.employeeId === ownerAm; // owning AM
+  if (permission.inDivision(actor, ACCOUNT_DIVISION)) {
+    if (actor.role.level === permission.LevelSpv) return true;
+    if (actor.employeeId === ownerAm) return true; // owning AM
   }
-  return false;
+  // Lead (tim, 2026-12-15): klien yang AM-nya anggota timnya.
+  return permission.isTeamLeadOf(actor, ownerAm);
 }
 
 /** canApproveClosure: Director only (owner decision — narrower than Hold's approve gate). */
@@ -1145,20 +1179,35 @@ async function assertBriefsCloseable(tx: Queryable, serviceId: string): Promise<
 }
 
 /**
+ * assertLaporanPdtTerbit is the PDT-WAJIB-STRG gate (owner decision 2026-12-23):
+ * a Service that uses a STRG- cannot be closed while one of its mandatory
+ * monthly Laporan PDT is not yet published. Services without a STRG-, or created
+ * before the rule, always pass (the rule lives in `pdt-wajib.ts`).
+ */
+async function assertLaporanPdtTerbit(tx: Queryable, serviceId: string): Promise<void> {
+  const penahan = await laporanPenahanTutup(tx, serviceId);
+  if (penahan.length > 0) throw new ServiceStateError(msgTutupTertahan(penahan));
+}
+
+/**
  * requestClosure moves a Service [In Execution] → [Closure Requested] (O75). The
  * owning AM / Account lead / Director, reason mandatory, audited; notifies
  * Directors. Blocked (ServiceStateError) if any active Brief is not yet
- * [Approved], or if the Service is not [In Execution].
+ * [Approved], if a mandatory Laporan PDT is not yet published (PDT-WAJIB-STRG),
+ * or if the Service is not [In Execution].
  */
-export async function requestClosure(sql: Sql, actor: Actor, serviceId: string, reason: string): Promise<void> {
+export async function requestClosure(sql: Sql, actor0: Actor, serviceId: string, reason: string): Promise<void> {
+  const actor = await withLeadTeam(sql, actor0);
   const why = (reason ?? '').trim();
   if (why === '') throw new IncompleteError();
   await withTransaction(sql, async (tx) => {
     const ex = executors(tx);
     const svc = await lockServiceWithOwner(tx, serviceId);
     if (!canRequestClosure(actor, svc.ownerAm)) throw new ForbiddenError(bi.TRANSITION_ROLE_DENIED);
+    await assertNoPendingRefund(tx, serviceId);
     if (svc.status !== SERVICE_IN_EXECUTION) throw new ServiceStateError();
     await assertBriefsCloseable(tx, serviceId);
+    await assertLaporanPdtTerbit(tx, serviceId);
     await moveService(ex, serviceId, SERVICE_CLOSURE_REQUESTED, actor);
     await ex.audit.insertAudit({
       entityType: 'service', entityId: serviceId, actorEmployeeId: actor.employeeId,
@@ -1175,8 +1224,8 @@ export async function requestClosure(sql: Sql, actor: Actor, serviceId: string, 
 
 /**
  * approveClosure moves a Service [Closure Requested] → Done (O75), terminal.
- * Director only. Re-checks the Brief gate (a Brief may have regressed since the
- * request). Audited; notifies the owning AM. A Service not [Closure Requested]
+ * Director only. Re-checks the Brief gate and the Laporan PDT gate (either may
+ * have regressed since the request, e.g. a report withdrawn). Audited; notifies the owning AM. A Service not [Closure Requested]
  * is rejected (ServiceStateError → 409).
  */
 export async function approveClosure(sql: Sql, actor: Actor, serviceId: string): Promise<void> {
@@ -1186,6 +1235,7 @@ export async function approveClosure(sql: Sql, actor: Actor, serviceId: string):
     const svc = await lockServiceWithOwner(tx, serviceId);
     if (svc.status !== SERVICE_CLOSURE_REQUESTED) throw new ServiceStateError();
     await assertBriefsCloseable(tx, serviceId);
+    await assertLaporanPdtTerbit(tx, serviceId);
     await moveService(ex, serviceId, SERVICE_DONE, actor);
     await ex.audit.insertAudit({
       entityType: 'service', entityId: serviceId, actorEmployeeId: actor.employeeId,
@@ -1335,7 +1385,7 @@ export function canSetPaymentIntent(actor: Actor, salesPicId: string): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === SALES_DIVISION && actor.employeeId === salesPicId;
+  return permission.inDivision(actor, SALES_DIVISION) && actor.employeeId === salesPicId;
 }
 
 /**
@@ -1491,11 +1541,9 @@ function wibMidnight(ymd: string): Date {
   return t;
 }
 
-/**
- * The far-past twin of `page.NO_CURSOR_AT`, for the ascending (`terlama`)
- * keyset: `(created_at, id) > (at, id)` is TRUE for every real row.
- */
-const NO_CURSOR_AT_ASC = new Date('0001-01-01T00:00:00.000Z');
+/** Rentang tanggal closing tanpa batas: sentinel jauh, supaya bind-nya tetap ber-tipe tanpa cabang SQL. */
+const CLOSING_FROM_OPEN = new Date('0001-01-01T00:00:00.000Z');
+const CLOSING_TO_OPEN = new Date('9999-12-31T23:59:59.999Z');
 
 /** A validated ClientListFilter, as binds. */
 interface ParsedClientListFilter {
@@ -1512,8 +1560,7 @@ interface ParsedClientListFilter {
  * parseListFilter validates a ClientListFilter. Nilai tak dikenal / tanggal tak
  * valid ⇒ IncompleteError (400). Dipanggil route SEBELUM membuka koneksi
  * (galat parameter tidak perlu DB), dan lagi di listClients untuk pemanggil lain.
- * Sentinel jauh = tanpa batas, pola sama dengan NO_CURSOR_AT (bind ber-tipe,
- * tanpa cabang SQL).
+ * Tanpa batas = CLOSING_FROM_OPEN / CLOSING_TO_OPEN.
  */
 export function parseListFilter(filter: ClientListFilter = {}): ParsedClientListFilter {
   const urut = filter.urut || URUT_TERBARU;
@@ -1526,10 +1573,10 @@ export function parseListFilter(filter: ClientListFilter = {}): ParsedClientList
     asc: urut === URUT_TERLAMA,
     statusRilis,
     filterByClosing: Boolean(filter.closingDari || filter.closingSampai),
-    closingFrom: filter.closingDari ? wibMidnight(filter.closingDari) : NO_CURSOR_AT_ASC,
+    closingFrom: filter.closingDari ? wibMidnight(filter.closingDari) : CLOSING_FROM_OPEN,
     closingTo: filter.closingSampai
       ? new Date(wibMidnight(filter.closingSampai).getTime() + 24 * 60 * 60 * 1000)
-      : page.NO_CURSOR_AT,
+      : CLOSING_TO_OPEN,
   };
 }
 
@@ -1552,25 +1599,20 @@ export async function listClients(
   filter: ClientListFilter = {},
   now: Date = new Date(),
 ): Promise<page.Page<ClientListRow>> {
-  const b = page.sqlBounds(pageReq);
   // Pencarian nama klien (nama_pic) / nama toko: substring, case-insensitive.
   // Metakarakter LIKE di-escape supaya '%' / '_' diketik apa adanya.
   const term = (search ?? '').trim();
   const pattern = term === '' ? null : `%${term.replace(/[\\%_]/g, '\\$&')}%`;
   const { asc, statusRilis, filterByClosing, closingFrom, closingTo } = parseListFilter(filter);
-  const curAt = pageReq?.cursor?.createdAt ?? (asc ? NO_CURSOR_AT_ASC : page.NO_CURSOR_AT);
-  const curId = pageReq?.cursor?.id ?? page.NO_CURSOR_ID;
+  const b = page.sqlBounds(pageReq, asc);
   // Dua fragmen statis (bukan CASE) supaya planner tetap memakai
   // idx_clients_created_at di kedua arah.
-  const keyset = asc
-    ? sql`(c.created_at, c.id) > (${curAt}, ${curId})`
-    : sql`(c.created_at, c.id) < (${curAt}, ${curId})`;
   const orderBy = asc ? sql`c.created_at asc, c.id asc` : sql`c.created_at desc, c.id desc`;
   const rows = await sql<
     {
       id: string; toko: string; nama_pic: string; kota: string; kategori: string;
       sales_pic_id: string; sales_pic_nama: string; assigned_am_id: string | null;
-      payment_intent: string | null; released_to_account_at: Date | null; created_at: Date;
+      payment_intent: string | null; released_to_account_at: Date | null; created_at: Date; cursor_at: string;
       contract_durasi_bulan: number | null;
       contract_tanggal_mulai: string | Date | null;
       contract_tanggal_akhir: string | Date | null;
@@ -1579,7 +1621,7 @@ export async function listClients(
   >`
     select c.id, c.toko, c.nama_pic, c.kota, c.kategori, c.sales_pic_id,
            private.employee_display_name(c.sales_pic_id) as sales_pic_nama, c.assigned_am_id,
-           c.payment_intent, c.released_to_account_at, c.created_at,
+           c.payment_intent, c.released_to_account_at, c.created_at, ${keyset.cursorAt(sql, 'c')},
            (c.winning_attempt_id is not null) as hasil_closing,
            ct.durasi_bulan as contract_durasi_bulan,
            ct.tanggal_mulai as contract_tanggal_mulai,
@@ -1597,7 +1639,7 @@ export async function listClients(
       order by ct.tanggal_mulai desc, ct.id desc
       limit 1
     ) ct on true
-    where ${keyset}
+    where ${keyset.after(sql, 'c', b, asc)}
       and (${pattern}::text is null or c.toko ilike ${pattern} or c.nama_pic ilike ${pattern})
       and (not ${filterByClosing}::boolean
            or (c.winning_attempt_id is not null
@@ -1611,7 +1653,7 @@ export async function listClients(
     if (v === null) return null;
     return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
   };
-  const mapped = rows.map((r) => ({
+  return page.paginate(rows, pageReq, (r) => ({
     id: r.id, toko: r.toko, namaPic: r.nama_pic, kota: r.kota, kategori: r.kategori,
     salesPicId: r.sales_pic_id, salesPicNama: r.sales_pic_nama, assignedAmId: r.assigned_am_id,
     paymentIntent: r.payment_intent, releasedToAccountAt: r.released_to_account_at, createdAt: r.created_at,
@@ -1622,7 +1664,6 @@ export async function listClients(
     lamaMenungguHari:
       r.hasil_closing && r.released_to_account_at === null ? Math.max(0, tz.daysBetween(r.created_at, now)) : null,
   }));
-  return page.paginate(mapped, pageReq, (r) => ({ createdAt: r.createdAt, id: r.id }));
 }
 
 // Re-export a shared read (M4 basic Client Record) from the sales read model, so

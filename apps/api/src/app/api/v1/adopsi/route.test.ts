@@ -54,8 +54,8 @@ afterAll(() => {
 });
 
 const salesStaff = sign({ employeeId: 'EMP-0001', division: 'Sales', level: 'staff' });
-const salesLead = sign({ employeeId: 'ZZAD-LEAD', division: 'Sales', level: 'lead' });
-const hrLead = sign({ employeeId: 'ZZAD-HR', division: 'HR', level: 'lead' });
+const salesLead = sign({ employeeId: 'ZZAD-LEAD', division: 'Sales', level: 'spv' });
+const hrLead = sign({ employeeId: 'ZZAD-HR', division: 'HR', level: 'spv' });
 const od = sign({ employeeId: 'ZZAD-OD', division: 'Management', level: 'staff', od: true });
 const director = sign({ employeeId: 'ZZAD-DIR', division: 'Management', level: 'staff', director: true });
 

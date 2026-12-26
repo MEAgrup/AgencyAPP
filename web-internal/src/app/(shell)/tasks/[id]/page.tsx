@@ -3,8 +3,11 @@
 import { use, useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { errorMessage } from '@/lib/api';
+import { isAccountLead } from '@/lib/account';
 import { useAuth } from '@/lib/auth-context';
 import { LEVEL_STAFF, useAssignableEmployees } from '@/lib/directory';
+import { formatIDR } from '@/lib/money';
+import { linkRiset } from '@/lib/ads-riset';
 import EmployeePicker from '@/components/EmployeePicker';
 import WeeklyReportPanel from '@/components/WeeklyReportPanel';
 import {
@@ -29,6 +32,7 @@ import {
 import StatusBadge from '@/components/StatusBadge';
 import { briefDisplayStatus } from '@/lib/brief';
 import RollupBlockerPanel from '@/components/RollupBlockerPanel';
+import { BriefOutputLinkField, BriefOutputLinkView } from '@/components/BriefOutputLink';
 import StageTimelinePanel from '@/components/StageTimelinePanel';
 import { transitionLabel, type TransitionResult } from '@/lib/transition';
 
@@ -76,6 +80,9 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
   const [transitionSubmitting, setTransitionSubmitting] = useState(false);
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [transitionMessage, setTransitionMessage] = useState<string | null>(null);
+
+  // Link hasil pengerjaan saat Submit Brief-as-task (2026-12-16).
+  const [outputLinkInput, setOutputLinkInput] = useState('');
 
   // Ajukan Block (request)
   const [blockSubmitting, setBlockSubmitting] = useState(false);
@@ -163,7 +170,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
   // ---- Role gating (UX only — backend is final authority) ----
   const isDirector = Boolean(role?.director);
   const isODonly = Boolean(role?.od) && !isDirector;
-  const isLeadOfDivision = role?.level === 'lead' && role?.division === taskDivision;
+  const isLeadOfDivision = role?.level === 'spv' && role?.division === taskDivision;
   const inDivision = role?.division === taskDivision;
   // 'Account' verbatim from backend (module12_task/task.go AccountDivision). Server-side
   // canRequestBlock (block.go) narrows further to the OWNING AM — any over-show here 403s.
@@ -174,6 +181,9 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
   const canExecute = !isODonly && !isDispatched && (isDirector || inDivision);
   // Decide/resume block: SPV/Lead divisi atau Director SAJA.
   const canDecideBlock = !isODonly && !isDispatched && (isDirector || isLeadOfDivision);
+  // Tetapkan/ganti PIC: lead divisi/Director, PLUS Head of Account untuk Brief
+  // Ads (cermin `task.canAssignPic`, Tim OD 2026-11-24). SLA & block tetap lead divisi.
+  const canAssignPic = canDecideBlock || (!isODonly && !isDispatched && isAdsBrief && isAccountLead(role));
   // Request block: staff/lead divisi, owning AM, atau Director (AM boleh — beda dari execute).
   const canRequestBlock =
     !isODonly && !isDispatched && (isDirector || inDivision || isAM);
@@ -186,7 +196,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
     employees: picCandidates,
     loading: picLoading,
     error: picLoadError,
-  } = useAssignableEmployees(taskDivision, LEVEL_STAFF, canDecideBlock && taskDivision !== '');
+  } = useAssignableEmployees(taskDivision, LEVEL_STAFF, canAssignPic && taskDivision !== '');
 
   async function runTransition(
     fn: () => Promise<TransitionResult>,
@@ -218,7 +228,13 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
       runTransition(() => submitTask(source, id, link), 'Task disubmit');
       return;
     }
-    runTransition(() => submitTask(source, id), 'Task disubmit');
+    // Brief-as-task: link dari field "Link hasil pengerjaan" (wajib/opsional
+    // per divisi — server yang menegakkan, pesan BI-nya tampil di alert).
+    runTransition(async () => {
+      const res = await submitTask(source, id, outputLinkInput);
+      setOutputLinkInput('');
+      return res;
+    }, 'Task disubmit');
   }
 
   function handleRework() {
@@ -416,7 +432,12 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
               </div>
               <div>
                 <div className="muted" style={{ fontSize: 12 }}>PIC</div>
-                <div>{assignedPic || '—'}</div>
+                <div>
+                  {brief.assigned_pic_nama || assignedPic || '—'}
+                  {brief.assigned_pic_nama && assignedPic && (
+                    <div className="muted" style={{ fontSize: 11 }}>{assignedPic}</div>
+                  )}
+                </div>
               </div>
               <div>
                 <div className="muted" style={{ fontSize: 12 }}>Prioritas</div>
@@ -429,6 +450,27 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
               <div>
                 <div className="muted" style={{ fontSize: 12 }}>Target Kuantitas</div>
                 <div>{brief.quantity_target}</div>
+              </div>
+              {brief.assigned_division === 'Ads' && (
+                <>
+                  <div>
+                    <div className="muted" style={{ fontSize: 12 }}>Budget dari AM</div>
+                    <div>{brief.budget ? formatIDR(brief.budget) : 'Belum diisi AM'}</div>
+                  </div>
+                  {brief.client_id && (
+                    <div>
+                      <div className="muted" style={{ fontSize: 12 }}>Riset sebelum buat kampanye</div>
+                      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        <Link href={linkRiset(brief.client_id).shopee} className="btn btnSecondary btnSm">Riset Shopee</Link>
+                        <Link href={linkRiset(brief.client_id).tiktok} className="btn btnSecondary btnSm">Riset TikTok</Link>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+              <div>
+                <div className="muted" style={{ fontSize: 12 }}>Hasil Pengerjaan</div>
+                <div><BriefOutputLinkView link={brief.output_link} /></div>
               </div>
             </>
           ) : null}
@@ -541,6 +583,14 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
         {blockError && <div className="alert alertError" role="alert">{blockError}</div>}
         {blockMessage && <div className="alert alertSuccess" role="status">{blockMessage}</div>}
 
+        {showSubmit && source === 'brief' && (
+          <BriefOutputLinkField
+            division={taskDivision}
+            value={outputLinkInput}
+            onChange={setOutputLinkInput}
+            disabled={transitionSubmitting}
+          />
+        )}
         {hasAnyExecutionAction ? (
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             {showStart && (
@@ -584,8 +634,8 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
         </p>
       </section>
 
-      {/* Kelola SPV/Lead */}
-      {canDecideBlock && (
+      {/* Kelola SPV/Lead (+ Head of Account: PIC Ads saja) */}
+      {canAssignPic && (
         <section className="card">
           <div className="cardHeader">
             <h2>Kelola Task (SPV/Lead)</h2>
@@ -597,7 +647,11 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             <div className="formRow">
               <EmployeePicker
                 id="pic-input"
-                label={`Tetapkan PIC${taskDivision ? ` (staff divisi ${taskDivision})` : ''}`}
+                label={
+                  isAdsBrief
+                    ? `${assignedPic ? 'Ganti' : 'Tetapkan'} PIC Ads (Advertiser)`
+                    : `Tetapkan PIC${taskDivision ? ` (staff divisi ${taskDivision})` : ''}`
+                }
                 required
                 employees={picCandidates}
                 loading={picLoading}
@@ -616,6 +670,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             </div>
           </form>
 
+          {canDecideBlock && (
           <form className="form" onSubmit={handleSetSla} style={{ marginTop: 14 }}>
             {slaError && <div className="alert alertError" role="alert">{slaError}</div>}
             {slaMessage && <div className="alert alertSuccess" role="status">{slaMessage}</div>}
@@ -638,7 +693,9 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             </div>
           </form>
 
-          {source === 'asset' && (
+          )}
+
+          {canDecideBlock && source === 'asset' && (
             <form className="form" onSubmit={handleSetRevSla} style={{ marginTop: 14 }}>
               {revSlaError && <div className="alert alertError" role="alert">{revSlaError}</div>}
               {revSlaMessage && <div className="alert alertSuccess" role="status">{revSlaMessage}</div>}

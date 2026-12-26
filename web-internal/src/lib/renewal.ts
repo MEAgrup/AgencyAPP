@@ -49,7 +49,7 @@ export function ringkasanQty(
 }
 
 export function isSalesLead(role: Role | null): boolean {
-  return !!role && role.division === SALES_DIVISION && role.level === 'lead';
+  return !!role && role.division === SALES_DIVISION && role.level === 'spv';
 }
 
 export function isSalesStaff(role: Role | null): boolean {

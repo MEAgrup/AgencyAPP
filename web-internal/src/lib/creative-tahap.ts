@@ -54,20 +54,45 @@ export const MSG_CATATAN_TAHAP_WAJIB = '[catatan revisi wajib diisi untuk setiap
 export const MSG_LINK_WAJIB = '[link hasil wajib diisi]';
 export const MSG_LINK_PUBLIKASI_WAJIB = '[link publikasi wajib diisi untuk menyelesaikan posting]';
 
-export type TahapAksi = 'mulai' | 'submit' | 'qc_lolos' | 'qc_revisi' | 'am_approve' | 'am_revisi' | 'kerjakan_ulang';
+export type TahapAksi =
+  | 'mulai' | 'submit' | 'qc_lolos' | 'qc_revisi' | 'am_approve' | 'am_revisi' | 'kerjakan_ulang'
+  // LSEB-28 — review script Account + Store Ops.
+  | 'am_teruskan_store_ops' | 'store_ops_lolos' | 'store_ops_revisi';
 
 export const AKSI_LABEL: Record<TahapAksi, string> = {
   mulai: 'Mulai Kerjakan',
   submit: 'Submit Hasil',
   qc_lolos: 'Loloskan QC',
   qc_revisi: 'Revisi (kembalikan)',
-  am_approve: 'Approve',
-  am_revisi: 'Revisi (AM)',
+  am_approve: 'Loloskan',
+  am_revisi: 'Revisi',
   kerjakan_ulang: 'Kerjakan Ulang',
+  am_teruskan_store_ops: 'Teruskan ke Store Ops',
+  store_ops_lolos: 'Loloskan (Store Ops)',
+  store_ops_revisi: 'Revisi (Store Ops)',
 };
 
 /** Aksi yang wajib catatan di setiap baris. */
-export const AKSI_WAJIB_CATATAN: readonly TahapAksi[] = ['qc_revisi', 'am_revisi'];
+export const AKSI_WAJIB_CATATAN: readonly TahapAksi[] = ['qc_revisi', 'am_revisi', 'store_ops_revisi'];
+
+/** LSEB-28 — posisi review script di dalam [Menunggu Approval AM]. */
+export type ScriptReviewPosisi = 'am_review' | 'store_ops_qc' | 'am_final';
+
+export const REVIEW_POSISI_LABEL: Record<ScriptReviewPosisi, string> = {
+  am_review: 'Menunggu Review AM/CRO',
+  store_ops_qc: 'Di QC Store Ops',
+  am_final: 'Lolos Store Ops — menunggu putusan AM/CRO',
+};
+
+/** Aksi review Account (AM/CRO) & Store Ops — dipakai untuk memilah tombol per sisi. */
+export const AKSI_REVIEW_AM: readonly TahapAksi[] = ['am_approve', 'am_revisi', 'am_teruskan_store_ops'];
+export const AKSI_REVIEW_STORE_OPS: readonly TahapAksi[] = ['store_ops_lolos', 'store_ops_revisi'];
+/**
+ * Aksi sisi Creative (bawaan panel tugas di menu Creative). Keputusan review
+ * Account/Store Ops TIDAK ditawarkan di sana — sebelum LSEB-28 tombol Approve
+ * muncul untuk Leader Video lalu ditolak server ("hanya Account Manager…").
+ */
+export const AKSI_CREATIVE: readonly TahapAksi[] = ['mulai', 'submit', 'qc_lolos', 'qc_revisi', 'kerjakan_ulang'];
 
 /** Status asal aksi (pure, cermin `edgeForAksi` server). `null` = tidak berlaku. */
 export function statusAsalAksi(aksi: TahapAksi, tahap: Tahap): string | null {
@@ -78,15 +103,43 @@ export function statusAsalAksi(aksi: TahapAksi, tahap: Tahap): string | null {
     case 'qc_lolos':
     case 'qc_revisi': return tahap === 'script' || tahap === 'content_guideline' ? ST_MENUNGGU_QC : null;
     case 'am_approve':
-    case 'am_revisi': return tahap === 'script' ? ST_MENUNGGU_AM : null;
+    case 'am_revisi':
+    case 'am_teruskan_store_ops':
+    case 'store_ops_lolos':
+    case 'store_ops_revisi': return tahap === 'script' ? ST_MENUNGGU_AM : null;
     case 'kerjakan_ulang': return ST_REVISI;
   }
 }
 
-/** Aksi yang relevan untuk satu tugas pada status efektifnya (tampilan; server tetap memutuskan). */
-export function aksiTersedia(t: Pick<TahapTugas, 'tahap' | 'status_efektif'>): TahapAksi[] {
-  const all: TahapAksi[] = ['mulai', 'submit', 'qc_lolos', 'qc_revisi', 'am_approve', 'am_revisi', 'kerjakan_ulang'];
-  return all.filter((a) => statusAsalAksi(a, t.tahap) === t.status_efektif);
+/** Posisi review mengizinkan aksi ini? (cermin `posisiReviewError` server). */
+function posisiCocok(aksi: TahapAksi, posisi: ScriptReviewPosisi | null): boolean {
+  const p = posisi ?? 'am_review';
+  switch (aksi) {
+    case 'am_approve':
+    case 'am_revisi': return p !== 'store_ops_qc';
+    case 'am_teruskan_store_ops': return p === 'am_review';
+    case 'store_ops_lolos':
+    case 'store_ops_revisi': return p === 'store_ops_qc';
+    default: return true;
+  }
+}
+
+const SEMUA_AKSI: readonly TahapAksi[] = [
+  'mulai', 'submit', 'qc_lolos', 'qc_revisi', 'am_approve', 'am_revisi', 'kerjakan_ulang',
+  'am_teruskan_store_ops', 'store_ops_lolos', 'store_ops_revisi',
+];
+
+/**
+ * Aksi yang relevan untuk satu tugas pada status efektif + posisi review-nya
+ * (tampilan; server tetap memutuskan). `hanya` mempersempit ke subset (mis.
+ * panel review Account hanya menampilkan aksi AM/CRO).
+ */
+export function aksiTersedia(
+  t: Pick<TahapTugas, 'tahap' | 'status_efektif'> & { review_posisi?: ScriptReviewPosisi | null },
+  hanya?: readonly TahapAksi[],
+): TahapAksi[] {
+  return (hanya ?? SEMUA_AKSI).filter((a) =>
+    statusAsalAksi(a, t.tahap) === t.status_efektif && posisiCocok(a, t.review_posisi ?? null));
 }
 
 export interface TahapTugas {
@@ -116,6 +169,10 @@ export interface TahapTugas {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** LSEB-28 — posisi review script [Menunggu Approval AM]; null selain itu. */
+  review_posisi: ScriptReviewPosisi | null;
+  /** LSEB-28 — Jenis Kebutuhan Creative Brief; null = Brief lama. */
+  brief_jenis_kebutuhan: string | null;
 }
 
 export interface TahapFilter {
@@ -123,6 +180,8 @@ export interface TahapFilter {
   tahap?: readonly Tahap[];
   status?: readonly string[];
   saya?: boolean;
+  /** LSEB-28 — posisi review script. */
+  review_posisi?: readonly ScriptReviewPosisi[];
 }
 
 export function tahapQuery(f: TahapFilter): string {
@@ -131,6 +190,7 @@ export function tahapQuery(f: TahapFilter): string {
   if (f.tahap && f.tahap.length > 0) p.set('tahap', f.tahap.join(','));
   if (f.status && f.status.length > 0) p.set('status', f.status.join(','));
   if (f.saya) p.set('saya', '1');
+  if (f.review_posisi && f.review_posisi.length > 0) p.set('review_posisi', f.review_posisi.join(','));
   const s = p.toString();
   return s === '' ? '' : `?${s}`;
 }
@@ -217,6 +277,24 @@ export interface TahapHandoverItem {
   asset_sequence_no: number | null;
   link_referensi: string | null;
   due_brief: string | null;
+  /** LSEB-28 poin 3 — penelusuran asal baris. */
+  divisi_tujuan: string;
+  jenis_kebutuhan: string | null;
+  asal: HandoverAsal;
+  aset_dibuat_oleh: string | null;
+  status_guideline: string | null;
+  status_idea: string | null;
+}
+
+export type HandoverAsal = 'content_guideline' | 'breakdown_manual' | 'brief';
+
+/** Label kolom "Asal" (LSEB-28 poin 3). */
+export function asalLabel(i: Pick<TahapHandoverItem, 'asal' | 'aset_dibuat_oleh'>): string {
+  switch (i.asal) {
+    case 'content_guideline': return 'Otomatis — Content Guideline lolos QC';
+    case 'breakdown_manual': return `Breakdown Asset manual${i.aset_dibuat_oleh ? ` oleh ${i.aset_dibuat_oleh}` : ''}`;
+    default: return 'Brief dari Account';
+  }
 }
 
 export interface HandoverQueues {
@@ -321,21 +399,21 @@ const isOdOnly = (r: Role | null): boolean => !!r?.od && !r?.director;
 /** Leader Video (lead Creative) / Director: assign & alihkan PIC. */
 export function canAssignTahap(role: Role | null): boolean {
   if (!role || isOdOnly(role)) return false;
-  return isDirector(role) || (role.division === 'Creative' && role.level === 'lead');
+  return isDirector(role) || (role.division === 'Creative' && role.level === 'spv');
 }
 
 /** Leader Overview Dashboard: Leader Creative, Account lead, OD, Director. */
 export function canSeeOverview(role: Role | null): boolean {
   if (!role) return false;
   if (isDirector(role) || role.od) return true;
-  return role.level === 'lead' && (role.division === 'Creative' || role.division === 'Account');
+  return role.level === 'spv' && (role.division === 'Creative' || role.division === 'Account');
 }
 
 /** Panel handover: Leader Creative, OD, Director. */
 export function canSeeHandover(role: Role | null): boolean {
   if (!role) return false;
   if (isDirector(role) || role.od) return true;
-  return role.level === 'lead' && role.division === 'Creative';
+  return role.level === 'spv' && role.division === 'Creative';
 }
 
 /** Tombol aksi (OD murni nol tombol). */

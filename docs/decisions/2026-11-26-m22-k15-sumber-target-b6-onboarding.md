@@ -1,0 +1,5 @@
+<!-- Decided -->
+
+| Date | Decision | Reason / trade-off | Approved by |
+|---|---|---|---|
+| 2026-11-26 | **M22-K15 — Target deck dibaca dari Strategi yang dipaku (lalu Plan); B6 tidak dibangun bila bulan berjalan mendahului siklus.** Target bulan 1–3 = `strategi_target.nilai_stretch` metrik `gmv` versi dipaku; setelah Plan Aktif, selisih dengan `plan_target.nilai_dipakai` tampil di mode internal. Mesin tidak menghitung target sendiri kecuali target usulan saat Strategi tanpa target (draf saja, QC-15 gagal). B6 hanya dibangun bila bulan berjalan berada di dalam siklus; kiriman onboarding dua channel = 20 slide. `docs/prd/CDPS_Module22_Brand_Deck.md` §2.2, §2.5 B2/B6. | Deck tidak boleh menghasilkan target berbeda dari Strategi yang disetujui. Bulan berjalan sebelum siklus (November di sampel) tidak punya target yang disepakati, dan evaluasi melawan target yang belum disepakati tidak adil. | Yohan (pemilik), 2026-11-26 — "Setuju semua rekomendasi K1–K19" atas `docs/brand-deck/AUDIT_FASE0.md` §7 |

@@ -22,6 +22,8 @@
 /** Nama parameter — satu tempat, supaya penulis tautan dan pembacanya tak bisa berbeda. */
 export const PARAM_KLIEN = 'client';
 export const PARAM_PLATFORM = 'platform';
+/** Batch yang harus diperbaiki — dari notifikasi `pdt.upload.perlu_perbaikan`. */
+export const PARAM_BATCH = 'batch';
 /** Ke mana AM kembali sesudah batch tersimpan (G1-KEMBALI). */
 export const PARAM_KEMBALI = 'dari';
 
@@ -56,6 +58,12 @@ export function pdtUploadHref(
   const aman = kembali === undefined ? null : jalurKembaliAman(kembali);
   if (aman !== null) q.set(PARAM_KEMBALI, aman);
   return `${PDT_UPLOAD_PATH}?${q.toString()}`;
+}
+
+/** Tautan ke Laporan PDT bulanan satu toko — parameter yang dibaca `/account/pdt/laporan`. */
+export function pdtLaporanHref(clientId: string, clientPlatformId: number, periode: string): string {
+  const q = new URLSearchParams({ klien: clientId, platform: String(clientPlatformId), jenis: 'bulanan', periode });
+  return `/account/pdt/laporan?${q.toString()}`;
 }
 
 /**
@@ -100,7 +108,16 @@ export function bacaParamKlien(get: (k: string) => string | null): string {
  * angka yang kebetulan lolos ke `riwayatBatchPdt`.
  */
 export function bacaParamPlatform(get: (k: string) => string | null): number | null {
-  const raw = (get(PARAM_PLATFORM) ?? '').trim();
+  return bacaParamId(get, PARAM_PLATFORM);
+}
+
+/** `?batch=` → nomor batch, atau `null`. Aturannya sama dengan `bacaParamPlatform`. */
+export function bacaParamBatch(get: (k: string) => string | null): number | null {
+  return bacaParamId(get, PARAM_BATCH);
+}
+
+function bacaParamId(get: (k: string) => string | null, param: string): number | null {
+  const raw = (get(param) ?? '').trim();
   if (raw === '') return null;
   if (!/^[0-9]+$/.test(raw)) return null;
   const n = Number(raw);

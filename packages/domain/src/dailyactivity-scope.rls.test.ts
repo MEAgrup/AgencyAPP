@@ -89,18 +89,18 @@ afterAll(async () => {
 
 dDb('daily_activities_select — Head of Account melihat divisi bawahannya', () => {
   it('Head of Account (lead Account) melihat Account, Ads, KOL, AI Optimizer, Store Operation — bukan Creative/Sales', async () => {
-    const got = await terlihat({ employeeId: 'ZDSC-HOA', division: 'Account', level: 'lead' });
+    const got = await terlihat({ employeeId: 'ZDSC-HOA', division: 'Account', level: 'spv' });
     expect(got).toEqual(
       ['Account', 'Ads', 'KOL', 'AI Optimizer', 'Store Operation'].map(id).sort(),
     );
   });
 
   it('lead divisi lain tetap hanya divisinya sendiri (tidak ikut melebar)', async () => {
-    expect(await terlihat({ employeeId: 'ZDSC-LADS', division: 'Ads', level: 'lead' })).toEqual([id('Ads')]);
-    expect(await terlihat({ employeeId: 'ZDSC-LKOL', division: 'KOL', level: 'lead' })).toEqual([id('KOL')]);
-    expect(await terlihat({ employeeId: 'ZDSC-LAIO', division: 'AI Optimizer', level: 'lead' })).toEqual([id('AI Optimizer')]);
-    expect(await terlihat({ employeeId: 'ZDSC-LSOP', division: 'Store Operation', level: 'lead' })).toEqual([id('Store Operation')]);
-    expect(await terlihat({ employeeId: 'ZDSC-LCRE', division: 'Creative', level: 'lead' })).toEqual([id('Creative')]);
+    expect(await terlihat({ employeeId: 'ZDSC-LADS', division: 'Ads', level: 'spv' })).toEqual([id('Ads')]);
+    expect(await terlihat({ employeeId: 'ZDSC-LKOL', division: 'KOL', level: 'spv' })).toEqual([id('KOL')]);
+    expect(await terlihat({ employeeId: 'ZDSC-LAIO', division: 'AI Optimizer', level: 'spv' })).toEqual([id('AI Optimizer')]);
+    expect(await terlihat({ employeeId: 'ZDSC-LSOP', division: 'Store Operation', level: 'spv' })).toEqual([id('Store Operation')]);
+    expect(await terlihat({ employeeId: 'ZDSC-LCRE', division: 'Creative', level: 'spv' })).toEqual([id('Creative')]);
   });
 
   it('staff Account (AM biasa) dan staff divisi bawahan tetap hanya miliknya sendiri', async () => {
@@ -112,7 +112,7 @@ dDb('daily_activities_select — Head of Account melihat divisi bawahannya', () 
   it('list() lewat RLS membawa jabatan pelaku (bahan filter Jabatan di Riwayat)', async () => {
     const rows = await withClaims(
       sql,
-      claims({ employeeId: 'ZDSC-HOA', division: 'Account', level: 'lead' }),
+      claims({ employeeId: 'ZDSC-HOA', division: 'Account', level: 'spv' }),
       (tx) => list(tx),
     );
     const mine = rows.filter((r) => r.id.startsWith('DACT-ZDSC-'));

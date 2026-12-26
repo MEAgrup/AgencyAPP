@@ -65,7 +65,7 @@ import {
 // ---------------------------------------------------------------------------
 
 const adsStaff = (id: string): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'staff' }) });
-const adsLead = (id = 'ZZ-ALEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'lead' }) });
+const adsLead = (id = 'ZZ-ALEAD'): Actor => ({ employeeId: id, divisi: 'Ads', role: permission.makeRole({ division: 'Ads', level: 'spv' }) });
 const director = (id = 'ZZ-DIR'): Actor => ({ employeeId: id, divisi: 'Management', role: permission.makeRole({ director: true }) });
 const odActor = (id = 'ZZ-OD'): Actor => ({ employeeId: id, divisi: 'Management', role: permission.makeRole({ od: true }) });
 
@@ -365,6 +365,26 @@ describe('pure scoring core', () => {
     const pd = compByName(comps, COMP_PLAN_PERIODE_DISCIPLINE)!;
     expect(pd.baseWeight).toBe(10);
     expect(pd.effectiveWeight).toBeCloseTo(10, 6);
+  });
+
+  // Pensiun Brand Deck (pemilik 2026-12-22, migrasi 20270101200000): kode berjalan
+  // lebih dulu dari migrasinya. Selama baris bobot lama masih ada, komponen tanpa
+  // kandidat diabaikan (Rule 6) — skor PERSIS profil X-12.
+  it('bobot brand_deck_discipline yang tersisa tidak mengubah skor (kode baru di atas skema lama)', () => {
+    const kandidat = [
+      { name: COMP_CHR_AVERAGE, included: true, raw: 80, reason: '', diagnostic: false },
+      { name: 'complaint_resolution_speed', included: true, raw: 100, reason: '', diagnostic: false },
+      { name: 'revision_escalation_rate', included: true, raw: 100, reason: '', diagnostic: false },
+      { name: COMP_RECAP_DISCIPLINE, included: true, raw: 50, reason: '', diagnostic: false },
+      { name: COMP_KECEPATAN_REVIEW_AM, included: true, raw: 0, reason: '', diagnostic: false },
+      { name: COMP_PLAN_PERIODE_DISCIPLINE, included: true, raw: 0, reason: '', diagnostic: false },
+    ];
+    const { comps, profile } = scoreProfile({
+      chr_average: 32.805, complaint_resolution_speed: 16.4025, revision_escalation_rate: 16.4025,
+      recap_discipline: 7.29, kecepatan_review_am: 8.1, plan_periode_discipline: 9, brand_deck_discipline: 10,
+    }, kandidat);
+    expect(comps.map((c) => c.name)).not.toContain('brand_deck_discipline');
+    expect(profile).toBeCloseTo(69.66, 3);
   });
 });
 
@@ -833,7 +853,7 @@ describeDb('visibility (Rule 7) + scan gate', () => {
       await expect(getSnapshot(sql, a, kenny, JUNE)).resolves.toBeDefined();
     }
     // A Creative lead may NOT see an Ads staffer (cross-division).
-    const creativeLead: Actor = { employeeId: 'ZZ-CL', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'lead' }) };
+    const creativeLead: Actor = { employeeId: 'ZZ-CL', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }) };
     await expect(getSnapshot(sql, creativeLead, kenny, JUNE)).rejects.toBeInstanceOf(NotFoundError);
 
     // Scan gate: Director only.
@@ -861,7 +881,7 @@ describeDb('team rollup (Rule 5 simple average, derived on read)', () => {
     expect(mine).toHaveLength(2);
     expect(roll.teamAverage).not.toBeNull();
 
-    const creativeLead: Actor = { employeeId: 'ZZ-CL', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'lead' }) };
+    const creativeLead: Actor = { employeeId: 'ZZ-CL', divisi: 'Creative', role: permission.makeRole({ division: 'Creative', level: 'spv' }) };
     await expect(teamRollup(sql, creativeLead, 'Ads', JUNE)).rejects.toBeInstanceOf(ForbiddenError);
   });
 
@@ -1004,7 +1024,7 @@ describeDb('LT-33: AI Optimizer / Store Operation role types (registered at weig
 // every real Sales employee, for a role type with zero components decided.
 // ---------------------------------------------------------------------------
 describeDb('Sales di KPI M14 (keputusan 2026-11-06 sales-kpi-m14-bobot-default)', () => {
-  const salesLead = (id: string): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'lead' }) });
+  const salesLead = (id: string): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'spv' }) });
   const salesStaff = (id: string): Actor => ({ employeeId: id, divisi: 'Sales', role: permission.makeRole({ division: 'Sales', level: 'staff' }) });
   const clearSalesWeights = async () => { await sql`delete from perf_kpi_weights where role_type = ${ROLE_SALES}`; };
 
@@ -1094,10 +1114,16 @@ describeDb('LT-32: kecepatan_review_am wiring (AM)', () => {
     // without that target row the component would still be silently excluded
     // and the whole decision would be a no-op. X-12 (migrasi 20261212010000)
     // later carved `plan_periode_discipline` out of the WHOLE post-LT-1 profile
-    // (×0.90), so this component's live weight is now 9, not 10 — the number
-    // itself moved, LT-1's decision (a real, non-zero weight) did not.
+    // (×0.90), so this component's live weight became 9. M22 Fase 5 carved it
+    // again to 8.1; the Brand Deck retirement (migrasi 20270101200000) gave
+    // that share back proportionally → 9. The number moved, LT-1's decision
+    // (a real, non-zero weight) did not.
     expect(kra!.baseWeight).toBe(9);
     expect(kra!.included).toBe(true);
+    const bobotAm = await sql<{ component: string; weight: string }[]>`
+      select component, weight from perf_kpi_weights where role_type = 'AM'`;
+    expect(bobotAm.map((b) => b.component)).not.toContain('brand_deck_discipline');
+    expect(bobotAm.reduce((t, b) => t + Number(b.weight), 0)).toBeCloseTo(100, 9);
     // 48h actual against a 24h target = 200% ⇒ OA-1 transform 200−200 = 0.
     // This is exactly the PRD §6.1 scenario the module was built for: the AM
     // who opens the brief two days late now carries that themselves.

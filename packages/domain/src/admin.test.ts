@@ -59,19 +59,19 @@ import {
 } from './admin';
 
 const director = (): Actor => ({
-  employeeId: 'ZZ-DIR', role: permission.makeRole({ division: 'OD', level: 'lead', director: true }),
+  employeeId: 'ZZ-DIR', role: permission.makeRole({ division: 'OD', level: 'spv', director: true }),
 });
 const od = (): Actor => ({
-  employeeId: 'ZZ-OD', role: permission.makeRole({ division: 'OD', level: 'lead', od: true }),
+  employeeId: 'ZZ-OD', role: permission.makeRole({ division: 'OD', level: 'spv', od: true }),
 });
 const salesLead = (): Actor => ({
-  employeeId: 'ZZ-SLEAD', role: permission.makeRole({ division: 'Sales', level: 'lead' }),
+  employeeId: 'ZZ-SLEAD', role: permission.makeRole({ division: 'Sales', level: 'spv' }),
 });
 const salesStaff = (): Actor => ({
   employeeId: 'ZZ-SSTAFF', role: permission.makeRole({ division: 'Sales', level: 'staff' }),
 });
 const hrLead = (): Actor => ({
-  employeeId: 'ZZ-HRLEAD', role: permission.makeRole({ division: HR_DIVISION, level: 'lead' }),
+  employeeId: 'ZZ-HRLEAD', role: permission.makeRole({ division: HR_DIVISION, level: 'spv' }),
 });
 const hrStaff = (): Actor => ({
   employeeId: 'ZZ-HRSTAFF', role: permission.makeRole({ division: HR_DIVISION, level: 'staff' }),
@@ -238,7 +238,7 @@ describeDb('upsertRoleMapping', () => {
     });
     const second = await upsertRoleMapping(sql, director(), {
       divisi: 'BUSINESS DEVELOPMENT', jabatan: 'HEAD OF BUSINESS DEVELOPMENT',
-      division: 'Marketing', level: 'lead',
+      division: 'Marketing', level: 'spv',
     });
     expect(second).toBe(first); // same row, not a duplicate
 
@@ -246,7 +246,7 @@ describeDb('upsertRoleMapping', () => {
       (r) => r.divisi === 'BUSINESS DEVELOPMENT' && r.jabatan === 'HEAD OF BUSINESS DEVELOPMENT',
     );
     expect(pairs).toHaveLength(1);
-    expect(pairs[0].level).toBe('lead');
+    expect(pairs[0].level).toBe('spv');
 
     const audit = await sql<
       { before_json: { level: string } | null; after_json: { level: string } }[]
@@ -258,7 +258,7 @@ describeDb('upsertRoleMapping', () => {
     expect(audit).toHaveLength(2);
     expect(audit[0].before_json).toBeNull();
     expect(audit[1].before_json).toEqual({ division: 'Marketing', level: 'staff' });
-    expect(audit[1].after_json).toEqual({ division: 'Marketing', level: 'lead' });
+    expect(audit[1].after_json).toEqual({ division: 'Marketing', level: 'spv' });
   });
 
   it('denies OD and a Sales Lead with the verbatim BI message', async () => {
@@ -546,6 +546,33 @@ describeDb('addEmployeeManually', () => {
     });
   });
 
+  it('creates an HRIS-picked employee CONNECTED (jarvis_id + office_email) and blocks a second account for the same person', async () => {
+    await seedMapping('ACCOUNT', 'ACCOUNT MANAGER', 'Account', 'staff');
+    await addEmployeeManually(sql, director(), {
+      employeeId: 'ZZ-JV1', nama: 'Dari HRIS', email: 'zz-jv1@zz.local',
+      divisi: 'ACCOUNT', jabatan: 'ACCOUNT MANAGER',
+      jarvisId: 'zz-jv-1', officeEmail: 'ZZ-JV1@Smarketing.id',
+    });
+    const made = (await listEmployees(sql)).find((e) => e.employeeId === 'ZZ-JV1');
+    expect(made?.hrisConnected).toBe(true);
+    expect(made?.officeEmail).toBe('zz-jv1@smarketing.id');
+
+    // Same Jarvis person under another NIK/email → rejected.
+    await expect(
+      addEmployeeManually(sql, director(), {
+        employeeId: 'ZZ-JV2', nama: 'x', email: 'other@zz.local',
+        divisi: 'ACCOUNT', jabatan: 'ACCOUNT MANAGER', jarvisId: 'zz-jv-1',
+      }),
+    ).rejects.toThrow(MSG_EMPLOYEE_EXISTS);
+    // Someone whose email is already another account's office email → rejected.
+    await expect(
+      addEmployeeManually(sql, director(), {
+        employeeId: 'ZZ-JV3', nama: 'x', email: 'zz-jv1@smarketing.id',
+        divisi: 'ACCOUNT', jabatan: 'ACCOUNT MANAGER',
+      }),
+    ).rejects.toThrow(MSG_EMPLOYEE_EXISTS);
+  });
+
   it('rejects a duplicate employee_id or email with a clean BI message', async () => {
     await seedEmployee('ZZ-DUP', 'ACCOUNT', 'ADMIN A&S'); // email zz-dup@zz.local
     await expect(
@@ -606,13 +633,13 @@ describe('BI messages are the exact ported strings', () => {
     expect(MSG_ADMIN_READ_DENIED).toBe('[anda tidak memiliki akses ke data ini]');
     expect(MSG_ROLE_MAPPING_DENIED).toBe('[hanya Director yang dapat mengelola role mapping]');
     expect(MSG_LAYERED_ROLE_DENIED).toBe('[hanya Director yang dapat mengelola layered role]');
-    expect(MSG_BAD_LEVEL).toBe("[level harus 'staff' atau 'lead']");
+    expect(MSG_BAD_LEVEL).toBe("[level harus 'staff', 'lead' atau 'spv']");
     // The ONE deliberate divergence from Go, logged in DECISIONS 2026-07-30:
     // `lead` joined LAYERED_ROLES with migrasi `20260730154210`, so the Go
     // wording now under-reports what the gate accepts. Go is retired
     // (CLAUDE.md §Stack) and is no longer the parity oracle for this string.
     // Every other message here is still byte-for-byte the ported one.
-    expect(MSG_BAD_ROLE).toBe("[role harus 'od', 'director', atau 'lead']");
+    expect(MSG_BAD_ROLE).toBe("[role harus 'od', 'director', 'spv', atau 'lead']");
     expect(MSG_INCOMPLETE).toBe('[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]');
   });
 

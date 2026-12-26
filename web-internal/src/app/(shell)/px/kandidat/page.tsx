@@ -31,7 +31,7 @@ const VERDICT_LABEL: Record<string, string> = {
 
 export default function KandidatPxPage() {
   const { role } = useAuth();
-  const canKonfirmasi = Boolean(role?.director || (role?.level === 'lead' && role?.division === 'Account') || role?.division === 'Account');
+  const canKonfirmasi = Boolean(role?.director || (role?.level === 'spv' && role?.division === 'Account') || role?.division === 'Account');
 
   const [rows, setRows] = useState<PxKandidat[] | null>(null);
   const [loading, setLoading] = useState(true);

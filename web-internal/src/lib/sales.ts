@@ -302,6 +302,11 @@ export interface ClosingInput {
    * tangan terakhir sebelum Finance; Finance hanya membaca link ini.
    */
   contract_attachment: string;
+  /**
+   * Catatan Closing — WAJIB (permintaan Sales 2026-11-23). Tampil di Client
+   * Record › Identitas & Baseline supaya tim operasional bisa membacanya.
+   */
+  catatan_closing: string;
 }
 
 // module0_sales.ClosingResult.

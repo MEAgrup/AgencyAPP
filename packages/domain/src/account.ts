@@ -38,6 +38,8 @@ import { bi, division, money, notification, permission, statemachine } from '@cd
 import { executors, withTransaction, type Queryable, type Sql, type TransactionSql } from '@cdps/db';
 import { onBriefReachedTerminal, validateBriefApproval } from './board';
 import * as stage from './stage';
+import { withLeadTeam } from './leadteam';
+import { canAssignPic, isiPicBriefBilaKosong, validatePicForDivision } from './task';
 import {
   effectiveGate,
   MSG_TIER_LOCKED,
@@ -73,6 +75,8 @@ export const MSG_INVALID_AM = '[Account Manager tidak valid: harus staff divisi 
 export const MSG_SAME_AM = '[Account Manager tujuan sama dengan yang sekarang]';
 /** Reassignment reason is mandatory (§3 Rule 3, logged). */
 export const MSG_REASON_REQUIRED = '[alasan reassignment wajib diisi]';
+/** LSEB-52: PIC KOL kosong pada Assign KOL (→ 400). Kandidat tak valid memakai pesan Kelola Task. */
+export const MSG_INVALID_KOL_PIC = '[PIC KOL tidak valid: harus staff divisi KOL yang aktif]';
 
 // ---------------------------------------------------------------------------
 // Errors — each carries the verbatim BI message. Status mapping follows the
@@ -121,7 +125,7 @@ export class ConflictError extends Error {
  * lead) or Director. OD (read-only) and any staff/AM are denied.
  */
 export function canManageAssignment(a: Actor): boolean {
-  return permission.isLead(a, ACCOUNT_DIVISION);
+  return permission.isSpv(a, ACCOUNT_DIVISION);
 }
 
 /**
@@ -144,6 +148,10 @@ export function canReadIntake(a: Actor): boolean {
 export interface IntakeService {
   serviceId: string;
   name: string;
+  /** LSEB-52: PIC Advertiser default layanan ini ('' = belum ditugaskan). */
+  assignedAdvertiserId: string;
+  /** Nama tampilan PIC Advertiser ('' bila belum ditugaskan). */
+  assignedAdvertiserNama: string;
 }
 
 /**
@@ -161,6 +169,10 @@ export interface IntakeClient {
   /** Services bought, oldest Service ID first; empty array (never absent) when none. */
   services: IntakeService[];
   releasedToAccountAt: Date | null;
+  /** LSEB-52: PIC KOL default klien ('' = belum ditugaskan). */
+  assignedKolId: string;
+  /** Nama tampilan PIC KOL ('' bila belum ditugaskan). */
+  assignedKolNama: string;
 }
 
 /**
@@ -170,6 +182,19 @@ export interface IntakeClient {
 export interface AMWorkload {
   amEmployeeId: string;
   activeClientCount: number;
+  /**
+   * The active clients behind `activeClientCount` (Yulianti 2026-11-25: the count
+   * on "Beban Kerja AM" opens this list). Same predicate as the count, so
+   * `clients.length === activeClientCount` always; ordered by store name.
+   * Empty array (never absent) is impossible here — an AM only appears with ≥1.
+   */
+  clients: AMWorkloadClient[];
+}
+
+/** One active client on an AM's workload list — just enough to link to `/clients/{id}`. */
+export interface AMWorkloadClient {
+  clientId: string;
+  toko: string;
 }
 
 /** Assignment reports the outcome of an assign / reassign action. */
@@ -194,14 +219,26 @@ export async function intakeQueue(sql: Queryable, actor: Actor): Promise<IntakeC
     {
       id: string; nama_pic: string; toko: string; kota: string; kategori: string;
       service_count: string; released_to_account_at: Date | null;
-      services: { service_id: string; name: string }[] | null;
+      services: { service_id: string; name: string; advertiser_id: string | null; advertiser_nama: string | null }[] | null;
+      assigned_kol_id: string | null; assigned_kol_nama: string | null;
     }[]
   >`
+    -- SVC tagihan komisi (renewal jenis bayar_komisi) bukan layanan yang
+    -- dibeli/di-onboard — dikecualikan (Yulianti 2026-11-25). Jenis lain tetap.
+    -- LSEB-52: PIC Advertiser default per layanan + PIC KOL default per klien.
     select c.id, c.nama_pic, c.toko, c.kota, c.kategori,
-           (select count(*) from services s where s.client_id = c.id) as service_count,
-           (select json_agg(json_build_object('service_id', s.id, 'name', s.name) order by s.id)
-              from services s where s.client_id = c.id) as services,
-           c.released_to_account_at
+           (select count(*) from services s where s.client_id = c.id and not s.tagihan_komisi) as service_count,
+           (select json_agg(json_build_object(
+                     'service_id', s.id, 'name', s.name,
+                     'advertiser_id', s.assigned_advertiser_id,
+                     'advertiser_nama', case when s.assigned_advertiser_id is null then null
+                                             else private.employee_display_name(s.assigned_advertiser_id) end)
+                   order by s.id)
+              from services s where s.client_id = c.id and not s.tagihan_komisi) as services,
+           c.released_to_account_at,
+           c.assigned_kol_id,
+           case when c.assigned_kol_id is null then null
+                else private.employee_display_name(c.assigned_kol_id) end as assigned_kol_nama
       from clients c
      where c.released_to_account_at is not null
        and c.assigned_am_id is null
@@ -210,13 +247,19 @@ export async function intakeQueue(sql: Queryable, actor: Actor): Promise<IntakeC
   return rows.map((r) => ({
     clientId: r.id, namaPic: r.nama_pic, toko: r.toko, kota: r.kota, kategori: r.kategori,
     serviceCount: Number(r.service_count),
-    services: (r.services ?? []).map((sv) => ({ serviceId: sv.service_id, name: sv.name })),
+    services: (r.services ?? []).map((sv) => ({
+      serviceId: sv.service_id, name: sv.name,
+      assignedAdvertiserId: sv.advertiser_id ?? '', assignedAdvertiserNama: sv.advertiser_nama ?? '',
+    })),
     releasedToAccountAt: r.released_to_account_at,
+    assignedKolId: r.assigned_kol_id ?? '',
+    assignedKolNama: r.assigned_kol_nama ?? '',
   }));
 }
 
 /**
- * workload returns each AM's active-client count (§3 Rule 5), highest first.
+ * workload returns each AM's active-client count (§3 Rule 5), highest first,
+ * plus the clients behind that count (2026-11-27, so the count is clickable).
  * "Active" = a released, non-dormant client currently owned by that AM. Read
  * gate: SPV/Head Account or OD/Director.
  */
@@ -224,15 +267,24 @@ export async function workload(sql: Queryable, actor: Actor): Promise<AMWorkload
   if (!canReadIntake(actor)) {
     throw new ForbiddenError(MSG_INTAKE_FORBIDDEN);
   }
-  const rows = await sql<{ assigned_am_id: string; active_count: string }[]>`
-    select assigned_am_id, count(*) as active_count
+  // One pass, one predicate: the list is aggregated in the SAME group as the
+  // count, so the number on the dashboard and the list it opens can never drift.
+  const rows = await sql<
+    { assigned_am_id: string; active_count: string; clients: { client_id: string; toko: string }[] }[]
+  >`
+    select assigned_am_id, count(*) as active_count,
+           json_agg(json_build_object('client_id', id, 'toko', toko) order by toko asc, id asc) as clients
       from clients
      where assigned_am_id is not null
        and released_to_account_at is not null
        and dormant_at is null
      group by assigned_am_id
      order by active_count desc, assigned_am_id asc`;
-  return rows.map((r) => ({ amEmployeeId: r.assigned_am_id, activeClientCount: Number(r.active_count) }));
+  return rows.map((r) => ({
+    amEmployeeId: r.assigned_am_id,
+    activeClientCount: Number(r.active_count),
+    clients: (r.clients ?? []).map((c) => ({ clientId: c.client_id, toko: c.toko })),
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -364,6 +416,392 @@ export async function reassignAM(
     });
     return { clientId, previousAm: current, assignedAm: newAm, assignedBy: actor.employeeId, reason: why };
   });
+}
+
+// ---------------------------------------------------------------------------
+// LSEB-52 — Assign Advertiser (per layanan) & Assign KOL (per klien) dari
+// Antrean Intake (request Yulianti Handayani 2026-12-14, instruksi pemilik
+// 2026-12-17; docs/decisions/2026-12-17-intake-assign-advertiser-kol.md).
+//
+// Sama seperti AM, ini RELASI (penunjuk PIC default), bukan status: ditulis
+// lewat UPDATE terjaga + baris audit immutable, tanpa mesin status. Bedanya
+// dengan AM: penugasan ini TIDAK mengeluarkan klien dari Antrean Intake (yang
+// mengeluarkan tetap hanya Assign AM), boleh diganti kapan saja (tercatat
+// sebelum→sesudah), dan berlaku juga sesudah AM ditunjuk.
+//
+// Cara ia "meneruskan antrean" ke akun PIC TIDAK membuat jalur baca kedua:
+// PIC default dipakai di satu-satunya titik lahir Brief (`insertBrief`) dan
+// mengisi Brief terbuka yang belum ber-PIC lewat primitif yang sudah ada
+// (`task.isiPicBriefBilaKosong`) — jadi Brief itu muncul di antrean PIC lewat
+// `assigned_pic` seperti Brief yang ditetapkan dari Kelola Task. PIC Brief yang
+// sudah terisi tidak pernah ditimpa; penggantian per Brief tetap Kelola Task.
+// ---------------------------------------------------------------------------
+
+/** Divisi CDPS PIC Advertiser (cermin `ads.ADS_DIVISION`). */
+export const INTAKE_ADS_DIVISION = 'Ads';
+/** Divisi CDPS PIC KOL (cermin `kol.KOL_DIVISION`). */
+export const INTAKE_KOL_DIVISION = 'KOL';
+
+/** Aktor tidak berwenang menugaskan Advertiser dari Antrean Intake (→ 403). */
+export const MSG_ASSIGN_ADVERTISER_FORBIDDEN = '[anda tidak memiliki akses untuk menugaskan Advertiser]';
+/** Aktor tidak berwenang menugaskan KOL dari Antrean Intake (→ 403). */
+export const MSG_ASSIGN_KOL_FORBIDDEN = '[anda tidak memiliki akses untuk menugaskan KOL]';
+/** Peran tidak punya daftar klien advertiser (→ 403). */
+export const MSG_KLIEN_ADVERTISER_FORBIDDEN = '[anda tidak memiliki akses ke daftar klien advertiser]';
+/** Tidak ada pasangan layanan → advertiser yang dikirim (→ 400). */
+export const MSG_ADVERTISER_ASSIGNMENT_EMPTY = '[pilih minimal satu layanan beserta advertiser-nya]';
+/** Layanan yang dikirim bukan layanan (non-komisi) milik klien ini, atau terkirim dua kali (→ 400). */
+export const MSG_ADVERTISER_SERVICE_INVALID = '[layanan tidak valid untuk klien ini]';
+
+/** Status Brief yang tidak lagi menerima PIC default (selesai / di-dispatch ke vendor). */
+const BRIEF_STATUS_TANPA_PIC_DEFAULT = ['[Approved]', '[Dispatched to Vendor]'];
+
+/**
+ * canAssignIntakeAdvertiser — gerbang Assign Advertiser. SENGAJA = gerbang
+ * Tetapkan PIC Brief Ads di Kelola Task (`task.canAssignPic(actor, 'Ads')`):
+ * Director, SPV yang mencakup divisi Ads (utama/tambahan), dan SPV/Head of
+ * Account (keputusan 2026-11-27 pic-ads-head-of-account). Satu jawaban untuk
+ * "siapa boleh menunjuk Advertiser", di mana pun tombolnya berada.
+ */
+export function canAssignIntakeAdvertiser(a: Actor): boolean {
+  return canAssignPic(a, INTAKE_ADS_DIVISION);
+}
+
+/**
+ * canAssignIntakeKol — gerbang Assign KOL = `task.canAssignPic(actor, 'KOL')`:
+ * Director atau SPV yang mencakup divisi KOL (utama/tambahan, keputusan
+ * 2026-12-16 SPV multi-divisi). OD tidak pernah (read-only).
+ */
+export function canAssignIntakeKol(a: Actor): boolean {
+  return canAssignPic(a, INTAKE_KOL_DIVISION);
+}
+
+/** Satu pasangan layanan → advertiser pada Assign Advertiser. */
+export interface AdvertiserAssignmentInput {
+  serviceId: string;
+  advertiserId: string;
+}
+
+/** Hasil Assign Advertiser per layanan. */
+export interface AdvertiserAssignmentResult {
+  serviceId: string;
+  previousAdvertiser: string | null;
+  assignedAdvertiser: string;
+}
+
+/** Hasil Assign Advertiser (semua layanan dalam satu transaksi). */
+export interface IntakeAdvertiserAssignment {
+  clientId: string;
+  assignments: AdvertiserAssignmentResult[];
+  /** Brief Ads terbuka yang belum ber-PIC dan kini terisi PIC default. */
+  briefsFilled: number;
+  assignedBy: string;
+}
+
+/** Hasil Assign KOL (level klien). */
+export interface IntakeKolAssignment {
+  clientId: string;
+  previousKol: string | null;
+  assignedKol: string;
+  briefsFilled: number;
+  assignedBy: string;
+}
+
+/**
+ * isiBriefTerbukaTanpaPic mengisi PIC Brief TERBUKA divisi `division` yang
+ * belum ber-PIC pada layanan-layanan `serviceIds` — lewat primitif
+ * `task.isiPicBriefBilaKosong` (tidak menimpa, diaudit `pic_assigned`).
+ */
+async function isiBriefTerbukaTanpaPic(
+  tx: Queryable, actor: Actor, serviceIds: string[], division: string, picId: string,
+): Promise<number> {
+  if (serviceIds.length === 0) return 0;
+  const rows = await tx<{ id: string }[]>`
+    select b.id from briefs b
+     where b.service_id = any(${serviceIds}::text[])
+       and b.assigned_division = ${division}
+       and b.assigned_pic is null
+       and b.status <> all(${BRIEF_STATUS_TANPA_PIC_DEFAULT}::text[])
+     order by b.id asc`;
+  let n = 0;
+  for (const r of rows) {
+    if (await isiPicBriefBilaKosong(tx, r.id, picId, actor, 'antrean_intake')) n += 1;
+  }
+  return n;
+}
+
+/**
+ * assignIntakeAdvertisers menetapkan PIC Advertiser default PER LAYANAN untuk
+ * klien yang sudah dirilis ke Account (request Yulianti: satu klien bisa punya
+ * beberapa layanan iklan di platform berbeda, masing-masing advertiser-nya).
+ * "Satu PIC untuk semua layanan" = UI mengirim advertiser yang sama untuk
+ * setiap layanan. Advertiser wajib staff Ads aktif (validator Kelola Task).
+ * Semua layanan + auditnya + pengisian Brief terbuka commit dalam satu transaksi.
+ */
+export async function assignIntakeAdvertisers(
+  sql: Sql, actor: Actor, clientId: string, items: AdvertiserAssignmentInput[],
+): Promise<IntakeAdvertiserAssignment> {
+  if (!canAssignIntakeAdvertiser(actor)) {
+    throw new ForbiddenError(MSG_ASSIGN_ADVERTISER_FORBIDDEN);
+  }
+  const list = (items ?? []).map((it) => ({
+    serviceId: (it?.serviceId ?? '').trim(), advertiserId: (it?.advertiserId ?? '').trim(),
+  }));
+  if (list.length === 0) {
+    throw new ValidationError(MSG_ADVERTISER_ASSIGNMENT_EMPTY);
+  }
+  const seen = new Set<string>();
+  for (const it of list) {
+    if (it.serviceId === '' || seen.has(it.serviceId)) {
+      throw new ValidationError(MSG_ADVERTISER_SERVICE_INVALID);
+    }
+    if (it.advertiserId === '') {
+      throw new ValidationError(MSG_ADVERTISER_ASSIGNMENT_EMPTY);
+    }
+    seen.add(it.serviceId);
+  }
+
+  return withTransaction(sql, async (tx) => {
+    const ex = executors(tx);
+    const { released } = await lockClientForAssignment(tx, clientId);
+    if (!released) {
+      throw new NotFoundError();
+    }
+    const ids = list.map((it) => it.serviceId);
+    const svc = await tx<{ id: string; assigned_advertiser_id: string | null }[]>`
+      select id, assigned_advertiser_id from services
+       where client_id = ${clientId} and id = any(${ids}::text[]) and not tagihan_komisi
+       order by id for update`;
+    if (svc.length !== list.length) {
+      throw new ValidationError(MSG_ADVERTISER_SERVICE_INVALID);
+    }
+    for (const adv of new Set(list.map((it) => it.advertiserId))) {
+      await validatePicForDivision(tx, adv, INTAKE_ADS_DIVISION);
+    }
+    const current = new Map(svc.map((r) => [r.id, r.assigned_advertiser_id]));
+    const assignments: AdvertiserAssignmentResult[] = [];
+    let briefsFilled = 0;
+    for (const it of list) {
+      const prev = current.get(it.serviceId) ?? null;
+      if (prev !== it.advertiserId) {
+        await tx`update services set assigned_advertiser_id = ${it.advertiserId} where id = ${it.serviceId}`;
+        await ex.audit.insertAudit({
+          entityType: 'service', entityId: it.serviceId, actorEmployeeId: actor.employeeId,
+          action: 'advertiser_assigned',
+          beforeJson: { assigned_advertiser_id: prev },
+          afterJson: { assigned_advertiser_id: it.advertiserId, assigned_by: actor.employeeId, via: 'antrean_intake' },
+          createdBy: actor.employeeId,
+        });
+      }
+      briefsFilled += await isiBriefTerbukaTanpaPic(tx, actor, [it.serviceId], INTAKE_ADS_DIVISION, it.advertiserId);
+      assignments.push({ serviceId: it.serviceId, previousAdvertiser: prev, assignedAdvertiser: it.advertiserId });
+    }
+    const baru = new Set(assignments.filter((a) => a.previousAdvertiser !== a.assignedAdvertiser).map((a) => a.assignedAdvertiser));
+    for (const adv of baru) {
+      await notifyAdvertiserDitugaskan(tx, actor, clientId, adv);
+    }
+    return { clientId, assignments, briefsFilled, assignedBy: actor.employeeId };
+  });
+}
+
+/**
+ * notifyAdvertiserDitugaskan — lonceng ke advertiser yang BARU ditetapkan
+ * (katalog v34, 2026-12-23). Satu notifikasi per advertiser per klien, walau ia
+ * menerima beberapa layanan sekaligus. Tujuannya `/ads`: daftar "Klien yang
+ * ditugaskan ke saya" di sana memuat klien ini sebelum Brief-nya ada.
+ *
+ * Guard katalog sama dengan `task.notifyPicDitugaskan`: kode yang ter-deploy
+ * sebelum migrasinya tidak boleh menggagalkan penugasan.
+ */
+async function notifyAdvertiserDitugaskan(tx: Queryable, actor: Actor, clientId: string, advertiserId: string): Promise<void> {
+  const event = notification.EVENTS.AdvertiserDitugaskan;
+  const terdaftar = await tx<{ ok: number }[]>`select 1 as ok from notif_events where event_type = ${event}`;
+  if (terdaftar.length === 0) {
+    return;
+  }
+  const info = await tx<{ toko: string }[]>`select toko from clients where id = ${clientId}`;
+  const q = new URLSearchParams({ klien: info[0]?.toko ?? clientId });
+  await notification.emit(executors(tx).notify, {
+    event, entityType: 'client', entityId: clientId, actor: actor.employeeId,
+    deepLink: `/ads?${q.toString()}`,
+    explicitRecipients: [advertiserId],
+  });
+}
+
+/** Status layanan yang tidak lagi butuh advertiser. */
+const SERVICE_STATUS_SELESAI = ['[Done]', '[Cancelled — Service Voided]'];
+
+/** Satu layanan pada daftar penugasan advertiser. */
+export interface PenugasanLayanan {
+  serviceId: string;
+  name: string;
+  assignedAdvertiserId: string;
+  assignedAdvertiserNama: string;
+}
+
+/** Satu klien pada daftar penugasan advertiser (klien yang sudah ber-AM). */
+export interface PenugasanAdvertiserKlien {
+  clientId: string;
+  toko: string;
+  namaPic: string;
+  amNama: string;
+  services: PenugasanLayanan[];
+}
+
+/**
+ * daftarPenugasanAdvertiser — klien yang SUDAH ber-AM beserta advertiser tiap
+ * layanannya, supaya penugasan tetap bisa dibuat/diganti setelah klien keluar
+ * dari Antrean Intake (2026-12-23). Tulisannya tetap `assignIntakeAdvertisers`.
+ * Klien yang belum punya advertiser sama sekali tampil lebih dulu. Gerbang = yang boleh menugaskan.
+ */
+export async function daftarPenugasanAdvertiser(sql: Queryable, actor: Actor): Promise<PenugasanAdvertiserKlien[]> {
+  if (!canAssignIntakeAdvertiser(actor)) {
+    throw new ForbiddenError(MSG_ASSIGN_ADVERTISER_FORBIDDEN);
+  }
+  const rows = await sql<{
+    id: string; toko: string; nama_pic: string; am_nama: string | null;
+    services: { service_id: string; name: string; advertiser_id: string | null; advertiser_nama: string | null }[];
+  }[]>`
+    select c.id, c.toko, c.nama_pic, private.employee_display_name(c.assigned_am_id) as am_nama,
+           json_agg(json_build_object(
+             'service_id', s.id, 'name', s.name, 'advertiser_id', s.assigned_advertiser_id,
+             'advertiser_nama', case when s.assigned_advertiser_id is null then null
+                                     else private.employee_display_name(s.assigned_advertiser_id) end)
+             order by s.id) as services
+      from clients c
+      join services s on s.client_id = c.id and not s.tagihan_komisi
+                     and s.status <> all(${SERVICE_STATUS_SELESAI}::text[])
+     where c.released_to_account_at is not null and c.assigned_am_id is not null and c.dormant_at is null
+     group by c.id
+     order by bool_and(s.assigned_advertiser_id is null) desc, c.toko asc, c.id asc`;
+  return rows.map((r) => ({
+    clientId: r.id, toko: r.toko, namaPic: r.nama_pic, amNama: r.am_nama ?? '',
+    services: r.services.map((s) => ({
+      serviceId: s.service_id, name: s.name,
+      assignedAdvertiserId: s.advertiser_id ?? '', assignedAdvertiserNama: s.advertiser_nama ?? '',
+    })),
+  }));
+}
+
+/** Satu klien yang dipegang seorang advertiser, termasuk sebelum Brief-nya ada. */
+export interface KlienAdvertiser {
+  clientId: string;
+  toko: string;
+  amNama: string;
+  layanan: string[];
+  advertiserNama: string[];
+  /** Jumlah Brief Ads klien ini (di luar yang batal). 0 = AM belum mengirim Brief. */
+  jumlahBrief: number;
+  /** Riset terakhir klien ini oleh siapa pun (ISO), `null` = belum pernah. */
+  risetShopeeTerakhir: string | null;
+  risetTiktokTerakhir: string | null;
+}
+
+/**
+ * klienAdvertiser — "Klien yang ditugaskan ke saya" di `/ads` (2026-12-23).
+ * Staff Ads: hanya penugasannya sendiri. SPV Ads, Director, OD: semua klien yang
+ * punya advertiser. Peran lain ditolak.
+ */
+export async function klienAdvertiser(sql: Queryable, actor: Actor): Promise<KlienAdvertiser[]> {
+  const semua = permission.canReadAll(actor) || permission.isSpv(actor, INTAKE_ADS_DIVISION);
+  if (!semua && !(permission.inDivision(actor, INTAKE_ADS_DIVISION) && permission.isStaffOrTeamLead(actor))) {
+    throw new ForbiddenError(MSG_KLIEN_ADVERTISER_FORBIDDEN);
+  }
+  const rows = await sql<{
+    id: string; toko: string; am_nama: string | null; layanan: string[]; advertiser_nama: string[];
+    jumlah_brief: string; riset_shopee: Date | null; riset_tiktok: Date | null;
+  }[]>`
+    select c.id, c.toko,
+           case when c.assigned_am_id is null then null else private.employee_display_name(c.assigned_am_id) end as am_nama,
+           array_agg(s.name order by s.id) as layanan,
+           array_agg(distinct coalesce(private.employee_display_name(s.assigned_advertiser_id), s.assigned_advertiser_id)) as advertiser_nama,
+           (select count(*) from briefs b join services sb on sb.id = b.service_id
+             where sb.client_id = c.id and b.assigned_division = ${INTAKE_ADS_DIVISION}
+               and b.status <> '[Cancelled — Service Voided]') as jumlah_brief,
+           (select max(r.created_at) from screening_run r where r.client_id = c.id and r.jenis = 'screening') as riset_shopee,
+           (select max(r.created_at) from adsscanner_run r where r.client_id = c.id) as riset_tiktok
+      from clients c
+      join services s on s.client_id = c.id and not s.tagihan_komisi
+                     and s.status <> all(${SERVICE_STATUS_SELESAI}::text[])
+                     and s.assigned_advertiser_id is not null
+                     and (${semua} or s.assigned_advertiser_id = ${actor.employeeId})
+     where c.released_to_account_at is not null and c.dormant_at is null
+     group by c.id
+     order by c.toko asc, c.id asc`;
+  return rows.map((r) => ({
+    clientId: r.id, toko: r.toko, amNama: r.am_nama ?? '', layanan: r.layanan, advertiserNama: r.advertiser_nama,
+    jumlahBrief: Number(r.jumlah_brief),
+    risetShopeeTerakhir: r.riset_shopee ? r.riset_shopee.toISOString() : null,
+    risetTiktokTerakhir: r.riset_tiktok ? r.riset_tiktok.toISOString() : null,
+  }));
+}
+
+/**
+ * assignIntakeKol menetapkan PIC KOL default SATU KALI pada level klien (PIC
+ * KOL bertanggung jawab atas klien secara keseluruhan, seperti AM). PIC wajib
+ * staff KOL aktif (validator Kelola Task). Brief KOL terbuka tanpa PIC di semua
+ * layanan klien ikut terisi.
+ */
+export async function assignIntakeKol(
+  sql: Sql, actor: Actor, clientId: string, kolId: string,
+): Promise<IntakeKolAssignment> {
+  if (!canAssignIntakeKol(actor)) {
+    throw new ForbiddenError(MSG_ASSIGN_KOL_FORBIDDEN);
+  }
+  const kol = (kolId ?? '').trim();
+  if (kol === '') {
+    throw new ValidationError(MSG_INVALID_KOL_PIC);
+  }
+  return withTransaction(sql, async (tx) => {
+    const ex = executors(tx);
+    const rows = await tx<{ released_to_account_at: Date | null; assigned_kol_id: string | null }[]>`
+      select released_to_account_at, assigned_kol_id from clients where id = ${clientId} for update`;
+    if (rows.length === 0 || rows[0].released_to_account_at === null) {
+      throw new NotFoundError();
+    }
+    await validatePicForDivision(tx, kol, INTAKE_KOL_DIVISION);
+    const prev = rows[0].assigned_kol_id;
+    if (prev !== kol) {
+      await tx`update clients set assigned_kol_id = ${kol} where id = ${clientId}`;
+      await ex.audit.insertAudit({
+        entityType: 'client', entityId: clientId, actorEmployeeId: actor.employeeId, action: 'kol_assigned',
+        beforeJson: { assigned_kol_id: prev },
+        afterJson: { assigned_kol_id: kol, assigned_by: actor.employeeId, via: 'antrean_intake' },
+        createdBy: actor.employeeId,
+      });
+    }
+    const svc = await tx<{ id: string }[]>`select id from services where client_id = ${clientId} order by id`;
+    const briefsFilled = await isiBriefTerbukaTanpaPic(tx, actor, svc.map((s) => s.id), INTAKE_KOL_DIVISION, kol);
+    return { clientId, previousKol: prev, assignedKol: kol, briefsFilled, assignedBy: actor.employeeId };
+  });
+}
+
+/**
+ * defaultBriefPic — PIC awal Brief baru dari penugasan Antrean Intake:
+ * Brief Ads → advertiser default layanannya; Brief KOL → PIC KOL default
+ * kliennya. Hanya dipakai bila orang itu MASIH lolos validator Kelola Task
+ * (staff aktif divisi tujuan) — orang yang sudah pindah/nonaktif diabaikan
+ * diam-diam dan Brief lahir tanpa PIC seperti sebelum LSEB-52 (bukan galat:
+ * AM tidak boleh terhalang membuat Brief karena data PIC default basi).
+ */
+export async function defaultBriefPic(tx: Queryable, serviceId: string, division: string): Promise<string | null> {
+  if (division !== INTAKE_ADS_DIVISION && division !== INTAKE_KOL_DIVISION) {
+    return null;
+  }
+  const rows = division === INTAKE_ADS_DIVISION
+    ? await tx<{ pic: string | null }[]>`select assigned_advertiser_id as pic from services where id = ${serviceId}`
+    : await tx<{ pic: string | null }[]>`
+        select c.assigned_kol_id as pic from clients c where c.id = private.service_client_id(${serviceId})`;
+  const pic = rows[0]?.pic ?? null;
+  if (!pic) {
+    return null;
+  }
+  try {
+    await validatePicForDivision(tx, pic, division);
+    return pic;
+  } catch {
+    return null;
+  }
 }
 
 // ===========================================================================
@@ -634,7 +1072,7 @@ export interface StrategyRequirement {
  * Director (isLead grants Directors lead authority everywhere).
  */
 export function canApproveStrategy(a: Actor): boolean {
-  return permission.isLead(a, ACCOUNT_DIVISION);
+  return permission.isSpv(a, ACCOUNT_DIVISION);
 }
 
 // --- Input validation ---
@@ -1155,17 +1593,20 @@ export async function getStrategy(sql: Queryable, actor: Actor, strategyId: stri
  * Account lead / OD / Director see all; an Account staff AM sees those on clients
  * they own; anyone else is forbidden.
  */
-export async function listStrategies(sql: Queryable, actor: Actor): Promise<Strategy[]> {
+export async function listStrategies(sql: Queryable, actor0: Actor): Promise<Strategy[]> {
+  const actor = await withLeadTeam(sql, actor0);
+  // Lead (tim, 2026-12-15): AM pemilik = diri sendiri + anggota tim aktif.
+  const ownerIds = [actor.employeeId, ...(actor.teamMemberIds ?? [])];
   const cols = strategyCols(sql);
   let rows: StrategyRow[];
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
     rows = await sql<StrategyRow[]>`select ${cols} from strategy_plans sp order by sp.id desc`;
-  } else if (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelStaff) {
+  } else if ((permission.inDivision(actor, ACCOUNT_DIVISION) && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
     rows = await sql<StrategyRow[]>`
       select ${cols} from strategy_plans sp
         join services sv on sv.id = sp.service_id
         join clients c on c.id = sv.client_id
-       where c.assigned_am_id = ${actor.employeeId}
+       where c.assigned_am_id = any(${ownerIds}::text[])
        order by sp.id desc`;
   } else {
     throw new ForbiddenError(MSG_STRATEGY_FORBIDDEN);
@@ -1289,6 +1730,13 @@ export interface ServiceQueueRow {
   /** the client's target GMV — the anchor + ±20% baseline for a new Strategy (QA revisi). */
   clientTargetGmv: string | null;
   releasedToAccountAt: Date | null;
+  /**
+   * LSEB-48 — Riset Awal klien sudah disubmit (tingkat klien, O57). Syarat
+   * `createStrategi`; UI memakainya untuk mengunci tombol Buat Strategi dan
+   * mengarahkan AM ke "Mulai Riset & Interview". Definisi sama dengan
+   * `strategi.risetAwalSelesai`.
+   */
+  risetAwalSelesai: boolean;
 }
 
 interface ServiceQueueDbRow {
@@ -1311,6 +1759,7 @@ interface ServiceQueueDbRow {
   brief_count: string;
   client_target_gmv: string | null;
   released_to_account_at: Date | null;
+  riset_awal_selesai: boolean;
 }
 
 function rowToServiceQueue(r: ServiceQueueDbRow): ServiceQueueRow {
@@ -1340,6 +1789,7 @@ function rowToServiceQueue(r: ServiceQueueDbRow): ServiceQueueRow {
     briefCount: Number(r.brief_count),
     clientTargetGmv: numOrNull(r.client_target_gmv),
     releasedToAccountAt: r.released_to_account_at,
+    risetAwalSelesai: r.riset_awal_selesai === true,
   };
 }
 
@@ -1358,13 +1808,16 @@ function serviceQueueCols(sql: Queryable) {
     (select g.keputusan_am from service_plan_gate g where g.service_id = sv.id) as gate_decision,
     c.assigned_am_id,
     sp.id as strategy_id, sp.status as strategy_status,
-    (select s.id from strategi s where s.contract_id = sv.contract_id
+    (select s.id from strategi s where s.contract_id = payung_contract_of(sv.contract_id)
       order by (s.status = 'Aktif') desc, s.versi_no desc limit 1) as strategi_id,
-    (select s.status from strategi s where s.contract_id = sv.contract_id
+    (select s.status from strategi s where s.contract_id = payung_contract_of(sv.contract_id)
       order by (s.status = 'Aktif') desc, s.versi_no desc limit 1) as strategi_status,
     (select count(*) from briefs b where b.service_id = sv.id) as brief_count,
     c.target_gmv as client_target_gmv,
-    c.released_to_account_at`;
+    c.released_to_account_at,
+    exists (select 1 from interview i
+              join interview_riset_awal ra on ra.interview_id = i.id
+             where i.client_id = sv.client_id and ra.status = 'Selesai') as riset_awal_selesai`;
 }
 
 /**
@@ -1379,8 +1832,15 @@ function serviceQueueCols(sql: Queryable) {
  * RLS is the second wall, not the first: an Account lead only sees these rows at
  * all because of the division arms added in 20260805060000; before that this
  * read returned an empty list for the very role §3 Rule 1 puts in charge.
+ *
+ * Satu pengecualian yang BUKAN filter status: SVC `tagihan_komisi` (lahir dari
+ * renewal jenis `bayar_komisi`) adalah tagihan, bukan layanan yang di-onboard —
+ * ia tidak pernah masuk antrean ini (Yulianti 2026-11-25).
  */
-export async function serviceQueue(sql: Queryable, actor: Actor): Promise<ServiceQueueRow[]> {
+export async function serviceQueue(sql: Queryable, actor0: Actor): Promise<ServiceQueueRow[]> {
+  const actor = await withLeadTeam(sql, actor0);
+  // Lead (tim, 2026-12-15): AM pemilik = diri sendiri + anggota tim aktif.
+  const ownerIds = [actor.employeeId, ...(actor.teamMemberIds ?? [])];
   const cols = serviceQueueCols(sql);
   let rows: ServiceQueueDbRow[];
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
@@ -1392,14 +1852,16 @@ export async function serviceQueue(sql: Queryable, actor: Actor): Promise<Servic
         join clients c on c.id = sv.client_id
         left join strategy_plans sp on sp.service_id = sv.id
        where c.released_to_account_at is not null
+         and not sv.tagihan_komisi
        order by c.released_to_account_at asc, sv.id asc`;
-  } else if (actor.role.division === ACCOUNT_DIVISION && actor.role.level === permission.LevelStaff) {
+  } else if ((permission.inDivision(actor, ACCOUNT_DIVISION) && permission.isStaffOrTeamLead(actor)) || permission.isTeamLead(actor)) {
     rows = await sql<ServiceQueueDbRow[]>`
       select ${cols}
         from services sv
         join clients c on c.id = sv.client_id
         left join strategy_plans sp on sp.service_id = sv.id
-       where c.assigned_am_id = ${actor.employeeId}
+       where c.assigned_am_id = any(${ownerIds}::text[])
+         and not sv.tagihan_komisi
        order by c.released_to_account_at asc, sv.id asc`;
   } else {
     throw new ForbiddenError(MSG_SERVICE_QUEUE_FORBIDDEN);
@@ -1479,7 +1941,7 @@ export async function guardBriefCreation(sql: Queryable, serviceId: string): Pro
            sv.plan_tier, g.keputusan_am,
            exists (
              select 1 from strategi s
-              where s.contract_id = sv.contract_id and s.status = 'Aktif'
+              where s.contract_id = payung_contract_of(sv.contract_id) and s.status = 'Aktif'
            ) as strategi_aktif
       from services sv
       left join service_plan_gate g on g.service_id = sv.id
@@ -1560,7 +2022,7 @@ export async function setStrategyRequirement(
     const svc = rows[0];
     // M6-OA-1: owning AM OR Account lead/SPV OR Director. OD is read-only.
     const isOwnerAm = svc.assigned_am_id === actor.employeeId;
-    if (!(permission.isLead(actor, ACCOUNT_DIVISION) || isOwnerAm)) {
+    if (!(permission.isSpv(actor, ACCOUNT_DIVISION) || isOwnerAm)) {
       throw new ForbiddenError(MSG_OVERRIDE_FORBIDDEN);
     }
     if (svc.status !== SERVICE_STATUS_AWAITING_ONBOARDING) {
@@ -1576,20 +2038,26 @@ export async function setStrategyRequirement(
     // detach the Service from a Plan someone is reviewing or has agreed. A bare
     // Draft does not bind yet; it is named in the audit so nobody loses it.
     const strategi = svc.contract_id === null ? [] : await tx<{ id: string; status: string }[]>`
-      select id, status from strategi where contract_id = ${svc.contract_id} order by id`;
+      select id, status from strategi where contract_id = payung_contract_of(${svc.contract_id}) order by id`;
     // strategi.STRATEGI_DIAJUKAN / Aktif / STRATEGI_DRAFT_REVISI (account never imports strategi).
     if (strategi.some((r) => ['Diajukan', 'Aktif', 'Draft Revisi'].includes(r.status))) {
       throw new ConflictError(MSG_STRATEGI_EXISTS);
     }
-    // M6C S4: `plan_wajib` is locked on — the catalog decided, no manual answer.
-    if (!requires && svc.plan_tier === TIER_PLAN_WAJIB) {
+    // M6C S4: `plan_wajib` is locked on — the catalog decided, no manual answer —
+    // KECUALI untuk SPV/Head Account atau Director pada kasus khusus (keputusan
+    // pemilik 2026-12-17, LSEB-48, menutup open item JALUR-PLAN-WAJIB-DIRECT).
+    // AM/staff tetap ditolak dengan pesan yang sama seperti sebelumnya; alasan
+    // wajib (di atas) dan audit `strategy_requirement_override` (di bawah) sama
+    // dengan override lain.
+    if (!requires && svc.plan_tier === TIER_PLAN_WAJIB
+        && !(actor.role.director || permission.isSpv(actor, ACCOUNT_DIVISION))) {
       throw new ConflictError(MSG_TIER_LOCKED);
     }
     // Dropping the Plan is a de-escalation, and de-escalation is SPV/Head Account
     // or Director authority (M6C Rule 12) — the owning AM may still ADD a Plan.
     // Same predicate as `plangate.canApproveDeescalation`, which cannot be
     // imported here (plangate imports account).
-    if (!requires && !(actor.role.director || permission.isLead(actor, ACCOUNT_DIVISION))) {
+    if (!requires && !(actor.role.director || permission.isSpv(actor, ACCOUNT_DIVISION))) {
       throw new ForbiddenError(MSG_OVERRIDE_FORBIDDEN);
     }
     const strategiDraftId = strategi.find((r) => r.status === 'Draft')?.id ?? null;
@@ -1866,6 +2334,23 @@ export interface BriefInput {
    * satu baris pun berubah di jalur baca.
    */
   sourceCreativeBriefId?: string | null;
+  /**
+   * LSEB-28 — "Jenis Kebutuhan Creative" (`script` | `content_idea`). WAJIB
+   * di form Buat Brief bila Divisi Tujuan = Creative; ditolak untuk divisi
+   * lain. Jalur pewarisan Plan (M6B) tidak mengisinya ⇒ NULL = perilaku lama.
+   */
+  creativeNeedType?: string | null;
+}
+
+/** LSEB-28 — nilai sah "Jenis Kebutuhan Creative". */
+export const CREATIVE_NEED_TYPES = ['script', 'content_idea'] as const;
+export type CreativeNeedType = (typeof CREATIVE_NEED_TYPES)[number];
+export const CREATIVE_NEED_LABEL: Record<CreativeNeedType, string> = { script: 'Script', content_idea: 'Content Idea' };
+export const MSG_JENIS_KEBUTUHAN_CREATIVE_TIDAK_VALID = '[Jenis Kebutuhan Creative tidak valid, pilih Script atau Content Idea]';
+export const MSG_JENIS_KEBUTUHAN_CREATIVE_BUKAN_CREATIVE = '[Jenis Kebutuhan Creative hanya untuk Brief divisi Creative]';
+
+export function isCreativeNeedType(v: string): v is CreativeNeedType {
+  return (CREATIVE_NEED_TYPES as readonly string[]).includes(v);
 }
 
 /** A Brief record (BRF-). */
@@ -1913,6 +2398,8 @@ export interface Brief {
   budget: string | null;
   /** A-req-2 — Brief Creative sumber (K-3); `null` kalau tidak ditunjuk. */
   sourceCreativeBriefId: string | null;
+  /** LSEB-28 — Jenis Kebutuhan Creative; `null` = Brief lama / divisi lain. */
+  creativeNeedType: CreativeNeedType | null;
   /**
    * A-req-3 — jumlah unit kerja anak (Asset / Campaign / Booking / Sesi Live),
    * pada SETIAP baca Brief termasuk baris antrean divisi. Dihitung lewat
@@ -1938,6 +2425,12 @@ export interface Brief {
    * tersimpan; `status` mesin `brief_task` tidak disentuh.
    */
   intakeState: BriefIntakeState;
+  /**
+   * Link hasil pengerjaan (keputusan 2026-12-16-link-hasil-brief-task) —
+   * ditulis engine M12 saat [In Progress]→[Submitted]. `null` = belum ada.
+   * Hanya dibaca permukaan internal; portal klien tidak memilih kolom ini.
+   */
+  outputLink: string | null;
 }
 
 /** Status intake turunan sebuah Brief (lihat `Brief.intakeState`). */
@@ -2065,6 +2558,28 @@ function validateBrief(input: BriefInput): void {
   }
 }
 
+/**
+ * validateCreativeNeedType — LSEB-28: form Buat Brief (jalur manual
+ * `createBrief`) WAJIB memilih Jenis Kebutuhan Creative bila Divisi Tujuan =
+ * Creative, dan menolaknya untuk divisi lain (ditolak, bukan dibuang diam-diam —
+ * pola K-1 `assignedPic`). Dipanggil HANYA dari `createBrief`: jalur pewarisan
+ * Plan (M6B) tidak punya field ini dan Brief-nya lahir NULL (= perilaku lama).
+ */
+export function validateCreativeNeedType(input: BriefInput): void {
+  const v = (input.creativeNeedType ?? '').trim();
+  if ((input.assignedDivision ?? '').trim() !== 'Creative') {
+    if (v !== '') throw new ValidationError(MSG_JENIS_KEBUTUHAN_CREATIVE_BUKAN_CREATIVE);
+    return;
+  }
+  if (v === '') throw new ValidationError(bi.INCOMPLETE_DATA);
+  if (!isCreativeNeedType(v)) throw new ValidationError(MSG_JENIS_KEBUTUHAN_CREATIVE_TIDAK_VALID);
+}
+
+function needTypeOrNull(v: string | null | undefined): CreativeNeedType | null {
+  const t = (v ?? '').trim();
+  return isCreativeNeedType(t) ? t : null;
+}
+
 /** orNull stores an empty/absent optional string as SQL NULL. */
 function orNull(s: string | null | undefined): string | null {
   return s && s.trim() !== '' ? s.trim() : null;
@@ -2112,23 +2627,37 @@ export async function insertBrief(
        quantity_target, due_date, priority, recurring, recurring_frequency, recurring_count,
        recurring_end_date, instructions, reference_attachments, title, status, created_by,
        stage_pipeline_code, production_stage,
-       tanggal_mulai, tanggal_akhir, budget, source_creative_brief_id)
+       tanggal_mulai, tanggal_akhir, budget, source_creative_brief_id, creative_need_type)
     values (${id}, ${serviceId}, ${strategyId}, ${planRowId}, ${input.assignedDivision}, ${orNull(input.assignedPic)},
       ${input.deliverableType}, ${input.quantityTarget}, ${input.dueDate.trim()}, ${input.priority}, ${recurring},
       ${orNull(input.recurringFrequency)}, ${recCount}, ${orNull(input.recurringEndDate)},
       ${orNull(input.instructions)}, ${orNull(input.referenceAttachments)}, ${input.title.trim()}, ${birth},
       ${actor.employeeId}, ${pipeline?.code ?? null}, ${pipeline?.initialState ?? null},
       ${orNull(input.tanggalMulai)}, ${orNull(input.tanggalAkhir)},
-      ${budgetOrNull(input.budget)}, ${orNull(input.sourceCreativeBriefId)})`;
+      ${budgetOrNull(input.budget)}, ${orNull(input.sourceCreativeBriefId)},
+      ${input.assignedDivision === 'Creative' ? needTypeOrNull(input.creativeNeedType) : null})`;
   await ex.audit.insertAudit({
     entityType: 'brief', entityId: id, actorEmployeeId: actor.employeeId, action: 'create',
     beforeJson: null,
     afterJson: {
       status: birth, service_id: serviceId, assigned_division: input.assignedDivision,
+      ...(input.assignedDivision === 'Creative' && needTypeOrNull(input.creativeNeedType) !== null
+        ? { creative_need_type: needTypeOrNull(input.creativeNeedType) } : {}),
       ...(planRowId !== null ? { plan_row_id: planRowId } : {}),
     },
     createdBy: actor.employeeId,
   });
+  // LSEB-52 — PIC awal dari penugasan Antrean Intake (Advertiser per layanan /
+  // KOL per klien). Hanya bila pemanggil tidak membawa PIC; diisi lewat primitif
+  // yang sama dengan klaim/Coordinator (diaudit pic_assigned, tidak menimpa).
+  let picAwal = (input.assignedPic ?? '').trim();
+  if (picAwal === '') {
+    const def = await defaultBriefPic(tx, serviceId, input.assignedDivision);
+    if (def !== null && (await isiPicBriefBilaKosong(tx, id, def, actor, 'default_antrean_intake'))) {
+      picAwal = def;
+    }
+  }
+
   // M16 §5.4/LT-27 — closes the long-standing gap: dispatching a Brief to a
   // division never notified anyone; the division had to poll its own queue
   // (`listDivisionQueue`). Fires for BOTH birth paths (manual + one-click
@@ -2148,7 +2677,7 @@ export async function insertBrief(
 
   return {
     id, serviceId, strategyId: strategyId ?? '', assignedDivision: input.assignedDivision,
-    assignedPic: (input.assignedPic ?? '').trim(), deliverableType: input.deliverableType,
+    assignedPic: picAwal, deliverableType: input.deliverableType,
     quantityTarget: input.quantityTarget, dueDate: input.dueDate.trim(), priority: input.priority,
     recurring, recurringFrequency: (input.recurringFrequency ?? '').trim(), recurringCount: recCount ?? 0,
     recurringEndDate: (input.recurringEndDate ?? '').trim(), instructions: (input.instructions ?? '').trim(),
@@ -2160,10 +2689,13 @@ export async function insertBrief(
     tanggalAkhir: (input.tanggalAkhir ?? '').trim(),
     budget: budgetOrNull(input.budget),
     sourceCreativeBriefId: orNull(input.sourceCreativeBriefId),
+    creativeNeedType: input.assignedDivision === 'Creative' ? needTypeOrNull(input.creativeNeedType) : null,
     // Brief yang baru lahir belum punya anak — nol, bukan hasil query.
     jumlahAnak: 0,
     // Brief yang baru lahir belum dinilai divisi.
     intakeState: 'menunggu',
+    // Belum pernah disubmit.
+    outputLink: null,
   };
 }
 
@@ -2229,6 +2761,7 @@ export async function advanceServiceToBriefed(tx: Queryable, actor: Actor, servi
  */
 export async function createBrief(sql: Sql, actor: Actor, serviceId: string, input: BriefInput): Promise<Brief> {
   validateBrief(input);
+  validateCreativeNeedType(input);
   const now = new Date();
 
   return withTransaction(sql, async (tx) => {
@@ -2335,7 +2868,7 @@ async function resolveBriefStrategy(
     // the original defensive throw still applies.
     const strg = await tx<{ ada: boolean }[]>`
       select exists (
-        select 1 from services sv join strategi s on s.contract_id = sv.contract_id
+        select 1 from services sv join strategi s on s.contract_id = payung_contract_of(sv.contract_id)
          where sv.id = ${serviceId} and s.status = 'Aktif'
       ) as ada`;
     if (!strg[0]?.ada) {
@@ -2504,7 +3037,8 @@ export async function applyBriefRevisi(tx: Queryable, briefId: string, patch: Br
  * may see it (§6/§9.1): OD/Director everywhere; Account lead (division-wide); the
  * owning AM; and staff/lead of the Brief's target division.
  */
-export async function getBrief(sql: Queryable, actor: Actor, briefId: string): Promise<Brief> {
+export async function getBrief(sql: Queryable, actor0: Actor, briefId: string): Promise<Brief> {
+  const actor = await withLeadTeam(sql, actor0);
   const { brief, ownerAm } = await loadBrief(sql, briefId);
   if (!canSeeBrief(actor, ownerAm, brief.assignedDivision)) {
     throw new ForbiddenError(MSG_BRIEF_FORBIDDEN);
@@ -2525,9 +3059,12 @@ export function canSeeBrief(actor: Actor, ownerAm: string | null, division: stri
   if (actor.employeeId === ownerAm) {
     return true; // owning AM
   }
+  if (permission.isTeamLeadOf(actor, ownerAm)) {
+    return true; // Lead (tim, 2026-12-15): klien AM anggota tim
+  }
   return (
-    actor.role.division === division &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead)
+    permission.inDivision(actor, division) &&
+    (permission.hasDivisionLevel(actor))
   );
 }
 
@@ -2542,9 +3079,12 @@ export async function listDivisionQueue(sql: Queryable, actor: Actor, division: 
   }
   const allowed =
     permission.canReadAll(actor) ||
-    permission.isLead(actor, ACCOUNT_DIVISION) ||
-    (actor.role.division === division &&
-      (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead));
+    permission.isSpv(actor, ACCOUNT_DIVISION) ||
+    // Lead (tim, 2026-12-15): antrean divisi mana pun; RLS (briefs_lead_tim)
+    // menyempitkan baris ke brief milik dirinya + anggota timnya.
+    permission.isTeamLead(actor) ||
+    (permission.inDivision(actor, division) &&
+      (permission.hasDivisionLevel(actor)));
   if (!allowed) {
     throw new ForbiddenError(MSG_QUEUE_FORBIDDEN);
   }
@@ -2754,8 +3294,10 @@ interface BriefRow {
   tanggal_akhir: string | Date | null;
   budget: string | null;
   source_creative_brief_id: string | null;
+  creative_need_type: string | null;
   jumlah_anak: number | string | null;
   intake_state: string | null;
+  output_link: string | null;
 }
 
 /**
@@ -2780,7 +3322,8 @@ function briefCols(sql: Queryable) {
     b.quantity_target, b.due_date, b.priority, b.recurring, b.recurring_frequency, b.recurring_count,
     b.recurring_end_date, b.instructions, b.reference_attachments, b.title, b.status, b.created_by, b.created_at,
     b.stage_pipeline_code, b.production_stage,
-    b.tanggal_mulai, b.tanggal_akhir, b.budget, b.source_creative_brief_id,
+    b.tanggal_mulai, b.tanggal_akhir, b.budget, b.source_creative_brief_id, b.creative_need_type,
+    b.output_link,
     private.brief_jumlah_anak(b.id) as jumlah_anak,
     private.brief_intake_state(b.id) as intake_state,
     private.brief_client_id(b.id) as client_id,
@@ -2809,8 +3352,10 @@ function rowToBrief(r: BriefRow): Brief {
     tanggalAkhir: r.tanggal_akhir === null ? '' : dateStr(r.tanggal_akhir),
     budget: r.budget,
     sourceCreativeBriefId: r.source_creative_brief_id,
+    creativeNeedType: needTypeOrNull(r.creative_need_type),
     jumlahAnak: Number(r.jumlah_anak ?? 0),
     intakeState: toIntakeState(r.intake_state),
+    outputLink: r.output_link ?? null,
   };
 }
 
@@ -2918,7 +3463,8 @@ export interface Complaint {
 
 /** canManageComplaint is the §8 Rule 4 / §9.1 write gate: owning AM, Account lead/SPV or Director. */
 export function canManageComplaint(actor: Actor, ownerAm: string | null): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION) || actor.employeeId === ownerAm;
+  return permission.isSpv(actor, ACCOUNT_DIVISION) || actor.employeeId === ownerAm
+    || permission.isTeamLeadOf(actor, ownerAm); // Lead (tim, 2026-12-15)
 }
 
 /** canSeeComplaint is the §8 Rule 4 read predicate. */
@@ -2929,12 +3475,12 @@ export function canSeeComplaint(actor: Actor, ownerAm: string | null, relatedBri
   if (permission.canReadDivision(actor, ACCOUNT_DIVISION)) {
     return true; // Account lead (division-wide)
   }
-  if (actor.employeeId === ownerAm) {
-    return true; // owning AM
+  if (actor.employeeId === ownerAm || permission.isTeamLeadOf(actor, ownerAm)) {
+    return true; // owning AM / Lead (tim) atas AM anggota tim
   }
   return (
-    relatedBriefDivision !== '' && actor.role.division === relatedBriefDivision &&
-    (actor.role.level === permission.LevelStaff || actor.role.level === permission.LevelLead)
+    relatedBriefDivision !== '' && permission.inDivision(actor, relatedBriefDivision) &&
+    (permission.hasDivisionLevel(actor))
   );
 }
 
@@ -3089,7 +3635,8 @@ export async function resolveComplaint(
 }
 
 /** closeComplaint moves a Complaint [Resolved] → [Closed] (§8 Rule 5). */
-export async function closeComplaint(sql: Sql, actor: Actor, complaintId: string): Promise<statemachine.TransitionResult> {
+export async function closeComplaint(sql: Sql, actor0: Actor, complaintId: string): Promise<statemachine.TransitionResult> {
+  const actor = await withLeadTeam(sql, actor0);
   return transitionComplaint(sql, actor, complaintId, COMPLAINT_STATUS_CLOSED, '', false);
 }
 
@@ -3130,7 +3677,8 @@ async function transitionComplaint(
  * OD/Director everywhere; Account lead; the owning AM; and — when tied to a Brief
  * — that Brief's division staff/lead (read-only context).
  */
-export async function getComplaint(sql: Queryable, actor: Actor, complaintId: string): Promise<Complaint> {
+export async function getComplaint(sql: Queryable, actor0: Actor, complaintId: string): Promise<Complaint> {
+  const actor = await withLeadTeam(sql, actor0);
   const { complaint, ownerAm, relatedBriefDivision } = await loadComplaint(sql, complaintId);
   if (!canSeeComplaint(actor, ownerAm, relatedBriefDivision)) {
     throw new ForbiddenError(MSG_COMPLAINT_FORBIDDEN);

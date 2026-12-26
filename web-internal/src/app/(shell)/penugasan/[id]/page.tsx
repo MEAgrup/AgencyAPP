@@ -87,7 +87,7 @@ export default function PenugasanDetailPage() {
   const canCancel =
     Boolean(role?.director)
     || (!role?.od && (me === task.created_by
-      || (role?.level === 'lead' && role?.division === task.assignee_division)));
+      || (role?.level === 'spv' && role?.division === task.assignee_division)));
 
   const terminal = isTerminal(task);
   const late = labelKeterlambatan(task);

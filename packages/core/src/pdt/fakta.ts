@@ -851,6 +851,8 @@ export interface PdtBarisContentTtVideo {
   dibagikan: number | null;
   klikProduk: number | null;
   gmv: number | null;
+  /** `Informasi Video` — caption/judul video. Tampilan saja (PDT-PANEN-FUNNEL-JUDUL-JAM). */
+  judul: string | null;
 }
 
 /**
@@ -900,6 +902,7 @@ export function ekstrakBarisTtVideo(
   const iDibagikan = idx('Dibagikan');
   const iKlikProduk = idx('Klik Produk');
   const iGmv = idx('GMV dari video (Rp)');
+  const iJudul = idx('Informasi Video');
 
   const hasil: PdtBarisContentTtVideo[] = [];
   for (const row of aoa.slice(barisHeader)) {
@@ -916,9 +919,22 @@ export function ekstrakBarisTtVideo(
       dibagikan: iDibagikan === -1 ? null : parsePdtAngka(row?.[iDibagikan]),
       klikProduk: iKlikProduk === -1 ? null : parsePdtAngka(row?.[iKlikProduk]),
       gmv: iGmv === -1 ? null : parsePdtAngka(row?.[iGmv]),
+      judul: iJudul === -1 ? null : rapikanJudul(row?.[iJudul]),
     });
   }
   return hasil;
+}
+
+/**
+ * Judul/caption konten apa adanya dari sel, spasi dirapatkan. `null` bila kosong
+ * atau placeholder `-`. Dipotong di `JUDUL_MAKS` karakter: caption TikTok bisa
+ * ribuan karakter dan kolom ini hanya dipakai untuk MENGENALI video di laporan.
+ */
+const JUDUL_MAKS = 300;
+function rapikanJudul(v: unknown): string | null {
+  const t = String(v ?? '').replace(/\s+/g, ' ').trim();
+  if (t === '' || t === '-') return null;
+  return t.length > JUDUL_MAKS ? t.slice(0, JUDUL_MAKS) : t;
 }
 
 /** `"43s"` / `"2min"` / `"1min 30s"` / `"1h 2min 3s"` (TikTok Affiliate `Duration`) → detik, atau `null` bila nol komponen terbaca. BEDA dari `parseDurasiTiktokDetik` (`tt_live`, bentuk KAKU `"Xh Ymin"` — sengaja tidak dilonggarkan supaya modul yang sudah terverifikasi tidak ikut bergeser). */
@@ -952,6 +968,8 @@ export interface PdtBarisContentTtAffiliateVideo {
   likes: number | null;
   gmv: number | null;
   durasiDetik: number | null;
+  /** `Video name` — judul video. Tampilan saja (PDT-PANEN-FUNNEL-JUDUL-JAM). */
+  judul: string | null;
 }
 
 /**
@@ -1003,8 +1021,9 @@ export interface PdtBarisContentTtAffiliateVideo {
  * kedua kolom komisi partner, dan `Video product RPM`. Keduanya tetap ada di
  * `kolomDipanen` (whitelist panen, PDT-27) supaya tidak hilang dari berkas
  * mentah yang tersimpan. `waktu_posting` TIDAK diisi dari `Post time` — zona
- * waktu dashboard TikTok belum terverifikasi di repo ini, alasan yang sama
- * persis dengan `ekstrakBarisTtLive`.
+ * waktu ekspor sisi partner belum terverifikasi. (`tt_live` sejak 2026-12-19
+ * memakai anggapan WIB atas persetujuan pemilik; persetujuan itu hanya untuk
+ * `Waktu Live` ekspor Seller Center, bukan `Post time` berkas ini.)
  *
  * Angka: `parsePdtAngka(v)` TANPA `raw` — konvensi Seller Center, sama
  * seperti seluruh modul TikTok lain. ⚠️ Kolom uang di sample asli SELURUHNYA
@@ -1026,6 +1045,7 @@ export function ekstrakBarisTtAffiliateVideo(
   const iLikes = idx('Video likes');
   const iGmv = idx('Affiliate video-attributed GMV');
   const iDurasi = idx('Duration');
+  const iJudul = idx('Video name');
 
   // Kunci = `Video ID`; nilai = kandidat terbaik sejauh ini + skor pemilihnya.
   const terpilih = new Map<string, { baris: PdtBarisContentTtAffiliateVideo; skor: readonly number[] }>();
@@ -1048,6 +1068,7 @@ export function ekstrakBarisTtAffiliateVideo(
       likes: iLikes === -1 ? null : parsePdtAngka(row?.[iLikes]),
       gmv,
       durasiDetik: iDurasi === -1 ? null : parseDurasiAffiliateDetik(String(row?.[iDurasi] ?? '')),
+      judul: iJudul === -1 ? null : rapikanJudul(row?.[iJudul]),
     };
     // NaN (sel ada tapi gagal diparse, G1-03) tidak boleh MENANG pemilihan —
     // ia diperlakukan sebagai skor terendah, tapi nilainya tetap ditulis apa
@@ -1132,12 +1153,18 @@ export function ekstrakBarisShopeeLive(
   return hasil;
 }
 
-/** `YYYY/MM/DD/ HH:mm` (TikTok `Waktu Live`, format TERVERIFIKASI — sama pola `report/metrik.ts` `parseWaktuLive`) → digit mentah `YYYYMMDDHHmm` (identitas, bukan lewat objek Date/zona waktu — pola sama `parseWaktuMulaiShopeeLive`). `null` bila tidak cocok pola. */
-function parseWaktuLiveTiktokDigit(w: string): string | null {
+/** `YYYY/MM/DD/ HH:mm` (TikTok `Waktu Live`, format TERVERIFIKASI — sama pola `report/metrik.ts` `parseWaktuLive`) → `{ digitMentah, instantUtc }`: digit mentah `YYYYMMDDHHmm` untuk identitas (bukan lewat objek Date/zona waktu) dan instant UTC untuk `waktu_posting` — pola sama `parseWaktuMulaiShopeeLive`. `null` bila tidak cocok pola. */
+function parseWaktuLiveTiktok(w: string): { digitMentah: string; instantUtc: Date } | null {
   const m = w.trim().match(/^(\d{4})\/(\d{2})\/(\d{2})\/?\s+(\d{1,2}):(\d{2})$/);
   if (!m) return null;
   const [, yyyy, mm, dd, hh, min] = m;
-  return `${yyyy}${mm}${dd}${hh.padStart(2, '0')}${min}`;
+  // Jam di ekspor Seller Center TikTok dianggap WIB (disetujui pemilik 2026-12-19,
+  // `docs/decisions/2026-12-19-pdt-panen-funnel-shopee-judul-video-jam-live.md`) — pola
+  // sama `parseWaktuMulaiShopeeLive`. Hanya untuk kolom informasi `waktu_posting`;
+  // identitas tetap dari digit mentah, tidak lewat objek Date.
+  const instantUtc = new Date(Date.UTC(+yyyy, +mm - 1, +dd, +hh - WIB_OFFSET_HOURS, +min));
+  if (isNaN(instantUtc.getTime())) return null;
+  return { digitMentah: `${yyyy}${mm}${dd}${hh.padStart(2, '0')}${min}`, instantUtc };
 }
 
 /** `"Xh Ymin"` (TikTok `Durasi`, mis. `"2h 53min"`/`"0h 19min"`) → detik, atau `null` bila tidak cocok pola. */
@@ -1147,9 +1174,13 @@ function parseDurasiTiktokDetik(s: string): number | null {
   return Number(m[1]) * 3600 + Number(m[2]) * 60;
 }
 
-/** Satu baris `pdt_fact_content` mentah dari `tt_live`, SEBELUM `client_platform_id`/`batch_id`/`periode`/`parser_versi` (pemanggil yang melengkapi). `waktuPosting` SELALU `null` — zona waktu dashboard TikTok BELUM terverifikasi di repo manapun (beda dari `shopee_live`, yang punya dasar terverifikasi "Seller Center Indonesia SELALU WIB"); `platformContentId` tidak butuh interpretasi zona waktu (digit mentah dari string, bukan lewat objek Date), jadi identitas tetap aman ditulis walau `waktuPosting` ditahan. */
+/** Satu baris `pdt_fact_content` mentah dari `tt_live`, SEBELUM `client_platform_id`/`batch_id`/`periode`/`parser_versi` (pemanggil yang melengkapi). `waktuPosting` = `Waktu Live` DIANGGAP WIB (disetujui pemilik 2026-12-19 — TikTok tidak menulis zona waktu di ekspornya; sebelum itu kolom ini ditahan `null`). `platformContentId` tidak bergantung anggapan itu (digit mentah dari string, bukan lewat objek Date), jadi identitas tidak berubah. */
 export interface PdtBarisContentTtLive {
   platformContentId: string;
+  waktuPosting: Date;
+  /** `Klik Produk` dan `Pesanan Dibayar` — dua penyusun CTOR (berkas asli: 4 ÷ 104 = 3,85%). */
+  klikProduk: number | null;
+  pesanan: number | null;
   creatorPlatformId: string | null;
   creatorHandle: string | null;
   isAkunToko: boolean;
@@ -1171,7 +1202,7 @@ export interface PdtBarisContentTtLive {
  * `shopee_live`, laporan ini MEMUAT sesi live afiliasi juga, lihat
  * `isAkunToko`) tidak bisa menjalankan dua sesi live sekaligus pada menit
  * yang sama. `platformContentId` = `${idKreator}-${digitMentah}`
- * (`parseWaktuLiveTiktokDigit`, format `YYYY/MM/DD/ HH:mm` TERVERIFIKASI,
+ * (`parseWaktuLiveTiktok`, format `YYYY/MM/DD/ HH:mm` TERVERIFIKASI,
  * sama pola `report/metrik.ts` `parseWaktuLive`) — `idKreator` WAJIB ikut
  * (beda dari `shopee_live` yang HANYA akun toko sendiri) karena berkas ini
  * mencampur banyak kreator berbeda, yang secara teori bisa live di menit
@@ -1194,16 +1225,21 @@ export function ekstrakBarisTtLive(
   const iDurasi = idx('Durasi');
   const iGmv = idx('GMV dari LIVE (Rp)');
   const iPenonton = idx('Penonton');
+  const iKlikProduk = idx('Klik Produk');
+  const iPesanan = idx('Pesanan Dibayar');
 
   const hasil: PdtBarisContentTtLive[] = [];
   for (const row of aoa.slice(barisHeader)) {
     const idKreator = iIdKreator === -1 ? '' : String(row?.[iIdKreator] ?? '').trim();
     const waktuLiveRaw = iWaktuLive === -1 ? '' : String(row?.[iWaktuLive] ?? '').trim();
     if (idKreator === '' || waktuLiveRaw === '') continue;
-    const digitMentah = parseWaktuLiveTiktokDigit(waktuLiveRaw);
-    if (digitMentah == null) continue;
+    const waktu = parseWaktuLiveTiktok(waktuLiveRaw);
+    if (waktu == null) continue;
     hasil.push({
-      platformContentId: `${idKreator}-${digitMentah}`,
+      platformContentId: `${idKreator}-${waktu.digitMentah}`,
+      waktuPosting: waktu.instantUtc,
+      klikProduk: iKlikProduk === -1 ? null : parsePdtAngka(row?.[iKlikProduk]),
+      pesanan: iPesanan === -1 ? null : parsePdtAngka(row?.[iPesanan]),
       creatorPlatformId: idKreator,
       creatorHandle: iKreator === -1 ? null : (String(row?.[iKreator] ?? '').trim() || null),
       isAkunToko: akunKontenToko != null && akunKontenToko.includes(idKreator),
@@ -1309,6 +1345,16 @@ export interface PdtBarisSkuPeriodShopeeParentSku {
    * melempar seluruh katalog ke `evaluasi`.
    */
   pengunjung: number | null;
+  /**
+   * Empat kolom funnel per produk (PDT-PANEN-FUNNEL-JUDUL-JAM, arahan pemilik
+   * 2026-12-19). `impresiUnik`/`klikUnik`/`pengunjungAtc` menghitung ORANG;
+   * `atc` menghitung UNIT — pada baris parent yang sama berkas asli mencatat
+   * 4.910 orang dan 11.108 unit, jadi keduanya tidak boleh tertukar.
+   */
+  impresiUnik: number | null;
+  klikUnik: number | null;
+  pengunjungAtc: number | null;
+  atc: number | null;
 }
 
 /**
@@ -1366,6 +1412,10 @@ export function ekstrakBarisFaktaSkuShopeeParentSku(
   const iDilihat = idx('Jumlah Produk Dilihat');
   const iKlik = idx('Produk Diklik');
   const iPengunjung = idx('Pengunjung Produk (Kunjungan)');
+  const iImpresiUnik = idx('Produk Unik Dilihat');
+  const iKlikUnik = idx('Produk Unik Diklik');
+  const iPengunjungAtc = idx('Pengunjung Produk (Menambahkan Produk ke Keranjang)');
+  const iAtc = idx('Dimasukkan ke Keranjang (Produk)');
 
   const angka = (row: readonly unknown[] | undefined, i: number): number | null =>
     i === -1 ? null : parsePdtAngka(row?.[i]);
@@ -1390,6 +1440,10 @@ export function ekstrakBarisFaktaSkuShopeeParentSku(
       dilihat: angka(row, iDilihat),
       klik: angka(row, iKlik),
       pengunjung: angka(row, iPengunjung),
+      impresiUnik: angka(row, iImpresiUnik),
+      klikUnik: angka(row, iKlikUnik),
+      pengunjungAtc: angka(row, iPengunjungAtc),
+      atc: angka(row, iAtc),
     });
   }
   return [...byProduk.values()];
@@ -1786,6 +1840,8 @@ export function ekstrakBarisKreatorShopeeAmsAfiliasi(
  */
 export interface PdtBarisSkuPeriodShopeeAmsProduk {
   platformProductId: string;
+  /** `Harga(Rp)` — harga listing produk induk; `null` bila kosong/nol/tak terbaca (nol bukan harga). */
+  hargaSatuan: number | null;
   gmv: number | null;
   produkTerjual: number | null;
   pesanan: number | null;
@@ -1824,6 +1880,7 @@ export function ekstrakBarisShopeeAmsProduk(
   const header = aoa[barisHeader - 1] ?? [];
   const idx = (nama: string): number => header.findIndex((c) => norm(c) === norm(nama));
   const iKodeItem = idx('Kode Item');
+  const iHarga = idx('Harga(Rp)');
   const iOmzet = idx('Omzet Penjualan(Rp)');
   const iProdukTerjual = idx('Produk Terjual');
   const iPesanan = idx('Pesanan');
@@ -1832,8 +1889,10 @@ export function ekstrakBarisShopeeAmsProduk(
   for (const row of aoa.slice(barisHeader)) {
     const platformProductId = iKodeItem === -1 ? '' : String(row?.[iKodeItem] ?? '').trim();
     if (platformProductId === '') continue;
+    const harga = iHarga === -1 ? 0 : parsePdtAngka(row?.[iHarga], true);
     hasil.push({
       platformProductId,
+      hargaSatuan: harga > 0 ? harga : null,
       gmv: iOmzet === -1 ? null : parsePdtAngka(row?.[iOmzet], true),
       produkTerjual: iProdukTerjual === -1 ? null : parsePdtAngka(row?.[iProdukTerjual], true),
       pesanan: iPesanan === -1 ? null : parsePdtAngka(row?.[iPesanan], true),
@@ -2207,22 +2266,45 @@ export interface PdtBarisShopDailyTiktok {
  * sebagai nilai sah), bukan diam-diam jadi 0.
  */
 export function ekstrakBarisShopDailyTiktok(aoa: readonly (readonly unknown[])[]): PdtBarisShopDailyTiktok[] {
+  return ekstrakBarisHarianShopAnalytics(aoa);
+}
+
+/**
+ * Blok "Data harian" bersama TikTok & Tokopedia. Marker dicari dulu; bila tidak ada (ekspor
+ * berjudul Inggris, 2026-12-23), header harian dikenali dari bentuknya: baris yang membawa
+ * kolom tanggal DAN GMV — baris "Ringkasan data" tidak punya kolom tanggal, jadi tak tertukar.
+ */
+function ekstrakBarisHarianShopAnalytics(aoa: readonly (readonly unknown[])[]): PdtBarisShopDailyTiktok[] {
   const idxMarker = aoa.findIndex((row) => norm(row?.[0]) === 'data harian');
-  if (idxMarker === -1) return [];
-  const header = aoa[idxMarker + 1] ?? [];
-  const idx = (nama: string): number => header.findIndex((c) => norm(c) === norm(nama));
-  const iTanggal = idx('Tanggal');
+  const idxHeader = idxMarker !== -1
+    ? idxMarker + 1
+    : aoa.findIndex((row) => {
+      const sel = (row ?? []).map(norm);
+      return sel.some((c) => c === 'tanggal' || c === 'date') && sel.includes('gmv');
+    });
+  if (idxHeader === -1) return [];
+  const header = aoa[idxHeader] ?? [];
+  // Ejaan Indonesia menang; Inggris hanya cadangan (dua kolom ini tidak dipanen
+  // `tt_shop_analytics`, jadi tidak ikut dikanonkan di hulu).
+  const idx = (...nama: readonly string[]): number => {
+    for (const n of nama) {
+      const i = header.findIndex((c) => norm(c) === norm(n));
+      if (i !== -1) return i;
+    }
+    return -1;
+  };
+  const iTanggal = idx('Tanggal', 'Date');
   const iGmv = idx('GMV');
   const iPesanan = idx('Pesanan');
-  const iProdukTerjual = idx('Produk terjual');
+  const iProdukTerjual = idx('Produk terjual', 'Items sold');
   const iPengunjung = idx('Pengunjung');
-  const iKlik = idx('Klik produk');
+  const iKlik = idx('Klik produk', 'Product clicks');
   const iCr = idx('Persentase konversi');
   const iPembeli = idx('Pembeli');
   const iRefund = idx('Pengembalian dana');
 
   const hasil: PdtBarisShopDailyTiktok[] = [];
-  for (const row of aoa.slice(idxMarker + 2)) {
+  for (const row of aoa.slice(idxHeader + 1)) {
     const tanggalRaw = iTanggal === -1 ? '' : String(row?.[iTanggal] ?? '').trim();
     if (tanggalRaw === '') continue;
     const tanggal = parseTanggalId(tanggalRaw);
@@ -2265,39 +2347,7 @@ export function ekstrakBarisShopDailyTiktok(aoa: readonly (readonly unknown[])[]
  * sini (`idx('Klik produk') === -1` di setiap baris, bukan diasumsikan 0).
  */
 export function ekstrakBarisShopDailyTokopedia(aoa: readonly (readonly unknown[])[]): PdtBarisShopDailyTiktok[] {
-  const idxMarker = aoa.findIndex((row) => norm(row?.[0]) === 'data harian');
-  if (idxMarker === -1) return [];
-  const header = aoa[idxMarker + 1] ?? [];
-  const idx = (nama: string): number => header.findIndex((c) => norm(c) === norm(nama));
-  const iTanggal = idx('Tanggal');
-  const iGmv = idx('GMV');
-  const iPesanan = idx('Pesanan');
-  const iProdukTerjual = idx('Produk terjual');
-  const iPengunjung = idx('Pengunjung');
-  const iKlik = idx('Klik produk');
-  const iCr = idx('Persentase konversi');
-  const iPembeli = idx('Pembeli');
-  const iRefund = idx('Pengembalian dana');
-
-  const hasil: PdtBarisShopDailyTiktok[] = [];
-  for (const row of aoa.slice(idxMarker + 2)) {
-    const tanggalRaw = iTanggal === -1 ? '' : String(row?.[iTanggal] ?? '').trim();
-    if (tanggalRaw === '') continue;
-    const tanggal = parseTanggalId(tanggalRaw);
-    if (tanggal == null) continue;
-    hasil.push({
-      tanggal,
-      gmv: iGmv === -1 ? 0 : parsePdtAngka(row?.[iGmv]),
-      pesanan: iPesanan === -1 ? 0 : parsePdtAngka(row?.[iPesanan]),
-      produkTerjual: iProdukTerjual === -1 ? null : parsePdtAngka(row?.[iProdukTerjual]),
-      pengunjung: iPengunjung === -1 ? null : parsePdtAngka(row?.[iPengunjung]),
-      produkDiklik: iKlik === -1 ? null : parsePdtAngka(row?.[iKlik]),
-      cr: iCr === -1 ? null : parsePdtAngka(row?.[iCr]),
-      pembeli: iPembeli === -1 ? null : parsePdtAngka(row?.[iPembeli]),
-      refund: iRefund === -1 ? null : parsePdtAngka(row?.[iRefund]),
-    });
-  }
-  return hasil;
+  return ekstrakBarisHarianShopAnalytics(aoa);
 }
 
 /** Satu baris `pdt_fact_shop_daily` mentah dari `shopee_shop_stats` (satu basis), SEBELUM `client_platform_id`/`batch_id`/`basis`/`parser_versi` (pemanggil yang melengkapi — `basis` bergantung SHEET mana yang dipanggil, fungsi ini generik untuk ketiganya). */

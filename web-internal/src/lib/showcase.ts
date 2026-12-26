@@ -62,8 +62,13 @@ export interface ShowcaseView {
   klien: ShowcaseKlien[];
   tersisih: ShowcaseTersisih[];
   ambang: ShowcaseAmbang;
-  /** true = pemirsa ini (Sales) hanya melihat klien ber-izin. */
+  /**
+   * true = pemirsa ini melihat versi Sales (tanpa daftar "Belum memenuhi
+   * ambang"). Sejak pemilik 2026-12-19 daftar klien terbaik TIDAK lagi disaring
+   * izin untuk Sales; izin baru menyaring saat materi pitch diunduh.
+   */
   disaring_izin: boolean;
+  /** Selalu 0 sejak pemilik 2026-12-19 (tidak ada klien lolos yang disembunyikan karena izin). */
   disembunyikan_tanpa_izin: number;
   total_laporan: number;
   total_klien_ditimbang: number;
@@ -110,14 +115,18 @@ export interface BeriIzinInput {
 export function canReadShowcaseUi(role: Role | null): boolean {
   if (!role) return false;
   if (role.director || role.od) return true;
-  return role.division === ACCOUNT_DIVISION || role.division === SALES_DIVISION;
+  if (role.sales_admin) return true;
+  const cocok = (d: string) => d === ACCOUNT_DIVISION || d === SALES_DIVISION;
+  if (cocok(role.division)) return true;
+  return role.level === 'spv' && (role.spv_divisi_tambahan ?? []).some(cocok);
 }
 
-/** Apakah pemirsa ini melihat versi Sales (disaring izin, tanpa daftar tersisih). */
+/** Apakah pemirsa ini melihat versi Sales (tanpa daftar tersisih, banner khusus Sales). */
 export function melihatSebagaiSalesUi(role: Role | null): boolean {
   if (!role) return false;
   if (role.director || role.od) return false;
-  return role.division === SALES_DIVISION;
+  if (role.division === SALES_DIVISION || role.sales_admin) return true;
+  return role.level === 'spv' && (role.spv_divisi_tambahan ?? []).includes(SALES_DIVISION);
 }
 
 /** Siapa yang boleh mencentang/mencabut izin. Sales TIDAK — aksesnya read-only. */
@@ -125,7 +134,7 @@ export function canKelolaIzinPitchUi(role: Role | null, employeeId: string | nul
   if (!role) return false;
   if (role.director) return true;
   if (role.division !== ACCOUNT_DIVISION) return false;
-  if (role.level === 'lead') return true;
+  if (role.level === 'spv') return true;
   return employeeId !== null && assignedAmId !== null && assignedAmId === employeeId;
 }
 

@@ -31,7 +31,7 @@
  * (`G1-07-TIKTOK-REKONSILIASI`, Open) BELUM ada — sub-langkah 2b-ii.
  */
 import { pdt } from '@cdps/core';
-import { pdt as pdtDomain } from '@cdps/domain';
+import { pdt as pdtDomain, productexchange } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { BadRequestError, handle, json } from '@/lib/http';
@@ -53,7 +53,7 @@ interface OverrideBody {
  * GET /api/v1/account/pdt/batches — riwayat batch satu toko klien (G1-09
  * sub-langkah 3, bullet 4: status paket). Query: `client_platform_id`
  * (positive integer). `pdt.listRiwayatBatchPdt` menegakkan gerbang izin
- * sendiri (`canUploadBatch`, sama dengan endpoint unggah lain di berkas ini).
+ * sendiri (`canBacaRiwayatUpload`: pengunggah yang sah + Lead Account tim).
  */
 export async function GET(request: Request): Promise<Response> {
   return handle(async () => {
@@ -116,10 +116,20 @@ export async function POST(request: Request): Promise<Response> {
 
       const parseHasil = await parsePdtZipEntries(zipHasil.diekstrak, PDT_MODULES);
       const inputs = bangunPreviewBerkasInputs(zipHasil, parseHasil);
-      const persiapan = await pdtDomain.commitUploadBatch(db(), actor, clientPlatformId, inputs, overrides);
+      // `rawSha256` — pengaman salah-toko TikTok: paket ZIP identik yang sudah dipakai toko lain ditolak.
+      const persiapan = await pdtDomain.commitUploadBatch(db(), actor, clientPlatformId, inputs, overrides, new Date(), {
+        rawSha256: zipHasil.sha256Paket,
+      });
 
       await unggahPdtRawObjek(persiapan.rawPath, buf);
       await pdtDomain.markRawStored(db(), persiapan.batchId, persiapan.rawPath, hitungPdtCommitRawMeta(zipHasil, buf));
+
+      // Product Exchange membaca batch ini begitu `verified`. Kegagalannya tidak boleh
+      // membatalkan unggahan yang sudah tersimpan — domain mencatatnya di audit_log dan
+      // tick harian mencobanya lagi.
+      if (persiapan.status === 'verified') {
+        await productexchange.recomputeDanEvaluasi(db(), clientPlatformId).catch(() => undefined);
+      }
 
       return json(pdtCommitBatchToWire(persiapan));
     } finally {

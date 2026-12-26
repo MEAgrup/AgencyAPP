@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { api, errorMessage } from '@/lib/api';
 import type { AdminEmployee, RoleMapping } from '@/lib/types';
 import { DIVISIONS, LEVELS } from '@/lib/types';
+import { levelAksesLabel } from '@/lib/lead-team';
 import {
   filterPairs,
   orphanMappings,
@@ -12,6 +13,15 @@ import {
   parsePairKey,
   rolePairs,
 } from '@/lib/role-mapping-pairs';
+
+/** Layered role yang bisa di-toggle dari halaman ini (`admin.LAYERED_ROLES`). */
+type LayeredToggleRole = 'od' | 'director' | 'spv' | 'lead';
+const LAYERED_BUTTONS: { role: LayeredToggleRole; label: string }[] = [
+  { role: 'od', label: 'OD' },
+  { role: 'director', label: 'Direktur' },
+  { role: 'spv', label: 'SPV' },
+  { role: 'lead', label: 'Lead' },
+];
 
 export default function RoleMappingsPage() {
   const [mappings, setMappings] = useState<RoleMapping[] | null>(null);
@@ -34,7 +44,7 @@ export default function RoleMappingsPage() {
   const [layeredEmployeeId, setLayeredEmployeeId] = useState('');
   const [layeredError, setLayeredError] = useState<string | null>(null);
   const [layeredMessage, setLayeredMessage] = useState<string | null>(null);
-  const [layeredSubmitting, setLayeredSubmitting] = useState<'od' | 'director' | null>(null);
+  const [layeredSubmitting, setLayeredSubmitting] = useState<LayeredToggleRole | null>(null);
 
   const loadMappings = useCallback(async () => {
     setLoading(true);
@@ -63,6 +73,8 @@ export default function RoleMappingsPage() {
     loadMappings();
     loadEmployees();
   }, [loadMappings, loadEmployees]);
+
+  const selectedLayered = employees.find((e) => e.employee_id === layeredEmployeeId) ?? null;
 
   // Derived, not fetched: both inputs are already on the page.
   const pairs = useMemo(() => rolePairs(employees, mappings ?? []), [employees, mappings]);
@@ -127,14 +139,17 @@ export default function RoleMappingsPage() {
     }
   }
 
-  async function handleLayeredToggle(role: 'od' | 'director', enabled: boolean) {
+  async function handleLayeredToggle(role: LayeredToggleRole, enabled: boolean) {
     if (!layeredEmployeeId) return;
     setLayeredError(null);
     setLayeredMessage(null);
     setLayeredSubmitting(role);
     try {
       await api.post('/admin/layered-roles', { employee_id: layeredEmployeeId, role, enabled });
-      setLayeredMessage(`Peran ${role === 'od' ? 'OD' : 'Direktur'} berhasil ${enabled ? 'diaktifkan' : 'dinonaktifkan'}.`);
+      const label = LAYERED_BUTTONS.find((b) => b.role === role)?.label ?? role;
+      setLayeredMessage(`Peran ${label} berhasil ${enabled ? 'diaktifkan' : 'dinonaktifkan'}.`);
+      // Kolom Level Akses diturunkan server dari employee_claims — muat ulang.
+      await loadEmployees();
     } catch (err) {
       setLayeredError(errorMessage(err));
     } finally {
@@ -323,7 +338,7 @@ export default function RoleMappingsPage() {
 
       <section className="card">
         <div className="cardHeader">
-          <h2>Layered Roles (OD / Direktur)</h2>
+          <h2>Layered Roles (OD / Direktur / SPV / Lead)</h2>
         </div>
         {layeredError && <div className="alert alertError">{layeredError}</div>}
         {layeredMessage && <div className="alert alertSuccess">{layeredMessage}</div>}
@@ -343,40 +358,44 @@ export default function RoleMappingsPage() {
               ))}
             </select>
           </div>
-          <div className="row" style={{ gap: 10 }}>
-            <button
-              type="button"
-              className="btn btnPrimary"
-              disabled={!layeredEmployeeId || layeredSubmitting !== null}
-              onClick={() => handleLayeredToggle('od', true)}
-            >
-              {layeredSubmitting === 'od' ? 'Memproses...' : 'Aktifkan OD'}
-            </button>
-            <button
-              type="button"
-              className="btn btnSecondary"
-              disabled={!layeredEmployeeId || layeredSubmitting !== null}
-              onClick={() => handleLayeredToggle('od', false)}
-            >
-              Nonaktifkan OD
-            </button>
-            <button
-              type="button"
-              className="btn btnPrimary"
-              disabled={!layeredEmployeeId || layeredSubmitting !== null}
-              onClick={() => handleLayeredToggle('director', true)}
-            >
-              {layeredSubmitting === 'director' ? 'Memproses...' : 'Aktifkan Direktur'}
-            </button>
-            <button
-              type="button"
-              className="btn btnSecondary"
-              disabled={!layeredEmployeeId || layeredSubmitting !== null}
-              onClick={() => handleLayeredToggle('director', false)}
-            >
-              Nonaktifkan Direktur
-            </button>
+          {selectedLayered && (
+            <p className="muted" style={{ fontSize: 12 }} data-testid="layered-level-sekarang">
+              Level Akses sekarang: <strong>{levelAksesLabel(selectedLayered.level_akses)}</strong>
+              {selectedLayered.level_akses === 'lead' ? ` · ${selectedLayered.jumlah_anggota_tim} anggota tim` : ''}
+              {selectedLayered.akses_od ? ' · OD' : ''}
+              {selectedLayered.akses_director ? ' · Direktur' : ''}
+            </p>
+          )}
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+            {LAYERED_BUTTONS.map((b) => (
+              <span key={b.role} className="row" style={{ gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btnPrimary"
+                  data-testid={`layered-aktifkan-${b.role}`}
+                  disabled={!layeredEmployeeId || layeredSubmitting !== null}
+                  onClick={() => handleLayeredToggle(b.role, true)}
+                >
+                  {layeredSubmitting === b.role ? 'Memproses...' : `Aktifkan ${b.label}`}
+                </button>
+                <button
+                  type="button"
+                  className="btn btnSecondary"
+                  data-testid={`layered-nonaktifkan-${b.role}`}
+                  disabled={!layeredEmployeeId || layeredSubmitting !== null}
+                  onClick={() => handleLayeredToggle(b.role, false)}
+                >
+                  Nonaktifkan {b.label}
+                </button>
+              </span>
+            ))}
           </div>
+          <p className="muted" style={{ fontSize: 12 }}>
+            SPV = melihat data SE-DIVISI. Lead = hanya melihat anggota tim yang ditugaskan kepadanya
+            (lintas divisi). Keputusan 2026-12-15. Bila SPV dan Lead sama-sama aktif, SPV yang berlaku.
+            Anggota tim seorang Lead diatur di Tim &amp; Kinerja › Tim Lead (atau tautan &ldquo;Atur Anggota Tim&rdquo; di Admin › Karyawan).
+            Hanya Direktur yang dapat mengubah layered role.
+          </p>
         </div>
       </section>
     </div>

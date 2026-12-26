@@ -56,10 +56,10 @@ const otherAm = (): Actor => ({
   employeeId: 'ZZ-AM2', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'staff' }),
 });
 const accountLead = (): Actor => ({
-  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'lead' }),
+  employeeId: 'ZZ-ALEAD', divisi: 'Account', role: permission.makeRole({ division: 'Account', level: 'spv' }),
 });
 const kolLead = (): Actor => ({
-  employeeId: 'ZZ-KLEAD', divisi: 'KOL', role: permission.makeRole({ division: 'KOL', level: 'lead' }),
+  employeeId: 'ZZ-KLEAD', divisi: 'KOL', role: permission.makeRole({ division: 'KOL', level: 'spv' }),
 });
 const od = (): Actor => ({ employeeId: 'ZZ-OD', divisi: 'Management', role: permission.makeRole({ od: true }) });
 const director = (): Actor => ({ employeeId: 'ZZ-DIR', divisi: 'Management', role: permission.makeRole({ director: true }) });
@@ -134,6 +134,7 @@ async function closedClient(): Promise<string> {
   await sales.submitNegotiation(sql, budi(), attempt.id, [], true);
   const res = await sales.close(sql, budi(), attempt.id, {
     contractAttachment: 'https://drive/spk-test.pdf',
+    catatanClosing: 'Catatan closing test',
     parties: { primarySalespersonId: 'ZZ-BUDI', allocations: [{ salespersonId: 'ZZ-BUDI', basisPoints: 10000 }] },
     paymentScheme: sales.PAYMENT_SCHEME_LUNAS,
   });

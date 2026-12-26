@@ -298,6 +298,7 @@ export const COMPONENT_LABELS: Record<string, string> = {
   note_compliance: 'Kepatuhan Catatan Mingguan', // D-14 (Creative/Ads/KOL)
   sourcing_turnaround: 'Sourcing Turnaround', // diagnostic
   plan_periode_discipline: 'Disiplin Periode Plan', // X-12 (AM)
+  brand_deck_discipline: 'Disiplin Brand Analysis', // pensiun 2026-12-22 — label tetap ada untuk snapshot lama
   sales_omzet: 'Pencapaian Omzet vs Target', // Sales — OKR omzet
   sales_closing_ratio_qualified: 'Closing Ratio dari Qualified Lead', // Sales — OKR closing ratio
   sales_klien_min_kontrak: 'Klien ≥ Minimal Kontrak', // Sales — OKR jumlah klien

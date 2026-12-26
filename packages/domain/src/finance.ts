@@ -33,6 +33,7 @@
 import { bi, money, notification, permission, statemachine, tz } from '@cdps/core';
 import { executors, withTransaction, type Queryable, type Sql } from '@cdps/db';
 import { computeCommission, parseCommissionRule } from './sales';
+import { periodeKeTanggal } from './tutupbuku';
 
 /** Authenticated employee + resolved role (from @cdps/core permission). */
 export type Actor = permission.Actor;
@@ -193,8 +194,8 @@ export function canVerifyPayment(actor: Actor): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.division === FINANCE_DIVISION &&
-    (actor.role.level === permission.LevelLead || actor.role.level === permission.LevelStaff);
+  return permission.inDivision(actor, FINANCE_DIVISION) &&
+    (actor.role.level === permission.LevelSpv || permission.isStaffOrTeamLead(actor));
 }
 
 /** The Account division (SPV Account co-approves [Bermasalah] resolution, M5-OA-5). */
@@ -208,7 +209,7 @@ export const ACCOUNT_DIVISION = 'Account';
  */
 export function canManageScheme(actor: Actor): boolean {
   return actor.role.director ||
-    (actor.role.division === FINANCE_DIVISION && actor.role.level === permission.LevelLead);
+    (permission.inDivision(actor, FINANCE_DIVISION) && actor.role.level === permission.LevelSpv);
 }
 
 /**
@@ -228,8 +229,8 @@ export function canVoteBermasalah(actor: Actor): boolean {
   if (actor.role.director) {
     return true;
   }
-  return actor.role.level === permission.LevelLead &&
-    (actor.role.division === FINANCE_DIVISION || actor.role.division === ACCOUNT_DIVISION);
+  return actor.role.level === permission.LevelSpv &&
+    (permission.inDivision(actor, FINANCE_DIVISION) || permission.inDivision(actor, ACCOUNT_DIVISION));
 }
 
 /**
@@ -302,6 +303,19 @@ async function sumVerified(q: Queryable, transactionId: string): Promise<money.M
   return money.parse(rows[0].total ?? '0');
 }
 
+/**
+ * Σ selisih pembayaran yang diputuskan TIDAK ditagih ulang (2026-12-02,
+ * permintaan Syifa). Bagian tagihan yang sudah dihapus-tagih: tidak masuk Amount
+ * Verified (uang itu tidak pernah diterima), tetapi juga tidak lagi Amount
+ * Outstanding.
+ */
+async function sumSelisih(q: Queryable, transactionId: string): Promise<money.Money> {
+  const rows = await q<{ total: string | null }[]>`
+    select coalesce(sum(selisih_tidak_ditagih), 0)::text as total
+    from payment_verifications where transaction_id = ${transactionId}`;
+  return money.parse(rows[0].total ?? '0');
+}
+
 /** Σ verified against ONE installment — how much of its own amount is covered. */
 async function sumVerifiedForInstallment(q: Queryable, installmentId: string): Promise<money.Money> {
   const rows = await q<{ total: string | null }[]>`
@@ -322,6 +336,14 @@ export interface VerifyInput {
   amount: string;
   receivedDate: string; // YYYY-MM-DD
   proofOfPayment?: string;
+  /**
+   * "Apakah transaksi ini perlu ditagihkan kembali?" — WAJIB dijawab bila
+   * nominal ini kurang dari tagihan (sisa termin yang diverifikasi, atau sisa
+   * transaksi bila tanpa termin); diabaikan bila tidak. `true` = perilaku lama
+   * (sisa tetap ditagih). `false` = sisa dicatat sebagai selisih pembayaran dan
+   * tidak ditagih ulang (docs/decisions/2026-12-02-selisih-pembayaran-tidak-ditagih.md).
+   */
+  perluDitagihKembali?: boolean | null;
   // No contract link here any more: SPK/MoU is Sales' input at Closing (wajib)
   // and Finance only reads it — docs/decisions/2026-11-12-link-kontrak-diisi-sales-saat-closing.md.
 }
@@ -332,6 +354,8 @@ export interface VerifyResult {
   paymentStatus: string;
   amountVerified: string;
   amountOutstanding: string;
+  /** Selisih yang diputuskan tidak ditagih ulang pada verifikasi INI; null bila tidak ada. */
+  selisihTidakDitagih: string | null;
   /** true when THIS verification was the first — the client just released to Account. */
   releasedToAccount: boolean;
 }
@@ -405,9 +429,13 @@ export async function verifyPayment(
     }
 
     // Over-verification guard (§3 Rule 4): Amount Verified may not exceed total.
+    // A shortfall already written off (selisih tidak ditagih) is no longer
+    // billable, so it counts against the total too — otherwise a later payment
+    // could push "received + written off" past what the client ever owed.
     const current = await sumVerified(tx, trx.id);
+    const selisihSebelumnya = await sumSelisih(tx, trx.id);
     const newTotal = current + amount;
-    if (newTotal > trx.totalAgreed) {
+    if (newTotal + selisihSebelumnya > trx.totalAgreed) {
       throw new OverVerificationError();
     }
 
@@ -416,19 +444,45 @@ export async function verifyPayment(
     // installment used to mark it [Terverifikasi] in full, which silently erased
     // the shortfall from the schedule and from the reminder dashboard.
     const instVerified = inst ? await sumVerifiedForInstallment(tx, inst.id) : 0n;
-    const instSettled = inst !== null && instVerified + amount >= inst.amount;
+
+    // Selisih pembayaran (2026-12-02). "Tagihan" = what THIS payment is
+    // answering: the open remainder of the installment being verified, or the
+    // transaction's remaining billable amount when there is no installment.
+    // Below it, Finance MUST say whether the remainder is billed again; at or
+    // above it, the question does not apply and any answer is ignored.
+    const tagihan = inst ? inst.amount - instVerified : trx.totalAgreed - current - selisihSebelumnya;
+    const kurang = amount < tagihan;
+    let perluDitagihKembali: boolean | null = null;
+    if (kurang) {
+      if (typeof input.perluDitagihKembali !== 'boolean') {
+        throw new IncompleteError();
+      }
+      perluDitagihKembali = input.perluDitagihKembali;
+    }
+    const selisih = perluDitagihKembali === false ? tagihan - amount : 0n;
+
+    // "Tidak" closes the installment as if paid in full: the remainder is not
+    // collected, so it must not keep surfacing as an open/overdue termin.
+    const instSettled = inst !== null && (instVerified + amount >= inst.amount || selisih > 0n);
 
     // Target Payment Status. Scheduled schemes reach [Lunas] only when EVERY
-    // installment is [Terverifikasi] (§4 Rule 3); Lunas / Sebagian are amount-based.
-    const target = await computeTarget(tx, trx, newTotal, instSettled ? inst : null, scheduled);
+    // installment is [Terverifikasi] (§4 Rule 3); Lunas / Sebagian are amount-based
+    // — on received + written-off, so a "Tidak" exits the Finance queue.
+    const target = await computeTarget(
+      tx, trx, newTotal + selisihSebelumnya + selisih, instSettled ? inst : null, scheduled,
+    );
 
     // 1) Append the immutable verification event (one proof per event, §7 Rule 1).
+    //    The "tidak ditagih" decision lives on the same row: who = verified_by,
+    //    when = created_at, how much = selisih_tidak_ditagih.
     await tx`
       insert into payment_verifications
-        (transaction_id, installment_id, amount, received_date, proof_of_payment, verified_by, created_by)
+        (transaction_id, installment_id, amount, received_date, proof_of_payment, verified_by, created_by,
+         perlu_ditagih_kembali, selisih_tidak_ditagih)
       values
         (${trx.id}, ${inst ? inst.id : null}, ${money.decimal(amount)}, ${input.receivedDate},
-         ${nullString(input.proofOfPayment)}, ${actor.employeeId}, ${actor.employeeId})`;
+         ${nullString(input.proofOfPayment)}, ${actor.employeeId}, ${actor.employeeId},
+         ${perluDitagihKembali}, ${selisih > 0n ? money.decimal(selisih) : null})`;
 
     // 2) Installment → [Terverifikasi] (engine) + its verified fields, but ONLY
     //    once its own amount is fully covered. A short payment leaves the row
@@ -446,7 +500,9 @@ export async function verifyPayment(
         where id = ${inst.id}`;
 
       // F-5 (2026-09-14, DECISIONS.md) — the termin just settled for a total
-      // (instVerified + amount) that differs from its planned `amount`.
+      // (instVerified + amount) that differs from its planned `amount`. This
+      // includes a "Tidak" (selisih tidak ditagih): Sales still hears that the
+      // termin closed short.
       // payment_verifications already lets Finance type any received nominal
       // per event (the "Jumlah Diterima" field is free-typed, never locked to
       // the plan); nothing told Sales/Finance the two numbers had drifted
@@ -499,6 +555,8 @@ export async function verifyPayment(
         amount: money.decimal(amount), installment_id: inst ? inst.id : null,
         installment_settled: inst ? instSettled : null,
         amount_verified: money.decimal(newTotal), payment_status: target,
+        perlu_ditagih_kembali: perluDitagihKembali,
+        selisih_tidak_ditagih: selisih > 0n ? money.decimal(selisih) : null,
       },
       createdBy: actor.employeeId,
     });
@@ -507,7 +565,8 @@ export async function verifyPayment(
       transactionId: trx.id,
       paymentStatus: target,
       amountVerified: money.decimal(newTotal),
-      amountOutstanding: money.decimal(trx.totalAgreed - newTotal),
+      amountOutstanding: money.decimal(trx.totalAgreed - newTotal - selisihSebelumnya - selisih),
+      selisihTidakDitagih: selisih > 0n ? money.decimal(selisih) : null,
       releasedToAccount: routed,
     };
   });
@@ -522,6 +581,7 @@ export async function verifyPayment(
 async function computeTarget(
   tx: Queryable,
   trx: TransactionInfo,
+  /** received + written-off (selisih tidak ditagih), after this verification. */
   newTotal: money.Money,
   inst: InstallmentInfo | null,
   scheduled: boolean,
@@ -586,11 +646,11 @@ export function canAttachContract(actor: Actor, salesPicId: string, allocationMe
   if (permission.isSalesAdmin(actor)) {
     return true;
   }
-  if (actor.role.division !== SALES_DIVISION) {
+  if (!permission.inDivision(actor, SALES_DIVISION)) {
     return false;
   }
-  return actor.role.level === permission.LevelLead ||
-    (actor.role.level === permission.LevelStaff && (actor.employeeId === salesPicId || allocationMember));
+  return actor.role.level === permission.LevelSpv ||
+    (permission.isStaffOrTeamLead(actor) && (actor.employeeId === salesPicId || allocationMember));
 }
 
 /**
@@ -600,7 +660,7 @@ export function canAttachContract(actor: Actor, salesPicId: string, allocationMe
  * previous one and is audited (§7 Rule 4).
  */
 export async function attachContract(sql: Sql, actor: Actor, transactionId: string, link: string): Promise<void> {
-  if (!actor.role.director && actor.role.division !== SALES_DIVISION && !permission.isSalesAdmin(actor)) {
+  if (!actor.role.director && !permission.inDivision(actor, SALES_DIVISION) && !permission.isSalesAdmin(actor)) {
     throw new ForbiddenError();
   }
   const trimmed = (link ?? '').trim();
@@ -792,6 +852,8 @@ interface DealServiceRow {
 
 /** Status Service yang dibatalkan (M4-OA-5) — cermin `client.SERVICE_VOIDED`. Salinan lokal, pola yang sama dengan setiap file lain yang menyentuh status ini (`salesperf.ts`, `kol.ts`, `creative.ts`, `tutupbuku.ts`). */
 const SERVICE_VOIDED = '[Cancelled — Service Voided]';
+/** Refund layanan (keputusan 2026-12-11 `refund-layanan`) — cermin `client.SERVICE_REFUNDED`. Dana dikembalikan ⇒ tidak ada komisi, sama seperti layanan void. */
+const SERVICE_REFUNDED = '[Cancelled — Service Refunded]';
 
 /** One row of `dealServiceRows` — a Service, its deal (`transactionId`), and enough to compute commission (`dealServices`) OR Void value (`salesperf.loadDealFacts`) from the SAME set. */
 export interface DealServiceFullRow {
@@ -850,12 +912,12 @@ export async function dealServiceRows(sql: Queryable, transactionIds: readonly s
   }));
 }
 
-/** dealServices — commission's own view of `dealServiceRows`: the same predicate, filtered to non-voided rows (M4-OA-5: no commission for undelivered work). */
+/** dealServices — commission's own view of `dealServiceRows`: the same predicate, filtered to non-voided rows (M4-OA-5: no commission for undelivered work) and non-refunded rows (keputusan 2026-12-11 `refund-layanan`: dana dikembalikan, tidak ada komisi). */
 async function dealServices(sql: Queryable, transactionIds: readonly string[]): Promise<Map<string, DealServiceRow[]>> {
   const out = new Map<string, DealServiceRow[]>();
   const rows = await dealServiceRows(sql, transactionIds);
   for (const r of rows) {
-    if (r.status === SERVICE_VOIDED) continue;
+    if (r.status === SERVICE_VOIDED || r.status === SERVICE_REFUNDED) continue;
     const list = out.get(r.transactionId) ?? [];
     list.push({ standard_price: r.standardPrice, commission_rule: r.commissionRule });
     out.set(r.transactionId, list);
@@ -1744,7 +1806,7 @@ async function applySchemeChange(
 /** Amount Outstanding right now, refusing a Transaction with nothing left to move. */
 async function outstandingOf(tx: Queryable, trx: TransactionInfo): Promise<money.Money> {
   const verified = await sumVerified(tx, trx.id);
-  const outstanding = trx.totalAgreed - verified;
+  const outstanding = trx.totalAgreed - verified - (await sumSelisih(tx, trx.id));
   if (outstanding <= 0n || trx.paymentStatus === PAYMENT_LUNAS) {
     throw new SchemeLockedError();
   }
@@ -1913,7 +1975,7 @@ export const SALES_DIVISION = 'Sales';
  * a general report.
  */
 export function canReadFinanceQueue(actor: Actor): boolean {
-  return actor.role.director || actor.role.od || actor.role.division === FINANCE_DIVISION;
+  return actor.role.director || actor.role.od || permission.inDivision(actor, FINANCE_DIVISION);
 }
 
 /**
@@ -1935,7 +1997,7 @@ export function canReadTransaction(actor: Actor): boolean {
  * the assigned AM. Director/OD/Finance/Sales are unaffected.
  */
 function accountReleasedOnly(actor: Actor): boolean {
-  return !actor.role.director && !actor.role.od && actor.role.division === ACCOUNT_DIVISION;
+  return !actor.role.director && !actor.role.od && permission.inDivision(actor, ACCOUNT_DIVISION);
 }
 
 /** The Transaction aggregate M5 read endpoints return (Go TransactionRecord). */
@@ -1952,6 +2014,12 @@ export interface TransactionAggregate {
   totalAgreedValue: string;
   amountVerified: string;
   amountOutstanding: string;
+  /**
+   * Σ selisih pembayaran yang diputuskan Finance TIDAK ditagih ulang
+   * (2026-12-02). DERIVED dari `payment_verifications.selisih_tidak_ditagih`;
+   * "0" bila tidak ada. Total = Verified + Outstanding + selisih ini.
+   */
+  selisihTidakDitagih: string;
   paymentStatus: string;
   bermasalah: boolean;
   contractAttachment: string | null;
@@ -2023,6 +2091,7 @@ function selectInstallments(sql: Queryable, transactionId: string): Promise<Inst
 async function hydrateAggregate(sql: Queryable, r: TransactionDbRow): Promise<TransactionAggregate> {
   const total = money.parse(r.total_agreed_value);
   const verified = await sumVerified(sql, r.id);
+  const selisih = await sumSelisih(sql, r.id);
   const instRows = await selectInstallments(sql, r.id);
   return {
     id: r.id,
@@ -2031,7 +2100,10 @@ async function hydrateAggregate(sql: Queryable, r: TransactionDbRow): Promise<Tr
     scheme: r.payment_intent_scheme,
     totalAgreedValue: money.decimal(total),
     amountVerified: money.decimal(verified),
-    amountOutstanding: money.decimal(total - verified),
+    // Outstanding = what is still BILLABLE: a shortfall Finance decided not to
+    // bill again (selisih tidak ditagih) is neither verified nor outstanding.
+    amountOutstanding: money.decimal(total - verified - selisih),
+    selisihTidakDitagih: money.decimal(selisih),
     paymentStatus: r.payment_status,
     bermasalah: r.bermasalah,
     contractAttachment: r.contract_attachment,
@@ -2149,7 +2221,7 @@ export function canCreateSchedule(actor: Actor, salesPicId: string, allocationMe
     case FINANCE_DIVISION:
       return true;
     case SALES_DIVISION:
-      return actor.role.level === permission.LevelLead ||
+      return actor.role.level === permission.LevelSpv ||
         actor.employeeId === salesPicId ||
         allocationMember;
     default:
@@ -2456,6 +2528,85 @@ function parseAmount(s: string): money.Money {
     throw new IncompleteError();
   }
   return amt;
+}
+
+// ---------------------------------------------------------------------------
+// Rekap Selisih Pembayaran (permintaan Syifa, 2026-12-01) — read-only.
+// ---------------------------------------------------------------------------
+
+/** Satu verifikasi yang selisihnya diputuskan TIDAK ditagih ulang. */
+export interface SelisihPembayaranRow {
+  verificationId: string;
+  transactionId: string;
+  clientId: string;
+  toko: string;
+  /** INST- bila verifikasi itu untuk satu termin; null bila langsung. */
+  installmentId: string | null;
+  installmentNo: number | null;
+  /** Tanggal uang diterima — sumbu bulan rekap (sama dengan tutup buku D-3). */
+  receivedDate: string;
+  /** Tagihan saat itu = diterima + selisih. */
+  tagihan: string;
+  diterima: string;
+  selisih: string;
+  diputuskanOleh: string;
+  diputuskanOlehNama: string | null;
+  diputuskanPada: Date;
+}
+
+export interface RekapSelisihPembayaran {
+  periode: string;
+  rows: SelisihPembayaranRow[];
+  /** Σ selisih bulan itu. "0" bila kosong — angka, bukan "—": nol selisih itu jawaban yang sah. */
+  totalSelisih: string;
+}
+
+/**
+ * rekapSelisihPembayaran — daftar selisih pembayaran yang tidak ditagih ulang
+ * untuk satu bulan `YYYY-MM`, berdasarkan TANGGAL DITERIMA (bulan yang sama
+ * dengan yang dibaca tutup buku untuk uang itu), terbaru dulu, plus total
+ * selisih bulan itu. Turunan murni dari `payment_verifications` — nol salinan.
+ * Gerbang = `canReadFinanceQueue` (Finance semua level, OD, Director).
+ */
+export async function rekapSelisihPembayaran(
+  sql: Queryable,
+  actor: Actor,
+  periode: string,
+): Promise<RekapSelisihPembayaran> {
+  if (!canReadFinanceQueue(actor)) {
+    throw new ForbiddenError();
+  }
+  const awal = periodeKeTanggal(periode);
+  const rows = await sql<{
+    id: string; transaction_id: string; client_id: string; toko: string; installment_id: string | null;
+    installment_no: number | null; received_date: Date; amount: string; selisih: string; verified_by: string;
+    nama: string | null; created_at: Date;
+  }[]>`
+    select pv.id::text as id, pv.transaction_id, t.client_id, c.toko, pv.installment_id, i.installment_no,
+           pv.received_date, pv.amount::text as amount, pv.selisih_tidak_ditagih::text as selisih,
+           pv.verified_by, e.nama, pv.created_at
+      from payment_verifications pv
+      join transactions t on t.id = pv.transaction_id
+      join clients c on c.id = t.client_id
+      left join installments i on i.id = pv.installment_id
+      left join employees e on e.employee_id = pv.verified_by
+     where pv.selisih_tidak_ditagih is not null
+       and pv.received_date >= ${awal}::date
+       and pv.received_date < (${awal}::date + interval '1 month')
+     order by pv.received_date desc, pv.id desc`;
+  let total = 0n;
+  const out = rows.map((r): SelisihPembayaranRow => {
+    const diterima = money.parse(r.amount);
+    const selisih = money.parse(r.selisih);
+    total += selisih;
+    return {
+      verificationId: r.id, transactionId: r.transaction_id, clientId: r.client_id, toko: r.toko,
+      installmentId: r.installment_id, installmentNo: r.installment_no, receivedDate: tz.dateString(r.received_date),
+      tagihan: money.decimal(diterima + selisih), diterima: money.decimal(diterima), selisih: money.decimal(selisih),
+      diputuskanOleh: r.verified_by, diputuskanOlehNama: r.nama, diputuskanPada: r.created_at,
+    };
+  });
+  return { periode: awal.slice(0, 7), rows: out, totalSelisih: money.decimal(total) };
 }
 
 function nullString(s: string | undefined): string | null {

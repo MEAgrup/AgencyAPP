@@ -191,6 +191,27 @@ export const PREFIXES = {
   // tahap produksi Creative per output/Brief; machine #38
   // `creative_tahap_tugas`, registered by 20261230040000_creative_tahap_tugas.sql.
   CTT: { entity: 'Tugas tahap produksi Creative (per output/Brief)', module: 'M7' },
+  // M22 Brand Deck (docs/prd/CDPS_Module22_Brand_Deck.md, keputusan 2026-11-26
+  // K12): satu deck per kontrak per siklus 90 hari; machine #39 `brand_deck`,
+  // registered by 20261231010000_m22_brand_deck.sql. PENSIUN 2026-12-22 (diganti
+  // MDK): tidak dicetak lagi, tetap terdaftar supaya tidak pernah dipakai ulang.
+  BDK: { entity: 'Brand Deck — Brand Analysis & Roadmap 90 Hari (per kontrak per siklus)', module: 'M22' },
+  // Payment History (Yulianti 2026-11-25): penyesuaian pembayaran refund /
+  // alih jasa per klien; machine #40 `payment_adjustment`, registered by
+  // 20261231080000_payment_history_penyesuaian.sql.
+  PAD: { entity: 'Penyesuaian Pembayaran (refund / alih jasa) — Payment History', module: 'M5 (Payment History)' },
+  // Refund layanan (Yulianti 2026-12-06): pengajuan refund dari Delivery
+  // Klien ke Antrean Refund Finance; machine #41 `service_refund`, registered
+  // by 20261231160000_refund_layanan.sql.
+  RFD: { entity: 'Pengajuan Refund Layanan — Delivery Klien → Antrean Refund Finance', module: 'M5 (Refund)' },
+  // Draft Kontrak (SPK) Otomatis (Yohan 2026-12-15): satu draft per attempt
+  // per varian SPK; machine #42 `kontrak_draft`, registered by
+  // 20270101110000_draft_kontrak_otomatis.sql.
+  KTR: { entity: 'Draft Kontrak (SPK) otomatis — satu per attempt per varian', module: 'M0 (Kontrak)' },
+  // M23 Master Deck AM (docs/prd/CDPS_Module23_Master_Deck_AM.md, keputusan
+  // 2026-12-18): deck Onboarding / Weekly / Monthly per toko per periode;
+  // tanpa mesin status, registered by 20270101170000_m23_master_deck.sql.
+  MDK: { entity: 'Master Deck AM — deck Onboarding / Weekly / Monthly (per toko per periode)', module: 'M23' },
 } as const satisfies Record<string, PrefixInfo>;
 
 /** A registered prefix string (e.g. 'CLI', 'TRX'). */

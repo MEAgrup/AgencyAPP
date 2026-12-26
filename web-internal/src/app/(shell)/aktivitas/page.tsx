@@ -45,7 +45,8 @@ export default function AktivitasHarianPage() {
   // (`jwt_can_read_all()` / `jwt_is_lead()`) yang benar-benar memutuskan baris
   // mana yang datang; kolom Karyawan di tabel dirender berdasarkan APAKAH baris
   // milik orang lain benar-benar muncul, bukan berdasarkan tebakan peran ini.
-  const seeOthers = !!role && (role.level === 'lead' || role.od || role.director);
+  // 2026-12-15: SPV melihat se-divisi, Lead melihat anggota timnya (RLS yang menyempitkan).
+  const seeOthers = !!role && (role.level === 'spv' || role.level === 'lead' || role.od || role.director);
 
   const [rows, setRows] = useState<DailyActivity[]>([]);
   const [loading, setLoading] = useState(true);

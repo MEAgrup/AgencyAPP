@@ -62,6 +62,9 @@ export const AUDIT_ENTITY_POLICY = 'px_eligibility_policy';
 // STATUS_BY_ERROR_NAME (dispatch by name, bukan instanceof — lihat http.ts).
 // ---------------------------------------------------------------------------
 
+/** Versi baru tanpa `price_segment_bands` (→ 400). */
+export const MSG_BAND_HARGA_WAJIB = '[batas segmen harga wajib diisi!]';
+
 /** Bad/missing input (→ 400): `nilai`/`catatan` kosong, bentuk `nilai` bukan objek. */
 export class ValidationError extends Error {
   constructor(message: string = MSG_INCOMPLETE) {
@@ -134,7 +137,7 @@ export function canKelolaPolicy(actor: Actor): boolean {
  * (konteks Anty, Head of Account: AM sudah punya akses ke semua klien MEA).
  */
 export function canIsiShopId(actor: Actor, ownerAm: string | null): boolean {
-  if (permission.isLead(actor, ACCOUNT_DIVISION)) return true;
+  if (permission.isSpv(actor, ACCOUNT_DIVISION)) return true;
   return ownerAm !== null && ownerAm === actor.employeeId;
 }
 
@@ -160,7 +163,7 @@ export function canKonfirmasiKategoriSku(actor: Actor, ownerAm: string | null): 
  * tanpa alasan yang PRD ini berikan.
  */
 export function canLihatKatalogPx(actor: Actor): boolean {
-  return permission.isLead(actor, ACCOUNT_DIVISION) || permission.canReadAll(actor);
+  return permission.isSpv(actor, ACCOUNT_DIVISION) || permission.canReadAll(actor);
 }
 
 // ---------------------------------------------------------------------------
@@ -230,8 +233,9 @@ export interface PriceSegmentBandValue {
 
 /**
  * Bentuk `nilai` — PRD §4.5 / D-01 (ambang) / D-02 (tanpa commission floor
- * Phase 1). `priceSegmentBands` OPSIONAL — lahir di versi 2 (PX-M3-06, TBC
- * Hans/M3-02), absen di versi 1 (riwayat, tidak diubah — append-only).
+ * Phase 1). `priceSegmentBands` OPSIONAL hanya untuk MEMBACA —
+ * absen di versi 1 (riwayat, append-only). Versi baru WAJIB membawanya
+ * (`validasiNilai`).
  */
 export interface EligibilityPolicyValue {
   salesThresholdIdr: number;
@@ -352,30 +356,30 @@ function validasiNilai(nilai: unknown): EligibilityPolicyValue {
   if (commissionFloorPctRaw !== null && commissionFloorPctRaw !== undefined && typeof commissionFloorPctRaw !== 'number') {
     throw new ValidationError();
   }
-  // price_segment_bands (PX-M3-06) — OPSIONAL (absen di versi 1). Bila hadir:
-  // urut ascending by max_idr, band TERAKHIR harus max_idr null (tak terbatas)
+  // price_segment_bands (PX-M3-06) — WAJIB untuk setiap versi BARU (2026-12-23;
+  // absen hanya di versi 1, riwayat). Versi aktif tanpa band membuat
+  // hitungPriceSegment null untuk semua harga ⇒ SELURUH produk mundur ke
+  // 'kategori_belum_dikonfirmasi'. Draft juga wajib: tabelnya append-only.
+  // Urut ascending by max_idr, band TERAKHIR harus max_idr null (tak terbatas)
   // — kalau tidak, hitungPriceSegment (@cdps/core px) bisa kembali null untuk
   // harga yang seharusnya masuk band tertinggi.
   const bandsRaw = n.price_segment_bands;
-  let priceSegmentBands: PriceSegmentBandValue[] | undefined;
-  if (bandsRaw !== undefined) {
-    if (!Array.isArray(bandsRaw) || bandsRaw.length === 0) throw new ValidationError();
-    priceSegmentBands = bandsRaw.map((b) => {
-      if (typeof b !== 'object' || b === null) throw new ValidationError();
-      const bb = b as Record<string, unknown>;
-      if (typeof bb.segment !== 'string' || bb.segment.trim() === '') throw new ValidationError();
-      if (bb.max_idr !== null && (typeof bb.max_idr !== 'number' || !Number.isFinite(bb.max_idr) || bb.max_idr < 0)) {
-        throw new ValidationError();
-      }
-      return { segment: bb.segment.trim(), maxIdr: bb.max_idr === null ? null : (bb.max_idr as number) };
-    });
-    const last = priceSegmentBands[priceSegmentBands.length - 1];
-    if (last.maxIdr !== null) throw new ValidationError();
-    for (let i = 1; i < priceSegmentBands.length; i += 1) {
-      const prev = priceSegmentBands[i - 1].maxIdr;
-      const cur = priceSegmentBands[i].maxIdr;
-      if (prev !== null && cur !== null && cur <= prev) throw new ValidationError();
+  if (!Array.isArray(bandsRaw) || bandsRaw.length === 0) throw new ValidationError(MSG_BAND_HARGA_WAJIB);
+  const priceSegmentBands: PriceSegmentBandValue[] = bandsRaw.map((b) => {
+    if (typeof b !== 'object' || b === null) throw new ValidationError();
+    const bb = b as Record<string, unknown>;
+    if (typeof bb.segment !== 'string' || bb.segment.trim() === '') throw new ValidationError();
+    if (bb.max_idr !== null && (typeof bb.max_idr !== 'number' || !Number.isFinite(bb.max_idr) || bb.max_idr < 0)) {
+      throw new ValidationError();
     }
+    return { segment: bb.segment.trim(), maxIdr: bb.max_idr === null ? null : (bb.max_idr as number) };
+  });
+  const last = priceSegmentBands[priceSegmentBands.length - 1];
+  if (last.maxIdr !== null) throw new ValidationError();
+  for (let i = 1; i < priceSegmentBands.length; i += 1) {
+    const prev = priceSegmentBands[i - 1].maxIdr;
+    const cur = priceSegmentBands[i].maxIdr;
+    if (prev !== null && cur !== null && cur <= prev) throw new ValidationError();
   }
   return {
     salesThresholdIdr,
@@ -385,7 +389,7 @@ function validasiNilai(nilai: unknown): EligibilityPolicyValue {
       commissionFloorPctRaw === null || commissionFloorPctRaw === undefined ? null : (commissionFloorPctRaw as number),
     requireStockIn,
     platforms: platforms.map((p) => String(p).trim()),
-    ...(priceSegmentBands ? { priceSegmentBands } : {}),
+    priceSegmentBands,
   };
 }
 

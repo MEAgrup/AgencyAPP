@@ -10,8 +10,7 @@
  *
  * Fail-closed & tanpa retry di sini: env belum diset ⇒ no-op eksplisit
  * (`configured:false`), BUKAN lempar error — evaluate/tick tetap berjalan
- * walau push belum dikonfigurasi, sama pola AKTIVASI DITUNDA yang sudah
- * berlaku untuk tick itu sendiri. Kegagalan jaringan/HTTP juga TIDAK
+ * walau push belum dikonfigurasi. Kegagalan jaringan/HTTP juga TIDAK
  * dilempar — MCN mendegradasi aman ke snapshot terakhir bila push gagal
  * (kontrak §Non-negotiables #9), jadi satu push gagal tidak boleh
  * menjatuhkan hasil evaluate/tick yang memicunya.

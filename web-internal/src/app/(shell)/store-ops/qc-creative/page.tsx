@@ -16,6 +16,8 @@ import Link from 'next/link';
 import { errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { isHttpUrl } from '@/lib/url';
+import TahapTugasPanel from '@/components/TahapTugasPanel';
+import { AKSI_REVIEW_STORE_OPS } from '@/lib/creative-tahap';
 import type { AssetExecBatchReport } from '@/lib/creative';
 import {
   canSeeStoreOpsQc,
@@ -241,6 +243,19 @@ export default function StoreOpsQcCreativePage() {
           </>
         )}
       </section>
+
+      {/* LSEB-28 — script yang DITERUSKAN AM/CRO untuk ditinjau Store Ops.
+          Loloskan → kembali ke AM/CRO untuk putusan akhir; Revisi → langsung
+          kembali ke Leader Video/penulis (catatan wajib). */}
+      <TahapTugasPanel
+        title="Antrean QC Script (diteruskan AM/CRO)"
+        role={role}
+        filter={{ tahap: ['script'], review_posisi: ['store_ops_qc'] }}
+        aksiHanya={canDecide ? AKSI_REVIEW_STORE_OPS : []}
+        description="Buka script di kolom Link Script. Loloskan → kembali ke AM/CRO pemilik klien untuk ditindaklanjuti; Revisi → kembali ke Leader Video (catatan wajib)."
+        linkLabel="Link Script"
+        emptyText="Tidak ada script yang menunggu QC Store Ops."
+      />
     </div>
   );
 }

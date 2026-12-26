@@ -29,6 +29,8 @@ export interface Interview {
   retroaktif: boolean;
   alasan_kekosongan: string | null;
   alasan_pembatalan: string | null;
+  /** LSEB-53: centang "Toko baru (belum ada baseline 3 bulan)". */
+  toko_baru?: boolean;
   created_at: string;
   created_by: string;
 }
@@ -47,6 +49,8 @@ export interface InterviewRisetAwal {
   disubmit_oleh: string | null;
   durasi_menit: number | null;
   retroaktif: boolean;
+  /** Link dokumen Riset Awal (opsional, http/https) — diisi saat submit (2026-11-27). */
+  link_riset_awal: string | null;
 }
 
 /**
@@ -197,6 +201,11 @@ export function saveInterviewAnswers(id: string, answers: AnswerWire[]): Promise
   return api.put<InterviewDetail>(`/interview/${id}/answers`, { answers });
 }
 
+/** PUT /interview/{id}/toko-baru — LSEB-53: simpan centang "Toko Baru". */
+export function setInterviewTokoBaru(id: string, tokoBaru: boolean): Promise<InterviewDetail> {
+  return api.put<InterviewDetail>(`/interview/${id}/toko-baru`, { toko_baru: tokoBaru });
+}
+
 /** POST /interview/{id}/score — computes + PERSISTS the qualification (advisory). */
 export function scoreInterview(id: string, body: ScoreWire, extra: ScoreExtra = {}): Promise<InterviewKualifikasi> {
   return api.post<InterviewKualifikasi>(`/interview/${id}/score`, { ...body, ...extra });
@@ -216,8 +225,9 @@ export function resolveInterviewPrasyarat(id: string): Promise<InterviewVerdict 
  * this page was opened; this closes the measurement. A second submit is rejected
  * (409) by the server, so the button disappears once it is done.
  */
-export function submitRisetAwal(id: string): Promise<InterviewRisetAwal> {
-  return api.post<InterviewRisetAwal>(`/interview/${id}/riset-awal`);
+export function submitRisetAwal(id: string, linkRisetAwal?: string): Promise<InterviewRisetAwal> {
+  const link = (linkRisetAwal ?? '').trim();
+  return api.post<InterviewRisetAwal>(`/interview/${id}/riset-awal`, { link_riset_awal: link === '' ? null : link });
 }
 
 /** GET /interview/{id}/timeline — the three-step SLA (working days, server-computed). */
