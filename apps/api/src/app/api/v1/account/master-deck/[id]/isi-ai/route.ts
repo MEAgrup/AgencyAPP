@@ -22,7 +22,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const body = (await request.json().catch(() => ({}))) as { revisi?: unknown };
     const hasil = await masterdeck.isiDenganLlm(db(), actor, (await ctx.params).id, { revisi: body.revisi }, {
       panggil: panggilModelMasterDeck,
-      kb: muatKbMasterDeck(),
+      kb: muatKbMasterDeck,
     });
     return json(masterDeckIsiAiToWire(hasil));
   });

@@ -187,7 +187,7 @@ Keputusan `docs/decisions/2026-12-22-m23-isian-narasi-ai.md`. Tombol **"Isi nara
 
 **Tidak pernah diisi model** (harus dari AM / data lain yang tidak ada di ekspor): profil & harapan klien (03), pasar & kompetitor (04), suara konsumen (08), margin/stok/usulan per SKU (09), positioning–hook–klaim–pilar (12), KPI/status/jadwal LIVE (13), unit economics & titik impas (14), tanggal momen promo (15), PIC & tanggal (17), risiko (17), L1–L3, L5, semua bidang angka, dan semua bidang `[perlu data]`.
 
-**Yang dikirim ke model:** aturan + basis pengetahuan (bagian `system`, sama untuk semua klien), lalu isi deck yang berstatus data/usulan mesin/isian AM, ringkasan Laporan PDT periode itu + pembanding + tren, Strategi klien, dan daftar bidang. Nama AM tidak dikirim. Teks contoh templat dan usulan AI terdahulu tidak dikirim sebagai fakta.
+**Yang dikirim ke model:** aturan + basis pengetahuan (bagian `system`, sama untuk semua klien di platform yang sama), lalu isi deck yang berstatus data/usulan mesin/isian AM, ringkasan Laporan PDT periode itu + pembanding + tren, Strategi klien, dan daftar bidang. Nama AM tidak dikirim. Teks contoh templat dan usulan AI terdahulu tidak dikirim sebagai fakta.
 
 **Keluaran model tidak dipercaya.** Tiap bidang disaring server; yang gagal dibuang (bidang lain tetap jalan): path di luar daftar putih, ganda, kosong, melebihi batas karakter bidang (batas diuji tidak meluap dari kotak slide), berisi `[`/baris baru, atau memuat angka rupiah/persen/kelipatan (×) yang **tidak tertulis** di deck (status `d`/`u`/`i`) maupun basis pengetahuan.
 
@@ -195,7 +195,7 @@ Keputusan `docs/decisions/2026-12-22-m23-isian-narasi-ai.md`. Tombol **"Isi nara
 
 **Sesudahnya.** Usulan AI bergaris toska di penyunting; layar menampilkan tabel usulan + dasarnya. AM menyunting (→ `i`) atau menandai benar (→ `i`). Selama masih ada `a`, tampilan cetak membawa pita DRAF.
 
-**Basis pengetahuan:** belum disambungkan (sumbernya menunggu keputusan pemilik). Selama kosong, model menurunkan rekomendasi dari data toko + Strategi saja, dan angka rekomendasi yang tidak ada di deck ditolak saringan.
+**Basis pengetahuan** (keputusan `docs/decisions/2026-12-27-m23-kb-master-deck.md`): sari repo KB-Ecommerce di `docs/masterdeck-kb/` — `fundamental.md` untuk semua deck ditambah berkas platform toko deck itu (`tiktok-shop.md` atau `shopee.md`); KB platform lain tidak dikirim. Berkas dibaca saat runtime (teks tidak ditanam di kode; memperbarui KB = PR dokumen, aturan di `docs/masterdeck-kb/README.md`). Butir KB adalah kaidah kerja umum, bukan fakta toko: prompt memerintahkan temuan tetap dari data toko dan id sumber disebut di `dasar`. Angka rupiah/persen/× yang tertulis di KB sah dikutip (pagar angka), jadi daftarnya dikunci tes `apps/api/src/lib/masterdeck-kb.test.ts`. Bila berkas KB tidak terbaca, pengisian berjalan tanpa KB (rekomendasi dari data toko + Strategi saja) dan audit mencatat `jumlah_kb: 0`.
 
 ---
 

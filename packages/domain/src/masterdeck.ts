@@ -827,6 +827,12 @@ export interface PemakaianLlm {
  * (belum dipercaya) + pemakaian token. Melempar `GalatLlm` bila model tidak
  * menghasilkan keluaran yang bisa dipakai (ditolak, terpotong, galat penyedia).
  */
+/**
+ * Pemuat basis pengetahuan untuk platform toko deck (umum + platform itu saja).
+ * Disuntikkan `apps/api` — domain tidak membaca disk. Daftar kosong = tanpa KB.
+ */
+export type PemuatKb = (platform: md.PlatformDeck) => readonly md.PotonganKb[];
+
 export type PemanggilLlm = (masuk: { system: string; user: string; skema: unknown }) => Promise<{ teks: string; pemakaian: PemakaianLlm }>;
 
 /** Model tidak menghasilkan keluaran yang bisa dipakai. Rute menjawab 502 dengan pesan BI. */
@@ -867,10 +873,10 @@ export interface HasilIsiLlm extends HasilSunting {
  */
 export async function isiDenganLlm(
   sql: Sql, actor: Actor, id: string, body: { revisi?: unknown },
-  deps: { panggil: PemanggilLlm; kb: readonly md.PotonganKb[] }, now: Date = new Date(),
+  deps: { panggil: PemanggilLlm; kb: PemuatKb }, now: Date = new Date(),
 ): Promise<HasilIsiLlm> {
   const revisi = revisiMasuk(body.revisi);
-  const prompt = await withTransaction(sql, async (tx) => {
+  const { prompt, kb } = await withTransaction(sql, async (tx) => {
     const r = await muatDeckRow(tx, id);
     if (!canTulisMasterDeck(actor, lingkupDari(r))) throw new ForbiddenError(MSG_FORBIDDEN);
     if (r.revisi !== revisi) throw new ConflictError(md.MSG_MD.bentrok);
@@ -881,7 +887,9 @@ export async function isiDenganLlm(
     const sumber = await muatSumber(tx, actor, toko, r.mode, r.periode_mulai, r.periode_selesai, now);
     // Tanpa data toko, model hanya bisa mengarang — pengisian ditolak di sini, bukan diserahkan ke prompt.
     if (!sumber.laporan) throw new ValidationError(md.MSG_MD.aiTanpaData);
-    return md.rakitPromptLlm({ dok, sumber, kb: deps.kb });
+    // KB dimuat SEKALI per pengisian: prompt dan pagar angka harus melihat potongan yang sama.
+    const kb = deps.kb(platformToko(toko.platform));
+    return { prompt: md.rakitPromptLlm({ dok, sumber, kb }), kb };
   });
 
   const jawab = await deps.panggil({ system: prompt.system, user: prompt.user, skema: md.SKEMA_KELUARAN_LLM });
@@ -898,7 +906,7 @@ export async function isiDenganLlm(
     if (r.revisi !== revisi) throw new ConflictError(md.MSG_MD.bentrok);
     const awal = dokDari(r);
     if (md.dokLite(awal)) throw new ValidationError(md.MSG_MD.aiTidakUntukLite);
-    const saring = md.saringIsianLlm(awal, mentah, deps.kb);
+    const saring = md.saringIsianLlm(awal, mentah, kb);
     const ditolak: Partial<Record<md.AlasanTolak, number>> = {};
     for (const t of saring.ditolak) ditolak[t.alasan] = (ditolak[t.alasan] ?? 0) + 1;
     const ai: HasilIsiLlm['ai'] = {
@@ -908,7 +916,7 @@ export async function isiDenganLlm(
     const jejak = {
       model: jawab.pemakaian.model, token_masuk: jawab.pemakaian.tokenMasuk, token_keluar: jawab.pemakaian.tokenKeluar,
       token_cache_baca: jawab.pemakaian.tokenCacheBaca, token_cache_tulis: jawab.pemakaian.tokenCacheTulis,
-      ditawarkan: ai.ditawarkan, diisi: ai.diisi, ditolak, jumlah_kb: deps.kb.length,
+      ditawarkan: ai.ditawarkan, diisi: ai.diisi, ditolak, jumlah_kb: kb.length,
     };
     if (saring.ops.length === 0) {
       // Token tetap terpakai: dicatat walau tidak ada revisi baru.

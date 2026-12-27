@@ -490,7 +490,7 @@ dDb('sunting, riwayat, segarkan', () => {
   // ---- M23 §4.4 — isian narasi oleh model bahasa (pemanggil palsu; tidak ada panggilan jaringan) ----
   const PAKAI = { model: 'model-uji', tokenMasuk: 1200, tokenKeluar: 340, tokenCacheBaca: 0, tokenCacheTulis: 900 };
   const jawab = (isian: unknown): PemanggilLlm => async () => ({ teks: JSON.stringify({ isian }), pemakaian: PAKAI });
-  const tanpaKb = (panggil: PemanggilLlm) => ({ panggil, kb: [] });
+  const tanpaKb = (panggil: PemanggilLlm) => ({ panggil, kb: () => [] });
 
   it('isi AI: klien tidak bisa mengirim operasi usul sendiri (asal-usul tidak bisa dipalsukan)', async () => {
     const r = (await bacaDeck(sql, AM, id)).revisi;
@@ -584,6 +584,39 @@ dDb('sunting, riwayat, segarkan', () => {
     expect(audit.action).toBe('master_deck.diisi_ai');
     expect(audit.after_json).toMatchObject({ revisi: r, diisi: 0, token_masuk: 1200 });
     expect(await hitungUlangDariRiwayat(sql, id)).toEqual(await isi(id));
+  });
+
+  it('isi AI: KB dimuat untuk platform toko, masuk prompt, dan angkanya sah dikutip; audit mencatat jumlah potongan', async () => {
+    const r = (await bacaDeck(sql, AM, id)).revisi;
+    const diminta: md.PlatformDeck[] = [];
+    const kb = (p: md.PlatformDeck): md.PotonganKb[] => {
+      diminta.push(p);
+      return [{ judul: `KB ${p} — Iklan`, isi: '- Segarkan 30% materi iklan tiap dua minggu. (sumber: uji-001)' }];
+    };
+    let system = '';
+    const panggil: PemanggilLlm = async (m) => {
+      system = m.system;
+      return { teks: JSON.stringify({ isian: [
+        { path: 's11.fill.0.t', teks: 'Segarkan 30% materi iklan', dasar: 'KB uji-001' },
+        { path: 's11.fill.1.t', teks: 'Naikkan konversi jadi 45%', dasar: 'karangan' },
+      ] }), pemakaian: PAKAI };
+    };
+    const h = await isiDenganLlm(sql, AM, id, { revisi: r }, { panggil, kb });
+    // Dimuat SEKALI, untuk platform toko deck ini — prompt dan pagar angka melihat potongan yang sama.
+    // Toko deck uji ini toko Shopee (`cpShopee`): pemuat menerima platform TOKO, bukan nilai tetap.
+    expect(diminta).toEqual(['shopee']);
+    expect(system).toContain('KB shopee — Iklan');
+    expect(system).toContain('Segarkan 30% materi iklan tiap dua minggu');
+    expect(system).toContain(md.CARA_PAKAI_KB);
+    expect(system).not.toContain('Belum ada basis pengetahuan');
+    expect(h.ai).toMatchObject({ diisi: 1, ditolak: { angka_tanpa_sumber: 1 } });
+    const dok = await isi(id);
+    expect(md.daun(dok.isi, 's11.fill.0.t')).toMatchObject({ nilai: 'Segarkan 30% materi iklan', status: 'a' });
+    expect(md.daun(dok.isi, 's11.fill.1.t')?.status).toBe('c');
+    const [audit] = await sql<{ after_json: Record<string, unknown> }[]>`
+      select after_json from audit_log where entity_type = 'master_deck' and entity_id = ${id} order by id desc limit 1`;
+    expect(audit.after_json).toMatchObject({ revisi: r + 1, diisi: 1, jumlah_kb: 1 });
+    expect(await hitungUlangDariRiwayat(sql, id)).toEqual(dok);
   });
 
   it('isi AI: AM menandai benar → usulan AI menjadi isian AM dan bertahan saat data disegarkan', async () => {
@@ -802,7 +835,7 @@ dDb('Master Deck Lite (PRD §2A)', () => {
     expect((await v('t06.catatan.panduan.0.t'))?.nilai).toBe('RAHASIA-TIM jangan sebut ke klien');
     let dipanggil = 0;
     const panggil: PemanggilLlm = async () => { dipanggil += 1; throw new Error('tidak boleh'); };
-    await expect(isiDenganLlm(sql, AM, id, { revisi: 5 }, { panggil, kb: [] })).rejects.toThrow(md.MSG_MD.aiTidakUntukLite);
+    await expect(isiDenganLlm(sql, AM, id, { revisi: 5 }, { panggil, kb: () => [] })).rejects.toThrow(md.MSG_MD.aiTidakUntukLite);
     expect(dipanggil).toBe(0);
     expect(await hitungUlangDariRiwayat(sql, id)).toEqual(await isiLite());
   });

@@ -13,8 +13,12 @@ const nextConfig: NextConfig = {
   // sertakan eksplisit ke bundle setiap route yang bisa memicu generator.
   // (Akar tracing = akar monorepo, dideteksi Next dari lockfile — sama dengan
   // jalur `packages/*` yang sudah ikut ter-bundle.)
+  //
+  // Master Deck (2026-12-27): basis pengetahuan untuk isian narasi AI dibaca
+  // dari `docs/masterdeck-kb/` saat runtime dengan alasan yang sama (isi KB
+  // diperbarui lewat PR dokumen, bukan kode) — `lib/masterdeck-llm.ts`.
   outputFileTracingIncludes: {
-    "/api/v1/**/*": ["../../docs/legal/templates/**/*.md"],
+    "/api/v1/**/*": ["../../docs/legal/templates/**/*.md", "../../docs/masterdeck-kb/*.md"],
   },
 };
 
