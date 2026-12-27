@@ -749,6 +749,7 @@ interface AttemptInfo {
   status: string;
   originDivision: string;
   originCampaignId: string | null;
+  isExistingClientStore: boolean;
 }
 
 /**
@@ -773,14 +774,17 @@ async function loadAttempt(tx: Queryable, attemptId: string, forUpdate: boolean)
   type Row = {
     id: string; lead_id: string; owner_employee_id: string; status: string;
     origin_division: string; origin_campaign_id: string | null;
+    is_existing_client_store: boolean;
   };
   const rows = forUpdate
     ? await tx<Row[]>`
-        select pa.id, pa.lead_id, pa.owner_employee_id, pa.status, l.origin_division, l.origin_campaign_id
+        select pa.id, pa.lead_id, pa.owner_employee_id, pa.status,
+               l.origin_division, l.origin_campaign_id, pa.is_existing_client_store
         from prospect_attempts pa join leads l on l.id = pa.lead_id
         where pa.id = ${attemptId} for update`
     : await tx<Row[]>`
-        select pa.id, pa.lead_id, pa.owner_employee_id, pa.status, l.origin_division, l.origin_campaign_id
+        select pa.id, pa.lead_id, pa.owner_employee_id, pa.status,
+               l.origin_division, l.origin_campaign_id, pa.is_existing_client_store
         from prospect_attempts pa join leads l on l.id = pa.lead_id
         where pa.id = ${attemptId}`;
   if (rows.length === 0) {
@@ -790,6 +794,7 @@ async function loadAttempt(tx: Queryable, attemptId: string, forUpdate: boolean)
   return {
     id: r.id, leadId: r.lead_id, ownerId: r.owner_employee_id, status: r.status,
     originDivision: r.origin_division, originCampaignId: r.origin_campaign_id,
+    isExistingClientStore: r.is_existing_client_store,
   };
 }
 
@@ -867,6 +872,7 @@ export interface QualifiedForm {
   gmvBaseline: string;
   targetGmv: string;
   marketingBudget?: string;
+  informasiPendukung?: string;
   services: ServiceSelection[];
 }
 
@@ -962,12 +968,13 @@ export async function submitQualifiedForm(
     await tx`
       insert into qualified_forms
         (attempt_id, lead_id, nama_pic, toko, kota, link_toko, kategori,
-         gmv_baseline, target_gmv, marketing_budget, platform, store_link, created_by)
+         gmv_baseline, target_gmv, marketing_budget, platform, store_link,
+         informasi_pendukung, created_by)
       values
         (${attemptId}, ${a.leadId}, ${form.namaPic}, ${form.toko}, ${form.kota}, ${form.linkToko},
          ${form.kategori}, ${form.gmvBaseline}, ${form.targetGmv},
          ${nullDecimal(form.marketingBudget)}, ${form.platform}, ${nullString(form.storeLink)},
-         ${actor.employeeId})`;
+         ${nullString(form.informasiPendukung)}, ${actor.employeeId})`;
 
     for (const { line: l, subtotal, platform, storeLink } of pins) {
       const p = lineParams(l);
@@ -1762,6 +1769,8 @@ export interface ClosingInput {
    * is skipped for that floor because Sales already locked it here.
    */
   targetGmvBulanan?: string | null;
+  /** Optional Target GMV override at Closing (used by Registrasi Toko Baru Klien Existing Tahap 2). */
+  targetGmv?: string | null;
   /**
    * The "Include PPN" button Sales presses at closing (ketokan D-4 2026-09-08).
    * Every price in the system is non-PPN; this is the ONE place that decides
@@ -2161,6 +2170,13 @@ export async function close(
     const primary = input.parties.primarySalespersonId;
     const pic = resolvePIC(input.parties);
 
+    // Target GMV override from Closing Form (Registrasi Toko Baru Klien Existing Tahap 2).
+    const closingTargetGmvRaw = (input.targetGmv ?? '').trim();
+    if (closingTargetGmvRaw !== '') {
+      validasiUangDiketik('target GMV', closingTargetGmvRaw);
+    }
+    const effectiveTargetGmv = closingTargetGmvRaw !== '' ? closingTargetGmvRaw : qf.target_gmv;
+
     // 1) Client Record (CLI-), inheriting the locked Qualified data.
     const clientId = await ex.ident.identNext('CLI', now);
     await tx`
@@ -2170,7 +2186,7 @@ export async function close(
          sales_pic_id, commission_payment_pic_id, catatan_closing, created_by)
       values
         (${clientId}, ${a.leadId}, ${attemptId}, ${qf.nama_pic}, ${qf.toko}, ${qf.kota}, ${qf.link_toko},
-         ${qf.kategori}, ${qf.gmv_baseline}, ${qf.target_gmv}, ${qf.marketing_budget}, ${a.originCampaignId},
+         ${qf.kategori}, ${qf.gmv_baseline}, ${effectiveTargetGmv}, ${qf.marketing_budget}, ${a.originCampaignId},
          ${primary}, ${pic}, ${catatanClosing}, ${actor.employeeId})`;
 
     // 2) Platform snapshot — one client_platforms row PER selected platform
@@ -2322,8 +2338,37 @@ export async function close(
       throw new NotClosableError();
     }
 
-    // 8) Win resolution for pool competitors (M1 §6 rule 5), inside this tx.
-    await resolveWin(tx, a.leadId, attemptId, primary);
+    // 8) Win resolution:
+    //    - Normal first-time acquisition: resolveWin sets leads.winning_attempt_id,
+    //      moves lead_record to [Closed-Success], and closes sibling attempts.
+    //    - Existing-client new store (is_existing_client_store = true): lead is
+    //      already won; keep original winning_attempt_id and sibling store
+    //      attempts untouched, and record an audit trail on the lead.
+    if (a.isExistingClientStore) {
+      const wonLead = await tx<{ id: string; winning_attempt_id: string | null; record_status: string }[]>`
+        select id, winning_attempt_id, record_status
+          from leads where id = ${a.leadId} for update`;
+      if (wonLead.length === 0 || (!wonLead[0].winning_attempt_id && wonLead[0].record_status !== '[Closed-Success]')) {
+        throw new NotClosableError();
+      }
+      await ex.audit.insertAudit({
+        entityType: 'lead',
+        entityId: a.leadId,
+        actorEmployeeId: actor.employeeId,
+        action: 'existing_client_store_closed',
+        beforeJson: null,
+        afterJson: {
+          attempt_id: attemptId,
+          client_id: clientId,
+          transaction_id: trxId,
+          toko: qf.toko,
+          sales_pic_id: primary,
+        },
+        createdBy: actor.employeeId,
+      });
+    } else {
+      await resolveWin(tx, a.leadId, attemptId, primary);
+    }
 
     await ex.audit.insertAudit({
       entityType: 'client', entityId: clientId, actorEmployeeId: actor.employeeId,
@@ -3133,6 +3178,485 @@ export async function getClient(sql: Queryable, id: string): Promise<ClientDetai
     transaction,
     linkRisetAwal: risetRows[0]?.link_riset_awal ?? null,
   };
+}
+
+
+// ===========================================================================
+// Registrasi Toko Baru Klien Existing (ACC pemilik 2026-12-26, spek & mockup OD)
+// ===========================================================================
+
+export const MSG_LEAD_NOT_EXISTING_CLIENT =
+  '[lead ini belum berstatus Closed-Success sehingga tidak dapat diproses di Registrasi Toko Baru Klien Existing]';
+
+/**
+ * canReadExistingClientLeads — lintas Sales PIC: seluruh tim Sales (staff, Lead,
+ * SPV, Sales Admin) plus Director dan OD (read-only).
+ */
+export function canReadExistingClientLeads(actor: Actor): boolean {
+  return permission.canReadAll(actor) || permission.inDivision(actor, SALES_DIVISION);
+}
+
+/**
+ * canCreateExistingClientStore — seluruh tim Sales plus Director. OD read-only.
+ */
+export function canCreateExistingClientStore(actor: Actor): boolean {
+  return actor.role.director || permission.inDivision(actor, SALES_DIVISION);
+}
+
+export interface ExistingClientStoreSummary {
+  clientId: string;
+  toko: string;
+  salesPicId: string;
+  salesPicName: string;
+  createdAt: Date;
+}
+
+export interface ExistingClientLeadRow {
+  id: string;
+  leadName: string;
+  phoneNumber: string;
+  source: string;
+  createdAt: Date;
+  stores: ExistingClientStoreSummary[];
+}
+
+export interface ExistingClientOpenAttempt {
+  id: string;
+  toko: string;
+  status: string;
+  ownerEmployeeId: string;
+  ownerName: string;
+  createdAt: Date;
+}
+
+export interface ExistingClientLeadDetail extends ExistingClientLeadRow {
+  openStoreAttempts: ExistingClientOpenAttempt[];
+}
+
+export interface ExistingClientLeadFilter {
+  q?: string;
+  source?: string;
+  page?: page.PageRequest;
+}
+
+export interface ExistingClientLeadPage {
+  rows: ExistingClientLeadRow[];
+  nextCursor: string | null;
+  totalCount: number;
+}
+
+async function loadStoresByLeadIds(
+  sql: Queryable,
+  leadIds: string[],
+): Promise<Map<string, ExistingClientStoreSummary[]>> {
+  const byLead = new Map<string, ExistingClientStoreSummary[]>();
+  if (leadIds.length === 0) {
+    return byLead;
+  }
+  const rows = await sql<{
+    id: string;
+    lead_id: string;
+    toko: string;
+    sales_pic_id: string;
+    sales_pic_name: string;
+    created_at: Date;
+  }[]>`
+    select c.id, c.lead_id, c.toko, c.sales_pic_id,
+           coalesce(private.employee_display_name(c.sales_pic_id), c.sales_pic_id) as sales_pic_name,
+           c.created_at
+      from clients c
+     where c.lead_id = any(${leadIds})
+     order by c.created_at asc, c.id asc`;
+  for (const r of rows) {
+    const arr = byLead.get(r.lead_id) ?? [];
+    arr.push({
+      clientId: r.id,
+      toko: r.toko,
+      salesPicId: r.sales_pic_id,
+      salesPicName: r.sales_pic_name,
+      createdAt: r.created_at,
+    });
+    byLead.set(r.lead_id, arr);
+  }
+  return byLead;
+}
+
+/**
+ * listExistingClientLeads returns all Closed-Success leads (cross-Sales PIC),
+ * each enriched with every registered store (from Direktori Klien / clients)
+ * and its Sales PIC. Only leads with record_status = '[Closed-Success]' or
+ * winning_attempt_id IS NOT NULL are included.
+ */
+export async function listExistingClientLeads(
+  sql: Queryable,
+  actor: Actor,
+  filter: ExistingClientLeadFilter = {},
+): Promise<ExistingClientLeadPage> {
+  if (!canReadExistingClientLeads(actor)) {
+    throw new ForbiddenError();
+  }
+  const q = (filter.q ?? '').trim();
+  const qLike = q === '' ? '' : `%${q}%`;
+  const source = (filter.source ?? '').trim();
+  const b = page.sqlBounds(filter.page);
+
+  type Row = {
+    id: string;
+    lead_name: string;
+    phone_number: string;
+    source: string;
+    created_at: Date;
+    cursor_at: string;
+  };
+
+  const [countRows, rawRows] = await Promise.all([
+    sql<{ cnt: string }[]>`
+      select count(*)::text as cnt
+        from leads l
+       where (l.record_status = '[Closed-Success]' or l.winning_attempt_id is not null)
+         and l.record_status <> '[Deleted]'
+         and (${source} = '' or l.source = ${source})
+         and (
+           ${q} = ''
+           or l.id ilike ${qLike}
+           or l.lead_name ilike ${qLike}
+           or l.phone_number ilike ${qLike}
+           or l.phone_norm ilike ${qLike}
+           or exists (
+             select 1 from clients c
+              where c.lead_id = l.id and c.toko ilike ${qLike}
+           )
+         )`,
+    sql<Row[]>`
+      select l.id, l.lead_name, l.phone_number, l.source, l.created_at,
+             ${keyset.cursorAt(sql, 'l')}
+        from leads l
+       where (l.record_status = '[Closed-Success]' or l.winning_attempt_id is not null)
+         and l.record_status <> '[Deleted]'
+         and (${source} = '' or l.source = ${source})
+         and (
+           ${q} = ''
+           or l.id ilike ${qLike}
+           or l.lead_name ilike ${qLike}
+           or l.phone_number ilike ${qLike}
+           or l.phone_norm ilike ${qLike}
+           or exists (
+             select 1 from clients c
+              where c.lead_id = l.id and c.toko ilike ${qLike}
+           )
+         )
+         and ${keyset.after(sql, 'l', b)}
+       order by l.created_at desc, l.id desc
+       limit ${b.limit}::bigint`,
+  ]);
+
+  const paged = page.paginate(rawRows, filter.page, (r) => r);
+  const storesByLead = await loadStoresByLeadIds(sql, paged.rows.map((r) => r.id));
+
+  return {
+    rows: paged.rows.map((r) => ({
+      id: r.id,
+      leadName: r.lead_name,
+      phoneNumber: r.phone_number,
+      source: r.source,
+      createdAt: r.created_at,
+      stores: storesByLead.get(r.id) ?? [],
+    })),
+    nextCursor: paged.nextCursor,
+    totalCount: Number(countRows[0]?.cnt ?? '0'),
+  };
+}
+
+/**
+ * getExistingClientLead returns one Closed-Success lead with all its registered
+ * stores plus any in-progress existing-client-store attempts so the salesperson
+ * can resume a pending/approved negotiation directly into Tahap 2 Closing Form.
+ */
+export async function getExistingClientLead(
+  sql: Queryable,
+  actor: Actor,
+  leadId: string,
+): Promise<ExistingClientLeadDetail> {
+  if (!canReadExistingClientLeads(actor)) {
+    throw new ForbiddenError();
+  }
+  const leadRows = await sql<{
+    id: string;
+    lead_name: string;
+    phone_number: string;
+    source: string;
+    record_status: string;
+    winning_attempt_id: string | null;
+    created_at: Date;
+  }[]>`
+    select id, lead_name, phone_number, source, record_status, winning_attempt_id, created_at
+      from leads
+     where id = ${leadId} and record_status <> '[Deleted]'`;
+  if (leadRows.length === 0) {
+    throw new NotFoundError('[lead tidak ditemukan]');
+  }
+  const l = leadRows[0];
+  if (l.record_status !== '[Closed-Success]' && !l.winning_attempt_id) {
+    throw new ValidationError(MSG_LEAD_NOT_EXISTING_CLIENT);
+  }
+
+  const canSeeAllAttempts =
+    permission.canReadAll(actor) ||
+    (permission.inDivision(actor, SALES_DIVISION) && actor.role.level === permission.LevelSpv);
+
+  const [storesByLead, openRows] = await Promise.all([
+    loadStoresByLeadIds(sql, [l.id]),
+    sql<{
+      id: string;
+      toko: string | null;
+      status: string;
+      owner_employee_id: string;
+      owner_name: string;
+      created_at: Date;
+    }[]>`
+      select pa.id, qf.toko, pa.status, pa.owner_employee_id,
+             coalesce(private.employee_display_name(pa.owner_employee_id), pa.owner_employee_id) as owner_name,
+             pa.created_at
+        from prospect_attempts pa
+        left join qualified_forms qf on qf.attempt_id = pa.id
+       where pa.lead_id = ${l.id}
+         and pa.is_existing_client_store = true
+         and pa.status not in ('Closed-Success', 'Closed-Lost', 'Not Qualified', 'Blocked', '[Closed - Kalah Kompetisi]', '[Closed - Prospek Bersama]')
+         and (${canSeeAllAttempts} or pa.owner_employee_id = ${actor.employeeId})
+       order by pa.created_at desc, pa.id desc`,
+  ]);
+
+  return {
+    id: l.id,
+    leadName: l.lead_name,
+    phoneNumber: l.phone_number,
+    source: l.source,
+    createdAt: l.created_at,
+    stores: storesByLead.get(l.id) ?? [],
+    openStoreAttempts: openRows.map((r) => ({
+      id: r.id,
+      toko: r.toko ?? '—',
+      status: r.status,
+      ownerEmployeeId: r.owner_employee_id,
+      ownerName: r.owner_name,
+      createdAt: r.created_at,
+    })),
+  };
+}
+
+export interface ExistingClientStoreStage1Input {
+  namaPic: string;
+  toko: string;
+  kota: string;
+  linkToko: string;
+  kategori: string;
+  platform: string;
+  storeLink?: string;
+  gmvBaseline: string;
+  targetGmv?: string;
+  marketingBudget?: string;
+  informasiPendukung?: string;
+  services: ServiceSelection[];
+  noNegotiation: boolean;
+  proposalLines?: ProposalLine[];
+  alasanNego?: string | null;
+}
+
+export interface ExistingClientStoreStage1Result {
+  attemptId: string;
+  leadId: string;
+  status: string;
+}
+
+/**
+ * startExistingClientStore executes Tahap 1 of Registrasi Toko Baru Klien
+ * Existing in ONE atomic transaction:
+ *   1) validates that the Lead ID is already Closed-Success;
+ *   2) mints a fresh PRSP- with is_existing_client_store = true owned by actor;
+ *   3) persists Qualified Form + pinned MSL services (advancing New Lead ->
+ *      Contacted -> Qualified via sm_transition);
+ *   4) applies Skema Negosiasi:
+ *      - noNegotiation = true  -> Negotiation - Auto Approved (ready for Tahap 2 Closing Form)
+ *      - noNegotiation = false -> Negotiation - Pending Approval + notifies superior
+ */
+export async function startExistingClientStore(
+  sql: Sql,
+  actor: Actor,
+  leadId: string,
+  input: ExistingClientStoreStage1Input,
+  now: Date = new Date(),
+): Promise<ExistingClientStoreStage1Result> {
+  if (!canCreateExistingClientStore(actor)) {
+    throw new ForbiddenError();
+  }
+
+  const targetGmvVal = (input.targetGmv ?? '').trim() === '' ? '0.00' : (input.targetGmv as string).trim();
+  const qfInput: QualifiedForm = {
+    namaPic: input.namaPic,
+    toko: input.toko,
+    kota: input.kota,
+    linkToko: input.linkToko,
+    kategori: input.kategori,
+    platform: input.platform,
+    storeLink: input.storeLink,
+    gmvBaseline: input.gmvBaseline,
+    targetGmv: targetGmvVal,
+    marketingBudget: input.marketingBudget,
+    informasiPendukung: input.informasiPendukung,
+    services: input.services,
+  };
+
+  if (!qualifiedFormValid(qfInput)) {
+    throw new IncompleteError();
+  }
+  validasiUangDiketik('GMV baseline', qfInput.gmvBaseline);
+  validasiUangDiketik('target GMV', qfInput.targetGmv);
+  validasiUangDiketik('marketing budget', qfInput.marketingBudget);
+
+  if (qfInput.services.length === 0) {
+    throw new IncompleteError();
+  }
+  if (qfInput.services.length > MAX_SERVICES) {
+    throw new TooManyServicesError();
+  }
+
+  const propLinesInput = input.proposalLines ?? [];
+  if (input.noNegotiation && hasCustomLine(propLinesInput)) {
+    throw new CustomTermRequiresNegotiationError();
+  }
+  if (!input.noNegotiation && propLinesInput.length === 0) {
+    throw new IncompleteError();
+  }
+
+  const checklist = splitPlatforms(qfInput.platform);
+  const fallbackPlatform = primaryPlatform(qfInput.platform);
+  const picked = new Set<string>();
+  const platforms: string[] = [];
+  for (const sel of qfInput.services) {
+    const sid = (sel.masterServiceId ?? '').trim();
+    if (sid === '') {
+      throw new IncompleteError();
+    }
+    const plat = (sel.platform ?? '').trim() || fallbackPlatform;
+    if (checklist.length > 0 && !checklist.includes(plat)) {
+      throw new ValidationError(MSG_PLATFORM_DI_LUAR_CHECKLIST);
+    }
+    const key = `${sid} ${plat}`;
+    if (picked.has(key)) {
+      throw new ValidationError(MSG_JASA_DUPLIKAT_PLATFORM);
+    }
+    picked.add(key);
+    platforms.push(plat);
+  }
+
+  const lines = await resolveLines(sql, qfInput.services, now);
+  const pins = lines.map((l, i) => ({
+    line: l,
+    subtotal: lineSubtotal(l),
+    platform: platforms[i],
+    storeLink: nullString(qfInput.services[i].storeLink),
+  }));
+  for (const { line: l, subtotal } of pins) {
+    pastikanMuatKolomUang(`total jasa '${l.name}'`, subtotal);
+  }
+
+  return withTransaction(sql, async (tx) => {
+    const ex = executors(tx);
+    const leadRows = await tx<{ id: string; record_status: string; winning_attempt_id: string | null }[]>`
+      select id, record_status, winning_attempt_id
+        from leads
+       where id = ${leadId} and record_status <> '[Deleted]'
+         for share`;
+    if (leadRows.length === 0) {
+      throw new NotFoundError('[lead tidak ditemukan]');
+    }
+    if (leadRows[0].record_status !== '[Closed-Success]' && !leadRows[0].winning_attempt_id) {
+      throw new ValidationError(MSG_LEAD_NOT_EXISTING_CLIENT);
+    }
+
+    // 1) Mint fresh PRSP- flagged as existing-client new store, owned by actor.
+    const attemptId = await ex.ident.identNext('PRSP', now);
+    await tx`
+      insert into prospect_attempts
+        (id, lead_id, owner_employee_id, status, is_existing_client_store, created_by)
+      values
+        (${attemptId}, ${leadId}, ${actor.employeeId}, ${STATUS_NEW_LEAD}, true, ${actor.employeeId})`;
+
+    // 2) Advance New Lead -> Contacted via state machine.
+    const rContacted = await attemptTransition(ex.sm, attemptId, STATUS_CONTACTED, actor);
+    if (!rContacted.ok) {
+      throw new Error(`existing-client-store ${attemptId} -> Contacted failed: ${rContacted.message}`);
+    }
+
+    // 3) Persist Qualified Form + pinned services, then Contacted -> Qualified.
+    await tx`
+      insert into qualified_forms
+        (attempt_id, lead_id, nama_pic, toko, kota, link_toko, kategori,
+         gmv_baseline, target_gmv, marketing_budget, platform, store_link,
+         informasi_pendukung, created_by)
+      values
+        (${attemptId}, ${leadId}, ${qfInput.namaPic}, ${qfInput.toko}, ${qfInput.kota}, ${qfInput.linkToko},
+         ${qfInput.kategori}, ${qfInput.gmvBaseline}, ${qfInput.targetGmv},
+         ${nullDecimal(qfInput.marketingBudget)}, ${qfInput.platform}, ${nullString(qfInput.storeLink)},
+         ${nullString(qfInput.informasiPendukung)}, ${actor.employeeId})`;
+
+    for (const { line: l, subtotal, platform, storeLink } of pins) {
+      const p = lineParams(l);
+      await tx`
+        insert into qualified_form_services
+          (attempt_id, master_service_id, master_version_no, name, standard_price, commission_rule,
+           quantity, input_amount, unit, min_qty, pricing_mode, subtotal, durasi_bulan, platform,
+           store_link, created_by)
+        values
+          (${attemptId}, ${l.serviceId}, ${l.versionNo}, ${l.name}, ${money.decimal(l.standardPrice)},
+           ${l.rule.raw}, ${p.quantity.toString()}, ${inputAmountValue(l)}, ${nullString(l.unit)},
+           ${minQtyValue(l.minQty)}, ${l.mode}, ${money.decimal(subtotal)}, ${l.durasiBulan}, ${platform},
+           ${storeLink}, ${actor.employeeId})`;
+    }
+
+    const rQual = await attemptTransition(ex.sm, attemptId, STATUS_QUALIFIED, actor);
+    if (!rQual.ok) {
+      throw new Error(`existing-client-store ${attemptId} -> Qualified failed: ${rQual.message}`);
+    }
+
+    // 4) Apply Skema Negosiasi: Auto Approved or Pending Approval.
+    const negTo = input.noNegotiation ? STATUS_NEG_AUTO_APPROVE : STATUS_NEG_PENDING;
+    const rNeg = await attemptTransition(ex.sm, attemptId, negTo, actor);
+    if (!rNeg.ok) {
+      throw new Error(`existing-client-store ${attemptId} -> ${negTo} failed: ${rNeg.message}`);
+    }
+
+    const proposalLines = input.noNegotiation && propLinesInput.length === 0
+      ? await standardLines(tx, attemptId)
+      : propLinesInput;
+    await writeProposal(tx, ex, actor, attemptId, proposalLines, now, !input.noNegotiation, input.alasanNego ?? null);
+    if (!input.noNegotiation) {
+      await emitPendingApproval(ex.notify, actor, attemptId);
+    }
+
+    await ex.audit.insertAudit({
+      entityType: 'prospect_attempt',
+      entityId: attemptId,
+      actorEmployeeId: actor.employeeId,
+      action: 'existing_client_store_start',
+      beforeJson: null,
+      afterJson: {
+        lead_id: leadId,
+        toko: qfInput.toko,
+        services: pins.length,
+        no_negotiation: input.noNegotiation,
+        status: negTo,
+      },
+      createdBy: actor.employeeId,
+    });
+
+    return { attemptId, leadId, status: negTo };
+  }).catch((e: unknown) => {
+    if (isAngkaKolomTumpah(e)) {
+      throw new ValidationError(MSG_ANGKA_KOLOM_TUMPAH);
+    }
+    throw e;
+  });
 }
 
 // Re-export narrowing helpers so handlers can classify a rejection.

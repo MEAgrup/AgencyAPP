@@ -291,6 +291,7 @@ export interface ClosingInput {
    * tidak ada alasan wajib. String desimal Rupiah, mis. "400000000.00".
    */
   target_gmv_bulanan?: string | null;
+  target_gmv?: string | null;
   /**
    * Tombol "Include PPN" (ketokan D-4 2026-09-08). Seluruh harga di sistem ini
    * non-PPN; ini SATU-SATUNYA tempat yang memutuskan apakah 11% ditambahkan ke
@@ -490,4 +491,97 @@ export function logActivity(
   input: LogActivityInput,
 ): Promise<{ data: ActivityRow }> {
   return api.post<{ data: ActivityRow }>(`/attempts/${attemptId}/activities`, input);
+}
+
+// ---------------------------------------------------------------------------
+// Registrasi Toko Baru Klien Existing (ACC pemilik 2026-12-26)
+// ---------------------------------------------------------------------------
+
+export interface ExistingClientStoreSummary {
+  client_id: string;
+  toko: string;
+  sales_pic_id: string;
+  sales_pic_name: string;
+  created_at: string;
+}
+
+export interface ExistingClientLeadRow {
+  id: string;
+  lead_name: string;
+  phone_number: string;
+  source: string;
+  created_at: string;
+  stores: ExistingClientStoreSummary[];
+}
+
+export interface ExistingClientOpenAttempt {
+  id: string;
+  toko: string;
+  status: string;
+  owner_employee_id: string;
+  owner_name: string;
+  created_at: string;
+}
+
+export interface ExistingClientLeadDetail extends ExistingClientLeadRow {
+  open_store_attempts: ExistingClientOpenAttempt[];
+}
+
+export interface ExistingClientLeadListResponse {
+  data: ExistingClientLeadRow[];
+  next_cursor: string | null;
+  total_count: number;
+}
+
+export interface ExistingClientStoreStage1Input {
+  nama_pic: string;
+  toko: string;
+  kota: string;
+  link_toko: string;
+  kategori: string;
+  platform: string;
+  store_link?: string;
+  gmv_baseline: string;
+  target_gmv?: string;
+  marketing_budget?: string;
+  informasi_pendukung?: string;
+  services: ServiceSelection[];
+  no_negotiation: boolean;
+  proposal_lines?: ProposalLineInput[];
+  alasan_nego?: string;
+}
+
+export interface ExistingClientStoreStage1Result {
+  attempt_id: string;
+  lead_id: string;
+  status: string;
+}
+
+export function listExistingClientLeads(params?: {
+  q?: string;
+  source?: string;
+  cursor?: string;
+  limit?: number;
+}): Promise<ExistingClientLeadListResponse> {
+  const sp = new URLSearchParams();
+  if (params?.q) sp.set('q', params.q);
+  if (params?.source) sp.set('source', params.source);
+  if (params?.cursor) sp.set('cursor', params.cursor);
+  if (params?.limit) sp.set('limit', String(params.limit));
+  const qs = sp.toString();
+  return api.get<ExistingClientLeadListResponse>(`/sales/existing-clients${qs ? `?${qs}` : ''}`);
+}
+
+export function getExistingClientLead(leadId: string): Promise<ExistingClientLeadDetail> {
+  return api.get<ExistingClientLeadDetail>(`/sales/existing-clients/${encodeURIComponent(leadId)}`);
+}
+
+export function startExistingClientStore(
+  leadId: string,
+  input: ExistingClientStoreStage1Input,
+): Promise<ExistingClientStoreStage1Result> {
+  return api.post<ExistingClientStoreStage1Result>(
+    `/sales/existing-clients/${encodeURIComponent(leadId)}/start`,
+    input,
+  );
 }

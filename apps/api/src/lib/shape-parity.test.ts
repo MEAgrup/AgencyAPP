@@ -428,6 +428,10 @@ const WIRE_TO_FE: Record<string, string> = {
   AttemptDetailWire: 'sales.ts::AttemptDetail',
   AttemptDetailAttemptWire: 'sales.ts::AttemptDetailAttempt',
   AttemptDetailLeadWire: 'sales.ts::AttemptDetailLead',
+  ExistingClientStoreSummaryWire: 'sales.ts::ExistingClientStoreSummary',
+  ExistingClientLeadRowWire: 'sales.ts::ExistingClientLeadRow',
+  ExistingClientOpenAttemptWire: 'sales.ts::ExistingClientOpenAttempt',
+  ExistingClientLeadDetailWire: 'sales.ts::ExistingClientLeadDetail',
   // R-03/R-04 (Kinerja Sales) — renewal/cross-sell (RNW-) on an existing client.
   // Gelombang C — Showcase Klien Terbaik + ledger izin pitch (C-1…C-5).
   ShowcaseViewWire: 'showcase.ts::ShowcaseView',

@@ -81,15 +81,25 @@ describe('decide', () => {
     expect(decide(CHANNEL_SINGLE_REG, null, 'ZZ-BUDI').outcome).toBe('create');
   });
 
-  it('a won lead blocks on every door', () => {
+  it('a won lead blocks on every door and directs to Registrasi Toko Baru Klien Existing', () => {
     const m: ExistingLead = { id: 'LEAD-x', recordStatus: '[Closed-Success]', openAttempts: [] };
     const d = decide(CHANNEL_SINGLE_REG, m, 'ZZ-BUDI');
     expect(d.outcome).toBe('block');
     expect(d.message).toBe(MSG_ALREADY_CLIENT);
-    // B1–B3: the message points at the door that is still open.
-    expect(d.message).toBe(
-      '[lead sudah menjadi klien — tambahkan layanan lewat Perpanjangan/Cross Sell di halaman klien]',
-    );
+    expect(d.message).toContain('Registrasi Toko Baru Klien Existing');
+    expect(d.message).toContain('Perpanjangan/Cross Sell');
+  });
+
+  it('a won lead with winningAttemptId set blocks single-reg even if recordStatus was still active', () => {
+    const m: ExistingLead = {
+      id: 'LEAD-x',
+      recordStatus: 'active',
+      winningAttemptId: 'PRSP-202612-0001',
+      openAttempts: [],
+    };
+    const d = decide(CHANNEL_SINGLE_REG, m, 'ZZ-BUDI');
+    expect(d.outcome).toBe('block');
+    expect(d.message).toBe(MSG_ALREADY_CLIENT);
   });
 
   it('single-reg on a lead the actor already holds -> block', () => {
