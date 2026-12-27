@@ -3,7 +3,8 @@
  * enable/disable one (POST). Ports Go's handleListLayeredRoles /
  * handleSetLayeredRole.
  *
- * These are the two most powerful roles in CDPS, so writes are Director-only and
+ * OD/Director remain Director-only. Since 2026-12-26, Director, OD and HR may
+ * manage SPV/Lead per employee (domain gate). All writes are
  * always audited with their before-state. POST disables rather than deletes:
  * absence of a row is itself meaningful (`employee_claims()` treats an unmapped
  * employee as pure OD/Director), so a delete would change a different thing.
@@ -12,6 +13,7 @@
  * `employee_layered_roles` is default-deny (rls_baseline §5), so the Director/OD
  * gate is enforced here rather than by RLS.
  */
+import { permission } from '@cdps/core';
 import { admin } from '@cdps/domain';
 import { requireActor } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -38,6 +40,9 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   return handle(async () => {
     const actor = requireActor(request);
+    if (!permission.canManageLeadershipRoles(actor)) {
+      return json({ error: admin.MSG_LEADERSHIP_ROLE_DENIED }, 403);
+    }
     const body = await readJson<LayeredRoleBody>(request);
     await admin.setLayeredRole(
       db(),

@@ -3872,6 +3872,7 @@ export interface LeadSummaryWire {
   jabatan: string;
   division: string;
   jumlah_anggota_tim: number;
+  akses_director?: boolean;
 }
 
 export function leadSummaryToWire(l: admin.LeadSummary): LeadSummaryWire {
@@ -3882,6 +3883,7 @@ export function leadSummaryToWire(l: admin.LeadSummary): LeadSummaryWire {
     jabatan: l.jabatan,
     division: l.division,
     jumlah_anggota_tim: l.jumlahAnggotaTim,
+    ...(l.aksesDirector ? { akses_director: true } : {}),
   };
 }
 

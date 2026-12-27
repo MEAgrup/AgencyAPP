@@ -8,12 +8,13 @@
  *   - Direktur: semua Lead, bisa menambah/menonaktifkan anggota.
  *   - SPV: Lead yang SEDIVISI dengannya, bisa menambah/menonaktifkan anggota
  *     (anggota boleh dari divisi mana pun).
- *   - OD / HR: membaca saja.
+ *   - OD / HR: semua Lead, bisa menambah/menonaktifkan anggota (2026-12-26),
+ *     kecuali tim Direktur dan timnya sendiri.
  *   - Lead: melihat timnya sendiri (tidak bisa mengubahnya).
  * Server adalah gerbang sebenarnya (`admin.canManageLeadTeam`); tombol di sini
  * hanya disembunyikan sebagai kesopanan.
  *
- * Level Lead/SPV sendiri diaktifkan Direktur di Admin › Role Mapping.
+ * Level Lead/SPV sendiri diaktifkan Direktur, OD, atau HR di Admin › Role Mapping.
  */
 
 import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
@@ -22,7 +23,7 @@ import { errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import EmployeePicker from '@/components/EmployeePicker';
 import { useAssignableEmployees } from '@/lib/directory';
-import { canManageLeadTeamUi, listLeadTeam, listLeads, setLeadTeamMember } from '@/lib/lead-team';
+import { canManageLeadTeamUi, leadTeamBlockReason, listLeadTeam, listLeads, setLeadTeamMember } from '@/lib/lead-team';
 import type { LeadSummary, LeadTeamMember } from '@/lib/types';
 
 export default function TimLeadPage() {
@@ -34,7 +35,7 @@ export default function TimLeadPage() {
 }
 
 function TimLeadInner() {
-  const { role } = useAuth();
+  const { role, employee } = useAuth();
   const params = useSearchParams();
 
   const [leads, setLeads] = useState<LeadSummary[] | null>(null);
@@ -83,7 +84,8 @@ function TimLeadInner() {
   }, [loadMembers]);
 
   const lead = useMemo(() => leads?.find((l) => l.employee_id === leadId) ?? null, [leads, leadId]);
-  const canManage = canManageLeadTeamUi(role, lead?.division ?? '');
+  const blockReason = leadTeamBlockReason(role, employee?.employee_id, lead);
+  const canManage = canManageLeadTeamUi(role, lead?.division ?? '') && blockReason === null;
 
   // Pilihan anggota: seluruh karyawan aktif terpetakan (lintas divisi), minus
   // Lead itu sendiri dan anggota yang sudah aktif.
@@ -121,8 +123,9 @@ function TimLeadInner() {
         <h1>Tim Lead</h1>
         <p className="muted">
           SPV = melihat data SE-DIVISI. Lead = hanya melihat anggota tim yang ditugaskan kepadanya
-          (lintas divisi). Keputusan 2026-12-15. Anggota tim diatur oleh Direktur, atau SPV yang
-          sedivisi dengan Lead-nya. Level SPV/Lead diaktifkan Direktur di Admin › Role Mapping.
+          (lintas divisi). Anggota tim diatur oleh Direktur, OD, HR, atau SPV yang
+          sedivisi dengan Lead-nya. Level SPV/Lead diaktifkan dan dicabut oleh Direktur, OD, atau HR
+          di Admin › Role Mapping. SPV/Head divisi tidak dapat mengangkat atau mencabut SPV/Lead.
         </p>
       </div>
 
@@ -133,7 +136,7 @@ function TimLeadInner() {
         {leadsError && <div className="alert alertError" role="alert">{leadsError}</div>}
         {leads && leads.length === 0 && !leadsError && (
           <div className="emptyState">
-            Belum ada karyawan berlevel Lead yang bisa Anda lihat. Direktur mengaktifkan Lead di Admin › Role Mapping.
+            Belum ada karyawan berlevel Lead yang bisa Anda lihat. Direktur, OD, atau HR mengaktifkan Lead di Admin › Role Mapping.
           </div>
         )}
         {leads && leads.length > 0 && (
@@ -181,7 +184,7 @@ function TimLeadInner() {
           )}
           {!canManage && (
             <p className="muted" style={{ fontSize: 12 }}>
-              Anda hanya dapat melihat tim ini. Perubahan dilakukan Direktur atau SPV sedivisi.
+              Anda hanya dapat melihat tim ini. {blockReason ?? 'Perubahan dilakukan Direktur, OD, HR, atau SPV sedivisi.'}
             </p>
           )}
 

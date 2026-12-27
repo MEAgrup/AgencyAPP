@@ -9,7 +9,8 @@
  *                    — keputusan 2026-12-15, tabel `lead_team_members`
  *   - SPV          = division-wide (own division) — perilaku "Lead" sebelum
  *                    2026-12-15
- *   - OD           = read-only everywhere + manages OKR (NEVER writes)
+ *   - OD           = read-only everywhere + manages OKR; sejak 2026-12-26
+ *                    pengecualian sempit: mengelola layered SPV/Lead per karyawan
  *   - Director     = full view + manage employees / role mappings / layered roles
  *
  * OD and Director are layered roles on top of a normal employee account.
@@ -276,11 +277,26 @@ export const HR_DIVISION = 'HR';
  * sempit ini adalah cara MEMPERSEMPIT akses mereka secara keseluruhan.
  *
  * Yang TIDAK ikut melebar, dan sengaja: `canManageAdmin` (role mapping +
- * layered role) tetap Director-only. Itu yang menahan eskalasi — lihat
+ * layered OD/Director) tetap Director-only. Sejak 2026-12-26 layered SPV/Lead
+ * per karyawan memakai gerbang terpisah `canManageLeadershipRoles`. Itu yang menahan eskalasi — lihat
  * `admin.canManageEmployeeAssignment` dan `auth.adminMayManage`.
  */
 export function canManageHr(a: Actor): boolean {
   return a.role.director || a.role.division === HR_DIVISION;
+}
+
+/**
+ * canManageLeadershipRoles — keputusan 2026-12-26: Direktur, layered OD
+ * (`role.od`), dan setiap karyawan divisi CDPS utama `HR` (level apa pun)
+ * boleh mengelola layered `spv`/`lead` per karyawan dan anggota Tim Lead.
+ *
+ * TIDAK melebarkan `canManageAdmin`: pemetaan jabatan global serta layered
+ * `od`/`director` tetap khusus Direktur. Level SPV/Lead, jabatan HRIS mentah,
+ * dan divisi SPV tambahan tidak memberi hak ini.
+ */
+export function canManageLeadershipRoles(a: Actor): boolean {
+  if (isVendorActor(a) || isClientContactActor(a)) return false;
+  return a.role.director || a.role.od === true || a.role.division === HR_DIVISION;
 }
 
 /** canReadDivision reports read access to a division's data. */

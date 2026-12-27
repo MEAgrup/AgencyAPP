@@ -1,8 +1,8 @@
 /**
  * Keputusan 2026-12-15 — Lead = cakupan TIM, SPV = cakupan SE-DIVISI.
  *
- * Domain: layered `spv`/`lead` (Direktur saja), penugasan anggota tim
- * (Direktur / SPV sedivisi; SPV beda divisi, Lead, staff, OD, HR ditolak),
+ * Domain: layered `spv`/`lead` (Direktur, OD, HR), penugasan anggota tim
+ * (Direktur / OD / HR / SPV sedivisi; SPV beda divisi, Lead, staff ditolak),
  * Level Akses di direktori (turunan employee_claims), `withLeadTeam`, dan satu
  * gerbang aksi ber-tim (Penugasan) ujung ke ujung. Baris `ZZT-` dibersihkan.
  */
@@ -16,6 +16,7 @@ import {
   listLeadTeamMembers,
   listLeads,
   MSG_LAYERED_ROLE_DENIED,
+  MSG_LEADERSHIP_ROLE_DENIED,
   MSG_LEAD_TEAM_DENIED,
   MSG_LEAD_TEAM_NOT_LEAD,
   MSG_LEAD_TEAM_SELF,
@@ -82,7 +83,7 @@ async function auditCount(entityId: string, entityType: string): Promise<number>
   return r[0].n;
 }
 
-describeDb('layered spv / lead (Direktur saja)', () => {
+describeDb('layered spv / lead (Direktur, OD, HR)', () => {
   it('Direktur mengaktifkan spv dan lead; spv menang; beraudit', async () => {
     await seed();
     const before = await auditCount(LEAD, 'layered_role');
@@ -98,19 +99,22 @@ describeDb('layered spv / lead (Direktur saja)', () => {
     expect(c.level).toBe('lead');
   });
 
-  it('OD dan HR ditolak MSG_LAYERED_ROLE_DENIED', async () => {
+  it('SPV ditolak; OD dan HR tetap tidak boleh memberi OD/Direktur', async () => {
     await seed();
-    for (const a of [od(), hrStaff(), spvAccount()]) {
-      for (const role of ['spv', 'lead']) {
+    for (const role of ['spv', 'lead']) {
+      await expect(setLayeredRole(sql!, spvAccount(), LEAD, role, true)).rejects.toThrow(MSG_LEADERSHIP_ROLE_DENIED);
+    }
+    await expect(setLayeredRole(sql!, spvAccount(), LEAD, 'spv', true)).rejects.toBeInstanceOf(ForbiddenError);
+    for (const a of [od(), hrStaff()]) {
+      for (const role of ['od', 'director']) {
         await expect(setLayeredRole(sql!, a, LEAD, role, true)).rejects.toThrow(MSG_LAYERED_ROLE_DENIED);
       }
     }
-    await expect(setLayeredRole(sql!, od(), LEAD, 'spv', true)).rejects.toBeInstanceOf(ForbiddenError);
   });
 });
 
 describeDb('anggota tim Lead', () => {
-  it('Direktur menambah anggota lintas divisi; SPV sedivisi boleh; SPV beda divisi/Lead/staff/OD ditolak', async () => {
+  it('Direktur menambah anggota lintas divisi; SPV sedivisi boleh; SPV beda divisi/Lead/staff ditolak', async () => {
     await seed();
     await setLayeredRole(sql!, director(), LEAD, 'lead', true);
     const before = await auditCount(LEAD, 'lead_team_member');
@@ -119,7 +123,7 @@ describeDb('anggota tim Lead', () => {
     await setLeadTeamMember(sql!, spvAccount(), LEAD, SO, true);
     expect(await auditCount(LEAD, 'lead_team_member')).toBe(before + 2);
 
-    for (const a of [spvKol(), mk(LEAD, 'Account', 'lead'), mk(AM, 'Account', 'staff'), od(), hrStaff()]) {
+    for (const a of [spvKol(), mk(LEAD, 'Account', 'lead'), mk(AM, 'Account', 'staff')]) {
       await expect(setLeadTeamMember(sql!, a, LEAD, AM, true)).rejects.toThrow(MSG_LEAD_TEAM_DENIED);
     }
 

@@ -166,11 +166,14 @@ describe('visibleNav — Sales', () => {
     // TIDAK melebar jadi "lead mana pun": Lead divisi lain tetap tidak melihatnya.
     expect(hrefs(role('Sales', 'spv'))).not.toContain('/admin/employees');
     expect(hrefs(role('Finance', 'spv'))).not.toContain('/admin/employees');
-    // Role Mapping tetap Director/OD — dan inilah yang menahan eskalasi: HR
-    // menempatkan orang pada posisi yang SUDAH ada, ia tidak mengarang posisi
-    // baru yang lebih tinggi lalu pindah ke sana.
-    expect(seen).not.toContain('/admin/role-mappings');
-    expect(hrefs(role('HR', 'staff'))).not.toContain('/admin/role-mappings');
+    // 2026-12-26: HR membuka halaman Role Mapping untuk mengelola Layered Role
+    // SPV/Lead per karyawan. Menulis pemetaan jabatan global tetap khusus Direktur.
+    expect(seen).toContain('/admin/role-mappings');
+    expect(hrefs(role('HR', 'staff'))).toContain('/admin/role-mappings');
+    expect(hrefs(role('HR', 'lead'))).toContain('/admin/role-mappings');
+    expect(hrefs(role('Sales', 'spv'))).not.toContain('/admin/role-mappings');
+    expect(hrefs(role('Sales', 'staff'))).not.toContain('/admin/role-mappings');
+    expect(hrefs(role('Account', 'spv'))).not.toContain('/admin/role-mappings');
   });
 
   // Keputusan 2026-11-27 `sales-pic-delivery-klien-baca`: SEMUA Sales mendapat
@@ -846,13 +849,12 @@ describe('Sidebar IA v4 — struktur 9 grup', () => {
       }
     });
 
-    it('dua sisa yang DIKETAHUI: Finance (Klien) dan HR (Admin)', () => {
+    it('sisa yang DIKETAHUI: Finance (Klien); HR (Admin) kini punya dua menu', () => {
       // Bukan kelalaian: Direktori Klien memang satu-satunya halaman klien milik
-      // Finance, dan Karyawan satu-satunya halaman admin milik HR. Memindahkan
-      // keduanya ke grup lain hanya menukar satu keanehan dengan yang lain.
+      // Finance. Sejak 2026-12-26 HR juga melihat Role Mapping di samping Karyawan.
       for (const level of ['staff', 'lead', 'spv']) {
         expect(grupTunggal(role('Finance', level))).toEqual(['Klien']);
-        expect(grupTunggal(role('HR', level))).toEqual(['Admin']);
+        expect(grupTunggal(role('HR', level))).toEqual([]);
       }
     });
 

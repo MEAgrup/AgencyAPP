@@ -60,6 +60,14 @@ export const MSG_ADMIN_READ_DENIED = '[anda tidak memiliki akses ke data ini]';
 export const MSG_ROLE_MAPPING_DENIED = '[hanya Director yang dapat mengelola role mapping]';
 /** Layered-role write denied (Go: handleSetLayeredRole). */
 export const MSG_LAYERED_ROLE_DENIED = '[hanya Director yang dapat mengelola layered role]';
+export const MSG_LEADERSHIP_ROLE_DENIED =
+  '[hanya Direktur, OD, atau HR yang dapat mengelola layered role SPV/Lead]';
+export const MSG_LEADERSHIP_DIRECTOR_DENIED =
+  '[hanya Direktur yang dapat mengubah akses atau tim seorang Direktur]';
+export const MSG_LEADERSHIP_SELF_DENIED =
+  '[OD dan HR tidak dapat mengubah akses SPV/Lead atau tim Lead miliknya sendiri — hubungi Direktur]';
+export const MSG_LEADERSHIP_INACTIVE =
+  '[akses SPV/Lead hanya dapat diaktifkan untuk karyawan aktif]';
 /** Go: admin.ErrBadLevel, wrapped in brackets by the handler. */
 export const MSG_BAD_LEVEL = "[level harus 'staff', 'lead' atau 'spv']";
 /**
@@ -937,13 +945,99 @@ export async function listLayeredRoles(sql: Queryable): Promise<LayeredRole[]> {
 }
 
 /**
- * setLayeredRole enables/disables a layered OD/Director role for one employee
- * (+ audit), keyed on `uq_layered_role (employee_id, role)`.
+ * Pagar untuk OD/HR (non-Direktur), keputusan 2026-12-26. Memeriksa ulang
+ * keadaan AKTUAL di database: aktor yang sudah kehilangan hak OD/HR atau tidak
+ * aktif tidak bisa memakai token lama untuk mengubah akses.
+ */
+async function assertDelegatedLeadershipActor(sql: Queryable, actor: Actor): Promise<void> {
+  const rows = await sql<{ status_aktif: boolean; resigned_at: Date | null; division: string | null; od: boolean | null }[]>`
+    select e.status_aktif, e.resigned_at, c->>'division' as division, (c->>'od')::boolean as od
+      from employees e
+      cross join lateral (select public.employee_claims(e.employee_id) as c) cc
+     where e.employee_id = ${actor.employeeId}`;
+  const a = rows[0];
+  if (!a || !a.status_aktif || a.resigned_at !== null || !(a.od === true || a.division === HR_DIVISION)) {
+    throw new ForbiddenError(MSG_LEADERSHIP_ROLE_DENIED);
+  }
+}
+
+async function isDirectorEmployee(sql: Queryable, employeeId: string): Promise<boolean> {
+  const rows = await sql<{ employee_id: string }[]>`
+    select employee_id from employee_layered_roles
+     where employee_id = ${employeeId} and role = 'director' and enabled`;
+  return rows.length > 0;
+}
+
+/** Pilihan karyawan sempit untuk kartu Layered Role — tanpa email/data kontak. */
+export interface LeadershipEmployee {
+  employeeId: string;
+  nama: string;
+  divisi: string;
+  jabatan: string;
+  statusAktif: boolean;
+  resignedAt: Date | null;
+  levelAkses: string;
+  aksesOd: boolean;
+  aksesDirector: boolean;
+  jumlahAnggotaTim: number;
+  layeredSpv: boolean;
+  layeredLead: boolean;
+}
+
+/**
+ * Daftar karyawan untuk pengangkatan SPV/Lead. Klien istimewa dengan gerbang
+ * eksplisit: RLS `employees` hanya memberi HR staff/Lead sebagian roster,
+ * sedangkan HR staff/Lead kini harus bisa mengangkat karyawan di semua divisi.
+ * Hanya kolom yang dibutuhkan kartu ini yang dikembalikan; RLS tidak diubah.
+ */
+export async function listLeadershipEmployees(sql: Queryable, actor: Actor): Promise<LeadershipEmployee[]> {
+  if (!permission.canManageLeadershipRoles(actor)) {
+    throw new ForbiddenError(MSG_ADMIN_READ_DENIED);
+  }
+  const rows = await sql<{
+    employee_id: string; nama: string; divisi: string; jabatan: string;
+    status_aktif: boolean; resigned_at: Date | null; level: string | null;
+    od: boolean | null; director: boolean | null; jumlah: number;
+    layered_spv: boolean; layered_lead: boolean;
+  }[]>`
+    select e.employee_id, e.nama, e.divisi, e.jabatan, e.status_aktif, e.resigned_at,
+           c->>'level' as level,
+           (c->>'od')::boolean as od,
+           (c->>'director')::boolean as director,
+           (select count(*)::int from lead_team_members m
+             where m.lead_employee_id = e.employee_id and m.aktif) as jumlah,
+           exists(select 1 from employee_layered_roles l
+                   where l.employee_id = e.employee_id and l.role = 'spv' and l.enabled) as layered_spv,
+           exists(select 1 from employee_layered_roles l
+                   where l.employee_id = e.employee_id and l.role = 'lead' and l.enabled) as layered_lead
+      from employees e
+      cross join lateral (select public.employee_claims(e.employee_id) as c) cc
+     order by e.divisi, e.nama`;
+  return rows.map((r) => ({
+    employeeId: r.employee_id,
+    nama: r.nama,
+    divisi: r.divisi,
+    jabatan: r.jabatan,
+    statusAktif: r.status_aktif,
+    resignedAt: r.resigned_at,
+    levelAkses: r.level ?? '',
+    aksesOd: r.od === true,
+    aksesDirector: r.director === true,
+    jumlahAnggotaTim: r.jumlah,
+    layeredSpv: r.layered_spv,
+    layeredLead: r.layered_lead,
+  }));
+}
+
+/**
+ * setLayeredRole enables/disables a layered role for one employee (+ audit),
+ * keyed on `uq_layered_role (employee_id, role)`.
  *
- * NOTE this grants the two most powerful roles in CDPS, so it is Director-only
- * and always audited with its before-state. Absence of a mapping is meaningful
- * elsewhere (`employee_claims()` treats an unmapped employee as pure OD/
- * Director), which is why this DISABLES rather than deletes.
+ * `od`/`director` remain Director-only. Since 2026-12-26, Director, OD and HR
+ * may set `spv`/`lead` per employee; OD/HR cannot change a Director or
+ * themselves. Always audited with its before-state. Absence of a mapping is
+ * meaningful elsewhere (`employee_claims()` treats an unmapped employee as pure
+ * OD/Director), which is why this DISABLES rather than deletes.
  */
 export async function setLayeredRole(
   sql: Sql,
@@ -952,18 +1046,38 @@ export async function setLayeredRole(
   role: string,
   enabled: boolean,
 ): Promise<void> {
-  if (!canWriteAdmin(actor)) {
-    throw new ForbiddenError(MSG_LAYERED_ROLE_DENIED);
+  if (!permission.canManageLeadershipRoles(actor)) {
+    throw new ForbiddenError(MSG_LEADERSHIP_ROLE_DENIED);
   }
+  const delegated = !canWriteAdmin(actor);
   const emp = employeeId.trim();
   const r = role.trim();
+  if (delegated && r !== 'spv' && r !== 'lead') {
+    // OD, Direktur, dan peran lain di luar SPV/Lead tetap khusus Direktur.
+    throw new ForbiddenError(MSG_LAYERED_ROLE_DENIED);
+  }
   if (emp === '' || r === '') {
     throw new ValidationError(MSG_INCOMPLETE);
   }
   if (!LAYERED_ROLES.has(r)) {
     throw new ValidationError(MSG_BAD_ROLE);
   }
+  if (delegated && emp === actor.employeeId) {
+    throw new ForbiddenError(MSG_LEADERSHIP_SELF_DENIED);
+  }
   await withTransaction(sql, async (tx) => {
+    if (delegated) {
+      await assertDelegatedLeadershipActor(tx, actor);
+      const target = await tx<{ status_aktif: boolean; resigned_at: Date | null }[]>`
+        select status_aktif, resigned_at from employees where employee_id = ${emp} for update`;
+      if (target.length === 0) throw new NotFoundError(MSG_EMPLOYEE_NOT_FOUND);
+      if (await isDirectorEmployee(tx, emp)) {
+        throw new ForbiddenError(MSG_LEADERSHIP_DIRECTOR_DENIED);
+      }
+      if (enabled && (!target[0]!.status_aktif || target[0]!.resigned_at !== null)) {
+        throw new ValidationError(MSG_LEADERSHIP_INACTIVE);
+      }
+    }
     const before = await tx<{ enabled: boolean }[]>`
       select enabled from employee_layered_roles
        where employee_id = ${emp} and role = ${r}
@@ -1103,7 +1217,7 @@ export async function removeHariLibur(sql: Sql, actor: Actor, tanggal: string): 
 // ---------------------------------------------------------------------------
 
 export const MSG_LEAD_TEAM_DENIED =
-  '[hanya Direktur atau SPV sedivisi yang dapat mengatur anggota tim Lead ini]';
+  '[hanya Direktur, OD, HR, atau SPV sedivisi yang dapat mengatur anggota tim Lead ini]';
 export const MSG_LEAD_TEAM_READ_DENIED = '[anda tidak memiliki akses ke tim Lead ini]';
 export const MSG_LEAD_TEAM_SELF = '[Lead tidak dapat menjadi anggota timnya sendiri]';
 export const MSG_LEAD_TEAM_NOT_LEAD =
@@ -1135,11 +1249,13 @@ async function claimsOf(sql: Queryable, employeeId: string): Promise<{ division:
 }
 
 /**
- * canManageLeadTeam — Direktur selalu; SPV hanya untuk Lead yang SEDIVISI
- * dengannya (anggota boleh lintas divisi). Lead sendiri, staff, OD, HR: tidak.
+ * canManageLeadTeam — Direktur, OD, dan HR (2026-12-26) untuk semua Lead; SPV
+ * hanya untuk Lead yang SEDIVISI dengannya (anggota boleh lintas divisi).
+ * Lead sendiri dan staff lain: tidak. Pagar target OD/HR ada di
+ * `setLeadTeamMember`.
  */
 export function canManageLeadTeam(actor: Actor, leadDivision: string): boolean {
-  if (permission.canManageAdmin(actor)) return true;
+  if (permission.canManageLeadershipRoles(actor)) return true;
   return permission.isSpv(actor, leadDivision);
 }
 
@@ -1222,6 +1338,20 @@ export async function setLeadTeamMember(
   if (!canManageLeadTeam(actor, lc.division)) {
     throw new ForbiddenError(MSG_LEAD_TEAM_DENIED);
   }
+  if (!canWriteAdmin(actor) && permission.canManageLeadershipRoles(actor)) {
+    // Hak SPV sedivisi yang sudah ada sebelum 2026-12-26 tetap berlaku,
+    // tetapi akun Direktur hanya boleh diubah oleh Direktur.
+    const existingSpvRight = permission.isSpvOf(actor, lc.division);
+    if (!existingSpvRight) {
+      await assertDelegatedLeadershipActor(sql, actor);
+      if (lead === actor.employeeId) {
+        throw new ForbiddenError(MSG_LEADERSHIP_SELF_DENIED);
+      }
+    }
+    if (await isDirectorEmployee(sql, lead) || (aktif && await isDirectorEmployee(sql, member))) {
+      throw new ForbiddenError(MSG_LEADERSHIP_DIRECTOR_DENIED);
+    }
+  }
   if (lc.level !== permission.LevelLead) {
     throw new ValidationError(MSG_LEAD_TEAM_NOT_LEAD);
   }
@@ -1267,6 +1397,8 @@ export interface LeadSummary {
   /** Divisi CDPS Lead (turunan role_mappings). */
   division: string;
   jumlahAnggotaTim: number;
+  /** Lead juga memegang layered Direktur — hanya Direktur yang mengatur timnya bila aktor OD/HR. */
+  aksesDirector?: boolean;
 }
 
 /**
@@ -1284,10 +1416,11 @@ export async function listLeads(sql: Queryable, actor: Actor): Promise<LeadSumma
     throw new ForbiddenError(MSG_LEAD_TEAM_READ_DENIED);
   }
   const rows = await sql<
-    { employee_id: string; nama: string; divisi: string; jabatan: string; division: string; jumlah: number }[]
+    { employee_id: string; nama: string; divisi: string; jabatan: string; division: string; director: boolean; jumlah: number }[]
   >`
     select e.employee_id, e.nama, e.divisi, e.jabatan,
            coalesce(c->>'division', '') as division,
+           coalesce((c->>'director')::boolean, false) as director,
            (select count(*)::int from lead_team_members m
              where m.lead_employee_id = e.employee_id and m.aktif) as jumlah
       from employees e
@@ -1304,5 +1437,6 @@ export async function listLeads(sql: Queryable, actor: Actor): Promise<LeadSumma
       jabatan: r.jabatan,
       division: r.division,
       jumlahAnggotaTim: r.jumlah,
+      aksesDirector: r.director === true,
     }));
 }
