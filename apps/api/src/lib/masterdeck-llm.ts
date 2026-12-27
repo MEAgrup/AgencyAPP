@@ -8,6 +8,8 @@
  * `@cdps/core` `masterdeck/llm.ts` — berkas ini hanya mengirim prompt yang
  * sudah jadi dan mengembalikan teks JSON + pemakaian token.
  */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { masterdeck as md } from '@cdps/core';
 import { masterdeck } from '@cdps/domain';
@@ -36,14 +38,56 @@ export class MasterDeckAiMatiError extends Error {
   }
 }
 
+/** Folder KB relatif terhadap akar repo — satu-satunya sumber isi KB (teks TIDAK ditanam di kode). */
+const DIR_KB = ['docs', 'masterdeck-kb'] as const;
+
 /**
- * Basis pengetahuan untuk rekomendasi. BELUM disambungkan: sumbernya menunggu
- * keputusan pemilik (keputusan 2026-12-22, butir "Menunggu Yohan"). Selama
- * kosong, prompt menyatakannya dan model menurunkan rekomendasi dari data toko
- * + Strategi saja; saringan menolak angka rekomendasi yang tidak bersumber.
+ * Direktori KB: `MASTERDECK_KB_DIR` bila di-set, selain itu dicari naik dari cwd
+ * (akar repo / `apps/api`) — pola yang sama dengan template kontrak. Di Vercel
+ * berkasnya ikut bundle lewat `outputFileTracingIncludes` (`next.config.ts`).
  */
-export function muatKbMasterDeck(): readonly md.PotonganKb[] {
-  return [];
+function cariDirKb(): string {
+  const env = process.env.MASTERDECK_KB_DIR;
+  if (terisi(env)) return (env as string).trim();
+  let d = resolve(process.cwd());
+  for (let i = 0; i < 6; i++) {
+    const c = join(d, ...DIR_KB);
+    if (existsSync(join(c, md.BERKAS_KB_UMUM))) return c;
+    const up = dirname(d);
+    if (up === d) break;
+    d = up;
+  }
+  throw new Error('direktori basis pengetahuan Master Deck (docs/masterdeck-kb) tidak ditemukan');
+}
+
+/** Berkas KB tidak berubah selama satu deployment — dibaca sekali per platform per proses. */
+const cacheKb = new Map<string, readonly md.PotonganKb[]>();
+
+/**
+ * Basis pengetahuan untuk rekomendasi (keputusan
+ * `docs/decisions/2026-12-27-m23-kb-master-deck.md`): sari KB-Ecommerce di
+ * `docs/masterdeck-kb/` — berkas umum + berkas platform toko deck itu saja.
+ *
+ * Berkas tidak terbaca ⇒ dicatat ke log server dan pengisian jalan TANPA KB
+ * (perilaku sebelum KB disambungkan), bukan gagal: narasi dari data toko tetap
+ * sah, dan `jumlah_kb: 0` di audit `master_deck.diisi_ai` menandai kejadiannya.
+ * Kegagalan tidak di-cache, supaya panggilan berikutnya mencoba lagi.
+ */
+export function muatKbMasterDeck(platform: md.PlatformDeck): readonly md.PotonganKb[] {
+  const dir = terisi(process.env.MASTERDECK_KB_DIR) ? (process.env.MASTERDECK_KB_DIR as string).trim() : '';
+  const kunci = `${dir}|${platform}`;
+  const ada = cacheKb.get(kunci);
+  if (ada) return ada;
+  try {
+    const akar = cariDirKb();
+    const kb = md.rakitKb(platform, (nama) => readFileSync(join(akar, nama), 'utf8'));
+    if (kb.length === 0) throw new Error(`berkas KB untuk platform ${platform} tidak memuat satu potongan pun`);
+    cacheKb.set(kunci, kb);
+    return kb;
+  } catch (e) {
+    console.error('[masterdeck-llm] basis pengetahuan tidak terbaca — narasi disusun tanpa KB:', e instanceof Error ? e.message : e);
+    return [];
+  }
 }
 
 export const panggilModelMasterDeck: masterdeck.PemanggilLlm = async ({ system, user, skema }) => {
@@ -59,7 +103,7 @@ export const panggilModelMasterDeck: masterdeck.PemanggilLlm = async ({ system, 
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
         output_config: { effort: 'medium', format: { type: 'json_schema', schema: skema as Record<string, unknown> } },
-        // Aturan + basis pengetahuan sama untuk semua klien → kandidat cache prompt.
+        // Aturan + basis pengetahuan sama untuk semua klien di platform yang sama → kandidat cache prompt.
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
         messages: [{ role: 'user', content: user }],
       })

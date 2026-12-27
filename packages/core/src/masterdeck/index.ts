@@ -24,4 +24,5 @@ export { isiLiteDariSumber, MIN_PENGUNJUNG_POTENSIAL, polaProduk, produkPotensia
 export { rakitDok } from './rakit';
 export { klienDeck, renderCatatanDeckHtml, renderMasterDeckHtml, renderSlideHtml, namaBerkasMasterDeck, PITA_CONTOH, teksPita, type OpsiRenderMasterDeck } from './render';
 export * from './llm';
+export { BERKAS_KB_PLATFORM, BERKAS_KB_UMUM, berkasKbUntuk, potongKb, rakitKb } from './kb';
 export { MASTER_DECK_CSS } from './css';

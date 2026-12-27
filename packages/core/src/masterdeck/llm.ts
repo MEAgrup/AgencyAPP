@@ -175,6 +175,16 @@ Aturan isi:
 7. Gaya: kalimat pendek, kata kerja aktif, tanpa superlatif. Untuk hipotesis akar masalah pakai nada dugaan ("kemungkinan", "diduga") karena belum terbukti.
 8. Bidang dalam satu kelompok (mis. tiga peluang, empat aksi) tidak boleh mengulang hal yang sama.`;
 
+/**
+ * Pengantar BASIS PENGETAHUAN di prompt. KB berisi kaidah kerja umum — tanpa
+ * pengantar ini model cenderung menuliskannya sebagai temuan tentang toko.
+ */
+export const CARA_PAKAI_KB = `Butir di bawah adalah kaidah kerja umum, BUKAN fakta tentang toko ini. Cara pakai:
+- Pakai hanya butir yang cocok dengan angka di DATA TOKO atau ISI DECK. Butir yang gejalanya tidak terlihat di data toko ini diabaikan.
+- Jangan menulis butir KB sebagai temuan (kekuatan, kelemahan, peluang, ancaman). Temuan selalu dari data toko; KB dipakai untuk menjelaskan kemungkinan akar masalah dan memilih aksi.
+- Bila sebuah teks bersandar pada butir KB, sebut id sumbernya di \`dasar\` bersama datanya dengan pola "<data toko>; KB <id sumber>".
+- Penanda "(sumber: …)" hanya untuk \`dasar\`; jangan menuliskannya di teks slide.`;
+
 /** Bagian Laporan PDT yang dibawa ke model — angka mentah untuk bernalar, bukan untuk dikutip. */
 function ringkasLaporan(l: LaporanPdt | null): Record<string, unknown> | null {
   if (!l) return null;
@@ -249,7 +259,7 @@ export interface PromptLlm {
 export function rakitPromptLlm(masuk: { dok: MasterDeckDok; sumber: SumberDeck; kb: readonly PotonganKb[] }): PromptLlm {
   const bidang = bidangLlm(masuk.dok);
   const kb = masuk.kb.length > 0
-    ? masuk.kb.map((k, i) => `### ${i + 1}. ${k.judul}\n${k.isi.trim()}`).join('\n\n')
+    ? `${CARA_PAKAI_KB}\n\n${masuk.kb.map((k, i) => `### ${i + 1}. ${k.judul}\n${k.isi.trim()}`).join('\n\n')}`
     : '(Belum ada basis pengetahuan yang disambungkan. Turunkan rekomendasi dari data toko dan Strategi klien saja.)';
   const system = `${ATURAN_LLM}\n\n## BASIS PENGETAHUAN\n${kb}`;
   const user = [

@@ -13,6 +13,7 @@ import {
   angkaBersumber,
   angkaDalam,
   bidangLlm,
+  CARA_PAKAI_KB,
   daun,
   dokTemplat,
   isiDariSumber,
@@ -228,7 +229,18 @@ describe('rakitPromptLlm', () => {
   });
 
   it('tanpa KB, prompt menyatakannya terang-terangan', () => {
-    expect(rakitPromptLlm({ dok: dokBulanan(), sumber: sumberContoh('monthly'), kb: [] }).system).toContain('Belum ada basis pengetahuan yang disambungkan');
+    const p = rakitPromptLlm({ dok: dokBulanan(), sumber: sumberContoh('monthly'), kb: [] });
+    expect(p.system).toContain('Belum ada basis pengetahuan yang disambungkan');
+    expect(p.system).not.toContain(CARA_PAKAI_KB);
+  });
+
+  it('dengan KB, pengantar cara pakai mendahului potongan (KB = kaidah umum, bukan fakta toko)', () => {
+    const p = rakitPromptLlm({ dok: dokBulanan(), sumber: sumberContoh('monthly'), kb: [{ judul: 'TikTok Shop — LIVE', isi: '- Butir. (sumber: tts-live-001)' }] });
+    expect(p.system).not.toContain('Belum ada basis pengetahuan');
+    expect(p.system.indexOf(CARA_PAKAI_KB)).toBeGreaterThan(p.system.indexOf('## BASIS PENGETAHUAN'));
+    expect(p.system.indexOf('### 1. TikTok Shop — LIVE')).toBeGreaterThan(p.system.indexOf(CARA_PAKAI_KB));
+    // Pengantar tidak boleh menambah angka sah: pagar angka hanya dari deck + isi potongan.
+    expect(angkaDalam(CARA_PAKAI_KB)).toEqual([]);
   });
 
   it('ISI DECK untuk model tidak memuat teks contoh templat maupun usulan AI terdahulu', () => {
