@@ -14,11 +14,14 @@
  *   yang ditampilkan adalah perubahan terakhir.
  *
  * Cakupan baris = `canBacaMasterDeck` (pembaca Laporan PDT ∪ OD/Director), jadi
- * Lead Account hanya melihat klien miliknya dan klien AM anggota timnya.
- * Nol tabel, kolom, atau predikat izin baru.
+ * Lead Account hanya melihat klien miliknya dan klien AM anggota timnya. Satu
+ * pengecualian, khusus menu ini: staf Ads biasa hanya melihat toko yang punya
+ * layanan dengan dia sebagai Advertiser (`services.assigned_advertiser_id`).
+ * Nol tabel atau kolom baru; predikat PDT dan Master Deck tidak diubah.
  */
-import type { masterdeck as md, permission } from '@cdps/core';
+import { type masterdeck as md, permission } from '@cdps/core';
 import type { Queryable } from '@cdps/db';
+import { ADS_DIVISION } from './ads';
 import { withLeadTeam } from './leadteam';
 import { canBacaMasterDeck } from './masterdeck';
 import { canBacaLaporanPdt, type PdtLingkupKlien } from './pdt';
@@ -59,8 +62,23 @@ export interface BarisMonitoring {
   monthlyDeck: DokumenMonitoring[];
 }
 
-export function bolehPantau(actor: Actor, l: PdtLingkupKlien): boolean {
-  return canBacaMasterDeck(actor, l);
+/** Staf Ads tanpa peran baca-semua lain (OD, Director, Sales Admin). */
+function stafAdsBiasa(actor: Actor): boolean {
+  return permission.inDivision(actor, ADS_DIVISION)
+    && !permission.isTeamLead(actor) && !permission.isSpv(actor, ADS_DIVISION)
+    && !permission.canReadAll(actor) && !permission.isSalesAdmin(actor);
+}
+
+/**
+ * Cakupan satu baris. `advertiserIds` = Advertiser layanan yang terpetakan ke
+ * toko itu; hanya dinilai untuk staf Ads biasa (arahan pemilik 2026-12-29:
+ * staf melihat kliennya sendiri). Akses Ads di Laporan PDT tidak berubah.
+ */
+export function bolehPantau(actor: Actor, l: PdtLingkupKlien, advertiserIds: readonly (string | null)[] = []): boolean {
+  if (!canBacaMasterDeck(actor, l)) return false;
+  if (!stafAdsBiasa(actor)) return true;
+  if (l.ownerAm !== null && l.ownerAm === actor.employeeId) return true;
+  return actor.employeeId !== '' && advertiserIds.includes(actor.employeeId);
 }
 
 export interface KirimanMasuk {
@@ -93,11 +111,14 @@ export interface TokoMasuk {
   amNama: string | null;
   salesNama: string | null;
   bolehBukaLaporan: boolean;
+  /** Diisi bila cakupan baru bisa diputuskan sesudah layanan toko diketahui (staf Ads). */
+  cakupan?: { actor: Actor; lingkup: PdtLingkupKlien };
 }
 
 export interface LayananMasuk {
   clientId: string;
   nama: string;
+  advertiserId?: string | null;
   advertiserNama: string | null;
   platformDibeli: string[];
 }
@@ -151,6 +172,7 @@ export function rakitMonitoring(
   for (const t of toko) {
     const tokoIni = [{ id: t.id, platform: t.platform, aktif: true, dibuatPada: new Date(0) }];
     const ly = (layananPer.get(t.clientId) ?? []).filter((l) => platformSeharusnya(l.platformDibeli, tokoIni).includes(t.platform));
+    if (t.cakupan && !bolehPantau(t.cakupan.actor, t.cakupan.lingkup, ly.map((l) => l.advertiserId ?? null))) continue;
     const lap = laporanPer.get(t.id) ?? [];
     const dk = deckPer.get(t.id) ?? [];
     if (ly.length === 0 && lap.length === 0 && dk.length === 0) continue;
@@ -196,10 +218,13 @@ export async function daftarMonitoring(sql: Queryable, actor0: Actor): Promise<B
 
   const toko = semua.flatMap((r): TokoMasuk[] => {
     const l: PdtLingkupKlien = { ownerAm: r.assigned_am_id, salesPic: r.sales_pic_id };
-    if (!bolehPantau(actor, l)) return [];
+    const lolos = bolehPantau(actor, l);
+    // Staf Ads baru dinilai per toko di `rakitMonitoring`.
+    if (!lolos && !stafAdsBiasa(actor)) return [];
     return [{
       id: r.id, clientId: r.client_id, klienNama: r.toko, platform: r.platform, shopId: r.shop_id,
       amNama: r.am_nama, salesNama: r.sales_nama, bolehBukaLaporan: canBacaLaporanPdt(actor, l),
+      ...(lolos ? {} : { cakupan: { actor, lingkup: l } }),
     }];
   });
   if (toko.length === 0) return [];
@@ -207,8 +232,8 @@ export async function daftarMonitoring(sql: Queryable, actor0: Actor): Promise<B
   const clientIds = [...new Set(toko.map((t) => t.clientId))];
 
   const [layanan, dibeli, kiriman, deck] = await Promise.all([
-    sql<{ client_id: string; master_service_id: string; name: string; adv_nama: string | null }[]>`
-      select client_id, master_service_id, name, private.employee_display_name(assigned_advertiser_id) as adv_nama
+    sql<{ client_id: string; master_service_id: string; name: string; assigned_advertiser_id: string | null; adv_nama: string | null }[]>`
+      select client_id, master_service_id, name, assigned_advertiser_id, private.employee_display_name(assigned_advertiser_id) as adv_nama
         from services
        where client_id = any(${clientIds}) and status not like '[Cancelled%' and not coalesce(tagihan_komisi, false)
        order by id`,
@@ -231,7 +256,7 @@ export async function daftarMonitoring(sql: Queryable, actor0: Actor): Promise<B
   return rakitMonitoring(
     toko,
     layanan.map((s) => ({
-      clientId: s.client_id, nama: s.name, advertiserNama: s.adv_nama,
+      clientId: s.client_id, nama: s.name, advertiserId: s.assigned_advertiser_id, advertiserNama: s.adv_nama,
       platformDibeli: (dibeliPer.get(`${s.client_id}|${s.master_service_id}`) ?? []).map((d) => d.platform),
     })),
     kiriman.map((k) => ({

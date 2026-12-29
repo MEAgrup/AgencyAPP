@@ -107,12 +107,29 @@ describe('bolehPantau', () => {
     ['Sales Admin', mk('ZML-X', 'Sales', 'staff', { salesAdmin: true }), true],
     ['Sales PIC', mk('ZML-SALES', 'Sales'), true],
     ['Sales lain', mk('ZML-X', 'Sales'), false],
-    ['Ads', mk('ZML-X', 'Ads'), true],
+    ['Staf Ads tanpa penugasan', mk('ZML-X', 'Ads'), false],
+    ['Staf Ads yang tercatat sebagai AM klien', mk('ZML-AM', 'Ads'), true],
+    ['Staf Ads dengan peran OD', mk('ZML-X', 'Ads', 'staff', { od: true }), true],
+    ['Lead Ads', mk('ZML-X', 'Ads', 'lead'), true],
+    ['SPV Ads', mk('ZML-X', 'Ads', 'spv'), true],
+    ['SPV Ads multi-divisi', mk('ZML-X', 'KOL', 'spv', { spvDivisiTambahan: ['Ads'] }), true],
     ['OD', mk('ZML-X', 'HR', 'staff', { od: true }), true],
     ['Director', mk('ZML-X', 'Management', 'staff', { director: true }), true],
     ['Creative', mk('ZML-X', 'Creative', 'spv'), false],
   ];
   for (const [nama, a, harap] of kasus) it(nama, () => expect(bolehPantau(a, l)).toBe(harap));
+
+  it('staf Ads hanya melihat toko yang layanannya menugaskan dia sebagai Advertiser', () => {
+    const adv = mk('ZML-ADV', 'Ads');
+    expect(bolehPantau(adv, l, [null, 'ZML-ADV'])).toBe(true);
+    expect(bolehPantau(adv, l, ['ZML-ADV2', null])).toBe(false);
+    const cakupan = { actor: adv, lingkup: l };
+    const rows = rakitMonitoring([toko({ cakupan }), toko({ id: 11, platform: 'TikTok Shop', cakupan })], [
+      { clientId: 'CLI-1', nama: 'Jasa A', advertiserId: 'ZML-ADV', advertiserNama: 'Adv', platformDibeli: ['Shopee'] },
+      { clientId: 'CLI-1', nama: 'Jasa B', advertiserId: 'ZML-ADV2', advertiserNama: 'Adv 2', platformDibeli: ['TikTok Shop'] },
+    ], [kiriman({ clientPlatformId: 11 })], []);
+    expect(rows.map((r) => r.platform)).toEqual(['Shopee']);
+  });
 });
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -170,6 +187,9 @@ describe.skipIf(!DATABASE_URL)('daftarMonitoring di DB', () => {
         values (${id}, 'Shopee', true, 'SYSTEM') returning id::int as id`;
       if (id === 'ZML-C1') cpTim = cp.id;
     }
+    // ZML-C2: layanan berjalannya tanpa advertiser; ZML-ADV hanya ada di layanan batal.
+    await sql`update services set assigned_advertiser_id = null where id = 'ZML-C2-S1'`;
+    await sql`update services set assigned_advertiser_id = 'ZML-ADV' where id = 'ZML-C2-S2'`;
     await laporan('mingguan', '2026-12-14', '2026-12-20', '[Terbit]');
     await laporan('mingguan', '2026-12-07', '2026-12-13', '[Dicabut]');
     await laporan('bulanan', '2026-11-01', '2026-11-30', '[Draf]');
@@ -199,6 +219,14 @@ describe.skipIf(!DATABASE_URL)('daftarMonitoring di DB', () => {
   it('SPV Account dan OD melihat semua klien; OD tidak bisa membuka detail Laporan PDT', async () => {
     expect((await milikSaya(mk('ZML-SPV', 'Account', 'spv'))).map((r) => r.bolehBukaLaporan)).toEqual([true, true]);
     expect((await milikSaya(mk('ZML-OD', 'HR', 'staff', { od: true }))).map((r) => r.bolehBukaLaporan)).toEqual([false, false]);
+  });
+
+  it('staf Ads hanya melihat toko yang ditugaskan kepadanya; Lead dan SPV Ads melihat semua', async () => {
+    const rows = await milikSaya(mk('ZML-ADV', 'Ads'));
+    expect(rows.map((r) => [r.clientId, r.bolehBukaLaporan])).toEqual([['ZML-C1', true]]);
+    expect(await milikSaya(mk('ZML-ADV2', 'Ads'))).toEqual([]);
+    expect(await milikSaya(mk('ZML-X', 'Ads', 'lead'))).toHaveLength(2);
+    expect(await milikSaya(mk('ZML-X', 'Ads', 'spv'))).toHaveLength(2);
   });
 
   it('divisi tanpa akses mendapat daftar kosong', async () => {

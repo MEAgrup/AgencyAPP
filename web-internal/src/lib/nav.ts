@@ -286,8 +286,8 @@ const LAPORAN_KLIEN: NavNode[] = [
   // PIC read-only) ∪ OD/Director; baris sesungguhnya disaring server + RLS.
   { href: '/account/master-deck', label: 'Master Deck AM', access: ownedBy(ACCOUNT, ADS, SALES) },
   // Monitoring Laporan Klien (2026-12-29) — rekap baca-saja lintas toko. Cermin
-  // `monitoringLaporan.bolehPantau`, predikat yang sama dengan Master Deck AM;
-  // Lead Account hanya menerima baris klien timnya dari server.
+  // `monitoringLaporan.bolehPantau`, turunan predikat Master Deck AM; server
+  // menyaring baris: Lead Account = klien timnya, staf Ads = toko yang ditugaskan.
   { href: '/account/monitoring-laporan', label: 'Monitoring Laporan Klien', access: ownedBy(ACCOUNT, ADS, SALES) },
 ];
 
