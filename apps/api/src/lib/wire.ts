@@ -10,7 +10,7 @@
 // halaman menyimpan terjemahan kedua yang bisa menyimpang dari ambangnya.
 import { money, showcase as coreShowcase, tz } from '@cdps/core';
 import type { interview as ivcore, pdt as pdtCore } from '@cdps/core';
-import type { account, activity, admin, adopsi, ads, adsriset, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, masterdeck, milestone, msl, notification, paymenthistory, pdt, pdtWajib, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
+import type { account, activity, admin, adopsi, ads, adsriset, adsscanner, audit, auth, board, bridge, briefInherit, briefIntake, campaign, client, clientLog, clientPortal, clientPortalAuth, contract, creative, creativeQc, creativeTahap, dailyactivity, dailyops, demo, directory, finance, grokbot, health, internaltask, interview, interviewTemplate, kol, kontrak, leads, livestream, marketing, masterdeck, milestone, monitoringLaporan, msl, notification, paymenthistory, pdt, pdtWajib, performance, plan, plangate, portal, productexchange, recap, refund, renewal, req, risetAwal, sales, salesperf, scs, showcase, skuscreener, stage, storeops, strategi, task, tutupbuku, vendor } from '@cdps/domain';
 
 /** MasterService as web-internal's `MasterService` type expects it. */
 export interface MasterServiceWire {
@@ -12580,5 +12580,58 @@ export function existingClientLeadDetailToWire(d: sales.ExistingClientLeadDetail
       owner_name: a.ownerName,
       created_at: a.createdAt.toISOString(),
     })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Monitoring Laporan Klien (2026-12-29)
+// ---------------------------------------------------------------------------
+export interface DokumenMonitoringWire {
+  id: string;
+  periode_mulai: string;
+  periode_selesai: string;
+  selesai_pada: string;
+  lite: boolean;
+}
+
+export interface BarisMonitoringWire {
+  client_id: string;
+  client_platform_id: number;
+  klien_nama: string;
+  platform: string;
+  toko_penanda: string | null;
+  layanan: string[];
+  am_nama: string | null;
+  sales_nama: string | null;
+  advertiser_nama: string[];
+  boleh_buka_laporan: boolean;
+  weekly_report: DokumenMonitoringWire[];
+  monthly_report: DokumenMonitoringWire[];
+  onboarding_deck: DokumenMonitoringWire[];
+  weekly_deck: DokumenMonitoringWire[];
+  monthly_deck: DokumenMonitoringWire[];
+}
+
+function dokumenMonitoringToWire(d: monitoringLaporan.DokumenMonitoring): DokumenMonitoringWire {
+  return { id: d.id, periode_mulai: d.periodeMulai, periode_selesai: d.periodeSelesai, selesai_pada: d.selesaiPada, lite: d.lite };
+}
+
+export function barisMonitoringToWire(b: monitoringLaporan.BarisMonitoring): BarisMonitoringWire {
+  return {
+    client_id: b.clientId,
+    client_platform_id: b.clientPlatformId,
+    klien_nama: b.klienNama,
+    platform: b.platform,
+    toko_penanda: b.tokoPenanda,
+    layanan: b.layanan,
+    am_nama: b.amNama,
+    sales_nama: b.salesNama,
+    advertiser_nama: b.advertiserNama,
+    boleh_buka_laporan: b.bolehBukaLaporan,
+    weekly_report: b.weeklyReport.map(dokumenMonitoringToWire),
+    monthly_report: b.monthlyReport.map(dokumenMonitoringToWire),
+    onboarding_deck: b.onboardingDeck.map(dokumenMonitoringToWire),
+    weekly_deck: b.weeklyDeck.map(dokumenMonitoringToWire),
+    monthly_deck: b.monthlyDeck.map(dokumenMonitoringToWire),
   };
 }

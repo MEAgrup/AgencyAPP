@@ -194,7 +194,7 @@ const FE_FILES = [
   // lahir yang kelima.
   'account.ts', 'adopsi.ts', 'ads.ts', 'ads-riset.ts', 'ads-weekly.ts', 'block-requests.ts', 'board.ts', 'bridge.ts', 'brief.ts', 'client-log.ts', 'clients.ts', 'contract.ts', 'creative.ts', 'creative-qc.ts', 'creative-tahap.ts', 'dailyactivity.ts', 'dailyops.ts', 'scs.ts',
   'finance.ts', 'health.ts', 'interview.ts', 'kol.ts', 'leads.ts', 'marketing.ts', 'milestone.ts',
-  'livestream.ts', 'masterdeck.ts', 'payment-history.ts', 'refund.ts', 'kontrak.ts', 'penugasan.ts', 'grokbot.ts', 'permintaan.ts', 'plan.ts',
+  'livestream.ts', 'masterdeck.ts', 'monitoring-laporan.ts', 'payment-history.ts', 'refund.ts', 'kontrak.ts', 'penugasan.ts', 'grokbot.ts', 'permintaan.ts', 'plan.ts',
   'pdt.ts', 'performance.ts', 'portal.ts', 'px.ts', 'recap.ts', 'renewal.ts', 'riset-awal.ts', 'sales.ts', 'salesperf.ts', 'showcase.ts', 'skuscreener.ts', 'adsscanner.ts', 'stage.ts', 'storeops.ts', 'strategi.ts', 'tasks.ts', 'tutupbuku.ts', 'types.ts',
   // web-client-portal (M15-C2) — the external realm's own app, see FE_LIB_PORTAL.
   'klien/types.ts',
@@ -903,6 +903,9 @@ const WIRE_TO_FE: Record<string, string> = {
   PdtLaporanWajibWire: 'pdt.ts::PdtLaporanWajib',
   PdtKewajibanLayananWire: 'pdt.ts::PdtKewajibanLayanan',
   PdtTagihanLaporanWire: 'pdt.ts::PdtTagihanLaporan',
+  // Monitoring Laporan Klien — GET /account/monitoring-laporan.
+  DokumenMonitoringWire: 'monitoring-laporan.ts::DokumenMonitoring',
+  BarisMonitoringWire: 'monitoring-laporan.ts::BarisMonitoring',
   PdtLaporanKpiWire: 'pdt.ts::PdtLaporanKpi',
   PdtLaporanSkorWire: 'pdt.ts::PdtLaporanSkor',
   PdtLaporanDimensiWire: 'pdt.ts::PdtLaporanDimensi',

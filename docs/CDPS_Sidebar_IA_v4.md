@@ -38,7 +38,7 @@ KLIEN
   Showcase Klien Terbaik · Akses Portal Klien ←
 
 LAPORAN KLIEN                (grup baru)
-  Upload Data Toko (PDT) ← · Laporan PDT ← · Master Deck AM ←
+  Upload Data Toko (PDT) ← · Laporan PDT ← · Master Deck AM ← · Monitoring Laporan Klien (2026-12-29)
 
 DELIVERY
   Task Execution · Rekap Mingguan
