@@ -342,6 +342,15 @@ describe('visibleNav — Account', () => {
     }
   });
 
+  it('Monitoring Laporan Klien mirrors monitoringLaporan.bolehPantau', () => {
+    for (const r of [role('Account', 'lead'), role('Account', 'spv'), role('Ads', 'staff'), role('Sales', 'spv'), role('HR', 'staff', { od: true })]) {
+      expect(hrefs(r)).toContain('/account/monitoring-laporan');
+    }
+    for (const division of ['Marketing', 'Finance', 'Creative', 'KOL', 'Live Stream']) {
+      expect(hrefs(role(division, 'spv')), `${division} must not see monitoring`).not.toContain('/account/monitoring-laporan');
+    }
+  });
+
   it('Account staff (AM), lead, dan divisi Ads see Upload Data Toko PDT (G1-09 sub-langkah 3, PDT-ADS-BANTU-AM); other divisions do not', () => {
     expect(hrefs(role('Account', 'staff'))).toContain('/account/pdt/upload');
     expect(hrefs(role('Account', 'spv'))).toContain('/account/pdt/upload');
@@ -787,7 +796,7 @@ describe('Sidebar IA v4 — struktur 9 grup', () => {
     expect(hrefGrup('Beranda')).toEqual(['/', '/portal', '/board/my-tasks', '/aktivitas', '/persetujuan']);
     expect(hrefGrup('Sales & Marketing')).toEqual(['/leads', '/sales/klien-existing', '/sales', '/sales/kalkulator', '/marketing']);
     expect(hrefGrup('Klien')).toEqual(['/clients', '/health', '/portal/management', '/showcase', '/admin/client-contacts']);
-    expect(hrefGrup('Laporan Klien')).toEqual(['/account/pdt/upload', '/account/pdt/laporan', '/account/master-deck']);
+    expect(hrefGrup('Laporan Klien')).toEqual(['/account/pdt/upload', '/account/pdt/laporan', '/account/master-deck', '/account/monitoring-laporan']);
     expect(hrefGrup('Delivery')).toEqual([
       '/tasks', '/account/rekap', '/bridge/inbox', '/px/kandidat', '/px/katalog',
       // Papan Divisi

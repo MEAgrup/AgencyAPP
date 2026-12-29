@@ -241,3 +241,5 @@ export * as kontrak from './kontrak';
 // Weekly / Monthly per toko: isi awal dari Laporan PDT + Strategi, semua teks
 // bisa disunting, riwayat append-only. Tanpa mesin status.
 export * as masterdeck from './masterdeck';
+// Monitoring Laporan Klien (2026-12-29) — rekap baca-saja Laporan PDT terbit + Master Deck per toko.
+export * as monitoringLaporan from './monitoring-laporan';

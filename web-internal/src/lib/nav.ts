@@ -285,6 +285,10 @@ const LAPORAN_KLIEN: NavNode[] = [
   // `masterdeck.canBacaMasterDeck` = pembaca Laporan PDT (Account, Ads, Sales
   // PIC read-only) ∪ OD/Director; baris sesungguhnya disaring server + RLS.
   { href: '/account/master-deck', label: 'Master Deck AM', access: ownedBy(ACCOUNT, ADS, SALES) },
+  // Monitoring Laporan Klien (2026-12-29) — rekap baca-saja lintas toko. Cermin
+  // `monitoringLaporan.bolehPantau`, predikat yang sama dengan Master Deck AM;
+  // Lead Account hanya menerima baris klien timnya dari server.
+  { href: '/account/monitoring-laporan', label: 'Monitoring Laporan Klien', access: ownedBy(ACCOUNT, ADS, SALES) },
 ];
 
 // ---------------------------------------------------------------------------

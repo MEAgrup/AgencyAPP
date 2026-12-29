@@ -212,6 +212,20 @@ interface LayananDbRow {
 }
 type LayananTermuat = KewajibanLayanan & { salesPic: string | null };
 
+/** Platform yang dibeli per jenis layanan, dari proposal terakhir deal pemenang klien. */
+export async function platformDibeliKlien(
+  sql: Queryable, clientIds: string[],
+): Promise<{ client_id: string; master_service_id: string; platform: string }[]> {
+  if (clientIds.length === 0) return [];
+  return sql<{ client_id: string; master_service_id: string; platform: string }[]>`
+    select distinct c.id as client_id, l.master_service_id, l.platform
+      from clients c
+      join negotiation_proposals np on np.attempt_id = c.winning_attempt_id
+       and np.version_no = (select max(x.version_no) from negotiation_proposals x where x.attempt_id = c.winning_attempt_id)
+      join negotiation_proposal_lines l on l.proposal_id = np.id
+     where c.id = any(${clientIds}) and coalesce(l.platform, '') <> ''`;
+}
+
 /**
  * Memuat kewajiban satu layanan (`serviceId`) atau semua layanan yang tidak batal. Butuh koneksi service-role: RLS akan menyembunyikan baris publikasi
  * dan membuat laporan yang sudah terbit terbaca "belum dibuat".
@@ -260,13 +274,7 @@ async function muatKewajiban(sql: Queryable, serviceId: string | null, now: Date
      where client_id = any(${clientIds})
      order by id`;
   // Platform yang dibeli, dari versi proposal terakhir deal yang menang.
-  const dibeli = clientIds.length === 0 ? [] : await sql<{ client_id: string; master_service_id: string; platform: string }[]>`
-    select distinct c.id as client_id, l.master_service_id, l.platform
-      from clients c
-      join negotiation_proposals np on np.attempt_id = c.winning_attempt_id
-       and np.version_no = (select max(x.version_no) from negotiation_proposals x where x.attempt_id = c.winning_attempt_id)
-      join negotiation_proposal_lines l on l.proposal_id = np.id
-     where c.id = any(${clientIds}) and coalesce(l.platform, '') <> ''`;
+  const dibeli = await platformDibeliKlien(sql, clientIds);
   const tokoIds = toko.filter((t) => t.active && PLATFORM_PDT.includes(t.platform)).map((t) => Number(t.id));
   const publikasi = tokoIds.length === 0 ? [] : await sql<{ client_platform_id: string; periode: string; status: string }[]>`
     select k.client_platform_id, to_char(k.periode_mulai, 'YYYY-MM-DD') as periode, coalesce(p.status, '[Draf]') as status
