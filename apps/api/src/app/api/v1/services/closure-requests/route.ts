@@ -1,8 +1,8 @@
 /**
  * GET /api/v1/services/closure-requests — every Service in [Closure Requested],
- * oldest first (O75). The Director's "Perlu Persetujuan Saya" queue;
+ * oldest first (O75). The SPV Account's "Perlu Persetujuan Saya" queue;
  * `client.pendingClosureRequests` gates explicitly (`canApproveClosure`,
- * Director-only) and returns empty for anyone else, RLS scoping aside.
+ * SPV Account or Director) and returns empty for anyone else, RLS scoping aside.
  *
  * A static segment beside the dynamic `/services/[id]`, resolved first by
  * Next — same arrangement as `/services/hold-requests`.

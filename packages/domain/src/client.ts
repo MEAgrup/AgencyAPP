@@ -1128,11 +1128,13 @@ export async function pendingVoidRequests(sql: Queryable, actor: Actor): Promise
 // Close Service — TWO-STEP (O75, owner decision 2026-09-18). `[In Execution] →
 // Done` existed in `sm_edges` since the machine was born but had NO caller — no
 // Service could ever reach a terminal state. Mirrors T-2b Hold exactly: the
-// owning Account/AM REQUESTS ([In Execution] → [Closure Requested]), Director
-// APPROVES (→ Done, terminal) or REJECTS (→ [In Execution]). Narrower than
-// Hold's approve gate (Head of Account OR Director) — here the owner's answer
-// was Director specifically, so `canApproveClosure` does not fall back to
-// Account Lead.
+// owning Account/AM REQUESTS ([In Execution] → [Closure Requested]), the
+// approver APPROVES (→ Done, terminal) or REJECTS (→ [In Execution]).
+//
+// Approver since 2026-12-29 (docs/decisions/2026-12-29-penutupan-service-disetujui-spv-account.md):
+// SPV Account. O75 had made it Director only; the owner moved it to SPV
+// Account, so the gate now has Hold's and Void's shape (SPV Account OR
+// Director).
 //
 // Minimum gate (owner's own words): "seluruh Brief aktif sudah selesai".
 // Checked at REQUEST time and re-checked at APPROVE time (a request does not
@@ -1141,9 +1143,7 @@ export async function pendingVoidRequests(sql: Queryable, actor: Actor): Promise
 // zero Briefs trivially passes (nothing to be incomplete).
 //
 // Each step appends to audit_log and emits a v19 notification: request →
-// Directors (`finance.directorIds`, a layered role not resolvable by
-// division — same reason `pdt.purge.guard_exceeded` uses 'explicit'); approve/
-// reject → the owning AM.
+// SPV Account holders only (`spvAccountIds`); approve/reject → the owning AM.
 // ---------------------------------------------------------------------------
 
 export const SERVICE_CLOSURE_REQUESTED = '[Closure Requested]';
@@ -1163,9 +1163,32 @@ export function canRequestClosure(actor: Actor, ownerAm: string): boolean {
   return permission.isTeamLeadOf(actor, ownerAm);
 }
 
-/** canApproveClosure: Director only (owner decision — narrower than Hold's approve gate). */
+/**
+ * canApproveClosure: SPV Account (primary or additional SPV division) or
+ * Director (2026-12-29, supersedes O75's Director-only approver). Director
+ * stays as the usual override. A team Lead, staff and OD cannot decide. Like
+ * Hold and Void, an approver may decide their own request.
+ */
 export function canApproveClosure(actor: Actor): boolean {
-  return actor.role.director;
+  return permission.isSpv(actor, ACCOUNT_DIVISION);
+}
+
+/**
+ * Active employees who hold SPV Account, the recipients of
+ * `service_closure_requested`. Candidates come from `private.atasan_divisi`
+ * (NOTIF-ATASAN 2026-12-25) with no staff attached, then are narrowed to real
+ * SPVs by the gate's own predicate (that function also returns people whose
+ * job title maps to `lead`, who cannot decide). Directors are not notified.
+ */
+async function spvAccountIds(tx: Queryable): Promise<string[]> {
+  const rows = await tx<{ c: unknown }[]>`
+    select public.employee_claims(t.id) as c
+      from private.atasan_divisi(${ACCOUNT_DIVISION}, array[]::text[]) as t(id)
+     order by t.id`;
+  return rows
+    .map((r) => permission.actorFromClaims(r.c))
+    .filter((a) => permission.isSpvOf(a, ACCOUNT_DIVISION))
+    .map((a) => a.employeeId);
 }
 
 /** Every active (non-voided) Brief on the Service must already be [Approved]. */
@@ -1192,7 +1215,7 @@ async function assertLaporanPdtTerbit(tx: Queryable, serviceId: string): Promise
 /**
  * requestClosure moves a Service [In Execution] → [Closure Requested] (O75). The
  * owning AM / Account lead / Director, reason mandatory, audited; notifies
- * Directors. Blocked (ServiceStateError) if any active Brief is not yet
+ * SPV Account holders. Blocked (ServiceStateError) if any active Brief is not yet
  * [Approved], if a mandatory Laporan PDT is not yet published (PDT-WAJIB-STRG),
  * or if the Service is not [In Execution].
  */
@@ -1217,14 +1240,14 @@ export async function requestClosure(sql: Sql, actor0: Actor, serviceId: string,
     await notification.emit(ex.notify, {
       event: notification.EVENTS.ServiceClosureRequested,
       entityType: 'service', entityId: serviceId, actor: actor.employeeId,
-      explicitRecipients: await finance.directorIds(tx),
+      explicitRecipients: await spvAccountIds(tx),
     });
   });
 }
 
 /**
  * approveClosure moves a Service [Closure Requested] → Done (O75), terminal.
- * Director only. Re-checks the Brief gate and the Laporan PDT gate (either may
+ * SPV Account / Director. Re-checks the Brief gate and the Laporan PDT gate (either may
  * have regressed since the request, e.g. a report withdrawn). Audited; notifies the owning AM. A Service not [Closure Requested]
  * is rejected (ServiceStateError → 409).
  */
@@ -1252,7 +1275,7 @@ export async function approveClosure(sql: Sql, actor: Actor, serviceId: string):
 
 /**
  * rejectClosure moves a Service [Closure Requested] → [In Execution] (O75) — the
- * Director declines the closure request. Director only. Audited; notifies the
+ * approver (SPV Account / Director) declines the closure request. Audited; notifies the
  * owning AM. A Service not [Closure Requested] is rejected (ServiceStateError → 409).
  */
 export async function rejectClosure(sql: Sql, actor: Actor, serviceId: string, reason: string): Promise<void> {
@@ -1276,7 +1299,7 @@ export async function rejectClosure(sql: Sql, actor: Actor, serviceId: string, r
   });
 }
 
-/** One Service sitting in [Closure Requested], waiting on a Director's call. */
+/** One Service sitting in [Closure Requested], waiting on the approver's call. */
 export interface PendingClosureRequest {
   serviceId: string;
   clientId: string;
@@ -1294,7 +1317,7 @@ export interface PendingClosureRequest {
 
 /**
  * pendingClosureRequests lists every Service in [Closure Requested], oldest
- * first — the Director's "Perlu Persetujuan Saya" queue (`canApproveClosure`'s
+ * first — the approver's "Perlu Persetujuan Saya" queue (`canApproveClosure`'s
  * exact set). Row read itself is RLS-scoped; this gates explicitly and returns
  * empty for anyone who cannot actually decide (mirrors `pendingHoldRequests`).
  */

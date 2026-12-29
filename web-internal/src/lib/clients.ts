@@ -274,7 +274,7 @@ export function resumeService(serviceId: string, reason?: string): Promise<{ ok:
 }
 
 // client.PendingClosureRequest — one Service in [Closure Requested], for the
-// Director's "Perlu Persetujuan Saya" queue (GET /services/closure-requests).
+// SPV Account's "Perlu Persetujuan Saya" queue (GET /services/closure-requests).
 export interface PendingClosureRequest {
   service_id: string;
   client_id: string;
@@ -291,22 +291,22 @@ export interface PendingClosureRequest {
   requested_by_nama: string;
 }
 
-/** GET /services/closure-requests — every Service in [Closure Requested], oldest first (Director only). */
+/** GET /services/closure-requests — every Service in [Closure Requested], oldest first (SPV Account / Director). */
 export function listPendingClosureRequests(): Promise<{ data: PendingClosureRequest[] }> {
   return api.get<{ data: PendingClosureRequest[] }>('/services/closure-requests');
 }
 
-/** O75: AM MENGAJUKAN penutupan ([In Execution] → [Closure Requested]); reason wajib. Director lalu ACC/tolak. */
+/** O75: AM MENGAJUKAN penutupan ([In Execution] → [Closure Requested]); reason wajib. SPV Account lalu ACC/tolak. */
 export function requestServiceClosure(serviceId: string, reason: string): Promise<{ ok: boolean }> {
   return api.post<{ ok: boolean }>(`/services/${serviceId}/close`, { reason });
 }
 
-/** O75: Director MENYETUJUI penutupan ([Closure Requested] → Done, terminal). */
+/** O75 (penyetuju 2026-12-29): SPV Account / Director MENYETUJUI penutupan ([Closure Requested] → Done, terminal). */
 export function approveServiceClosure(serviceId: string): Promise<{ ok: boolean }> {
   return api.post<{ ok: boolean }>(`/services/${serviceId}/close/approve`);
 }
 
-/** O75: Director MENOLAK penutupan ([Closure Requested] → [In Execution]); reason opsional. */
+/** O75 (penyetuju 2026-12-29): SPV Account / Director MENOLAK penutupan ([Closure Requested] → [In Execution]); reason opsional. */
 export function rejectServiceClosure(serviceId: string, reason?: string): Promise<{ ok: boolean }> {
   return api.post<{ ok: boolean }>(`/services/${serviceId}/close/reject`, { reason: reason ?? '' });
 }

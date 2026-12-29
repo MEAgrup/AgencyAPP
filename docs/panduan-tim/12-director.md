@@ -8,7 +8,7 @@
 
 | Kapan | Kerjakan | Menu | Kalau dilewati |
 |---|---|---|---|
-| Tiap hari | Putuskan Persetujuan | Beranda → Persetujuan | Skema bayar dan penutupan layanan berhenti |
+| Tiap hari | Putuskan Persetujuan | Beranda → Persetujuan | Perubahan skema bayar berhenti |
 | Tiap minggu | Pantauan Risiko Klien | Klien → Pantauan Risiko Klien | Klien berisiko terlambat ditangani |
 | Tiap minggu | Laporan Penjualan dan Adopsi Sistem | Tim & Kinerja → Kinerja Sales, Tim & Kinerja → Adopsi Sistem | – |
 | Awal bulan | Isi target Sales | Kinerja Sales → tab Target | Skor Sales tidak terhitung |
@@ -25,7 +25,6 @@
 **Hanya Anda yang bisa memutuskan:**
 
 - Perubahan skema pembayaran
-- Penutupan layanan klien (Selesai)
 - Paraf kontrak dengan penyimpangan KUNING, di halaman draft kontraknya
 
 ## 2. Bobot dan target skor tim

@@ -10,7 +10,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { money, page, permission } from '@cdps/core';
-import { createClient, type Sql } from '@cdps/db';
+import { createClient, withClaims, type Sql } from '@cdps/db';
 import { finance, leads, sales } from './index';
 import {
   addPlatform,
@@ -266,6 +266,23 @@ describe('payment-intent authority (§5 Flow 1)', () => {
 // ---------------------------------------------------------------------------
 // Integration (real Postgres).
 // ---------------------------------------------------------------------------
+describe('canApproveClosure (2026-12-29: SPV Account)', () => {
+  const aktor = (r: Partial<permission.Role>, extra: Partial<Actor> = {}): Actor =>
+    ({ employeeId: 'ZZ-X', role: permission.makeRole(r), ...extra });
+  it('SPV Account, SPV yang merangkap Account, dan Director boleh', () => {
+    expect(canApproveClosure(accountLead())).toBe(true);
+    expect(canApproveClosure(aktor({ division: 'Ads', level: 'spv', spvDivisiTambahan: ['Account'] }))).toBe(true);
+    expect(canApproveClosure(director())).toBe(true);
+  });
+  it('staff, Lead tim, SPV divisi lain, dan OD tidak boleh', () => {
+    const lead = aktor({ division: 'Account', level: 'lead' }, { teamMemberIds: ['ZZ-AM'] });
+    expect(canRequestClosure(lead, 'ZZ-AM')).toBe(true);
+    for (const a of [accountStaff(), lead, salesLead(), budi(), od(), aktor({ level: 'spv' })]) {
+      expect(canApproveClosure(a)).toBe(false);
+    }
+  });
+});
+
 const URL = process.env.DATABASE_URL;
 const describeDb = describe.skipIf(!URL);
 
@@ -821,32 +838,67 @@ describeDb('Close Service two-step (O75)', () => {
     return id;
   }
 
+  // Karyawan sungguhan untuk penerima notifikasi dan jalur baca RLS. Gerbang
+  // peran membaca Actor; resolver notifikasi membaca DB.
+  const DIV = 'ZZ-CLOSE-DIV';
+  const org = (x: string) => `ZZ-CLOSE-${x}`;
+  const SPV = org('SPV');
+  const RANGKAP = org('RANGKAP');
+  const ORANG: [string, string, string | null, boolean?][] = [
+    [CLOSE_DIRECTOR, 'Staf Lain', 'director'],
+    [org('AM'), 'Staf', null],
+    [SPV, 'Staf', 'spv'],
+    [RANGKAP, 'Staf Lain', 'spv'],
+    [org('SPVLAIN'), 'Staf Lain', 'spv'],
+    [org('NONAKTIF'), 'Staf', 'spv', false],
+    [org('LEAD'), 'Staf', 'lead'],
+    [org('JABLEAD'), 'Kepala', null],
+  ];
+  const ids = ORANG.map(([id]) => id);
+
+  const bersihkan = async () => {
+    await sql`delete from lead_team_members where lead_employee_id = any(${ids})`;
+    await sql`delete from spv_divisi_tambahan where employee_id = any(${ids})`;
+    await sql`delete from employee_layered_roles where employee_id = any(${ids})`;
+    await sql`delete from employees where employee_id = any(${ids})`;
+    await sql`delete from role_mappings where divisi = ${DIV}`;
+  };
+  /** Actor persis seperti yang dibawa JWT karyawan itu. */
+  const aktorDb = async (id: string): Promise<Actor> =>
+    permission.actorFromClaims((await sql<{ c: unknown }[]>`select public.employee_claims(${id}) as c`)[0].c);
+  /** Jalur baca API (`readAsActor`): di bawah RLS. */
+  const antreanRls = async (id: string) => {
+    const c = (await sql<{ c: unknown }[]>`select public.employee_claims(${id}) as c`)[0].c;
+    return withClaims(sql, JSON.stringify({ app_metadata: c }), (tx) =>
+      pendingClosureRequests(tx, permission.actorFromClaims(c)));
+  };
+
   beforeAll(async () => {
     if (!sql) return;
-    // A real employee + `employee_layered_roles` row, so `finance.directorIds`
-    // (the notification recipient list for `service_closure_requested`) has
-    // someone real to find — `director()`'s Actor object alone is enough for
-    // the permission GATE (role comes off the actor, not a DB lookup), but not
-    // enough for the notification RESOLVER, which is a separate DB query.
-    // Mirrors `pdt.test.ts`'s `PURGE_DIRECTOR` fixture for the same reason.
-    await sql`
-      insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
-      values (${CLOSE_DIRECTOR}, 'Direktur Uji Closure', 'zz-close-dir@mea.co.id', 'Management', 'Direktur', true, 'SYSTEM')
-      on conflict (employee_id) do nothing`;
-    await sql`
-      insert into employee_layered_roles (employee_id, role, enabled, created_by)
-      values (${CLOSE_DIRECTOR}, 'director', true, 'SYSTEM')
-      on conflict (employee_id, role) do update set enabled = true`;
+    await bersihkan();
+    await sql`insert into role_mappings (divisi, jabatan, division, level, created_by) values
+      (${DIV}, 'Staf', 'Account', 'staff', 'SYSTEM'),
+      (${DIV}, 'Kepala', 'Account', 'lead', 'SYSTEM'),
+      (${DIV}, 'Staf Lain', 'Creative', 'staff', 'SYSTEM')`;
+    for (const [id, jabatan, role, aktif] of ORANG) {
+      await sql`
+        insert into employees (employee_id, nama, email, divisi, jabatan, status_aktif, created_by)
+        values (${id}, ${id}, ${id.toLowerCase() + '@mea.co.id'}, ${DIV}, ${jabatan}, ${aktif ?? true}, 'SYSTEM')`;
+      if (role) {
+        await sql`insert into employee_layered_roles (employee_id, role, enabled, created_by) values (${id}, ${role}, true, 'SYSTEM')`;
+      }
+    }
+    await sql`insert into spv_divisi_tambahan (employee_id, divisi, created_by) values (${RANGKAP}, 'Account', 'SYSTEM')`;
+    await sql`insert into lead_team_members (lead_employee_id, member_employee_id, created_by) values (${org('LEAD')}, ${org('AM')}, 'SYSTEM')`;
   });
 
   afterAll(async () => {
     if (!sql) return;
     // `notifications` deliberately left alone — append-only, same as pdt.test.ts.
-    await sql`delete from employee_layered_roles where employee_id = ${CLOSE_DIRECTOR}`;
-    await sql`delete from employees where employee_id = ${CLOSE_DIRECTOR}`;
+    await bersihkan();
   });
 
-  it('AM requests → [Closure Requested]: owner gate + mandatory reason + audit + notif to Directors', async () => {
+  it('AM requests → [Closure Requested]: owner gate + mandatory reason + audit + notif to SPV Account only', async () => {
     const clientId = await closedClient();
     const svc = await inExecService(clientId);
     // Sales cannot request; reason mandatory.
@@ -860,11 +912,13 @@ describeDb('Close Service two-step (O75)', () => {
       select after_json from audit_log where entity_id = ${svc} and action = 'service_closure_requested' order by id desc limit 1`;
     expect(audit[0].after_json.status).toBe('[Closure Requested]');
     expect(audit[0].after_json.reason).toBe('seluruh deliverable selesai');
-    const notif = await sql<{ n: string }[]>`
-      select count(*) as n from notifications
+    const notif = await sql<{ r: string }[]>`
+      select recipient_employee_id as r from notifications
        where id > ${nwm} and entity_id = ${svc}
-         and event_type = 'service_closure_requested' and recipient_employee_id = ${CLOSE_DIRECTOR}`;
-    expect(Number(notif[0].n)).toBe(1);
+         and event_type = 'service_closure_requested' and recipient_employee_id = any(${ids})
+       order by 1`;
+    // Bukan Director, SPV divisi lain, SPV nonaktif, Lead, atau jabatan lead.
+    expect(notif.map((n) => n.r)).toEqual([RANGKAP, SPV].sort());
   });
 
   it('an active Brief that is not [Approved] blocks the request; [Approved]/voided Briefs do not', async () => {
@@ -880,15 +934,17 @@ describeDb('Close Service two-step (O75)', () => {
     expect(await statusOf(svc)).toBe('[Closure Requested]');
   });
 
-  it('Director approves [Closure Requested] → Done (terminal); Account Lead cannot approve', async () => {
+  it('SPV Account approves [Closure Requested] → Done (terminal); others cannot', async () => {
     const clientId = await closedClient();
     const svc = await inExecService(clientId);
     await requestClosure(sql, accountStaff(), svc, 'tuntas');
-    // Narrower than Hold: Account Lead is NOT enough here, only Director.
-    await expect(approveClosure(sql, accountLead(), svc)).rejects.toBeInstanceOf(ForbiddenError);
+    for (const a of [accountStaff(), salesLead(), od(), await aktorDb(org('LEAD'))]) {
+      await expect(approveClosure(sql, a, svc)).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(rejectClosure(sql, a, svc, 'x')).rejects.toBeInstanceOf(ForbiddenError);
+    }
     const awm = await auditWatermark();
     const nwm = await notifWatermark();
-    await approveClosure(sql, director(), svc);
+    await approveClosure(sql, accountLead(), svc);
     expect(await statusOf(svc)).toBe('Done');
     const audit = await sql<{ n: string }[]>`
       select count(*) as n from audit_log
@@ -901,12 +957,44 @@ describeDb('Close Service two-step (O75)', () => {
     expect(Number(notif[0].n)).toBe(1);
   });
 
-  it('Director rejects [Closure Requested] → [In Execution]', async () => {
+  it('SPV Account rejects [Closure Requested] → [In Execution]; Director keeps the override', async () => {
     const clientId = await closedClient();
     const svc = await inExecService(clientId);
     await requestClosure(sql, accountStaff(), svc, 'tuntas');
-    await rejectClosure(sql, director(), svc, 'belum lengkap');
+    await rejectClosure(sql, accountLead(), svc, 'belum lengkap');
     expect(await statusOf(svc)).toBe('[In Execution]');
+    await requestClosure(sql, accountStaff(), svc, 'tuntas lagi');
+    await approveClosure(sql, director(), svc);
+    expect(await statusOf(svc)).toBe('Done');
+  });
+
+  it('SPV Account may decide their own request (same as Hold/Void)', async () => {
+    const clientId = await closedClient();
+    const svc = await inExecService(clientId);
+    const spv = await aktorDb(SPV);
+    await requestClosure(sql, spv, svc, 'saya yang menutup');
+    await approveClosure(sql, spv, svc);
+    expect(await statusOf(svc)).toBe('Done');
+  });
+
+  it('under RLS, SPV Account (primary or additional division) sees the queue with its reason', async () => {
+    const clientId = await closedClient();
+    const svc = await inExecService(clientId);
+    await sql`update clients set assigned_am_id = ${org('AM')} where id = ${clientId}`;
+    const nwm = await notifWatermark();
+    await requestClosure(sql, await aktorDb(org('AM')), svc, 'kontrak habis');
+    const leadNotif = await sql`
+      select 1 from notifications where id > ${nwm} and entity_id = ${svc} and recipient_employee_id = ${org('LEAD')}`;
+    expect(leadNotif).toHaveLength(0);
+    for (const id of [SPV, RANGKAP]) {
+      const mine = (await antreanRls(id)).find((r) => r.serviceId === svc);
+      expect(mine?.reason).toBe('kontrak habis');
+      expect(mine?.requestedBy).toBe(org('AM'));
+    }
+    expect(await antreanRls(org('AM'))).toEqual([]);
+    expect(await antreanRls(org('LEAD'))).toEqual([]);
+    await approveClosure(sql, await aktorDb(RANGKAP), svc);
+    expect(await statusOf(svc)).toBe('Done');
   });
 
   it('wrong-state moves are rejected (409): approve without a request, request on non-[In Execution]', async () => {
@@ -917,12 +1005,14 @@ describeDb('Close Service two-step (O75)', () => {
     await expect(requestClosure(sql, accountStaff(), svc, 'x')).rejects.toBeInstanceOf(ServiceStateError);
   });
 
-  it('pendingClosureRequests is Director-only (unlike Hold, Account Lead does not see it)', async () => {
+  it('pendingClosureRequests lists for SPV Account and Director only', async () => {
     const clientId = await closedClient();
     const svc = await inExecService(clientId);
     await requestClosure(sql, accountStaff(), svc, 'tuntas');
-    expect(await pendingClosureRequests(sql, accountLead())).toEqual([]);
-    const rows = await pendingClosureRequests(sql, director());
+    expect(await pendingClosureRequests(sql, accountStaff())).toEqual([]);
+    expect(await pendingClosureRequests(sql, salesLead())).toEqual([]);
+    expect((await pendingClosureRequests(sql, director())).some((r) => r.serviceId === svc)).toBe(true);
+    const rows = await pendingClosureRequests(sql, accountLead());
     const mine = rows.find((r) => r.serviceId === svc);
     expect(mine).toBeDefined();
     expect(mine!.reason).toBe('tuntas');
