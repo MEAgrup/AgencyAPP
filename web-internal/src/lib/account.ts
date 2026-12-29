@@ -426,6 +426,15 @@ export function spvMencakup(role: Role | null, division: string, divisiCakupan: 
 }
 
 /**
+ * Menyetujui / menolak Ajukan Selesai (keputusan 2026-12-29): cermin
+ * `client.canApproveClosure` = SPV Account (termasuk lewat divisi SPV tambahan)
+ * atau Director.
+ */
+export function canApproveClosureUi(role: Role | null, divisiCakupan: readonly string[] = []): boolean {
+  return spvMencakup(role, ACCOUNT_DIVISION, divisiCakupan);
+}
+
+/**
  * LSEB-52 Assign Advertiser (Antrean Intake): cermin `account.canAssignIntakeAdvertiser`
  * = gerbang Tetapkan PIC Brief Ads — Director, SPV Ads, atau SPV/Head Account.
  */

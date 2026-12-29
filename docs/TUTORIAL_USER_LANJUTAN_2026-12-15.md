@@ -34,7 +34,7 @@
 - Bila seseorang punya SPV dan Lead sekaligus, yang berlaku **SPV**.
 
 **Yang bisa dilakukan Lead atas anggota timnya:** memberi & membatalkan Penugasan, memutuskan block request yang diajukan anggota tim, mengajukan Hold/Void/Penutupan layanan klien anggota tim, mengelola komplain dan Plan/Rekap Mingguan klien anggota tim, melihat My Tasks anggota tim.
-**Yang tetap khusus SPV:** menyetujui Hold/Void, membuka ulang Rekap yang tertutup otomatis, reset password, jadwal studio Creative, gerbang Sales/Finance.
+**Yang tetap khusus SPV:** menyetujui Hold/Void/Penutupan layanan (Penutupan sejak 29 Des 2026), membuka ulang Rekap yang tertutup otomatis, reset password, jadwal studio Creative, gerbang Sales/Finance.
 
 ---
 

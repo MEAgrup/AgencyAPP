@@ -112,7 +112,7 @@ import {
   type Booking,
   type PendingEscalation,
 } from '@/lib/kol';
-import { isAccountLead } from '@/lib/account';
+import { canApproveClosureUi, isAccountLead } from '@/lib/account';
 import {
   approveStrategi,
   listStrategiQueue,
@@ -744,7 +744,7 @@ function HoldCard({
 }
 
 // ---------------------------------------------------------------------------
-// 5b. Permintaan Penutupan Service (O75)
+// 5b. Permintaan Penutupan Service (O75; penyetuju SPV Account sejak 2026-12-29)
 // ---------------------------------------------------------------------------
 
 function ClosureCard({
@@ -797,7 +797,7 @@ function ClosureCard({
           hint="Done adalah status terminal — Service yang sudah selesai tidak dapat dibuka kembali."
         />
       ) : (
-        <WaitingNote who="Director" />
+        <WaitingNote who="SPV Account / Director" />
       )}
     </ApprovalCard>
   );
@@ -1262,7 +1262,7 @@ const SECTION_LABELS = [
 ] as const;
 
 export default function PerluPersetujuanPage() {
-  const { role } = useAuth();
+  const { role, divisiCakupan } = useAuth();
 
   // M12 Block Request datang dari /portal/team, yang 403 untuk siapa pun yang
   // bukan lead divisi / Director (gate portal.go sendiri) — cerminkan penjaga
@@ -1297,8 +1297,10 @@ export default function PerluPersetujuanPage() {
   const canDecideTcr = !readOnly && isDirector;
   const canDecideLeadDelete = !readOnly && (isDirector || role?.level === 'spv');
   const canDecideHold = !readOnly && (isAccountLead(role) || isDirector);
-  // Narrower than Hold (O75 owner decision): Director only, no Account Lead fallback.
-  const canDecideClosure = !readOnly && isDirector;
+  // Keputusan 2026-12-29: SPV Account / Director (sebelumnya O75: Director saja).
+  // Tanpa `readOnly`: server hanya mengirim baris ke `canApproveClosure`, yang
+  // juga mengizinkan SPV Account berlapis OD.
+  const canDecideClosure = canApproveClosureUi(role, divisiCakupan);
   // T-2d — identical gate shape to canDecideHold (canApproveVoid domain gate:
   // Account Lead OR Director; owner: "persetujuan akhir harus dari anthy").
   const canDecideVoid = !readOnly && (isAccountLead(role) || isDirector);
@@ -1591,7 +1593,7 @@ export default function PerluPersetujuanPage() {
             id="closure"
             title="Permintaan Penutupan Service"
             count={counts.closure}
-            hint="AM mengajukan, Director memutuskan (O75). Done adalah status terminal."
+            hint="AM mengajukan, SPV Account memutuskan. Done adalah status terminal."
           >
             {closureRequests?.map((r) => (
               <ClosureCard key={r.service_id} row={r} canDecide={canDecideClosure} onDone={load} />

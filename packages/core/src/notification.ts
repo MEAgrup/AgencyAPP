@@ -236,13 +236,11 @@ export const EVENTS = {
   PdtLaporanSiapTerbit: 'pdt.laporan.siap_terbit', // -> AM pemilik + lead Account
 
   // ----- catalog v19 (O75 — Service closure two-step) — 3 event -----
-  // Mirrors v8 Hold exactly, but the approver is Director only (owner
-  // decision, narrower than Hold's Head-of-Account-or-Director) — so the
-  // request event cannot use `leadsOfDivision` (Director is a layered role,
-  // not resolvable by division) and instead goes 'explicit' to
-  // `finance.directorIds`. Emitter: packages/domain/src/client.ts
-  // requestClosure()/approveClosure()/rejectClosure().
-  ServiceClosureRequested: 'service_closure_requested', // -> Directors
+  // Mirrors v8 Hold. Approver is SPV Account since 2026-12-29 (was Director
+  // only). The request event stays 'explicit' and the emitter supplies the SPV
+  // Account holders, without Directors or team Leads. Emitter:
+  // packages/domain/src/client.ts requestClosure()/approveClosure()/rejectClosure().
+  ServiceClosureRequested: 'service_closure_requested', // -> SPV Account
   ServiceClosed: 'service_closed', // -> owning AM
   ServiceClosureRejected: 'service_closure_rejected', // -> owning AM
 
@@ -801,9 +799,9 @@ export const CATALOG: Record<EventType, CatalogEntry> = {
 
   // --- v19 (O75 — Service Closure two-step). Description/resolver WAJIB sama
   // persis dengan seed migrasi 20261118010000_o75_service_closure_twostep.sql.
-  // 'explicit' (bukan 'leadsOfDivision' seperti Hold) karena approver-nya
-  // Director — layered role, tidak resolvable lewat divisi (sama alasan
-  // PdtPurgeGuardExceeded di atas). Caller memasok `finance.directorIds`. ---
+  // Sejak 2026-12-29 penyetujunya SPV Account dan caller memasok pemegang SPV
+  // Account untuk event pengajuan. Resolver tetap 'explicit' (tanpa migrasi);
+  // teks deskripsi di bawah adalah isi katalog saat v19 lahir, tidak tampil di UI. ---
   [EVENTS.ServiceClosureRequested]: {
     description: 'Account/AM mengajukan penutupan Service — ke Director',
     resolver: 'explicit',

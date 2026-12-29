@@ -1,8 +1,8 @@
 /**
  * POST /api/v1/services/{id}/close — O75: the Account/AM REQUESTS closure
  * ([In Execution] → [Closure Requested]). Owning AM / Account lead / Director,
- * reason mandatory. Director then approves/rejects (separate endpoints).
- * Notifies Directors. Incomplete → 400, Forbidden → 403, NotFound → 404,
+ * reason mandatory. SPV Account (or Director) then approves/rejects (separate
+ * endpoints). Notifies SPV Account holders. Incomplete → 400, Forbidden → 403, NotFound → 404,
  * wrong state or an active Brief not yet [Approved] → 409.
  */
 import { client } from '@cdps/domain';

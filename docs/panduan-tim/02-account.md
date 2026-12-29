@@ -107,7 +107,7 @@ Panduan lengkap PX: [Tutorial Product Exchange](https://jarvis.smarketing.id/doc
 
 1. **Assign AM** di Antrean Intake pada hari klien masuk. Klien tanpa AM tidak dikerjakan siapa pun.
 2. **Assign Advertiser** di antrean yang sama. Kalau AM sudah dipilih lebih dulu, gunakan tabel **Assign Advertiser** di bawah antrean. Advertiser langsung mendapat notifikasi.
-3. Buka **Beranda → Persetujuan** tiap hari: Strategi, Hold, dan Void.
+3. Buka **Beranda → Persetujuan** tiap hari: Strategi, Hold, Void, dan Penutupan Service (Ajukan Selesai).
 4. Isi **Catatan Divisi** di Rekap Mingguan untuk divisi yang Anda pegang sebagai SPV, sebelum AM menutup rekap.
 5. Pantau **Delivery → Katalog PX** tiap minggu.
 

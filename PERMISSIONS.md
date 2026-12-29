@@ -45,7 +45,7 @@
 > (dalam divisinya sendiri); request Hold/Void/Closure layanan klien AM anggota tim; kelola komplain
 > klien AM anggota tim; tulis Plan & Rekap Mingguan klien AM anggota tim (cermin
 > `jwt_can_write_plan/recap`); toggle ROAS Health klien anggota tim. **SPV saja**: approve
-> Hold/Void, reopen Rekap, reset password, kelola slot/ketidaktersediaan Creative, SCS review,
+> Hold/Void/Closure (Closure: 2026-12-29), reopen Rekap, reset password, kelola slot/ketidaktersediaan Creative, SCS review,
 > semua gerbang Sales/Finance/PX/PDT.
 
 > ### Audit trail scope — O46 decided, fixed, applied, and VERIFIED live 2026-07-30 (`docs/DECISIONS.md`)

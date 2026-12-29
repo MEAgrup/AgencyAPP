@@ -69,7 +69,7 @@ const ACTION_LABEL: Record<string, string> = {
   service_voided: 'Void Service disetujui',
   service_void_rejected: 'Pengajuan Void ditolak',
   service_closure_requested: 'Pengajuan Service selesai',
-  service_closed: 'Service selesai (disetujui Director)',
+  service_closed: 'Service selesai (disetujui)',
   service_closure_rejected: 'Pengajuan Service selesai ditolak',
   strategy_requirement_override: 'Kebutuhan Strategy di-override',
   decide: 'Keputusan gerbang Plan',

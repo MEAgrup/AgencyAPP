@@ -1,6 +1,7 @@
 /**
- * POST /api/v1/services/{id}/close/reject — O75: Director REJECTS a closure
- * request ([Closure Requested] → [In Execution]). Director only. Notifies the
+ * POST /api/v1/services/{id}/close/reject — O75: SPV Account REJECTS a closure
+ * request ([Closure Requested] → [In Execution]). SPV Account or Director
+ * (2026-12-29). Notifies the
  * owning AM. Forbidden → 403, NotFound → 404, wrong state → 409.
  */
 import { client } from '@cdps/domain';

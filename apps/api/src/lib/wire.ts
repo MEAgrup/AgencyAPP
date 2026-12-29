@@ -4302,7 +4302,7 @@ export function pendingHoldRequestToWire(r: client.PendingHoldRequest): PendingH
   };
 }
 
-/** GET /services/closure-requests row — the Director's "Perlu Persetujuan Saya" Closure queue (O75). */
+/** GET /services/closure-requests row — the SPV Account's "Perlu Persetujuan Saya" Closure queue (O75). */
 export interface PendingClosureRequestWire {
   service_id: string;
   client_id: string;

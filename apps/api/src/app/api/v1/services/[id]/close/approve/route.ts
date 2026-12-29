@@ -1,7 +1,7 @@
 /**
- * POST /api/v1/services/{id}/close/approve — O75: Director APPROVES a closure
- * request ([Closure Requested] → Done, terminal). Director only — narrower than
- * Hold's approve gate. Notifies the owning AM. Forbidden → 403, NotFound → 404,
+ * POST /api/v1/services/{id}/close/approve — O75: SPV Account APPROVES a closure
+ * request ([Closure Requested] → Done, terminal). SPV Account or Director
+ * (2026-12-29; was Director only). Notifies the owning AM. Forbidden → 403, NotFound → 404,
  * wrong state or an active Brief not yet [Approved] → 409.
  */
 import { client } from '@cdps/domain';

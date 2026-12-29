@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { errorMessage, isForbidden } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { canEditClientProfile, isAccountLead, isAccountStaff } from '@/lib/account';
+import { canApproveClosureUi, canEditClientProfile, isAccountLead, isAccountStaff } from '@/lib/account';
 import RincianOrderMsdpsPanel from '@/components/bridge/RincianOrderMsdpsPanel';
 import {
   PRASYARAT_LABELS,
@@ -108,7 +108,7 @@ function formatDate(value: string | null | undefined) {
 export default function ClientDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
-  const { role, employee } = useAuth();
+  const { role, employee, divisiCakupan } = useAuth();
   // The Service hub (§4/§5) is an Account-division page — `account.getService`
   // admits the owning AM, Account lead, OD and Director. Sales/Finance read this
   // client record too, and a link that 403s for them is worse than no link.
@@ -149,9 +149,9 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
   const [holdPendingId, setHoldPendingId] = useState<string | null>(null);
 
   // Close Service two-step (O75). AM (owner) / lead / Director may REQUEST;
-  // Director ONLY approves/rejects — narrower than Hold, per owner decision.
+  // SPV Account / Director approves/rejects (2026-12-29; was Director only).
   const canRequestClosure = isAccountStaff(role) || isAccountLead(role) || !!role?.director;
-  const canApproveClosure = !!role?.director;
+  const canApproveClosure = canApproveClosureUi(role, divisiCakupan);
   const [closurePendingId, setClosurePendingId] = useState<string | null>(null);
 
   // Void Service two-step (T-2d, docs/DECISIONS.md 2026-09-28). Owning AM /
@@ -402,7 +402,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
       setVoidError('[data tidak lengkap, silahkan lengkapi semua pertanyaan wajib!]');
       return;
     }
-    await runClosure(serviceId, () => requestServiceClosure(serviceId, reason), `Pengajuan selesai "${serviceName}" dikirim — menunggu ACC Director.`);
+    await runClosure(serviceId, () => requestServiceClosure(serviceId, reason), `Pengajuan selesai "${serviceName}" dikirim — menunggu ACC SPV Account.`);
   }
 
   async function handleApproveClosure(serviceId: string, serviceName: string) {
@@ -1166,7 +1166,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
                         )}
                         {s.status === CLOSURE_REQUESTED_STATUS && (
                           <>
-                            <span className="badge badge-amber" title="Menunggu ACC Director">Menunggu ACC</span>
+                            <span className="badge badge-amber" title="Menunggu ACC SPV Account">Menunggu ACC</span>
                             {canApproveClosure && (
                               <>
                                 <button
